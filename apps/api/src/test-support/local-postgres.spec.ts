@@ -440,8 +440,11 @@ describe('POSTGRES_TEST_URL without TLS', () => {
     `postgres://${HOST}:5432/${DATABASE}?sslmode=verify-full`,
     `postgres://${USER}@${HOST}:5432/${DATABASE}?sslmode=verify-full`,
     `postgres://:${PASSWORD}@${HOST}:5432/${DATABASE}?sslmode=verify-full`,
+    // No database: the driver would take PGDATABASE, or the user's name.
+    `postgres://${USER}:${PASSWORD}@${HOST}:5432?sslmode=verify-full`,
+    `postgres://${USER}:${PASSWORD}@${HOST}:5432/?sslmode=verify-full`,
   ])(
-    'refuses an incomplete string (case %#): host, user and password must all be there',
+    'refuses an incomplete string (case %#): host, user, password and database must all be there',
     async (url) => {
       process.env.POSTGRES_TEST_URL = url;
       for (const failure of [
@@ -449,12 +452,33 @@ describe('POSTGRES_TEST_URL without TLS', () => {
         await failureOf(() => startTestPostgres()),
       ]) {
         expect(failure.message).toMatch(
-          /must name a host, a user and a password/,
+          /must name a host, a user, a password and a database/,
         );
         expectNoSecrets(printable(failure), SECRETS);
       }
     },
   );
+
+  // Fourth security review: with NODE_TLS_REJECT_UNAUTHORIZED=0 Node skips
+  // the certificate check whatever the string says. The run is refused.
+  it('refuses to run against a named server while Node is told not to check certificates', async () => {
+    const savedTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+    try {
+      process.env.POSTGRES_TEST_URL = `${base}?sslmode=verify-full`;
+      for (const failure of [
+        await failureOf(() => postgresTestSkipReason()),
+        await failureOf(() => startTestPostgres()),
+      ]) {
+        expect(failure.message).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED/);
+        expectNoSecrets(printable(failure), SECRETS);
+      }
+    } finally {
+      if (savedTls === undefined)
+        delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+      else process.env.NODE_TLS_REJECT_UNAUTHORIZED = savedTls;
+    }
+  });
 
   // Second security review: `uselibpqcompat` makes the driver read `require`
   // as "encrypt, but do not check the certificate". Any use of it is refused.

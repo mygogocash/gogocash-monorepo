@@ -49,12 +49,16 @@ The string must not carry `uselibpqcompat` in any form. With that switch the
 driver reads `sslmode=require` as "encrypt, but do not check the certificate".
 The helper refuses a string that has it.
 
-The string must name the host, the user and the password itself. The driver
+The string must name the host, the user, the password and the database itself. The driver
 fills a missing one from `PGHOST`, `PGUSER`, `PGPASSWORD` or a `~/.pgpass`
 file, which could point the run at another server. The helper refuses an
 incomplete string. Run the command with those variables cleared as well:
-put `env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD -u PGDATABASE -u PGOPTIONS -u PGSSLMODE -u PGAPPNAME`
+put `env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD -u PGDATABASE -u PGOPTIONS -u PGSSLMODE -u PGSSLNEGOTIATION -u PGAPPNAME -u PGCLIENT_ENCODING -u PGREPLICATION -u PGBINARY -u NODE_PG_FORCE_NATIVE -u NODE_TLS_REJECT_UNAUTHORIZED`
 in front of it.
+
+`NODE_TLS_REJECT_UNAUTHORIZED=0` turns off the certificate check for every TLS
+connection Node makes, whatever `sslmode` says. The helper refuses to run
+against a named server while it is set.
 
 `pg` 8.23.1 (with `pg-connection-string` 2.14.1) treats `require` and
 `verify-ca` like `verify-full`: it checks the server certificate and the host

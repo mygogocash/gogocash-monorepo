@@ -63,12 +63,19 @@ const EMPTY_URL_MESSAGE = 'POSTGRES_TEST_URL is set but empty';
  * `require` encrypts without checking the certificate. It is refused outright.
  */
 /**
- * The driver fills a missing host, user or password from PGHOST, PGUSER,
- * PGPASSWORD or a password file, so an incomplete string could reach a server
- * the caller did not name. All three must be in the string.
+ * The driver fills a missing host, user, password or database from PGHOST,
+ * PGUSER, PGPASSWORD, PGDATABASE or a password file (and takes the user's name
+ * for a missing database), so an incomplete string could reach a server or a
+ * database the caller did not name. All four must be in the string.
  */
 const INCOMPLETE_URL_MESSAGE =
-  'POSTGRES_TEST_URL must name a host, a user and a password: nothing is taken from the shell';
+  'POSTGRES_TEST_URL must name a host, a user, a password and a database: nothing is taken from the shell';
+/**
+ * With NODE_TLS_REJECT_UNAUTHORIZED=0 Node skips the certificate check on
+ * every TLS connection, whatever `sslmode` says.
+ */
+const NODE_TLS_MESSAGE =
+  'NODE_TLS_REJECT_UNAUTHORIZED=0 is set: unset it, the tests do not connect without checking the certificate';
 const LIBPQ_COMPAT_MESSAGE =
   'POSTGRES_TEST_URL must not carry uselibpqcompat: it turns off the certificate check';
 const BAD_URL_MESSAGE =
@@ -113,8 +120,16 @@ function readExternalUrl(env: NodeJS.ProcessEnv): string | null {
   if (parsed.searchParams.has('uselibpqcompat')) {
     throw new Error(LIBPQ_COMPAT_MESSAGE);
   }
-  if (!parsed.hostname || !parsed.username || !parsed.password) {
+  if (
+    !parsed.hostname ||
+    !parsed.username ||
+    !parsed.password ||
+    parsed.pathname.length <= 1
+  ) {
     throw new Error(INCOMPLETE_URL_MESSAGE);
+  }
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    throw new Error(NODE_TLS_MESSAGE);
   }
   return value;
 }
