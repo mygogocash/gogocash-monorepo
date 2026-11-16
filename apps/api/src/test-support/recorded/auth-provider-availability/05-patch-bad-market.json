@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/auth-provider-availability?market=VNM",
+    "body": {
+      "web": {
+        "line": false
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "243",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f3-xMI4VfHe+IBWWeFxGfYRMM7caoo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be a two-letter ISO country code (for example TH or VN). Omit the parameter to edit the base matrix.",
+      "timestamp": "2026-11-15T05:05:00.000Z",
+      "path": "/admin/auth-provider-availability?market=[redacted]"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "rows": [],
+    "audit": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

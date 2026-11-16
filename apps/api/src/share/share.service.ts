@@ -1,9 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { OfferService } from 'src/offer/offer.service';
-import { Quest } from 'src/point/schemas/quest.schema';
 
 import {
   SHARE_OFFER_FIELDS,
@@ -15,6 +12,7 @@ import {
   shopCard,
   type ShareCard,
 } from './share-card';
+import { SharePort } from './share.port';
 import { allowedLogoUrl, fetchShareLogo } from './share-logo';
 import { ensureShareFonts } from './share-og-font';
 import { ogImageSvg, ogImageVersion, renderOgPng } from './share-og-image';
@@ -24,8 +22,6 @@ const CARD_TTL_MS = 60_000;
 const CARD_CACHE_MAX = 500;
 /** Rendered PNGs. Keys carry the content hash, so entries never go stale. */
 const IMAGE_CACHE_MAX = 200;
-
-const SHARE_QUEST_SELECT = SHARE_QUEST_FIELDS.join(' ');
 
 export type ShareImage = { png: Buffer; degraded: boolean };
 
@@ -58,10 +54,9 @@ function pick(
  *
  * Shop cards read through OfferService.findOne — the exact `GET /offer/:id`
  * answer — so a manual, unmintable, disabled or unknown offer gets the generic
- * card for the same reasons that route 404s it. Quest cards read the quest
- * collection directly with a named select, because no public read answers
- * "this quest by id"; drafts are excluded the way every public quest read
- * excludes them.
+ * card for the same reasons that route 404s it. Quest cards read through
+ * SharePort, because no public read answers "this quest by id"; drafts are
+ * excluded the way every public quest read excludes them.
  *
  * Every failure degrades to the generic card. A preview is never worth a 500.
  */
@@ -75,7 +70,7 @@ export class ShareService {
   private readonly images = new Map<string, Promise<ShareImage>>();
 
   constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
+    private readonly quests: SharePort,
     private readonly offers: OfferService,
   ) {
     // At boot, before any request can render: see ensureShareFonts.
@@ -89,10 +84,7 @@ export class ShareService {
   questCard(questId: string): Promise<ShareCard> {
     if (!isObjectIdHex(questId)) return Promise.resolve(genericCard());
     return this.cached(`q:${questId.toLowerCase()}`, async () => {
-      const quest = await this.questModel
-        .findOne({ _id: questId, publication_status: { $ne: 'draft' } })
-        .select(SHARE_QUEST_SELECT)
-        .lean();
+      const quest = await this.quests.findPublishedQuest(questId);
       return questCard(
         pick(
           quest as unknown as Record<string, unknown> | null,

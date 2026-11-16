@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "107",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6b-t4/ZS/E2cjtLjezHxT9BMDBiY0I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}

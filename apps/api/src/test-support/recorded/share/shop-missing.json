@@ -1,0 +1,17 @@
+{
+  "call": {
+    "service": "ShareService",
+    "method": "shopCard",
+    "offerId": "639700000000000000000019"
+  },
+  "output": {
+    "kind": "generic",
+    "title": "GoGoCash · Shop online, get cashback",
+    "description": "Cashback on every order from the shops you already love. Join GoGoCash free."
+  },
+  "effects": {
+    "warnings": [],
+    "quests": [],
+    "commands": []
+  }
+}

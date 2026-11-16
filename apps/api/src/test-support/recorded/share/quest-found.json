@@ -1,0 +1,53 @@
+{
+  "call": {
+    "service": "ShareService",
+    "method": "questCard",
+    "questId": "639700000000000000000001"
+  },
+  "output": {
+    "kind": "quest",
+    "id": "639700000000000000000001",
+    "questType": "ggq",
+    "title": "GoGoQuest · Shop & Get Bonus",
+    "description": "Shop 1 baht = 1 point · the winner gets 1,000 baht · Round ends 1 Jan",
+    "headlineTh": "ช้อป 1 บาท = 1 คะแนน",
+    "bands": [
+      {
+        "from": 1,
+        "to": 1,
+        "amount": 1000,
+        "currency": "THB"
+      }
+    ],
+    "endsAt": "2027-01-01T00:00:00.000Z",
+    "ended": false
+  },
+  "effects": {
+    "warnings": [],
+    "quests": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "639700000000000000000001"
+          },
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "description_en": 1,
+          "description_th": 1,
+          "end_date": 1,
+          "quest_type": 1,
+          "rewards": 1
+        }
+      }
+    ]
+  }
+}

@@ -6,7 +6,7 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { PushOutboxPort, PushOutboxRow } from './push-outbox.port';
 
 /**
- * The contract every `PushOutboxPort` adapter keeps (#6400 Part 10). The
+ * The contract every `PushOutboxPort` adapter keeps (#6400 Parts 10 and 13). The
  * MongoDB adapter runs it now; a Postgres adapter runs the same suite. It pins
  * what the push outbox consumer did before the move: which rows one claim may
  * take (a `pending` row is not one of them), in which order, the single-row
@@ -701,6 +701,218 @@ export function describePushOutboxPortContract(
       });
     });
 
+    describe('ensureIndexes (#6400 Part 13)', () => {
+      it('resolves, and again when the indexes already exist', async () => {
+        await expect(h.port().ensureIndexes()).resolves.toBeUndefined();
+        await expect(h.port().ensureIndexes()).resolves.toBeUndefined();
+      });
+    });
+
+    describe('enqueueRetry (#6400 Part 13)', () => {
+      const retry = (overrides: Record<string, unknown> = {}) => ({
+        userId: new Types.ObjectId(),
+        deviceId: new Types.ObjectId(),
+        transport: 'expo',
+        idempotencyKey: `withdrawal.paid:push:${randomUUID()}:device`,
+        payload: { title: 'Paid', body: 'Your withdrawal was paid.' },
+        locale: 'th',
+        availableAt: MS(30_000),
+        errorClass: 'rate_limited',
+        ...overrides,
+      });
+
+      it('stores one retryable row with attempts 1, the due time, the copy and the failure bucket, and answers queued', async () => {
+        const input = retry();
+        await expect(h.port().enqueueRetry(input)).resolves.toBe('queued');
+        const [stored, ...rest] = await h.stored();
+        expect(rest).toEqual([]);
+        expect(stored).toMatchObject({
+          user_id: input.userId,
+          device_id: input.deviceId,
+          transport: 'expo',
+          idempotency_key: input.idempotencyKey,
+          payload: { title: 'Paid', body: 'Your withdrawal was paid.' },
+          locale: 'th',
+          status: 'retryable',
+          attempts: 1,
+          available_at: MS(30_000),
+          error_class: 'rate_limited',
+          __v: 0,
+        });
+        expect(stored.createdAt).toBeInstanceOf(Date);
+        expect(stored.updatedAt).toBeInstanceOf(Date);
+        for (const absent of [
+          'lease_token',
+          'lease_expires_at',
+          'completed_at',
+        ]) {
+          expect(stored).not.toHaveProperty(absent);
+        }
+      });
+
+      it('leaves error_class out when none (or an empty one) is given', async () => {
+        await h.port().enqueueRetry(retry({ errorClass: undefined }));
+        await h.port().enqueueRetry(retry({ errorClass: '' }));
+        const rows = await h.stored();
+        expect(rows).toHaveLength(2);
+        for (const stored of rows) {
+          expect(stored).not.toHaveProperty('error_class');
+          expect(stored.status).toBe('retryable');
+        }
+      });
+
+      it('answers duplicate for a key that has a row, and leaves that row exactly as it was', async () => {
+        const first = retry();
+        await expect(h.port().enqueueRetry(first)).resolves.toBe('queued');
+        const before = await h.stored();
+        await expect(
+          h.port().enqueueRetry(
+            retry({
+              idempotencyKey: first.idempotencyKey,
+              payload: { title: 'Another', body: 'Other copy.' },
+              availableAt: MS(99_000),
+              errorClass: 'http_503',
+            }),
+          ),
+        ).resolves.toBe('duplicate');
+        expect(await h.stored()).toEqual(before);
+      });
+
+      it('a duplicate is answered even after the first row was claimed, completed or quarantined', async () => {
+        const first = retry({ availableAt: MS(-1) });
+        await h.port().enqueueRetry(first);
+        const claimed = await h.port().claimNext(claimAt(NOW, 'held'));
+        await h.port().markCompleted(claimed!._id, 'held', { at: MS(5) });
+        await expect(h.port().enqueueRetry(first)).resolves.toBe('duplicate');
+        expect(await h.stored()).toHaveLength(1);
+      });
+
+      it('two different keys for one device are two rows', async () => {
+        const deviceId = new Types.ObjectId();
+        await expect(h.port().enqueueRetry(retry({ deviceId }))).resolves.toBe(
+          'queued',
+        );
+        await expect(h.port().enqueueRetry(retry({ deviceId }))).resolves.toBe(
+          'queued',
+        );
+        expect(await h.stored()).toHaveLength(2);
+      });
+
+      it('two enqueues of one key at the same moment end with one row, one answering queued and one duplicate', async () => {
+        for (let round = 0; round < 10; round += 1) {
+          await h.reset();
+          const input = retry();
+          const answers = await Promise.all([
+            h.port().enqueueRetry(input),
+            h.port().enqueueRetry(input),
+          ]);
+          expect([...answers].sort()).toEqual(['duplicate', 'queued']);
+          expect(await h.stored()).toHaveLength(1);
+        }
+      });
+
+      it('a row enqueued this way is claimable by claimNext exactly when due, not before', async () => {
+        const input = retry({ availableAt: MS(30_000) });
+        await h.port().enqueueRetry(input);
+        await expect(
+          h.port().claimNext(claimAt(MS(29_999))),
+        ).resolves.toBeNull();
+        const claimed = await h.port().claimNext(claimAt(MS(30_000), 'tok'));
+        expect(claimed).toMatchObject({
+          idempotency_key: input.idempotencyKey,
+          status: 'leased',
+          lease_token: 'tok',
+          attempts: 2,
+        });
+        expectPlainRow(claimed);
+      });
+    });
+
+    describe('completeForDevices (#6400 Part 13)', () => {
+      const PRUNED_AT = MS(7_000);
+
+      it('ends the retryable and leased rows of the named devices, and only those', async () => {
+        const gone = new Types.ObjectId();
+        const goneToo = new Types.ObjectId();
+        const kept = new Types.ObjectId();
+        const [retryable, leased, other, completed, quarantined, keptRow] =
+          await h.seed([
+            row({ device_id: gone, status: 'retryable' }),
+            row({
+              device_id: goneToo,
+              status: 'leased',
+              lease_token: 'held',
+              lease_expires_at: MS(10_000),
+            }),
+            row({ device_id: goneToo, status: 'retryable', attempts: 3 }),
+            row({
+              device_id: gone,
+              status: 'completed',
+              completed_at: MS(-5),
+              error_class: 'earlier',
+            }),
+            row({
+              device_id: gone,
+              status: 'quarantined',
+              completed_at: MS(-6),
+              error_class: 'quarantine',
+            }),
+            row({ device_id: kept, status: 'retryable' }),
+          ]);
+        const before = await h.stored();
+
+        await expect(
+          h.port().completeForDevices([gone, goneToo], PRUNED_AT),
+        ).resolves.toBe(3);
+
+        for (const id of [retryable, leased, other]) {
+          const after = await storedBy(id);
+          expect(after).toMatchObject({
+            status: 'completed',
+            completed_at: PRUNED_AT,
+            error_class: 'device_pruned',
+          });
+          expect(after).not.toHaveProperty('lease_token');
+          expect(after).not.toHaveProperty('lease_expires_at');
+        }
+        expect((await storedBy(other)).attempts).toBe(3);
+        for (const id of [completed, quarantined, keptRow]) {
+          const was = before.find((r) => idOf(r) === String(id));
+          const now = await storedBy(id);
+          expect(now.status).toBe(was!.status);
+          expect(now.completed_at).toEqual(was!.completed_at);
+          expect(now.error_class).toEqual(was!.error_class);
+        }
+        await expect(
+          h.port().completeForDevices([gone, goneToo], PRUNED_AT),
+        ).resolves.toBe(0);
+      });
+
+      it('an empty list, or a missing one, changes nothing', async () => {
+        await h.seed([
+          row({ status: 'retryable' }),
+          row({
+            status: 'leased',
+            lease_token: 'held',
+            lease_expires_at: MS(10_000),
+          }),
+        ]);
+        const before = await h.stored();
+        await expect(h.port().completeForDevices([], NOW)).resolves.toBe(0);
+        for (const missing of [undefined, null, [undefined], [null]]) {
+          const outcome = await h
+            .port()
+            .completeForDevices(missing as never, NOW)
+            .then(
+              (count) => count,
+              () => 'refused' as const,
+            );
+          expect(['refused', 0]).toContain(outcome);
+        }
+        expect(await h.stored()).toEqual(before);
+      });
+    });
+
     describe('a store failure', () => {
       it('throws from every method and never answers null, lost or 0', async () => {
         const broken = h.brokenPort();
@@ -716,6 +928,19 @@ export function describePushOutboxPortContract(
           broken.markRetryable(id, 't', { availableAt: NOW, errorClass: 'e' }),
         ).rejects.toThrow();
         await expect(broken.deleteCompletedUpTo(NOW)).rejects.toThrow();
+        await expect(broken.ensureIndexes()).rejects.toThrow();
+        await expect(
+          broken.enqueueRetry({
+            userId: id,
+            deviceId: id,
+            transport: 'expo',
+            idempotencyKey: 'k',
+            payload: { title: 't' },
+            locale: 'en',
+            availableAt: NOW,
+          }),
+        ).rejects.toThrow();
+        await expect(broken.completeForDevices([id], NOW)).rejects.toThrow();
       });
     });
   });

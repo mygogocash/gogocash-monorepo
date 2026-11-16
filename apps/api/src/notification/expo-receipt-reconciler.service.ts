@@ -1,20 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { ExpoPushAdapter } from './expo-push.adapter';
 import { ExpoReceiptPort, type ExpoReceiptRow } from './expo-receipt.port';
+import { PushDevicePort } from './push-device.port';
 import { isPushEnabled } from './push-enabled';
 import type {
   PushReceiptOutcome,
   PushSendResult,
   PushTarget,
 } from './push-transport';
-import { PushDevice } from './schemas/push-device.schema';
 
 const RECEIPT_DELAY_MS = 15 * 60_000;
 const RECEIPT_LEASE_MS = 60_000;
@@ -50,10 +49,7 @@ export class ExpoReceiptReconcilerService {
 
   constructor(
     private readonly receipts: ExpoReceiptPort,
-    // Still the model: the push device collection is owned by the device
-    // service, and its port gains this delete in a later Part of #6400.
-    @InjectModel(PushDevice.name)
-    private readonly deviceModel: Model<PushDevice>,
+    private readonly devices: PushDevicePort,
     private readonly expo: ExpoPushAdapter,
   ) {}
 
@@ -209,7 +205,7 @@ export class ExpoReceiptReconcilerService {
       return;
     }
     if (outcome.outcome === 'prune') {
-      await this.deviceModel.deleteOne({ _id: leased.row.device_id });
+      await this.devices.deleteById(leased.row.device_id);
       await this.settle(
         leased,
         'completed',

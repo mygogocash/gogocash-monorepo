@@ -68,6 +68,12 @@ describeLocalMongo('MongoPushDeviceAdapter on a real MongoDB (#6400)', () => {
         last_seen_at: new Date(),
       });
     },
+    storeRaw: async (row) => {
+      const result = await connection
+        .collection(devices.collection.name)
+        .insertOne({ ...row });
+      return result.insertedId as never;
+    },
     stored: () =>
       connection.collection(devices.collection.name).find({}).toArray(),
     brokenPort: () => new MongoPushDeviceAdapter(broken as never),

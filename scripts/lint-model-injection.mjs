@@ -127,8 +127,26 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 1
   'media',
   'fx',
+  // #6396 Part 2. User reads stay on the named exceptions below (#6399).
+  'product-access',
   // #6400 Part 1
   'problem-report',
+  // #6399 Part 1
+  'member-sign-in',
+  // #6396 Part 3
+  'market-availability',
+  'programme-rules',
+  // #6399 Part 3: consent and export. The gather reads stay until Part 4.
+  'pdpa',
+  // #6399 Part 2
+  'play-integrity',
+  // #6397 Part 1
+  'share',
+  'golink',
+  'compare',
+  'shop-links',
+  // #6396 Part 5
+  'auth-provider-availability',
   // #6396 Part 4
   'common/scheduler-lock',
 ]);
@@ -162,6 +180,75 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+  },
+  {
+    file: 'market-availability/market-availability.service.ts',
+    call: '@InjectModel(FeeRate.name)',
+    ticket: '#6405',
+    why: 'Readiness loads the FeeRate document to resolve a market withdraw fee rule, and the withdraw module moves behind the layer in #6405.',
+  },
+  {
+    file: 'market-availability/market-availability.service.ts',
+    call: '@InjectModel(LegalDocument.name)',
+    ticket: '#6396',
+    why: 'Readiness loads legal documents that name a market, and those documents move in later parts of #6396.',
+  },
+  {
+    file: 'market-availability/markets-summary.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The markets summary counts members and recent signups on User, and the user module moves behind the layer in #6399.',
+  },
+  {
+    file: 'market-availability/markets-summary.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
+  },
+  {
+    file: 'programme-rules/programme-rules.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6463',
+    why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
+  },
+  ...[
+    'User.name',
+    'UserMyCashback.name',
+    'WithdrawMethod.name',
+    'FavoriteOffer.name',
+    'MissionOrder.name',
+    'Point.name',
+    'SocialReward.name',
+    'Deeplink.name',
+    'AffiliateMintReservation.name',
+    'GototrackActivationEvent.name',
+    'GototrackUserSettings.name',
+    'TermsAcceptance.name',
+    'TermsDecision.name',
+    'Membership.name',
+    'GoGoPassEnrollmentPermit.name',
+    'SpendWallet.name',
+    'SpendCategory.name',
+    'SpendTx.name',
+    'CommerceOrder.name',
+    'Withdraw.name',
+  ].map((model) => ({
+    file: 'pdpa/pdpa-gather.service.ts',
+    call: `@InjectModel(${model})`,
+    ticket: '#6399',
+    why: `The data export reads ${model.replace('.name', '')} while it gathers a member's copy. That model belongs to another module. Part 4 of #6399 moves the read; until then this injection stays.`,
+  })),
+  {
+    file: 'product-access/product-access.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).',
+  },
+  {
+    file: 'product-access/product-access-summary.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The reach summary aggregates User by market until the user module moves (#6399).',
   },
 ]);
 

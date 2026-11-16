@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { PlayIntegrityMemberDataService } from './play-integrity-member-data.service';
+import { MongoPlayIntegrityAdapter } from './play-integrity.mongo.adapter';
 
 const USER = '64b000000000000000000001';
 const CREATED = new Date('2026-09-26T10:00:00.000Z');
@@ -31,8 +32,10 @@ function makeService(
     options.deleted?.verdicts,
   );
   const service = new PlayIntegrityMemberDataService(
-    challengeModel as never,
-    verdictModel as never,
+    new MongoPlayIntegrityAdapter(
+      challengeModel as never,
+      verdictModel as never,
+    ),
   );
   return { service, challengeModel, verdictModel };
 }

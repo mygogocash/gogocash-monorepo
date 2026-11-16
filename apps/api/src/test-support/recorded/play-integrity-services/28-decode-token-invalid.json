@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "PlayIntegrityDecoder",
+    "method": "decode",
+    "configured": true,
+    "status": 400
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "failure": "token_invalid",
+      "decodeMs": 0
+    },
+    "google": [
+      {
+        "packageName": "co.gogocash.app",
+        "hasToken": true
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [
+      [
+        "play-integrity decode failed status=400 source=decode_call kind=Error decode_ms=0"
+      ]
+    ],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

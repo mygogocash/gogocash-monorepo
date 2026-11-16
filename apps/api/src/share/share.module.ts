@@ -6,13 +6,14 @@ import { OfferModule } from 'src/offer/offer.module';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 
 import { ShareController } from './share.controller';
+import { SHARE_PORT_PROVIDER } from './share.mongo.adapter';
 import { ShareService } from './share.service';
 
 /**
  * Public smart links and their Open Graph images (`/share/...`).
  *
  * Shop cards go through OfferService so they inherit `GET /offer/:id`'s exact
- * gating; quest cards read the Quest model with a named select.
+ * gating; quest cards read through SharePort.
  */
 @Module({
   imports: [
@@ -20,6 +21,6 @@ import { ShareService } from './share.service';
     MongooseModule.forFeature([{ name: Quest.name, schema: QuestSchema }]),
   ],
   controllers: [ShareController],
-  providers: [ShareService, RateLimitGuard],
+  providers: [SHARE_PORT_PROVIDER, ShareService, RateLimitGuard],
 })
 export class ShareModule {}

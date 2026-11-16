@@ -13,8 +13,9 @@ import {
 import { CountriesService } from '../countries/countries.service';
 import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
+import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
+import { MarketAvailabilityPort } from './market-availability.port';
 import { MarketAvailabilityService } from './market-availability.service';
-import { MarketAvailabilityEntry } from './schemas/market-availability.schema';
 
 const ACTOR = { id: 'admin-1', label: 'ops' };
 
@@ -46,8 +47,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
       providers: [
         MarketAvailabilityService,
         {
-          provide: getModelToken(MarketAvailabilityEntry.name),
-          useValue: { find, updateOne },
+          provide: MarketAvailabilityPort,
+          useValue: new MongoMarketAvailabilityAdapter({
+            find,
+            updateOne,
+          } as never),
         },
         {
           provide: getModelToken(FeeRate.name),
@@ -106,11 +110,11 @@ describe('MarketAvailabilityService.applyPatch', () => {
       providers: [
         MarketAvailabilityService,
         {
-          provide: getModelToken(MarketAvailabilityEntry.name),
-          useValue: {
+          provide: MarketAvailabilityPort,
+          useValue: new MongoMarketAvailabilityAdapter({
             find: jest.fn().mockReturnValue(leanExec([])),
             updateOne,
-          },
+          } as never),
         },
         {
           provide: getModelToken(FeeRate.name),
@@ -383,7 +387,7 @@ describe('MarketAvailabilityService.applyPatch country scope (#4922)', () => {
       assertRegistered: jest.fn(async (iso2: string) => iso2),
     };
     const service = new MarketAvailabilityService(
-      entries as never,
+      new MongoMarketAvailabilityAdapter(entries as never),
       feeRates as never,
       legal as never,
       { append } as never,

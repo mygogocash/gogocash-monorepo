@@ -1,0 +1,172 @@
+{
+  "call": {
+    "method": "ensureDefaults"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "access": [
+      {
+        "op": "inserted",
+        "row": {
+          "product": "compare",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "mode": "off",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updated_by": "seed:product-access"
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "product": "spend",
+          "mode": "off",
+          "updated_by": "seed:product-access",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "product_access",
+        "filter": {
+          "product": "compare"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "product": "compare",
+            "mode": "off",
+            "updated_by": "seed:product-access",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "insert",
+        "collection": "product_access",
+        "documents": [
+          {
+            "product": "spend",
+            "mode": "off",
+            "updated_by": "seed:product-access",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "product_access",
+        "indexes": [
+          {
+            "unique": true,
+            "name": "product_1",
+            "key": {
+              "product": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "product_access_grants",
+        "indexes": [
+          {
+            "unique": true,
+            "name": "product_1_user_id_1",
+            "key": {
+              "product": 1,
+              "user_id": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "product_access_grants",
+        "indexes": [
+          {
+            "name": "user_id_1",
+            "key": {
+              "user_id": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

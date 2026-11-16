@@ -1,0 +1,16 @@
+{
+  "call": {
+    "service": "ShopLinksMemberService",
+    "method": "liveShopsFor",
+    "switch": "true"
+  },
+  "output": {
+    "shops": []
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "shops": [],
+    "commands": []
+  }
+}
