@@ -1,8 +1,7 @@
 import { isIP } from 'net';
 
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   ADMIN_V2_SIGN_INS_DEFAULT_LIMIT,
@@ -15,12 +14,14 @@ import {
 } from '@gogocash/contracts';
 
 import { resolveClientIp, type ClientIpRequest } from 'src/auth/client-ip';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { readTapClient } from 'src/tracking-tap/tap-client';
+import {
+  MemberSignInPort,
+  type MemberSignInReadRow,
+} from './member-sign-in.port';
 import {
   MEMBER_SIGN_IN_RETENTION_DAYS,
   MEMBER_SIGN_IN_USER_AGENT_MAX,
-  MemberSignInEvent,
 } from './schemas/member-sign-in-event.schema';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,11 +29,6 @@ const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 /** IP text: 2 to 45 of 0-9, a-f, '.' and ':' (45: the longest IPv6 form). */
 const IP_TEXT = /^[0-9a-f:.]{2,45}$/;
 const IPV4_MAPPED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/;
-/** The admin read's fields: no `user_id`, `expires_at` or User-Agent. */
-const READ_FIELDS = 'at action auth_method ip ip_trusted platform app_version';
-/** The member's own export also carries the User-Agent. */
-const EXPORT_FIELDS = `${READ_FIELDS} user_agent`;
-
 /**
  * #3478: the sign-in log is off unless MEMBER_SIGN_IN_LOG_ENABLED is the
  * literal `1` on gogocash-api. Unset, `0`, `true` and ` 1` keep it off. Read
@@ -62,8 +58,6 @@ function storedUserAgent(req: ClientIpRequest): string | null {
   return agent ? agent.slice(0, MEMBER_SIGN_IN_USER_AGENT_MAX) : null;
 }
 
-type Row = Record<string, unknown>;
-
 /** The admin read's filters, after the member page's own checks. */
 export type MemberSignInPageQuery = {
   /** From this instant (a Bangkok midnight), included. */
@@ -77,7 +71,7 @@ export type MemberSignInPageQuery = {
 };
 
 /** One row in the contract's shape (`AdminV2MemberSignIn`). */
-function toSignIn(row: Row): AdminV2MemberSignIn {
+function toSignIn(row: MemberSignInReadRow): AdminV2MemberSignIn {
   return {
     at: new Date(row.at as Date).toISOString(),
     action: row.action as AdminV2SignInAction,
@@ -101,10 +95,7 @@ function toSignIn(row: Row): AdminV2MemberSignIn {
 export class MemberSignInService {
   private readonly logger = new Logger(MemberSignInService.name);
 
-  constructor(
-    @InjectModel(MemberSignInEvent.name)
-    private readonly signInModel: Model<MemberSignInEvent>,
-  ) {}
+  constructor(private readonly signIns: MemberSignInPort) {}
 
   /**
    * One row for a sign-in or registration that succeeded. The caller does
@@ -131,23 +122,23 @@ export class MemberSignInService {
       const client = resolveClientIp(req);
       const ip = storedIp(client.ip);
       const build = readTapClient(req);
-      await this.signInModel.create({
-        user_id: new Types.ObjectId(userId),
+      await this.signIns.insert({
+        userId,
         at: now,
         // The test notifyNewSignIn uses for a brand-new account.
         action:
           result.auth_flow === 'register' || result.is_new_user === true
             ? 'register'
             : 'sign_in',
-        auth_method: authMethod,
+        authMethod,
         ip,
         // #3478 review L3: verified only when the edge vouched for the
         // request and the IP is its own `cf-connecting-ip`.
-        ip_trusted: client.trusted && client.fromCfConnectingIp && ip !== '',
+        ipTrusted: client.trusted && client.fromCfConnectingIp && ip !== '',
         platform: build?.platform ?? null,
-        app_version: build?.version ?? null,
-        user_agent: storedUserAgent(req),
-        expires_at: new Date(
+        appVersion: build?.version ?? null,
+        userAgent: storedUserAgent(req),
+        expiresAt: new Date(
           now.getTime() + MEMBER_SIGN_IN_RETENTION_DAYS * DAY_MS,
         ),
       });
@@ -179,34 +170,30 @@ export class MemberSignInService {
     if (!userId) {
       return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
     }
-    const filter: Row = { user_id: userId };
-    if (query.start || query.endExclusive) {
-      filter.at = {
-        ...(query.start ? { $gte: query.start } : {}),
-        ...(query.endExclusive ? { $lt: query.endExclusive } : {}),
-      };
-    }
-    if (query.ip) {
-      // The query DTO admits only 0-9, a-f, A-F, '.' and ':'. Searched the
-      // way the writer stores an IP (#3478 review L7): lower case, and an
-      // IPv4 address written as IPv6 (`::ffff:203.0.113.5`) as plain IPv4.
-      const wanted = query.ip.toLowerCase().replace(/^::ffff:(?=\d)/, '');
-      filter.ip = { $regex: `^${escapeRegexLiteral(wanted)}`, $options: 'i' };
-    }
-    const [rows, total] = await Promise.all([
-      this.signInModel
-        .find(filter)
-        .select(READ_FIELDS)
-        .sort({ at: -1, _id: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.signInModel.countDocuments(filter).exec(),
-    ]);
+    // The query DTO admits only 0-9, a-f, A-F, '.' and ':'. Searched the
+    // way the writer stores an IP (#3478 review L7): lower case, and an
+    // IPv4 address written as IPv6 (`::ffff:203.0.113.5`) as plain IPv4.
+    // The adapter anchors and escapes that prefix.
+    const result = await this.signIns.page({
+      userId: userId.toHexString(),
+      ...(query.start ? { start: query.start } : {}),
+      ...(query.endExclusive ? { endExclusive: query.endExclusive } : {}),
+      ...(query.ip
+        ? {
+            ipPrefix: query.ip.toLowerCase().replace(/^::ffff:(?=\d)/, ''),
+          }
+        : {}),
+      skip: (page - 1) * limit,
+      limit,
+    });
     return {
-      data: (rows as unknown as Row[]).map(toSignIn),
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      data: result.rows.map((row) => toSignIn(row)),
+      meta: {
+        total: result.total,
+        page,
+        limit,
+        totalPages: Math.ceil(result.total / limit),
+      },
     };
   }
 
@@ -218,14 +205,9 @@ export class MemberSignInService {
     userId: string,
   ): Promise<{ signIns: Record<string, unknown>[] }> {
     if (!Types.ObjectId.isValid(userId)) return { signIns: [] };
-    const rows = await this.signInModel
-      .find({ user_id: new Types.ObjectId(userId) })
-      .select(EXPORT_FIELDS)
-      .sort({ at: 1, _id: 1 })
-      .lean()
-      .exec();
+    const rows = await this.signIns.gather(userId);
     return {
-      signIns: (rows as unknown as Row[]).map((row) => ({
+      signIns: rows.map((row) => ({
         ...toSignIn(row),
         userAgent: typeof row.user_agent === 'string' ? row.user_agent : null,
       })),
@@ -239,7 +221,7 @@ export class MemberSignInService {
    * retention, not erasure.
    */
   async purgeForUser(userId: Types.ObjectId): Promise<{ signIns: number }> {
-    const result = await this.signInModel.deleteMany({ user_id: userId });
-    return { signIns: result.deletedCount ?? 0 };
+    const signIns = await this.signIns.purge(userId.toHexString());
+    return { signIns };
   }
 }

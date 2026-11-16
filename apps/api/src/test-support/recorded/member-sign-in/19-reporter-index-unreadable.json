@@ -1,0 +1,29 @@
+{
+  "call": {
+    "service": "MemberSignInIndexReporter",
+    "method": "checkTtlIndex",
+    "index": "unreadable"
+  },
+  "output": false,
+  "effects": {
+    "warnings": [],
+    "errors": [
+      [
+        "member_sign_in_events index check failed (MongoServerError). Keep MEMBER_SIGN_IN_LOG_ENABLED off until getIndexes() shows ttl_member_sign_in_event."
+      ]
+    ],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "member_sign_in_events",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

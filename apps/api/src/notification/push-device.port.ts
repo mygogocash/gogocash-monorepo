@@ -16,9 +16,10 @@ import type { Types } from 'mongoose';
  * The token is the device's identity: one unique row per token (the partial
  * unique index `uniq_push_device_token`, staged by its own migration).
  *
- * The outbox consumer reads one device by id through it (Part 10). The main
- * notification service, the dispatcher and the receipt reconciler still use
- * the model; their methods join this port in later Parts of #6400.
+ * The outbox consumer reads one device by id through it (Part 10). The
+ * dispatcher and the receipt reconciler use it too (Part 13). The main
+ * notification service still uses the model; its methods join this port in a
+ * later Part of #6400.
  */
 
 /** One stored device, as plain data. */
@@ -101,4 +102,38 @@ export abstract class PushDevicePort {
     token: string,
     userId: Types.ObjectId,
   ): Promise<boolean>;
+
+  /**
+   * Every device row of the member, plain, in the order the store reaches
+   * them (no sort: the caller collapses ties itself). Nothing of another
+   * member comes back. The rows are read without the schema's casts or
+   * defaults. A store failure throws; it is never read as "no devices".
+   */
+  abstract listForUser(userId: Types.ObjectId): Promise<PushDeviceRow[]>;
+
+  /**
+   * Deletes the one row with this id and nothing else, whoever holds its
+   * token now (the filter is the row id alone). True when a row was deleted.
+   * An id that is `undefined` or `null` deletes nothing. A store failure
+   * throws; it is never read as "nothing deleted".
+   */
+  abstract deleteById(id: Types.ObjectId): Promise<boolean>;
+
+  /**
+   * Deletes exactly the rows with these ids and answers how many went. An
+   * empty list, or a missing list (`undefined`, `null`), deletes nothing. A
+   * store failure throws.
+   */
+  abstract deleteByIds(ids: readonly Types.ObjectId[]): Promise<number>;
+
+  /**
+   * Sets `endpoint_refused_at` to `at` on the rows with these ids that are
+   * `web` rows not yet marked, and answers how many changed. A row that is
+   * an `expo` row, or already marked, keeps its stored value. A missing list
+   * changes nothing. A store failure throws.
+   */
+  abstract markEndpointRefused(
+    ids: readonly Types.ObjectId[],
+    at: Date,
+  ): Promise<number>;
 }

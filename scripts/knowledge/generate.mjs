@@ -6,7 +6,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { readTree } from './tree.mjs';
-import { renderAgentsMd } from './render.mjs';
+import { agentsMdHeadError, renderAgentsMd } from './render.mjs';
 import { renderClaudeMd } from './renderClaude.mjs';
 
 const argv = process.argv.slice(2);
@@ -25,6 +25,12 @@ const targets = [
   { name: 'AGENTS.md', content: renderAgentsMd(concepts) },
   { name: 'CLAUDE.md', content: renderClaudeMd(concepts) },
 ];
+
+const headError = agentsMdHeadError(targets[0].content);
+if (headError) {
+  console.error(`[knowledge] ${headError}`);
+  process.exit(1);
+}
 
 if (check) {
   const drifted = [];

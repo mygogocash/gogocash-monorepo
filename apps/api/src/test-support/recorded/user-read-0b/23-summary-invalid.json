@@ -1,0 +1,13 @@
+{
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "error": "Bad Request",
+      "message": "id must be a 24-character member id",
+      "statusCode": 400
+    }
+  },
+  "reads": []
+}

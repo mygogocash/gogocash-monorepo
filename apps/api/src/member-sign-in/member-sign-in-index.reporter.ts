@@ -1,11 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
-import {
-  MEMBER_SIGN_IN_TTL_INDEX,
-  MemberSignInEvent,
-} from './schemas/member-sign-in-event.schema';
+import { MemberSignInPort } from './member-sign-in.port';
+import { MEMBER_SIGN_IN_TTL_INDEX } from './schemas/member-sign-in-event.schema';
 
 /**
  * #3478 review L2: Mongoose builds this collection's indexes on connect and
@@ -18,10 +14,7 @@ import {
 export class MemberSignInIndexReporter implements OnApplicationBootstrap {
   private readonly logger = new Logger(MemberSignInIndexReporter.name);
 
-  constructor(
-    @InjectModel(MemberSignInEvent.name)
-    private readonly signInModel: Model<MemberSignInEvent>,
-  ) {}
+  constructor(private readonly signIns: MemberSignInPort) {}
 
   onApplicationBootstrap(): void {
     // Not awaited: boot never waits on Mongo (lazyConnection, app.module.ts).
@@ -32,11 +25,7 @@ export class MemberSignInIndexReporter implements OnApplicationBootstrap {
   async checkTtlIndex(): Promise<boolean> {
     try {
       // The build Mongoose started on connect: this rejects when it failed.
-      await this.signInModel.init();
-      const indexes = await this.signInModel.listIndexes();
-      if (indexes.some((index) => index.name === MEMBER_SIGN_IN_TTL_INDEX)) {
-        return true;
-      }
+      if (await this.signIns.retentionIndexPresent()) return true;
       this.logger.error(
         `member_sign_in_events has no ${MEMBER_SIGN_IN_TTL_INDEX} index, so sign-in rows would never expire. Keep MEMBER_SIGN_IN_LOG_ENABLED off until getIndexes() shows it.`,
       );

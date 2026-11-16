@@ -1,43 +1,85 @@
 ---
 type: Directive
 title: Model routing across AI tools
-description: Which AI tool and model does which work — Claude Code leads, Antigravity does bulk work, Cursor Auto is the fallback, Fable is a rare advisor.
+description: Which AI tool and model does which work, from the provider rules and tier table of 16 Nov 2026 (#6338), and which instruction files each tool reads.
 tags: [audience:internal, practice]
-timestamp: 2026-11-10T00:00:00Z
+timestamp: 2026-11-16T00:00:00Z
 ---
 
 # Model routing across AI tools
 
-The founder runs three AI tools with different billing. Route each task to the
+The founder runs several AI tools with different billing. Route each task to the
 cheapest model that can do it well, and keep the strongest models for judgment.
 This refines [context-headroom](./context-headroom.md) pillar 7: fan-out also
 picks the model, not only the number of agents.
 
 ## The tools
 
-| Tool | Models | Billing | Role |
+| Tool | T3 provider | Models in use | Limits seen on 16 Nov 2026 | Role |
+| --- | --- | --- | --- | --- |
+| Claude Code | `claudeAgent` | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 | One 5-hour window shared by every session on the same login. It ran out at about 17:27 and stalled the coordinator for about 40 minutes | Coordination, and reviews of money, security, founder-locked and privacy work |
+| Orca | none (Orca CLI) | Claude Code on separate review accounts | One review per account at a time | Claude reviews and their re-checks |
+| Cursor | `cursor` | grok-4.7 (high, xhigh), composer-2.5 | Weekly quota | Tier A and B builds; tier D reviews |
+| Grok | `grok` | grok-4.7 (high) | Weekly quota | Tier C builds |
+| Antigravity | `antigravity` | Gemini 4 Hydrogen, gemini-3.8-flash-high; Gemini 4 Argon when it is back | Argon's weekly quota drained in about an hour (about five tasks); out until about 21 Nov. A run stops on a background wait or a test-lock wait | Tier D builds, tier C reviews, the read-only first pass on tier A |
+
+## Provider rules (founder, 16 Nov 2026)
+
+1. Work that needs a Claude model runs on Claude Code (`claudeAgent`) or on
+   Orca's Claude review accounts, never on Antigravity's or Cursor's Claude
+   models. Antigravity is for Gemini only.
+2. Claude reviews money, security, founder-locked paths and privacy, and does
+   not build them. Privacy is Sonnet 5.5 high unless the change also touches
+   money or security, which makes it Opus 5.5.
+3. The reviewer is a different provider from the builder. Gemini never
+   reviews a Gemini build.
+4. Gemini runs short, foreground work only (about 20 minutes or less) and
+   stops at a local commit.
+5. Keep about 5% of the Claude window in reserve. At most 2 Claude reviews
+   per 5-hour block per account, and at most 1 of them Opus 5.5 xhigh. If one
+   review burns more than about 25% of the window, drop the next block to 1.
+6. Claude reviews run on Orca review accounts, never on the coordinator's
+   login or another machine's. Select the account, launch, and confirm the
+   new session's profile before switching accounts again.
+
+## Tiers (#6338, 16 Nov 2026)
+
+A is money, security and founder-locked paths. B is privacy and auth. C is
+ordinary code. D is docs, Plans, inventories and Lows.
+
+| Tier | Build | First pass | Review |
 | --- | --- | --- | --- |
-| Claude Code | Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2 | Subscription with a rolling 5-hour usage limit | Lead agent for complex and money-path work |
-| Antigravity | Gemini 4 Argon (High), Gemini 3.8 Flash (High), Claude Opus 5.5 (Low/Medium) | Low credit use | Bulk work and second-opinion reviews |
-| Cursor | Auto, Composer, plus premium models | Credits per use; Auto is cheapest | Fallback lead agent, quick edits |
+| A | Cursor grok-4.7 xhigh | Gemini Hydrogen high, short, read-only | Claude Opus 5.5 high. xhigh only where the notes say so |
+| B | Cursor grok-4.7 high | none | Claude Sonnet 5.5 high |
+| C | Grok grok-4.7 high. Gemini Hydrogen high for a short Part | none | Gemini Hydrogen high. Cursor grok-4.7 high if Gemini built it |
+| D | Gemini Hydrogen medium, or flash for a short note | none | Cursor composer-2.5 |
 
-In T3 Code these are the `claudeAgent`, `antigravity` and `cursor` provider
-instances for `delegate_task`.
-
-## Who does what
+Also:
 
 | Work | Route to |
 | --- | --- |
-| Planning, decisions, ledger/points/withdraw/payout code, production, secrets, commits, merges, promotes | Lead agent (Claude Code Opus 5.5; Cursor Auto when Claude Code is at its limit) |
-| Code search, log reading, CI failure triage, summaries, mapping code paths | Antigravity `gemini-3.8-flash-high` |
-| Fresh pre-merge reviews, test writing, bounded 1–3 file builds from a clear brief | Antigravity `gemini-4-argon-high` |
-| Second review on money-path or PDPA PRs | Antigravity `claude-opus-5-5-medium` |
-| One bounded, high-stakes question (money correctness, root cause after other models failed, migration plan, architecture call) | Claude Fable 5.2 as an advisor, on Claude Code; at most about once a day |
+| Code search, log reading, CI triage, summaries | Gemini Hydrogen, or gemini-3.8-flash-high for a short note |
+| One bounded, high-stakes question (money correctness, a root cause after other models failed, a migration plan) | Claude Fable 5.2 as an advisor, on Claude Code; at most about once a day |
 | One-line fixes and single lookups | Whichever agent is already running |
 
 Fable 5.2 is the scarcest resource. Use it as an advisor with a short brief
 that carries only verified facts and the relevant files. A full Fable lead
 session needs founder approval.
+
+## What each tool reads
+
+| Tool | Instruction files | Cut |
+| --- | --- | --- |
+| Claude Code (`claudeAgent`, Orca, super.engineering's Claude terminals) | `CLAUDE.md` | none known |
+| Cursor CLI | `AGENTS.md` and `CLAUDE.md` at the root, plus `.cursor/rules` | none known |
+| Grok CLI 1.0.87 | `Agents.md`, `Claude.md`, `AGENT.md`, `AGENTS.md`, from the repo root to the working directory | 10,000 characters per file |
+| Antigravity 2.32.1 | `GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md` | 24,000 bytes per file, on a line boundary, inside a 20,000-token rules budget |
+
+Every tool above reads `AGENTS.md` or `CLAUDE.md`, so no pointer file is
+needed. Both files are generated from `knowledge/`
+(`npm run knowledge:generate`). Grok cuts `AGENTS.md` at 10,000 characters,
+so the lessons pointer and the Hard rules must stay in that first part;
+`npm run knowledge:check` fails if they do not.
 
 ## Delegation rules
 

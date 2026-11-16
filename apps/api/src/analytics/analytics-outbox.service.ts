@@ -1,10 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import {
-  AnalyticsOutbox,
-  AnalyticsOutboxDocument,
-} from './schemas/analytics-outbox.schema';
+  AnalyticsOutboxPort,
+  type AnalyticsOutboxRow,
+} from './analytics-outbox.port';
 
 /** All money-authoritative outbox rows share this source_type; `source_event_id` (the caller's deterministic `insertId`) is what makes the pair unique. */
 const ANALYTICS_MONEY_EVENT_SOURCE_TYPE = 'analytics_money_event';
@@ -20,49 +18,31 @@ export type EnqueueMoneyEventInput = {
 
 @Injectable()
 export class AnalyticsOutboxService {
-  constructor(
-    @InjectModel(AnalyticsOutbox.name)
-    private readonly model: Model<AnalyticsOutboxDocument>,
-  ) {}
+  constructor(private readonly port: AnalyticsOutboxPort) {}
 
   async enqueueMoneyEvent(
     input: EnqueueMoneyEventInput,
-  ): Promise<AnalyticsOutboxDocument> {
+  ): Promise<AnalyticsOutboxRow> {
     const insertId = input.insertId?.trim();
     if (!insertId) {
       throw new Error('enqueueMoneyEvent requires a non-empty insertId');
     }
 
     const now = new Date();
-    return this.model.findOneAndUpdate(
-      {
-        source_type: ANALYTICS_MONEY_EVENT_SOURCE_TYPE,
-        source_event_id: insertId,
-      },
-      {
-        $setOnInsert: {
-          source_type: ANALYTICS_MONEY_EVENT_SOURCE_TYPE,
-          source_event_id: insertId,
-          event_name: input.eventName,
-          distinct_id: input.distinctId,
-          payload: input.payload,
-          occurred_at: input.occurredAt,
-          status: 'pending',
-          attempts: 0,
-          available_at: now,
-        },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
+    return this.port.enqueue({
+      sourceType: ANALYTICS_MONEY_EVENT_SOURCE_TYPE,
+      sourceEventId: insertId,
+      eventName: input.eventName,
+      distinctId: input.distinctId,
+      payload: input.payload,
+      occurredAt: input.occurredAt,
+      availableAt: now,
+    });
   }
 
   /** Delivered rows older than the retention window (default 30 days) — safe to trim, PostHog is already durable for them. */
   async pruneDelivered(cutoff: Date): Promise<number> {
-    const result = await this.model.deleteMany({
-      status: 'completed',
-      delivered_at: { $lte: cutoff },
-    });
-    return result.deletedCount ?? 0;
+    return this.port.deleteDeliveredUpTo(cutoff);
   }
 
   /**

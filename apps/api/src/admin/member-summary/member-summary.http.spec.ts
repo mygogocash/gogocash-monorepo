@@ -34,6 +34,8 @@ import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -294,6 +296,10 @@ async function makeApp() {
         useValue: activityModel,
       },
       { provide: getModelToken(User.name), useValue: models.userModel },
+      {
+        provide: UserReadPort,
+        useValue: new MongoUserReadAdapter(models.userModel as never),
+      },
       {
         provide: getModelToken(Conversion.name),
         useValue: models.conversionModel,
