@@ -27,6 +27,78 @@ the responses every later Part must keep. #6519 hardened the lint and made
 the transaction token's session private, and #6525 made the lint refuse any
 reference outside an adapter.
 
+## The Postgres library is Prisma 7.10.1
+
+The founder decided on 16 Nov 2026 (D6 on #6341) that the PostgreSQL side
+uses Prisma, not Kysely on `pg` (the recommendation in
+[S0.6](../../docs/migration/stage-0-evidence.md), which stays as the record of
+that run). The first step (#6602) is only the dependency. Nothing in that step
+ran on Neon.
+
+- **In the PR:** `prisma`, `@prisma/client` and `@prisma/adapter-pg`, each at
+  exactly 7.10.1, in `apps/api`; `apps/api/prisma/schema.prisma` with a
+  generator and a datasource and no models; the `prisma:generate` script; and
+  [prisma-client.spec.ts](../../apps/api/src/data-access/postgres/prisma-client.spec.ts),
+  which generates the client itself and runs it over `@prisma/adapter-pg` on the
+  throwaway PostgreSQL 18.
+- **Not in the PR:** an adapter, a Nest provider, a model, a migration, or any
+  `src/` file that imports the client. Tables are still made by the
+  hand-written SQL migrations; Prisma Migrate is not used.
+- **Kysely stays.** The Postgres adapters already written (for example
+  `app-chrome.postgres.adapter.ts`) keep using Kysely and `pg` until each one is
+  rewritten on Prisma, one Part at a time. `kysely` and `pg` stay declared.
+
+**What the library test found (#6341).** Prisma 7.10.1 ran the nine-case
+library test on 16 Nov 2026 locally and on the Neon `preview` branch through
+both the pooled and the direct endpoint. The results are on issue #6341. The
+Prisma section of `spikes/neon-library-test/RESULTS.md` is on the branch
+`spike/neon-library-test-prisma-6341` and covers the local run only.
+
+- **Isolation level goes through the pooled endpoint only.** The session-state
+  case passes through the pooled endpoint. Locally and through the direct
+  endpoint it fails: Prisma sends the isolation level as a second statement
+  (`BEGIN`, then `SET TRANSACTION ISOLATION LEVEL ...`), and after the commit the
+  server lists `transaction_isolation` with source `session`, with its value back
+  at read committed. So a transaction that sets an isolation level
+  (`$transaction(fn, { isolationLevel })`) must use the pooled endpoint.
+- A conflict at COMMIT arrives as a bare adapter error with the SQLSTATE at
+  `error.cause.originalCode`: from a raw statement under `P2010`, from a model
+  query under `P2034`.
+- Prisma's `timeout` does not stop a statement that waits on a row lock, so a
+  server-side `lock_timeout` is needed.
+- Amounts come back as a `Decimal` without scale, so read them as text.
+- CHECK constraints and collations cannot be declared in the schema file and
+  stay in hand-written SQL migrations.
+- A partial unique index needs a preview feature.
+
+**Generating the client.** `npm run prisma:generate -w gogocash-api` writes it to
+`apps/api/node_modules/.generated/prisma` (git-ignored). Nothing runs it at
+install: the root `postinstall` stays admin-only, because
+`apps/admin/Dockerfile` copies only `apps/admin` before `npm ci` and a step for
+another workspace fails that build (a test in
+`scripts/dependency-hygiene.test.mjs` pins it). The spec runs the script in
+`beforeAll`, so the client is never missing and never older than
+`schema.prisma`, whatever `node_modules` cache CI restored. No file may import
+the client's types yet, so `tsc` passes on a tree where it was never generated;
+the spec loads it with a run-time `import()`. The script downloads no binary: it
+points the CLI at a stub for the schema engine, which `prisma generate` never
+runs. Run `npx prisma migrate ...` or `db pull` without the stub and the CLI
+fetches the real engine.
+
+**Follow-up for the first PR where product code imports the client.** Name:
+"Prisma client for product use". The output must move under `src/`, and a
+generate step must run before build, typecheck and test, in the `apps/api`
+scripts and in `apps/api/Dockerfile`. Reasons: Node will not run TypeScript from
+`node_modules`; `swc` compiles only `src/`; and `apps/api/Dockerfile` installs
+with `--ignore-scripts`. That PR must decide the wiring together with the CI
+cache key for `node_modules`, which lives under the founder-locked `.depot/`.
+
+**Image size (follow-up for the first adapter PR).** The API image copies the
+whole build-stage `node_modules`, so the 95 development packages the lockfile
+gains (the Prisma CLI, its studio, `mysql2`, and alpha versions of `@visx/*`)
+would ship in the runtime image. Pruning them belongs to the first adapter PR.
+`elkjs` (EPL-2.0) is development-only.
+
 ## Files to copy
 
 Copy `app-open-popup` for a module without a transaction, and
