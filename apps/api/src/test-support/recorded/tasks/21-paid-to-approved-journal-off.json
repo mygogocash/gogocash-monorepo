@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/update-conversions-paid-to-approved/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "385",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"181-Y9Wuhn+Tpua0WG9ft7mXSJMvXyw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Quest task-v2 durable journal is not active; sweeping conversion statuses now would canonicalise rows through the legacy path without journaling a transition, losing their quest lifecycle event permanently. Prepare the canonical fence first.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/tasks/update-conversions-paid-to-approved/recorded-tasks-secret"
+    }
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": []
+  }
+}

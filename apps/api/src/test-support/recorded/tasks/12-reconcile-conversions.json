@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/reconcile-conversions/recorded-tasks-secret?months=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-gk/TxCNlYbs0xuaXQq84oKDaiEs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cohorts": [
+        {
+          "cohort": "2026-09",
+          "start": "2026-09-01",
+          "end": "2026-09-30",
+          "ingested": 2,
+          "skippedFinal": 0,
+          "skippedBackwards": 0,
+          "skippedNeverStoredBeforeFloor": 0,
+          "failedRows": 0
+        }
+      ],
+      "totalIngested": 2,
+      "savedCount": 2
+    }
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": [
+      [
+        "JobService.reconcileInvolveHistoricalCohorts",
+        3
+      ]
+    ]
+  }
+}

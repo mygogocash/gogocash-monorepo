@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type {
   NewRewardedAdPermit,
   RewardedAdPermitPort,
@@ -75,8 +76,14 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
-const statusOf = async (h: RewardedAdPermitContractHarness, permitId: string) =>
-  (await h.port().findByPermitId(permitId))?.status;
+const statusOf = async (
+  h: RewardedAdPermitContractHarness,
+  permitId: string,
+) => {
+  const permit = await h.port().findByPermitId(permitId);
+  if (permit !== null) expectPlainRow(permit);
+  return permit?.status;
+};
 
 export function describeRewardedAdPermitPortContract(
   name: string,
@@ -116,6 +123,7 @@ export function describeRewardedAdPermitPortContract(
         },
       ]);
       const outstanding = await port.findOutstanding(MEMBER, NOW);
+      expectPlainRow(outstanding);
       expect(outstanding).toEqual(
         expect.objectContaining({
           permit_id: 'permit-a',
@@ -174,9 +182,9 @@ export function describeRewardedAdPermitPortContract(
     it('expiry boundary: a permit one millisecond from expiry is outstanding, and expireStale leaves it issued', async () => {
       const port = h.port();
       await port.issue(issued({ expires_at: LATER(1) }));
-      expect((await port.findOutstanding(MEMBER, NOW))?.permit_id).toBe(
-        'permit-a',
-      );
+      const outstanding = await port.findOutstanding(MEMBER, NOW);
+      expectPlainRow(outstanding);
+      expect(outstanding?.permit_id).toBe('permit-a');
       await port.expireStale(MEMBER, NOW);
       await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
       // A millisecond later it is past: no longer outstanding.
@@ -258,6 +266,7 @@ export function describeRewardedAdPermitPortContract(
         ssvTransactionId: 'tx-1',
         pointIdempotencyKey: 'ssv:tx-1',
       });
+      expectPlainRow(consumed);
       expect(consumed).toEqual(
         expect.objectContaining({
           permit_id: 'permit-a',
@@ -299,12 +308,12 @@ export function describeRewardedAdPermitPortContract(
       ).resolves.toEqual({ outcome: 'not_issued' });
       await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
       // A millisecond before expiry it still is.
-      await expect(
-        port.consumeDailyBonus('permit-a', LATER(-1), {
-          ssvTransactionId: 'tx-1',
-          pointIdempotencyKey: 'ssv:tx-1',
-        }),
-      ).resolves.toEqual(expect.objectContaining({ status: 'consumed' }));
+      const consumed = await port.consumeDailyBonus('permit-a', LATER(-1), {
+        ssvTransactionId: 'tx-1',
+        pointIdempotencyKey: 'ssv:tx-1',
+      });
+      expectPlainRow(consumed);
+      expect(consumed).toEqual(expect.objectContaining({ status: 'consumed' }));
     });
 
     it('consume is idempotent on a retried callback: the retry consumes nothing and the first receipt stays', async () => {
@@ -314,7 +323,8 @@ export function describeRewardedAdPermitPortContract(
         ssvTransactionId: 'tx-1',
         pointIdempotencyKey: 'ssv:tx-1',
       };
-      await port.consumeDailyBonus('permit-a', NOW, receipt);
+      const consumed = await port.consumeDailyBonus('permit-a', NOW, receipt);
+      expectPlainRow(consumed);
       const first = await h.stored();
       await expect(
         port.consumeDailyBonus('permit-a', NOW, receipt),
@@ -337,9 +347,13 @@ export function describeRewardedAdPermitPortContract(
         pointIdempotencyKey: `ad_double:${GRANT}`,
         rewardPoints: 10,
       };
-      await expect(
-        port.consumeDouble('permit-a', NOW, receipt),
-      ).resolves.toEqual(expect.objectContaining({ outcome: 'consumed' }));
+      const firstResult = await port.consumeDouble('permit-a', NOW, receipt);
+      expect(firstResult).toEqual(
+        expect.objectContaining({ outcome: 'consumed' }),
+      );
+      if (firstResult.outcome === 'consumed') {
+        expectPlainRow(firstResult.permit);
+      }
       const first = await h.stored();
       await expect(
         port.consumeDouble('permit-a', NOW, receipt),
@@ -372,6 +386,9 @@ export function describeRewardedAdPermitPortContract(
           grant_key: GRANT,
         }),
       });
+      if (result.outcome === 'consumed') {
+        expectPlainRow(result.permit);
+      }
       const [stored] = await h.stored();
       expect(stored).toEqual(
         expect.objectContaining({
@@ -382,6 +399,7 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const found = await port.findByPermitId('permit-a');
+      expectPlainRow(found);
       expect(found?.point_idempotency_key).toBe(`ad_double:${GRANT}`);
       expect(found?.reward_points).toBe(12);
       expect(found?.grant_source).toBe('daily_checkin');
@@ -408,9 +426,9 @@ export function describeRewardedAdPermitPortContract(
         }),
       ).resolves.toEqual({ outcome: 'duplicate' });
       await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
-      expect((await port.findByPermitId('permit-a'))?.ssv_transaction_id).toBe(
-        undefined,
-      );
+      const found = await port.findByPermitId('permit-a');
+      expectPlainRow(found);
+      expect(found?.ssv_transaction_id).toBe(undefined);
     });
 
     it('duplicate: a double whose SSV transaction another permit holds is a named duplicate result', async () => {
@@ -451,12 +469,12 @@ export function describeRewardedAdPermitPortContract(
       ).rejects.toThrow();
       await expect(statusOf(h, 'permit-a')).resolves.toBe('issued');
       // The refusal was the transaction id's: its own one consumes.
-      await expect(
-        port.consumeDailyBonus('permit-a', NOW, {
-          ssvTransactionId: 'tx-2',
-          pointIdempotencyKey: 'ssv:tx-2',
-        }),
-      ).resolves.toEqual(expect.objectContaining({ status: 'consumed' }));
+      const consumed = await port.consumeDailyBonus('permit-a', NOW, {
+        ssvTransactionId: 'tx-2',
+        pointIdempotencyKey: 'ssv:tx-2',
+      });
+      expectPlainRow(consumed);
+      expect(consumed).toEqual(expect.objectContaining({ status: 'consumed' }));
     });
 
     it('findByPermitId reads the whole permit by its exact id, in any status', async () => {
@@ -469,7 +487,9 @@ export function describeRewardedAdPermitPortContract(
         row({ permit_id: 'old', status: 'expired' }),
       );
       const port = h.port();
-      expect(await port.findByPermitId('used')).toEqual(
+      const used = await port.findByPermitId('used');
+      expectPlainRow(used);
+      expect(used).toEqual(
         expect.objectContaining({
           permit_id: 'used',
           status: 'consumed',
@@ -478,7 +498,9 @@ export function describeRewardedAdPermitPortContract(
           day_key: DAY,
         }),
       );
-      expect((await port.findByPermitId('old'))?.status).toBe('expired');
+      const old = await port.findByPermitId('old');
+      expectPlainRow(old);
+      expect(old?.status).toBe('expired');
       await expect(port.findByPermitId('USED')).resolves.toBeNull();
     });
 
@@ -491,6 +513,7 @@ export function describeRewardedAdPermitPortContract(
         row({ permit_id: 'other', user_id: OTHER, updatedAt: NOW }),
       );
       const last = await h.port().findLastConsumed(MEMBER);
+      expectPlainRow(last);
       expect(last?.permit_id).toBe('latest');
       expect(last?.updatedAt?.toISOString()).toBe(
         LATER(-1 * 60_000).toISOString(),
