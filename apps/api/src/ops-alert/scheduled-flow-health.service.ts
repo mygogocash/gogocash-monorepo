@@ -1,11 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
-  ScheduledFlowHealth,
-  type ScheduledFlowKey,
-} from './schemas/scheduled-flow-health.schema';
+  SchedulerHealthPort,
+  type FlowHealthStamp,
+} from './scheduler-health.port';
+import { type ScheduledFlowKey } from './schemas/scheduled-flow-health.schema';
 
 /**
  * Longest an operator-facing failure reason may be.
@@ -41,10 +40,7 @@ function readableReason(error: unknown): string {
 export class ScheduledFlowHealthService {
   private readonly logger = new Logger(ScheduledFlowHealthService.name);
 
-  constructor(
-    @InjectModel(ScheduledFlowHealth.name)
-    private readonly healthModel: Model<ScheduledFlowHealth>,
-  ) {}
+  constructor(private readonly health: SchedulerHealthPort) {}
 
   async record<T>(
     flow: ScheduledFlowKey,
@@ -76,14 +72,10 @@ export class ScheduledFlowHealthService {
 
   private async stamp(
     flow: ScheduledFlowKey,
-    $set: Record<string, unknown>,
+    $set: FlowHealthStamp,
   ): Promise<void> {
     try {
-      await this.healthModel.updateOne(
-        { _id: flow },
-        { $set },
-        { upsert: true },
-      );
+      await this.health.stampFlow(flow, $set);
     } catch (error) {
       // Reporting must never break the work it reports on.
       this.logger.warn(

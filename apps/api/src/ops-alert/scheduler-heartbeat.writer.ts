@@ -4,14 +4,18 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { randomUUID } from 'crypto';
 import { hostname } from 'os';
 
 import { isLegacyCronEnabled } from '../common/legacy-cron-gate';
-import { isDuplicateKeyError } from './ops-alert.service';
-import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
+import { SchedulerHealthPort } from './scheduler-health.port';
+
+/**
+ * Drawn when this file is first loaded, before Nest constructs anything.
+ * The scheduler lock draws its own UUID in its constructor, and the recorded
+ * boot is the first UUID. One token per process: the module has one writer.
+ */
+const processOwnerToken = randomUUID();
 
 /** Beat cadence. The watchdog tolerates many missed beats before alerting. */
 export const SCHEDULER_HEARTBEAT_INTERVAL_MS = 30_000;
@@ -36,7 +40,7 @@ export const SCHEDULER_HEARTBEAT_INTERVAL_MS = 30_000;
 export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
   private readonly logger = new Logger(SchedulerHeartbeatWriter.name);
   /** Per-process boot identity, surfaced in alert bodies for correlation. */
-  readonly ownerToken = randomUUID();
+  readonly ownerToken = processOwnerToken;
   private readonly bootAt = new Date();
   /**
    * Document key. ONLY a Railway-injected service name qualifies: a hostname
@@ -48,10 +52,7 @@ export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
    */
   readonly serviceName = process.env.RAILWAY_SERVICE_NAME?.trim() || '';
 
-  constructor(
-    @InjectModel(SchedulerHeartbeat.name)
-    private readonly heartbeatModel: Model<SchedulerHeartbeat>,
-  ) {}
+  constructor(private readonly health: SchedulerHealthPort) {}
 
   /** Close the boot-to-first-interval gap so a fast crash loop still beats. */
   onApplicationBootstrap(): void {
@@ -77,28 +78,20 @@ export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
 
   async beat(now: Date = new Date()): Promise<void> {
     try {
-      await this.heartbeatModel.updateOne(
-        { _id: this.serviceName },
-        {
-          $set: {
-            owner_token: this.ownerToken,
-            beat_at: now,
-            boot_at: this.bootAt,
-          },
-        },
-        { upsert: true },
-      );
+      // A duplicate first insert is 'duplicate' and is not a failure: the
+      // other replica wrote this service's row, and the next beat updates it.
+      await this.health.recordBeat({
+        _id: this.serviceName,
+        owner_token: this.ownerToken,
+        beat_at: now,
+        boot_at: this.bootAt,
+      });
     } catch (err) {
-      // Upsert-by-_id can 11000 on the very first concurrent insert (two
-      // replicas of one service racing); the winner's document is ours too —
-      // the next beat updates it.
-      if (!isDuplicateKeyError(err)) {
-        this.logger.warn(
-          `Scheduler heartbeat write failed: ${
-            err instanceof Error ? err.name : 'unknown error'
-          }`,
-        );
-      }
+      this.logger.warn(
+        `Scheduler heartbeat write failed: ${
+          err instanceof Error ? err.name : 'unknown error'
+        }`,
+      );
     }
   }
 }

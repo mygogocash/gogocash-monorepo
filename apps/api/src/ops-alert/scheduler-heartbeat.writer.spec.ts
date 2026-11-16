@@ -1,3 +1,6 @@
+import { Logger } from '@nestjs/common';
+
+import { MongoSchedulerHealthAdapter } from './scheduler-health.mongo.adapter';
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
 
 describe('SchedulerHeartbeatWriter', () => {
@@ -10,7 +13,9 @@ describe('SchedulerHeartbeatWriter', () => {
     else process.env.RAILWAY_SERVICE_NAME = railwayServiceName;
     try {
       const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
-      const writer = new SchedulerHeartbeatWriter({ updateOne } as never);
+      const writer = new SchedulerHeartbeatWriter(
+        new MongoSchedulerHealthAdapter({ updateOne } as never, {} as never),
+      );
       return { writer, updateOne };
     } finally {
       if (prior === undefined) delete process.env.RAILWAY_SERVICE_NAME;
@@ -63,6 +68,28 @@ describe('SchedulerHeartbeatWriter', () => {
     const { writer, updateOne } = build(null);
     await withCronEnabled('true', () => writer.scheduledBeat());
     expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('logs a store failure by its name and stays quiet when the first beat races', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const { writer, updateOne } = build();
+      updateOne.mockRejectedValueOnce(new Error('mongo down'));
+      await writer.beat();
+      expect(warn).toHaveBeenCalledWith(
+        'Scheduler heartbeat write failed: Error',
+      );
+      warn.mockClear();
+      updateOne.mockRejectedValueOnce(
+        Object.assign(new Error('dup'), { code: 11000 }),
+      );
+      await writer.beat();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('never throws: a Mongo failure resolves and a duplicate-key race is silent', async () => {

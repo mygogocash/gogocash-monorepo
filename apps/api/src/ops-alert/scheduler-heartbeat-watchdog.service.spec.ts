@@ -1,3 +1,4 @@
+import { MongoSchedulerHealthAdapter } from './scheduler-health.mongo.adapter';
 import {
   SCHEDULER_HEARTBEAT_STALE_AFTER_MS,
   SchedulerHeartbeatWatchdogService,
@@ -11,7 +12,7 @@ describe('SchedulerHeartbeatWatchdogService', () => {
     const find = jest.fn().mockReturnValue({ lean });
     const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
     const service = new SchedulerHeartbeatWatchdogService(
-      { find } as never,
+      new MongoSchedulerHealthAdapter({ find } as never, {} as never),
       { dispatch } as never,
     );
     return { service, dispatch };

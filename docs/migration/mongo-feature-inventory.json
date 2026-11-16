@@ -7640,14 +7640,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/ops-alert/scheduled-flow-health.service.ts",
-      "enclosing": "ScheduledFlowHealthService.stamp",
+      "file": "apps/api/src/ops-alert/scheduler-health.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerHealthAdapter.recordBeat",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/ops-alert/scheduler-heartbeat.writer.ts",
-      "enclosing": "SchedulerHeartbeatWriter.beat",
+      "file": "apps/api/src/ops-alert/scheduler-health.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerHealthAdapter.stampFlow",
       "count": 1
     },
     {

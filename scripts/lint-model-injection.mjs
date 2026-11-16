@@ -129,6 +129,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'fx',
   // #6400 Part 1
   'problem-report',
+  // #6401 Part 3. The calls still in this folder are exceptions below.
+  'ops-alert',
 ]);
 
 /**
@@ -160,6 +162,169 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+  },
+  // #6401 Part 4
+  {
+    file: 'ops-alert/ops-alert.service.ts',
+    call: '@InjectModel(OpsAlertDelivery.name)',
+    ticket: '#6401',
+    why: 'The delivery ledger claim and its sent and failed marks still use the model. Part 4 moves them onto the alert-ledger port.',
+  },
+  {
+    file: 'ops-alert/ops-alert.service.ts',
+    call: 'isDuplicateKeyError(err)',
+    ticket: '#6401',
+    why: 'The claim turns a duplicate ledger insert into skipped_duplicate. Part 4 moves that read into the delivery adapter. The 11000 literal already lives in the scheduler-health adapter.',
+  },
+  {
+    file: 'ops-alert/partner-order-notice.service.ts',
+    call: '@InjectModel(PartnerOrderNotice.name)',
+    ticket: '#6401',
+    why: 'Partner order notices still read and write their own model. Part 4 moves them onto the partner-order-notice port.',
+  },
+  // #6401 Part 5
+  {
+    file: 'ops-alert/untagged-order-alert-settings.service.ts',
+    call: '@InjectModel(UntaggedOrderAlertSettings.name)',
+    ticket: '#6401',
+    why: 'Untagged-order alert settings still use their own model. Part 5 moves them onto their port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch-runs.service.ts',
+    call: '@InjectModel(ShopOrdersWatchRun.name)',
+    ticket: '#6401',
+    why: 'Shop-orders watch runs still use their own model. Part 5 moves them onto their port.',
+  },
+  // #6401 Part 6
+  {
+    file: 'ops-alert/failed-taps.reader.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The failed-taps reader still reads offers. Part 6 moves the tap reports onto their port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The shop-orders watch still reads conversions. Part 6 moves that read onto the tap-reports port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The shop-orders watch still reads offers. Part 6 moves that read onto the tap-reports port.',
+  },
+  {
+    file: 'ops-alert/shop-orders-watch.service.ts',
+    call: 'this.runs.save({ranAt:now,mode,status:result.status,tapReadReason:findings.tapReadReason,windows,programmes:findings.programmes,rows:findings.rows,})',
+    ticket: '#6401',
+    why: 'The watch records the day through ShopOrdersWatchRunsService.save. Part 6 moves that service. The lint treats every .save( as a model write.',
+  },
+  {
+    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The taps-versus-conversions report still reads conversions. Part 6 moves that read onto the tap-reports port.',
+  },
+  {
+    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The taps-versus-conversions report still reads offers. Part 6 moves that read onto the tap-reports port.',
+  },
+  // #6401 Part 7
+  {
+    file: 'ops-alert/offer-pending-review-alert.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The pending-offer sweep still reads and stamps offers. Part 7 moves that sweep onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/stuck-mint-reservation-alert.service.ts',
+    call: '@InjectModel(Deeplink.name)',
+    ticket: '#6401',
+    why: 'The stuck-mint sweep still reads deeplinks. Part 7 moves that sweep onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/stuck-mint-reservation-alert.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The stuck-mint sweep still reads offers. Part 7 moves that sweep onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/untagged-orders-weekly.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The untagged weekly report still reads conversions. Part 7 moves that report onto the alert-sweeps port.',
+  },
+  {
+    file: 'ops-alert/untagged-orders-weekly.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The untagged weekly report still reads offers. Part 7 moves that report onto the alert-sweeps port.',
+  },
+  // #6401 Part 8
+  {
+    file: 'ops-alert/ops-daily-report.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The daily report still reads offers. Part 8 moves that report onto the daily-report port.',
+  },
+  // #6401 Part 9
+  {
+    file: 'ops-alert/overdue-confirmation.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The overdue confirmation digest still reads conversions. Part 9 moves that digest onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/overdue-confirmation.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The overdue confirmation digest still reads offers. Part 9 moves that digest onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/on-hold-conversion-digest.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The on-hold digest still reads conversions. Part 9 moves that digest onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/withdraw-sla-reminder.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6401',
+    why: 'The withdrawal SLA reminder still reads withdrawals. Part 9 moves that reminder onto the alert-digests port.',
+  },
+  {
+    file: 'ops-alert/ops-alert-recipients.service.ts',
+    call: '@InjectModel(UserAdmin.name)',
+    ticket: '#6401',
+    why: 'Recipient lookup still reads every admin with the event roles. Part 9 moves that read onto the alert-digests port.',
+  },
+  // #6401 Part 11. These files are founder-locked and this Part does not edit them.
+  {
+    file: 'ops-alert/referral-bonus-pending-digest.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The referral bonus pending digest still reads conversions. Part 11, the locked referral Part, moves it.',
+  },
+  {
+    file: 'ops-alert/referral-debt-report.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6401',
+    why: 'The referral debt report still reads conversions. Part 11, the locked referral Part, moves it.',
+  },
+  {
+    file: 'ops-alert/referral-debt-report.service.ts',
+    call: '@InjectModel(FeeRate.name)',
+    ticket: '#6401',
+    why: 'The referral debt report still reads the fee singleton. Part 11, the locked referral Part, moves it.',
+  },
+  {
+    file: 'ops-alert/referral-debt-report.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6401',
+    why: 'The referral debt report still reads offers. Part 11, the locked referral Part, moves it.',
   },
 ]);
 

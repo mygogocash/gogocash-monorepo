@@ -1,9 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { OpsAlertService } from './ops-alert.service';
-import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
+import { SchedulerHealthPort } from './scheduler-health.port';
 import { SCHEDULER_HEARTBEAT_INTERVAL_MS } from './scheduler-heartbeat.writer';
 
 /**
@@ -54,15 +52,14 @@ export class SchedulerHeartbeatWatchdogService {
   private readonly logger = new Logger(SchedulerHeartbeatWatchdogService.name);
 
   constructor(
-    @InjectModel(SchedulerHeartbeat.name)
-    private readonly heartbeatModel: Model<SchedulerHeartbeat>,
+    private readonly health: SchedulerHealthPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
   async checkAndAlert(
     now: Date = new Date(),
   ): Promise<SchedulerHeartbeatWatchdogStatus> {
-    const docs = await this.heartbeatModel.find().lean();
+    const docs = await this.health.listHeartbeats();
     if (docs.length === 0) return 'no_heartbeat_document';
 
     const fresh = docs.filter(
