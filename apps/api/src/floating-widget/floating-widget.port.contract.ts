@@ -2,6 +2,7 @@ import type {
   TransactionPort,
   TransactionToken,
 } from 'src/data-access/transaction.port';
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
 import type { StoredFloatingWidgetRow } from './floating-widget.mapping';
 import type { FloatingWidgetPort } from './floating-widget.port';
@@ -71,10 +72,12 @@ const B = widget({
 });
 const C = widget({ widget_id: 'fw-c', priority: 0 });
 
-const widgetIds = (set: { widgets?: unknown } | null | undefined) =>
-  ((set?.widgets as Array<{ widget_id?: unknown }> | undefined) ?? []).map(
-    (row) => row.widget_id,
-  );
+const widgetIds = (set: { widgets?: unknown } | null | undefined) => {
+  expectPlainRow(set);
+  return (
+    (set?.widgets as Array<{ widget_id?: unknown }> | undefined) ?? []
+  ).map((row) => row.widget_id);
+};
 
 export function describeFloatingWidgetPortContract(
   name: string,
@@ -98,10 +101,13 @@ export function describeFloatingWidgetPortContract(
 
     it('adds a set keyed on its market, returns it after the write and finds it back whole, in order', async () => {
       const saved = await replace('TH', [A, B]);
+      expectPlainRow(saved);
       expect(saved).toEqual(
         expect.objectContaining({ key: 'TH', market: 'TH', widgets: [A, B] }),
       );
-      await expect(h.port().findSet('TH')).resolves.toEqual(
+      const found = await h.port().findSet('TH');
+      expectPlainRow(found);
+      expect(found).toEqual(
         expect.objectContaining({ key: 'TH', market: 'TH', widgets: [A, B] }),
       );
       expect(await h.stored()).toEqual([

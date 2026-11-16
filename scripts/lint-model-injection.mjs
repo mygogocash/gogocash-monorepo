@@ -8,8 +8,11 @@
  * `mongoSessionOf` (the MongoDB session inside a transaction token,
  * `apps/api/src/data-access`), `isMongoDuplicateKey` or `duplicateIn` (the
  * duplicate-key helpers there, #6557) or `isDuplicateKeyError` (the older
- * helpers that read 11000 for a service, #6557 review) unless its name ends in
- * `.mongo.adapter.ts` (the adapter) or it is a test file. Nor may it hold
+ * helpers that read 11000 for a service, #6557 review), nor call `.save(`
+ * (#6557 Q1A: ports return plain rows and write through intent methods),
+ * unless its name ends in `.mongo.adapter.ts` (the adapter) or it is a test
+ * file. Other document writes (`updateOne` or `deleteOne` called on a
+ * document) are outside the `.save(` rule. Nor may it hold
  * MongoDB's duplicate-key code as a numeric literal, 11000 or 11001 in any
  * spelling (#6557): an adapter reads it, and a service catches
  * `DuplicateKeyError` inside a transaction or reads a port's named result
@@ -48,7 +51,17 @@
  * declares something (`{ InjectModel: 1 }` or `{ 'InjectModel': 1 }` that is
  * not an assignment target, a class or interface member, an enum member, a
  * JSX attribute), a module path, a literal type (`Pick<T, 'InjectModel'>`),
- * and a local declaration's own name are not references.
+ * and a local declaration's own name are not references. For `.save(`: a call
+ * to a property access named `save` (`doc.save()`, `doc?.save()`,
+ * `doc.save?.()`, `(doc as any).save()`, `super.save()`), an element access
+ * with `'save'` or `` `save` `` (`doc['save']()`, `doc?.['save']()`) or with
+ * a `const` whose initializer is `'save'` or `` `save` `` (`const k = 'save';
+ * doc[k]()`), through brackets, casts, `!`, `satisfies`, a comma (`(0,
+ * doc.save)()`), `.call(` (`doc.save.call(...)`), `.apply(`
+ * (`doc.save.apply(...)`) or `.bind(` (`doc.save.bind(...)`, whether called at
+ * once or stored). Bare `save()`, `'save'` as a string or property key, and
+ * uncalled reads of `.save` are allowed, as are `.mongo.adapter.ts` and test
+ * files.
  *
  * Not covered: a string token that is not one of the names
  * (`@Inject('XModel')`); a name built at run time (`nm['Inject' + 'Model']`,
@@ -60,7 +73,13 @@
  * `Object.getOwnPropertyNames`, a function's `.name`, a regular expression's
  * `.source`, and JSX text passed as children; and a barrel file outside the
  * listed modules that re-exports one of the names under another name (only
- * the imported name is seen). For the duplicate-key codes: a code built at
+ * the imported name is seen). For `.save(`: `Reflect.apply(doc.save, ...)`
+ * and `Reflect.get(doc, 'save')`; destructuring (`const { save } = doc;
+ * save()`); a key held in a `let`, `var`, parameter, property or function, or
+ * built at run time; `.bind(`, `.call(` or `.apply(` reached by element
+ * access (`doc.save['call'](doc)`) or alias (`const s = doc.save; s()`); and
+ * other document writes (`doc.updateOne(...)` or `doc.deleteOne(...)`). For
+ * the duplicate-key codes: a code built at
  * run time (`10999 + 1`, `Number('11000')`), a string or bigint, and a read
  * of the error by another field (`codeName === 'DuplicateKey'`, a match on
  * `E11000` in its message), and a code or helper imported from a file the
@@ -200,14 +219,6 @@ export function findCalls(file, source) {
   // field, an enum member or any other holder needs no tracking: the string literal
   // that gives it its value is itself a finding (below).
   const bound = new Map(NAMES.map((n) => [n, n]));
-  const learn = (node) => {
-    if (ts.isImportSpecifier(node)) {
-      const imported = (node.propertyName ?? node.name).text;
-      if (NAMES.includes(imported)) bound.set(node.name.text, imported);
-    }
-    ts.forEachChild(node, learn);
-  };
-  learn(sf);
   // Brackets, `as`, `<T>`, `satisfies` and `!` around a key do not change it.
   const bare = (node) => {
     let at = node;
@@ -230,6 +241,67 @@ export function findCalls(file, source) {
     if (at && ts.isComputedPropertyName(at)) return literalOf(at.expression);
     return at && isStringKey(at) ? at : undefined;
   };
+  // Lexical `const k = 'save'` holders (and shadowing `let`/`var`/parameters),
+  // so `doc[k]()` is refused while bare `'save'` strings stay allowed.
+  const scopeConsts = new Map();
+  const setScopeConst = (scope, name, value) => {
+    if (!scope) return;
+    let map = scopeConsts.get(scope);
+    if (!map) {
+      map = new Map();
+      scopeConsts.set(scope, map);
+    }
+    map.set(name, value);
+  };
+  const scopeOf = (node, isVar) => {
+    let at = node.parent;
+    while (at) {
+      if (isVar) {
+        if (ts.isFunctionLike(at) || ts.isSourceFile(at) || ts.isModuleBlock(at)) return at;
+      } else if (
+        ts.isBlock(at) ||
+        ts.isSourceFile(at) ||
+        ts.isModuleBlock(at) ||
+        ts.isCaseClause(at) ||
+        ts.isDefaultClause(at) ||
+        ts.isForStatement(at) ||
+        ts.isForOfStatement(at) ||
+        ts.isForInStatement(at)
+      ) {
+        return at;
+      }
+      at = at.parent;
+    }
+    return undefined;
+  };
+  const isSaveConst = (id) => {
+    let at = id.parent;
+    while (at) {
+      const value = scopeConsts.get(at)?.get(id.text);
+      if (value !== undefined) return value;
+      at = at.parent;
+    }
+    return false;
+  };
+  const learn = (node) => {
+    if (ts.isImportSpecifier(node)) {
+      const imported = (node.propertyName ?? node.name).text;
+      if (NAMES.includes(imported)) bound.set(node.name.text, imported);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      ts.isVariableDeclarationList(node.parent)
+    ) {
+      const isConst = (node.parent.flags & ts.NodeFlags.Const) !== 0;
+      const isVar = (node.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
+      const literal = isConst && node.initializer ? literalOf(node.initializer) : undefined;
+      setScopeConst(scopeOf(node.parent, isVar), node.name.text, literal?.text === 'save');
+    } else if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
+      setScopeConst(node.parent, node.name.text, false);
+    }
+    ts.forEachChild(node, learn);
+  };
+  learn(sf);
   // Literals already reported as the key of a member read, so they are not
   // reported again as a bare string.
   const read = new Set();
@@ -362,6 +434,7 @@ export function findCalls(file, source) {
   // side, a cast, `!`, `satisfies`, `.bind(...)`.
   const climb = (node) => {
     let at = node;
+    let bindCall;
     for (;;) {
       const p = at.parent;
       if (
@@ -383,23 +456,19 @@ export function findCalls(file, source) {
         p.parent.expression === p
       ) {
         at = p.parent;
+        bindCall = p.parent;
       } else {
-        return at;
+        return { top: at, bindCall };
       }
     }
   };
-  const text = (n) => n.getText(sf).replace(/\s+/g, '');
-  const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
-  const calls = [];
-  const report = (name, expression) => {
-    const top = climb(expression);
+  const callOf = (expression) => {
+    const { top, bindCall } = climb(expression);
     const p = top.parent;
-    let call;
-    let args;
     if (p && ts.isCallExpression(p) && p.expression === top) {
-      call = p;
-      args = p.arguments;
-    } else if (
+      return { top, call: p, args: p.arguments, bindCall };
+    }
+    if (
       p &&
       ts.isPropertyAccessExpression(p) &&
       p.expression === top &&
@@ -407,9 +476,15 @@ export function findCalls(file, source) {
       ts.isCallExpression(p.parent) &&
       p.parent.expression === p
     ) {
-      call = p.parent;
-      args = p.parent.arguments.slice(1);
+      return { top, call: p.parent, args: p.parent.arguments.slice(1), bindCall };
     }
+    return { top, bindCall };
+  };
+  const text = (n) => n.getText(sf).replace(/\s+/g, '');
+  const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const calls = [];
+  const report = (name, expression) => {
+    const { top, call, args } = callOf(expression);
     if (!call) {
       calls.push({ line: lineOf(expression), token: name, call: text(top) });
       return;
@@ -420,6 +495,26 @@ export function findCalls(file, source) {
       token: `${decorator ? '@' : ''}${name}(`,
       // What an exception names: no whitespace, no trailing comma.
       call: `${decorator ? '@' : ''}${text(call.expression)}(${args.map(text).join(',')})`,
+    });
+  };
+  // #6557 Q1A: refuse `.save(` calls outside adapters; kept out of NAMES
+  // so `'save'` as a string or `save()` as a bare call is allowed.
+  const isSaveMember = (node) => {
+    if (ts.isPropertyAccessExpression(node) && node.name.text === 'save') return true;
+    if (!ts.isElementAccessExpression(node)) return false;
+    if (literalOf(node.argumentExpression)?.text === 'save') return true;
+    const key = bare(node.argumentExpression);
+    return Boolean(key && ts.isIdentifier(key) && isSaveConst(key));
+  };
+  const reportSave = (expression) => {
+    const { call, args, bindCall } = callOf(expression);
+    const actualCall = call ?? bindCall;
+    if (!actualCall) return;
+    const actualArgs = call ? args : bindCall.arguments;
+    calls.push({
+      line: lineOf(actualCall),
+      token: '.save(',
+      call: `${text(actualCall.expression)}(${actualArgs.map(text).join(',')})`,
     });
   };
   const visit = (node) => {
@@ -442,6 +537,7 @@ export function findCalls(file, source) {
       // value that names one of the refused names, whatever later holds or reads it.
       report(node.text, node);
     }
+    if (isSaveMember(node)) reportSave(node);
     ts.forEachChild(node, visit);
   };
   visit(sf);

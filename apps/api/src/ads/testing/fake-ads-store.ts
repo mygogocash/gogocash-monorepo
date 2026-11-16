@@ -223,14 +223,24 @@ function sortDocs(docs: Doc[], spec?: Record<string, 1 | -1>): Doc[] {
   });
 }
 
+class FakeDocument {
+  constructor(private readonly row: Doc) {}
+
+  toObject(): Doc {
+    return { ...this.row };
+  }
+}
+
 class FakeQuery<T> implements PromiseLike<T> {
   private sortSpec?: Record<string, 1 | -1>;
   private limitCount?: number;
+  private isLean = false;
 
   constructor(
     private readonly run: (options: {
       sort?: Record<string, 1 | -1>;
       limit?: number;
+      lean: boolean;
     }) => T,
   ) {}
 
@@ -245,6 +255,7 @@ class FakeQuery<T> implements PromiseLike<T> {
   }
 
   lean(): this {
+    this.isLean = true;
     return this;
   }
 
@@ -260,7 +271,11 @@ class FakeQuery<T> implements PromiseLike<T> {
 
   async exec(): Promise<T> {
     await yieldTurn();
-    return this.run({ sort: this.sortSpec, limit: this.limitCount });
+    return this.run({
+      sort: this.sortSpec,
+      limit: this.limitCount,
+      lean: this.isLean,
+    });
   }
 
   then<R1 = T, R2 = never>(
@@ -379,16 +394,17 @@ function setOnInsertOf(update: unknown): Doc {
 function permitModel(collection: FakeCollection) {
   return {
     findOne(filter: Record<string, unknown>) {
-      return new FakeQuery(({ sort }) => {
+      return new FakeQuery(({ sort, lean }) => {
         const [first] = sortDocs(collection.find(filter), sort);
-        return first ? { ...first } : null;
+        if (!first) return null;
+        return lean ? { ...first } : new FakeDocument(first);
       });
     },
     find(filter: Record<string, unknown>) {
-      return new FakeQuery(({ sort, limit }) => {
+      return new FakeQuery(({ sort, limit, lean }) => {
         const rows = sortDocs(collection.find(filter), sort);
-        return (limit === undefined ? rows : rows.slice(0, limit)).map(
-          (row) => ({ ...row }),
+        return (limit === undefined ? rows : rows.slice(0, limit)).map((row) =>
+          lean ? { ...row } : new FakeDocument(row),
         );
       });
     },
@@ -414,13 +430,13 @@ function permitModel(collection: FakeCollection) {
           `fake-ads-store: unsupported returnDocument ${String(returnDocument)}`,
         );
       }
-      return new FakeQuery(() => {
+      return new FakeQuery(({ lean }) => {
         const result = collection.setOne(filter, setOf(update));
         if (!result) return null;
         // Mongoose answers the document before the write unless told otherwise.
-        return options?.returnDocument === 'after'
-          ? result.after
-          : result.before;
+        const doc =
+          options?.returnDocument === 'after' ? result.after : result.before;
+        return lean ? { ...doc } : new FakeDocument(doc);
       });
     },
     async create(docs: Doc[], options?: Record<string, unknown>) {

@@ -1,3 +1,4 @@
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { CountriesPort, CountryRow } from './countries.port';
 
 /**
@@ -51,7 +52,9 @@ export function describeCountriesPortContract(
     });
 
     it('lists nothing from an empty registry', async () => {
-      await expect(h.port().listByIso2()).resolves.toEqual([]);
+      const rows = await h.port().listByIso2();
+      expectPlainRow(rows);
+      expect(rows).toEqual([]);
     });
 
     it('lists every row sorted by iso2 from A to Z, whatever order they were added in', async () => {
@@ -60,6 +63,7 @@ export function describeCountriesPortContract(
         expect(await port.insert(country(iso2))).toBe('inserted');
       }
       const rows = await port.listByIso2();
+      expectPlainRow(rows);
       expect(rows.map((row) => row.iso2)).toEqual(['AD', 'LA', 'TH', 'VN']);
       expect(rows[2]).toEqual(expect.objectContaining(country('TH')));
       expect(rows[2].updated_at).toBeInstanceOf(Date);
@@ -68,7 +72,9 @@ export function describeCountriesPortContract(
     it('finds a row by its exact code, and null for a code it does not hold', async () => {
       const port = h.port();
       await port.insert(country('TH', { name: 'Thailand' }));
-      await expect(port.findByIso2('TH')).resolves.toEqual(
+      const found = await port.findByIso2('TH');
+      expectPlainRow(found);
+      expect(found).toEqual(
         expect.objectContaining(country('TH', { name: 'Thailand' })),
       );
       await expect(port.findByIso2('VN')).resolves.toBeNull();

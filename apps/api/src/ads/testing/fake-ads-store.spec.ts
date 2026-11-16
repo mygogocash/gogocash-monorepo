@@ -165,3 +165,51 @@ describe('fake ads store: refuses what it does not model (#6395 Part 5 review 2)
     expect(store.permits.docs[0].status).toBe('issued');
   });
 });
+
+describe('fake ads store: hydrated vs lean permit reads (#6557 review L3)', () => {
+  it('returns a document-like instance with toObject() unless .lean() is called', async () => {
+    const store = createFakeAdsStore(() => NOW);
+    store.permits.insert(permit({ permit_id: 'permit-a', status: 'issued' }));
+
+    const hydratedOne = (await store.permitModel
+      .findOne({ permit_id: 'permit-a' })
+      .exec()) as unknown as { permit_id?: string; toObject: () => unknown };
+    expect(Object.getPrototypeOf(hydratedOne)).not.toBe(Object.prototype);
+    expect(hydratedOne.permit_id).toBeUndefined();
+    expect(Object.getPrototypeOf(hydratedOne.toObject())).toBe(
+      Object.prototype,
+    );
+    expect(hydratedOne.toObject()).toMatchObject({ permit_id: 'permit-a' });
+
+    const leanOne = await store.permitModel
+      .findOne({ permit_id: 'permit-a' })
+      .lean()
+      .exec();
+    expect(Object.getPrototypeOf(leanOne)).toBe(Object.prototype);
+    expect(leanOne).toMatchObject({ permit_id: 'permit-a' });
+
+    const hydratedList = (await store.permitModel
+      .find({ permit_id: 'permit-a' })
+      .exec()) as unknown as { permit_id?: string; toObject: () => unknown }[];
+    expect(hydratedList).toHaveLength(1);
+    expect(hydratedList[0].permit_id).toBeUndefined();
+    expect(hydratedList[0].toObject()).toMatchObject({ permit_id: 'permit-a' });
+
+    const leanList = await store.permitModel
+      .find({ permit_id: 'permit-a' })
+      .lean()
+      .exec();
+    expect(Object.getPrototypeOf(leanList[0])).toBe(Object.prototype);
+
+    const hydratedUpdated = (await store.permitModel
+      .findOneAndUpdate(
+        { permit_id: 'permit-a' },
+        { $set: { status: 'consumed' } },
+        { returnDocument: 'after' },
+      )
+      .exec()) as unknown as { status?: string; toObject: () => unknown };
+    expect(Object.getPrototypeOf(hydratedUpdated)).not.toBe(Object.prototype);
+    expect(hydratedUpdated.status).toBeUndefined();
+    expect(hydratedUpdated.toObject()).toMatchObject({ status: 'consumed' });
+  });
+});

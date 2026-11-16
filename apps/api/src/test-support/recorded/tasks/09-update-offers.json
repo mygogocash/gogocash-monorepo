@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/update-offers/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [],
+    "legacyrewardmanifests": [],
+    "PointService.addPointsToUser": [],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": [
+      [
+        "AffiliateProvider.syncOffers",
+        "involve"
+      ],
+      [
+        "OfferPendingReviewAlertService.sweepAndAlert"
+      ]
+    ]
+  }
+}

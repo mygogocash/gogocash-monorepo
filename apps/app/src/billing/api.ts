@@ -27,6 +27,7 @@ import type {
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import type { MobileApiRequestOptions } from "@mobile/api/client";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
+import { secureRandomUUID } from "@mobile/security/secureRandomId";
 
 export type CustomerSubscriptionStatus = CustomerSubscriptionStatusResponse;
 export type GoGoPassSubscriptionStatus = GoGoPassSubscriptionStatusResponse;
@@ -82,9 +83,15 @@ export function createCustomerBillingApi(
 
   return {
     createCheckoutSession(request: CustomerBillingCheckoutRequest) {
+      // One id per call, so one id per tap on the pay button. A repeated
+      // request for the same attempt gets the same checkout session. The id is
+      // made here and never stored: the shared client's only automatic retry
+      // (a 401 token refresh) replays the same headers, and every later tap
+      // calls this again and gets a new id. The portal call sends no key.
       return client.post<CustomerBillingRedirectResponse>(
         "/customer-billing/checkout",
         request,
+        { "Idempotency-Key": secureRandomUUID() },
       );
     },
     createBillingPortalSession(request: CustomerBillingPortalRequest = {}) {

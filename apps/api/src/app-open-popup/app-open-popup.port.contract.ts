@@ -1,3 +1,4 @@
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { AppOpenPopupPort, AppOpenPopupRow } from './app-open-popup.port';
 
 /**
@@ -54,10 +55,12 @@ const B = popup({
 });
 const C = popup({ popup_id: 'pop-c', order: 1, image_mobile: '' });
 
-const popupIds = (set: { popups?: unknown } | null | undefined) =>
-  ((set?.popups as Array<{ popup_id?: unknown }> | undefined) ?? []).map(
+const popupIds = (set: { popups?: unknown } | null | undefined) => {
+  expectPlainRow(set);
+  return ((set?.popups as Array<{ popup_id?: unknown }> | undefined) ?? []).map(
     (row) => row.popup_id,
   );
+};
 
 export function describeAppOpenPopupPortContract(
   name: string,
@@ -78,10 +81,13 @@ export function describeAppOpenPopupPortContract(
     it('adds a market set keyed on its code, returns it after the write and finds it back whole, in order', async () => {
       const port = h.port();
       const saved = await port.replaceMarketSet('VN', [A, B]);
+      expectPlainRow(saved);
       expect(saved).toEqual(
         expect.objectContaining({ key: 'VN', market: 'VN', popups: [A, B] }),
       );
-      await expect(port.findMarketSet('VN')).resolves.toEqual(
+      const found = await port.findMarketSet('VN');
+      expectPlainRow(found);
+      expect(found).toEqual(
         expect.objectContaining({ key: 'VN', market: 'VN', popups: [A, B] }),
       );
       expect(await h.stored()).toEqual([
@@ -148,6 +154,7 @@ export function describeAppOpenPopupPortContract(
       const port = h.port();
       await port.replaceMarketSet('TH', [B]);
       const saved = await port.replaceThSet([C]);
+      expectPlainRow(saved);
       expect(saved).toEqual(
         expect.objectContaining({ market: 'TH', popups: [C] }),
       );
