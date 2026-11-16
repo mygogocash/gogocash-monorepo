@@ -902,9 +902,10 @@ describe('scheduled send', () => {
     expect(h.campaigns.createCampaign).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: 'draft', scheduled_at: null }),
     );
-    expect(
-      h.campaigns.createCampaign.mock.calls.at(-1)?.[0],
-    ).not.toHaveProperty('scheduled_recipient_count');
+    const creates = h.campaigns.createCampaign.mock.calls;
+    expect(creates[creates.length - 1][0]).not.toHaveProperty(
+      'scheduled_recipient_count',
+    );
   });
 
   it('requires an approved preview count when saving a schedule', async () => {
