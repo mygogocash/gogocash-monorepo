@@ -55,6 +55,7 @@ import {
   SchedulerLock,
   SchedulerLockSchema,
 } from 'src/common/scheduler-lock/scheduler-lock.schema';
+import { SCHEDULER_LOCK_PORT_PROVIDER } from 'src/common/scheduler-lock/scheduler-lock.mongo.adapter';
 import { SchedulerLockService } from 'src/common/scheduler-lock/scheduler-lock.service';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
@@ -180,6 +181,7 @@ import {
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.
+    SCHEDULER_LOCK_PORT_PROVIDER,
     SchedulerLockService,
     SchedulerHeartbeatWatchdogService,
     SchedulerHeartbeatWatchdogCron,

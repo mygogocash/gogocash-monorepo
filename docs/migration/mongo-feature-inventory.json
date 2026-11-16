@@ -4233,8 +4233,8 @@
     },
     {
       "kind": "expression-filter",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
-      "enclosing": "SchedulerLockService.tryAcquire",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.compareAndTake",
       "count": 1
     },
     {
@@ -4935,9 +4935,15 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
-      "enclosing": "SchedulerLockService.tryAcquire",
-      "count": 2
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.compareAndTake",
+      "count": 1
+    },
+    {
+      "kind": "find-and-update",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.createIfAbsent",
+      "count": 1
     },
     {
       "kind": "find-and-update",
@@ -6297,8 +6303,8 @@
     },
     {
       "kind": "increment",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-fence.ts",
-      "enclosing": "assertInSession",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.assertInSession",
       "count": 1
     },
     {
@@ -7395,8 +7401,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.service.ts",
-      "enclosing": "SchedulerLockService.tryAcquire",
+      "file": "apps/api/src/common/scheduler-lock/scheduler-lock.mongo.adapter.ts",
+      "enclosing": "MongoSchedulerLockAdapter.createIfAbsent",
       "count": 1
     },
     {

@@ -1,5 +1,6 @@
 import type { Model } from 'mongoose';
 
+import { MongoSchedulerLockAdapter } from 'src/common/scheduler-lock/scheduler-lock.mongo.adapter';
 import type { SchedulerLock } from 'src/common/scheduler-lock/scheduler-lock.schema';
 import {
   SCHEDULER_LOCK_KEY,
@@ -30,11 +31,14 @@ export function schedulerLockTakeover(
 
   /** An owner that has not taken anything yet. */
   function owner(options: { ttlMs?: number } = {}): SchedulerLockService {
-    const made = new SchedulerLockService(lockModel, {
-      ...options,
-      lockKey,
-      heartbeatMs: NO_HEARTBEAT_MS,
-    });
+    const made = new SchedulerLockService(
+      new MongoSchedulerLockAdapter(lockModel),
+      {
+        ...options,
+        lockKey,
+        heartbeatMs: NO_HEARTBEAT_MS,
+      },
+    );
     owners.push(made);
     return made;
   }

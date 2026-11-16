@@ -5,6 +5,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoSchedulerLockAdapter } from './scheduler-lock.mongo.adapter';
 import { SchedulerLock, SchedulerLockSchema } from './scheduler-lock.schema';
 import {
   SCHEDULER_LOCK_KEY,
@@ -45,10 +46,13 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
   function instance(
     options: { ttlMs?: number; heartbeatMs?: number } = {},
   ): SchedulerLockService {
-    const service = new SchedulerLockService(lockModel, {
-      ttlMs: TTL_MS,
-      ...options,
-    });
+    const service = new SchedulerLockService(
+      new MongoSchedulerLockAdapter(lockModel),
+      {
+        ttlMs: TTL_MS,
+        ...options,
+      },
+    );
     services.push(service);
     return service;
   }
@@ -103,7 +107,9 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
     slowMs = 150,
   ): SchedulerLockService {
     const service = new SchedulerLockService(
-      faultyModel(fault, slowMs) as unknown as mongoose.Model<SchedulerLock>,
+      new MongoSchedulerLockAdapter(
+        faultyModel(fault, slowMs) as unknown as mongoose.Model<SchedulerLock>,
+      ),
       options,
     );
     services.push(service);
@@ -541,7 +547,9 @@ suite('SchedulerLockService on a real Mongo (#6357)', () => {
         SchedulerLock.name,
         SchedulerLockSchema,
       );
-      const a = new SchedulerLockService(model, { ttlMs: TTL_MS });
+      const a = new SchedulerLockService(new MongoSchedulerLockAdapter(model), {
+        ttlMs: TTL_MS,
+      });
       services.push(a);
       await a.tryAcquire(); // absent record: take, exists, upsert
       await a.renew();

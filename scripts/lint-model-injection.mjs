@@ -129,6 +129,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'fx',
   // #6400 Part 1
   'problem-report',
+  // #6396 Part 4
+  'common/scheduler-lock',
 ]);
 
 /**
