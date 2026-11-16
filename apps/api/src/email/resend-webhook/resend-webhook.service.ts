@@ -12,7 +12,6 @@ import type { Model, Types } from 'mongoose';
 import { NotificationDelivery } from '../../notification/schemas/notification-delivery.schema';
 import { OpsAlertDelivery } from '../../ops-alert/schemas/ops-alert-delivery.schema';
 import { User } from '../../user/schemas/user.schema';
-import { PROVIDER_MESSAGE_ID_INDEX } from '../email-provider-outcome.schema';
 import {
   markEmailUndeliverable,
   undeliverableReasonOf,
@@ -27,7 +26,10 @@ import {
   isResendWebhookEnabled,
   resendWebhookSecret,
 } from './resend-webhook-switch';
-import { ResendWebhookEvent } from './schemas/resend-webhook-event.schema';
+import {
+  ResendWebhookPort,
+  type ResendWebhookOutcome,
+} from './resend-webhook.port';
 
 const SWITCHED_OFF = 'Email delivery events are switched off.';
 const NOT_READY = 'Email delivery events are temporarily unavailable.';
@@ -49,7 +51,7 @@ const MARKING_EVENT_TYPES: ReadonlySet<string> = new Set([
   'email.complained',
 ]);
 
-type LedgerOutcome = 'notification' | 'ops_alert' | 'unmatched';
+type LedgerOutcome = ResendWebhookOutcome;
 
 export type ResendWebhookResult =
   | { received: true; outcome: LedgerOutcome | 'ignored' }
@@ -63,10 +65,6 @@ export type ResendWebhookResult =
  */
 function isVerificationFailure(error: unknown): boolean {
   return error instanceof Error && error.name === 'WebhookVerificationError';
-}
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 11000;
 }
 
 /** The only thing logged about a failure: a code, never a message. */
@@ -129,8 +127,7 @@ export class ResendWebhookService {
     private readonly notificationDeliveries: Model<NotificationDelivery>,
     @InjectModel(OpsAlertDelivery.name)
     private readonly opsAlertDeliveries: Model<OpsAlertDelivery>,
-    @InjectModel(ResendWebhookEvent.name)
-    private readonly inbox: Model<ResendWebhookEvent>,
+    private readonly inbox: ResendWebhookPort,
     @Inject(RESEND_CLIENT) private readonly resend: ResendLike,
     @InjectModel(User.name) private readonly users: Model<User>,
   ) {}
@@ -193,9 +190,7 @@ export class ResendWebhookService {
     await this.ensureIndexes();
     // Non-empty: the verifier refuses a missing svix-id.
     const webhookId = String(input.headers.id).trim();
-    const seen = (await this.inbox
-      .findOne({ webhook_id: webhookId })
-      .lean()) as { outcome?: LedgerOutcome } | null;
+    const seen = await this.inbox.findByWebhookId(webhookId);
     if (seen?.outcome) {
       return { received: true, duplicate: true, outcome: seen.outcome };
     }
@@ -209,22 +204,18 @@ export class ResendWebhookService {
       );
       throw new ServiceUnavailableException(NOT_READY);
     }
-    try {
-      await this.inbox.create({
-        webhook_id: webhookId,
-        event_type: event.type,
-        ...(event.emailId ? { provider_message_id: event.emailId } : {}),
-        occurred_at: event.occurredAt,
-        outcome,
-        ...(event.tagEvent ? { tag_event: event.tagEvent } : {}),
-        ...(event.tagCategory ? { tag_category: event.tagCategory } : {}),
-      });
-    } catch (error) {
+    const { created } = await this.inbox.insertOnce({
+      webhook_id: webhookId,
+      event_type: event.type,
+      ...(event.emailId ? { provider_message_id: event.emailId } : {}),
+      occurred_at: event.occurredAt,
+      outcome,
+      ...(event.tagEvent ? { tag_event: event.tagEvent } : {}),
+      ...(event.tagCategory ? { tag_category: event.tagCategory } : {}),
+    });
+    if (!created) {
       // The same event delivered twice at once: the other request recorded it.
-      if (isDuplicateKeyError(error)) {
-        return { received: true, duplicate: true, outcome };
-      }
-      throw error;
+      return { received: true, duplicate: true, outcome };
     }
     if (outcome === 'unmatched') {
       this.logger.warn(
@@ -293,18 +284,7 @@ export class ResendWebhookService {
   private async ensureIndexes(): Promise<void> {
     if (!this.indexSetup) {
       this.indexSetupError = undefined;
-      const { keys, options } = PROVIDER_MESSAGE_ID_INDEX;
-      this.indexSetup = Promise.all([
-        this.inbox.createIndexes(),
-        this.notificationDeliveries.collection.createIndex(
-          { ...keys },
-          { ...options },
-        ),
-        this.opsAlertDeliveries.collection.createIndex(
-          { ...keys },
-          { ...options },
-        ),
-      ]).then(
+      this.indexSetup = this.inbox.ensureStorage().then(
         () => undefined,
         (error: unknown) => {
           this.indexSetupError = error;

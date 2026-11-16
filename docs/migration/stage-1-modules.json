@@ -12,7 +12,7 @@
     "model calls that pass a session": 467,
     "module folders": 101,
     "distinct models": 212,
-    "files with a model call": 296
+    "files with a model call": 297
   },
   "modules": [
     {
@@ -3464,14 +3464,14 @@
       "module": "email/resend-webhook",
       "calls": 5,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 2,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
       "lockedRemainingCalls": 0,
       "lockedRemainingPassingSession": 0,
       "distinctModels": 3,
-      "files": 1,
+      "files": 2,
       "models": [
         {
           "model": "NotificationDelivery",
@@ -4111,27 +4111,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2619,
+        "calls": 2617,
         "passingSession": 458,
         "lockedCalls": 718,
         "lockedPercent": "27.4",
         "parts": [
-          "438.7",
-          "452.2",
-          "975.5"
+          "438.4",
+          "451.9",
+          "974.8"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1901,
+        "calls": 1899,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "315.7",
-          "325.5",
-          "702.1"
+          "315.4",
+          "325.1",
+          "701.4"
         ]
       },
       {
@@ -4150,14 +4150,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 772,
+        "calls": 770,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "115.5",
-          "119.1",
-          "256.9"
+          "115.2",
+          "118.8",
+          "256.2"
         ]
       },
       {
@@ -4177,53 +4177,53 @@
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 499,
+        "units": 498,
         "partsWithout": [
-          "178.4",
-          "303.1"
+          "178.0",
+          "302.5"
         ],
         "partsWith": [
-          "417.9",
-          "686.1"
+          "417.1",
+          "684.8"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d2. One port per model name across the API, four plain modules",
-        "units": 198,
+        "units": 197,
         "partsWithout": [
-          "70.8",
-          "120.3"
+          "70.4",
+          "119.7"
         ],
         "partsWith": [
-          "165.8",
-          "272.3"
+          "165.0",
+          "270.9"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 499,
+        "units": 498,
         "partsWithout": [
-          "178.4",
-          "561.4"
+          "178.0",
+          "560.3"
         ],
         "partsWith": [
-          "417.9",
-          "1112.8"
+          "417.1",
+          "1110.5"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
       {
         "unit": "d4. One port per model name across the API, money module in the band",
-        "units": 198,
+        "units": 197,
         "partsWithout": [
-          "70.8",
-          "222.8"
+          "70.4",
+          "221.6"
         ],
         "partsWith": [
-          "165.8",
-          "441.5"
+          "165.0",
+          "439.3"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       }
