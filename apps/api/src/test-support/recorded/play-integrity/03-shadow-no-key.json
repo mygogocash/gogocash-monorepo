@@ -7,18 +7,17 @@
     }
   },
   "response": {
-    "status": 500,
+    "status": 200,
     "headers": {
-      "content-length": "126",
+      "content-length": "110",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"7e-2sim8UsVT6HgGKEeoqc+d/GK2BU\"",
+      "etag": "W/\"6e-UH+69pl/Cn29HTRKaB+B+ZIn57I\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "statusCode": 500,
-      "message": "Internal server error",
-      "timestamp": "2026-11-15T05:00:00.000Z",
-      "path": "/play-integrity/challenge"
+      "enabled": true,
+      "nonce": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE",
+      "expires_at": "2026-11-15T05:05:00.000Z"
     }
   },
   "effects": {
@@ -49,7 +48,28 @@
           ]
         }
       ],
-      "challenges": [],
+      "challenges": [
+        {
+          "op": "inserted",
+          "row": {
+            "nonce_hash": "57491b2903419cf22204e18f7a9f18d7b880859763409949e51f9b5baa662f3f",
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            },
+            "action": "withdraw.method_create",
+            "status": "issued",
+            "expires_at": {
+              "$date": "2026-11-15T05:05:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ],
       "verdicts": []
     }
   }

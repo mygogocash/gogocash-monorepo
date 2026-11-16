@@ -24,8 +24,9 @@ import { PLAY_INTEGRITY_CHALLENGE_COLLECTION } from './schemas/play-integrity-ch
  *
  * 12:00 on 15 Nov 2026 in Bangkok is the frozen clock (`useRecordedApp`).
  * `randomBytes(32)` is a fixed buffer, so the minted nonce does not change
- * between runs. The Google decode is not on this route; the service recording
- * mocks it.
+ * between runs. Each step starts from an empty challenge collection: that
+ * same nonce hash is unique, and a leftover row would make the next mint a
+ * duplicate-key 500. The Google decode is not on this route.
  */
 const USER = '64b0000000000000000000a1';
 const caller = { sub: USER };
@@ -64,6 +65,12 @@ describeLocalMongo('play-integrity challenge route, recorded (#6399)', () => {
   beforeAll(() => {
     connection = recorded.connection();
     restoreNonce = installRecordedNonce();
+  });
+
+  beforeEach(async () => {
+    const db = recorded.connection().db;
+    if (!db) throw new Error('recorded connection has no database');
+    await db.collection(PLAY_INTEGRITY_CHALLENGE_COLLECTION).deleteMany({});
   });
 
   afterAll(() => {

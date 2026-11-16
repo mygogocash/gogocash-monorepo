@@ -49,6 +49,7 @@ describeLocalMongo(
         .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
           autoIndex: false,
           autoCreate: false,
+          monitorCommands: true,
         })
         .asPromise();
       challenges = connection.model(
@@ -133,6 +134,49 @@ describeLocalMongo(
           }),
         ]),
       );
+    });
+
+    it("consume sends today's maxTimeMS and sort", async () => {
+      await challenges.deleteMany({});
+      const adapter = new MongoPlayIntegrityAdapter(challenges, verdicts);
+      const nonceHash = 'ab'.repeat(32);
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      await adapter.insertChallenge({
+        nonceHash,
+        userId: '64b0000000000000000000a1',
+        action: 'withdraw.bank_transfer',
+        idempotencyKey: 'bank-key-0001',
+        expiresAt: new Date('2026-11-15T05:05:00.000Z'),
+      });
+      const seen: Array<{ maxTimeMS: unknown; sort: unknown }> = [];
+      const listener = (event: {
+        commandName: string;
+        command: {
+          findAndModify?: string;
+          maxTimeMS?: unknown;
+          sort?: unknown;
+        };
+      }) => {
+        if (event.commandName !== 'findAndModify') return;
+        if (event.command.findAndModify !== PLAY_INTEGRITY_CHALLENGE_COLLECTION)
+          return;
+        seen.push({
+          maxTimeMS: event.command.maxTimeMS,
+          sort: event.command.sort,
+        });
+      };
+      connection.getClient().on('commandStarted', listener);
+      try {
+        await adapter.consumeIssuedChallenge({
+          nonceHash,
+          userId: '64b0000000000000000000a1',
+          action: 'withdraw.bank_transfer',
+          now,
+        });
+      } finally {
+        connection.getClient().off('commandStarted', listener);
+      }
+      expect(seen).toEqual([{ maxTimeMS: undefined, sort: undefined }]);
     });
   },
 );
