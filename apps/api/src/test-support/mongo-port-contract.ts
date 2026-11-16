@@ -77,3 +77,27 @@ export function isMaxTimeMSExpired(error: unknown): boolean {
     error.code === 50
   );
 }
+
+/**
+ * Asserts that a row, or each element of a list of rows, is a plain object
+ * (`Object.prototype`, no document methods). Identifiers inside the row may
+ * still be `ObjectId` instances.
+ */
+export function expectPlainRow(value: unknown): void {
+  const rows = Array.isArray(value) ? value : [value];
+  for (const row of rows) {
+    const isObject = row !== null && typeof row === 'object';
+    const proto: unknown = isObject ? Object.getPrototypeOf(row) : null;
+    if (proto === Object.prototype) continue;
+    const prototypeName = !isObject
+      ? row === null
+        ? 'null'
+        : typeof row
+      : ((proto as { constructor?: { name?: string } } | null)?.constructor
+          ?.name ?? 'null-prototype');
+    expect({ isPlain: false, prototype: prototypeName }).toEqual({
+      isPlain: true,
+      prototype: 'Object',
+    });
+  }
+}

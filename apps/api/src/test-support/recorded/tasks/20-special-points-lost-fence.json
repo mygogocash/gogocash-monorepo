@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tasks/get-spacial-point-next-round/recorded-tasks-secret"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-Fcv7lhAoONW3Vn8DwGoP+m/V85s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/tasks/get-spacial-point-next-round/recorded-tasks-secret"
+    }
+  },
+  "effects": {
+    "referralpayouts": [],
+    "conversions": [],
+    "quests": [],
+    "legacyrewardmanifests": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "656007000000000000000002"
+          },
+          "manifest_key": "legacy:quest:656006000000000000000003:manifest:special-next-round",
+          "quest_id": {
+            "$oid": "656006000000000000000003"
+          },
+          "reward_type": "special-next-round",
+          "reconciliation_version": 1,
+          "status": "quarantined",
+          "recipients": [
+            {
+              "user_id": {
+                "$oid": "656003000000000000000005"
+              },
+              "payout_key": "legacy:quest:656006000000000000000003:special-next-round:user:656003000000000000000005",
+              "amount": 150
+            }
+          ],
+          "quest_config_checksum": "95cc7f3f8118001d1b3726205458f0e15c8af06f20a931c74152570025524352",
+          "manifest_hash": "38c0bf9f27ce59755cc53795fb6a87a1c17267e6d2b3dfb943df70a03624718d"
+        }
+      }
+    ],
+    "PointService.addPointsToUser": [
+      [
+        "656003000000000000000005",
+        150,
+        0,
+        "special_point_quest",
+        "legacy:quest:656006000000000000000003:special-next-round:user:656003000000000000000005"
+      ]
+    ],
+    "ConversionIngestService": [],
+    "InvolveService.getConversionAll": [],
+    "ControllerDelegates": []
+  }
+}

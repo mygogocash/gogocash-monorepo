@@ -103,7 +103,10 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
   describeTransactionContract('MongoDB', () => ({
     port: () => new MongoTransactionAdapter(connection),
     insert: async (tx: TransactionToken, key: string) => {
-      await rows().insertOne({ key }, { session: mongoSessionOf(tx) });
+      await rows().insertOne(
+        { key, value: 0 },
+        { session: mongoSessionOf(tx) },
+      );
     },
     insertGuarded,
     insertIfAbsent: async (tx: TransactionToken, key: string) => {
@@ -116,7 +119,26 @@ describeLocalMongo('MongoTransactionAdapter on a real MongoDB (#6395)', () => {
       );
       return result.upsertedCount === 1 ? 'inserted' : 'exists';
     },
+    readForUpdate: async (tx: TransactionToken, key: string) => {
+      const doc = await rows().findOne(
+        { key },
+        { session: mongoSessionOf(tx) },
+      );
+      if (!doc) throw new Error(`missing tx contract row for ${key}`);
+      return (doc as { value?: number }).value ?? 0;
+    },
+    writeValue: async (tx: TransactionToken, key: string, value: number) => {
+      await rows().updateOne(
+        { key },
+        { $set: { value } },
+        { session: mongoSessionOf(tx) },
+      );
+    },
     committed: (key: string) => rows().countDocuments({ key }),
+    committedValue: async (key: string) => {
+      const doc = await rows().findOne({ key });
+      return doc ? ((doc as { value?: number }).value ?? null) : null;
+    },
     transientError: () => serverError('planned write conflict', 112, true),
     nonTransientError: () =>
       serverError('planned validation failure', 121, false),

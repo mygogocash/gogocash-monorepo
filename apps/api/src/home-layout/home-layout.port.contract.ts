@@ -1,3 +1,4 @@
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { HomeLayoutPort, HomeLayoutRecord } from './home-layout.port';
 
 /**
@@ -59,6 +60,7 @@ export function describeHomeLayoutPortContract(
       const port = h.port();
       await port.replace(layout());
       const found = await port.findByMarket('TH');
+      expectPlainRow(found);
       expect(found).toEqual(expect.objectContaining(layout()));
       expect(found?.updated_at).toBeInstanceOf(Date);
       expect(await h.stored()).toEqual([layout()]);
@@ -76,9 +78,9 @@ export function describeHomeLayoutPortContract(
       });
       await port.replace(next);
       expect(await h.stored()).toEqual([next]);
-      await expect(port.findByMarket('TH')).resolves.toEqual(
-        expect.objectContaining(next),
-      );
+      const found = await port.findByMarket('TH');
+      expectPlainRow(found);
+      expect(found).toEqual(expect.objectContaining(next));
     });
 
     it('keeps one layout per market, found by its exact code', async () => {
@@ -87,12 +89,12 @@ export function describeHomeLayoutPortContract(
       const vn = layout({ market: 'VN', modules: ORDER.slice(0, 2) });
       await port.replace(th);
       await port.replace(vn);
-      await expect(port.findByMarket('TH')).resolves.toEqual(
-        expect.objectContaining(th),
-      );
-      await expect(port.findByMarket('VN')).resolves.toEqual(
-        expect.objectContaining(vn),
-      );
+      const foundTh = await port.findByMarket('TH');
+      expectPlainRow(foundTh);
+      expect(foundTh).toEqual(expect.objectContaining(th));
+      const foundVn = await port.findByMarket('VN');
+      expectPlainRow(foundVn);
+      expect(foundVn).toEqual(expect.objectContaining(vn));
       // The service upper-cases a market before it asks; the store does not.
       await expect(port.findByMarket('th')).resolves.toBeNull();
       expect(await h.stored()).toHaveLength(2);
