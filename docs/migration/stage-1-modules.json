@@ -2549,7 +2549,7 @@
       "module": "analytics",
       "calls": 16,
       "passingSession": 0,
-      "movedCalls": 0,
+      "movedCalls": 4,
       "movedPassingSession": 0,
       "lockedCalls": 0,
       "lockedPassingSession": 0,
@@ -4106,27 +4106,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2600,
+        "calls": 2596,
         "passingSession": 458,
         "lockedCalls": 718,
-        "lockedPercent": "27.6",
+        "lockedPercent": "27.7",
         "parts": [
-          "435.9",
-          "449.3",
-          "969.2"
+          "435.3",
+          "448.7",
+          "967.9"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1882,
+        "calls": 1878,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "312.9",
-          "322.5",
-          "695.7"
+          "312.3",
+          "321.9",
+          "694.4"
         ]
       },
       {
@@ -4145,14 +4145,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 753,
+        "calls": 749,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "112.7",
-          "116.2",
-          "250.6"
+          "112.1",
+          "115.5",
+          "249.2"
         ]
       },
       {
