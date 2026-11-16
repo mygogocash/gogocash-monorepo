@@ -15,7 +15,7 @@ no product runtime.
 
 Skim the folder [docs/agents/lessons/](../../docs/agents/lessons/README.md) for
 the area you are about to touch (`admin`, `api`, `app`, `money`, `CI`,
-`testing`), and the same area in the read-only archive
+`testing`, `agents`), and the same area in the read-only archive
 [docs/agents/LESSONS.md](../../docs/agents/LESSONS.md). Prefer the linked skill
 or knowledge concept over inventing a parallel rule.
 

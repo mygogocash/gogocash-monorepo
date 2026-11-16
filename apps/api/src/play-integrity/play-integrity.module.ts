@@ -6,6 +6,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { PLAY_INTEGRITY_PORT_PROVIDER } from './play-integrity.mongo.adapter';
 import { PlayIntegrityChallengeService } from './play-integrity-challenge.service';
 import { PlayIntegrityController } from './play-integrity.controller';
 import { PlayIntegrityDecoder } from './play-integrity-decoder';
@@ -47,6 +48,7 @@ import {
   ],
   controllers: [PlayIntegrityController],
   providers: [
+    PLAY_INTEGRITY_PORT_PROVIDER,
     PlayIntegrityChallengeService,
     PlayIntegrityDecoder,
     PlayIntegrityVerdictRecorder,

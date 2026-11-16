@@ -1,0 +1,27 @@
+{
+  "call": {
+    "service": "CompareService",
+    "method": "rank",
+    "case": "fee-down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "fees": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates_down",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "call": {
+    "service": "PlayIntegrityMemberDataService",
+    "method": "purgeForUser",
+    "userId": "64b0000000000000000000a1"
+  },
+  "output": {
+    "threw": "Error"
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

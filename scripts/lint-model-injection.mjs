@@ -138,6 +138,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'programme-rules',
   // #6399 Part 3: consent and export. The gather reads stay until Part 4.
   'pdpa',
+  // #6399 Part 2
+  'play-integrity',
+  // #6397 Part 1
+  'share',
+  'golink',
+  'compare',
+  'shop-links',
+  // #6396 Part 5
+  'auth-provider-availability',
+  // #6396 Part 4
+  'common/scheduler-lock',
   // #6401 Part 3. The calls still in this folder are exceptions below.
   'ops-alert',
 ]);

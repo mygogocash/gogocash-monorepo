@@ -1,0 +1,24 @@
+{
+  "call": {
+    "service": "ShopLinksMemberService",
+    "method": "liveShopsFor",
+    "source": "involve",
+    "offer_id": 0,
+    "merchant_id": 103877
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Affiliate mint identity is invalid",
+      "code": "MINT_IDENTITY_INVALID"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "shops": [],
+    "commands": []
+  }
+}

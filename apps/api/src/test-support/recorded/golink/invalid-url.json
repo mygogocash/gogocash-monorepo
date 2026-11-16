@@ -1,0 +1,20 @@
+{
+  "call": {
+    "service": "GolinkResolveService",
+    "method": "resolve",
+    "url": "not a url",
+    "country": "TH"
+  },
+  "output": {
+    "status": "invalid_url",
+    "reason": "invalid_url",
+    "brand_token": null,
+    "was_short_link": false,
+    "offer": null
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "commands": []
+  }
+}

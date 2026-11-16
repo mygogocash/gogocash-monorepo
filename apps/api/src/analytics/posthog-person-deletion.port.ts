@@ -1,6 +1,10 @@
 import type { Types } from 'mongoose';
 
-import type { PosthogPersonDeletionStatus } from './schemas/posthog-person-deletion.schema';
+import type {
+  PosthogPersonDeletionStatus,
+  PosthogPersonDeletionVerification,
+  PosthogVendorReceipt,
+} from './schemas/posthog-person-deletion.schema';
 
 /**
  * The PostHog person-deletion service's side of the `posthog_person_deletions`
@@ -14,6 +18,11 @@ import type { PosthogPersonDeletionStatus } from './schemas/posthog-person-delet
  *
  * One row per `distinct_id`, ever: the unique index on `distinct_id` makes a
  * request a tombstone, so a member has at most one row whatever its status.
+ *
+ * What a row means (#6645): `suppressed` through the drain means PostHog said
+ * so (see `markDone`); a failing request stays `pending` with `error_count`
+ * and `last_error` and is never dropped. Known gap, tracked in #6645: nothing
+ * consults a row yet to stop a delayed analytics-outbox delivery.
  */
 
 /**
@@ -32,9 +41,80 @@ export type PosthogPersonDeletionRow = {
   completed_at?: Date;
   last_error?: string;
   vendor_job_id?: string;
+  vendor_person_uuids?: string[];
+  vendor_person_requested_at?: Date;
+  vendor_requests_sent?: number;
+  vendor_answers_read?: number;
+  vendor_receipt?: PosthogVendorReceipt;
+  /** Consecutive errors. A row stored before the field existed has none: read it as 0. */
+  error_count?: number;
+  verified_at?: Date;
+  verification?: PosthogPersonDeletionVerification;
   requested_at: Date;
   createdAt?: Date;
   updatedAt?: Date;
+};
+
+/**
+ * The queue in numbers (#6645), for the daily ops report. Counts and at most
+ * one date; never a field taken from a row. Every row lands in exactly one of
+ * `waiting.count`, the four `closed` counts, `failed` and `other`.
+ */
+export type PosthogPersonDeletionSummary = {
+  /** Rows with status `pending` or `leased`. */
+  waiting: {
+    count: number;
+    /** The earliest `requested_at` among waiting rows only; null when none. */
+    oldestRequestedAt: Date | null;
+    /** Requested strictly more than 14 days before the caller's `now`. */
+    olderThan14Days: number;
+    /** `error_count` above 0. A row with no `error_count` has no error. */
+    withErrors: number;
+    /**
+     * A request was sent to the provider: a `vendor_job_id` is stored (an
+     * answer was read) or `vendor_requests_sent` is a number above 0 (written
+     * before every send, so a request may have gone out whose answer was never
+     * recorded).
+     */
+    asked: number;
+    /** `count - asked`: no request is known to have been sent. */
+    notAsked: number;
+    /**
+     * Waiting rows whose `requested_at` is missing or not a date. They cannot
+     * be aged, so `oldestRequestedAt` and `olderThan14Days` do not see them.
+     */
+    withoutRequestedAt: number;
+  };
+  /** Rows with status `suppressed` or `completed`, by how they were closed. */
+  closed: {
+    /** `verification: 'provider_completed'`, the only proof. */
+    proven: number;
+    noPersonFound: number;
+    personAbsentEventsUnverified: number;
+    /**
+     * No `verification` (closed before it existed, or by `suppress`), or a
+     * label this code does not know.
+     */
+    unchecked: number;
+  };
+  /** Status `failed`. Only the old code wrote it; nothing retries these. */
+  failed: number;
+  /** Any other status. */
+  other: number;
+};
+
+/**
+ * How many old rows a re-arm took (or would take), by kind. Two numbers and
+ * nothing from a row.
+ */
+export type PosthogPersonDeletionRearmCounts = {
+  /** Rows with status `failed` and no `verification` field. */
+  failed: number;
+  /**
+   * Rows with status `suppressed` or `completed` and no `verification` field at
+   * all.
+   */
+  closedUnchecked: number;
 };
 
 /** What a claim sets on the row it takes. */
@@ -90,19 +170,27 @@ export abstract class PosthogPersonDeletionPort {
   abstract countQueued(): Promise<number>;
 
   /**
+   * Read only: the queue in numbers (`PosthogPersonDeletionSummary`), from one
+   * aggregation that reads no identifying field. The age of a row is compared
+   * with the caller's `now`; the adapter reads no clock. An empty collection
+   * answers zeros and a null date. A store failure throws.
+   */
+  abstract summarize(now: Date): Promise<PosthogPersonDeletionSummary>;
+
+  /**
    * Claims at most one row and returns it as the claim left it (the new
    * status, token, expiry and attempt count), or `null` when no row is
    * claimable. One `findOneAndUpdate` with `returnDocument: 'after'` and sort
    * `{ requested_at: 1 }`: the increment and the token are one atomic step.
    *
-   * A row is claimable when its status is `pending` or `leased` and its
-   * `available_at` is at or before `claim.now` (the boundary instant itself is
-   * claimable). `lease_expires_at` is NOT consulted: a `leased` row is
-   * claimable again whether its lease still runs, ran out, or is absent, so a
-   * held claim does not keep a second caller off the row. Today's behaviour,
-   * pinned as it is; a fix is its own change. `completed`, `failed` and
-   * `suppressed` rows, and a row with no `available_at`, are never claimed.
-   * The clock is the caller's `now`, not the store's.
+   * A row is claimable when it is `pending` with `available_at` at or before
+   * `claim.now`, or `leased` with `lease_expires_at` at or before `claim.now`
+   * (the boundary instant itself is claimable), or `leased` with no
+   * `lease_expires_at` at all (a row a crashed process left behind is always
+   * recoverable). A `leased` row whose lease has not run out is never claimed:
+   * of any number of callers at once, one wins a row. `completed`, `failed`
+   * and `suppressed` rows, and a `pending` row with no `available_at`, are
+   * never claimed. The clock is the caller's `now`, not the store's.
    *
    * The oldest `requested_at` goes first. Rows with equal `requested_at` come
    * back in whatever order the store's `posthog_person_deletion_dispatch` plan
@@ -116,19 +204,56 @@ export abstract class PosthogPersonDeletionPort {
   ): Promise<PosthogPersonDeletionRow | null>;
 
   /**
-   * Records the vendor-side reference on the row. Matches on the id only, not
-   * on a token: a caller that lost its lease still writes it. Sets
-   * `vendor_job_id` and nothing else. `'missing'` when no row has that id.
+   * Written BEFORE every deletion request is sent: sets `vendor_person_uuids`
+   * to `personUuids` when that list is not empty (an empty list leaves the
+   * stored list alone, it never clears it), sets `vendor_person_requested_at`
+   * to `personRequestedAt` when one is given and the row has none yet (a value
+   * already stored is kept), and adds 1 to `vendor_requests_sent`. Matches on
+   * the id and the token, otherwise `'lost'` and nothing written: the caller
+   * then does not send the request.
    */
-  abstract recordVendorJob(
+  abstract recordAttempt(
     id: Types.ObjectId,
-    vendorJobId: string,
-  ): Promise<'applied' | 'missing'>;
+    leaseToken: string,
+    attempt: {
+      readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
+    },
+  ): Promise<PosthogPersonDeletionWrite>;
 
   /**
-   * The vendor has not confirmed yet: `status: 'pending'` and the new
-   * `available_at`; the token, expiry and `last_error` removed. Matches on the
-   * id and the token, otherwise `'lost'` and nothing written. `attempts` stays.
+   * Stores person UUIDs found without sending a request: as `recordAttempt`,
+   * but `vendor_requests_sent` is not touched.
+   */
+  abstract recordPersons(
+    id: Types.ObjectId,
+    leaseToken: string,
+    persons: {
+      readonly personUuids: readonly string[];
+      readonly personRequestedAt?: Date;
+    },
+  ): Promise<PosthogPersonDeletionWrite>;
+
+  /**
+   * A valid answer to a deletion request was read: sets `vendor_job_id` and
+   * `vendor_receipt` and adds 1 to `vendor_answers_read`. It never touches
+   * `vendor_person_uuids` or `vendor_person_requested_at`. Matches on the id
+   * and the token, otherwise `'lost'` and nothing written.
+   */
+  abstract recordRequest(
+    id: Types.ObjectId,
+    leaseToken: string,
+    request: {
+      readonly vendorJobId: string;
+      readonly receipt: PosthogVendorReceipt;
+    },
+  ): Promise<PosthogPersonDeletionWrite>;
+
+  /**
+   * The vendor has not finished yet, and the call succeeded: `status:
+   * 'pending'`, the new `available_at` and `error_count` 0; the token, expiry
+   * and `last_error` removed. Matches on the id and the token, otherwise
+   * `'lost'` and nothing written. `attempts` stays.
    */
   abstract markPending(
     id: Types.ObjectId,
@@ -137,9 +262,9 @@ export abstract class PosthogPersonDeletionPort {
   ): Promise<PosthogPersonDeletionWrite>;
 
   /**
-   * A vendor call failed below the attempt limit: `status: 'pending'`, the new
-   * `available_at` and `last_error`; the token and expiry removed. Same match
-   * and same `'lost'` as `markPending`.
+   * A vendor call failed: `status: 'pending'`, the new `available_at` and
+   * `last_error`, and `error_count` up by 1; the token and expiry removed. Same
+   * match and same `'lost'` as `markPending`. A row is never given up on.
    */
   abstract markRetry(
     id: Types.ObjectId,
@@ -148,13 +273,72 @@ export abstract class PosthogPersonDeletionPort {
   ): Promise<PosthogPersonDeletionWrite>;
 
   /**
-   * Gives up on the request: `status: 'failed'` and `last_error`; the token and
-   * expiry removed. A `failed` row is never claimed again. Same match and same
+   * Ends the row: `status: 'suppressed'`, `completed_at` `at`, `verification`,
+   * `error_count` 0; the token, expiry, `last_error` and `vendor_person_uuids`
+   * removed. `verified_at` is set to `at` ONLY for `provider_completed`, the one
+   * outcome that is a proof (PostHog's own status rows say the event deletion
+   * completed). `no_person_found` and `person_absent_events_unverified` end the
+   * row without proving anything and leave `verified_at` unset. The service
+   * calls it with the two non-proof labels only when no UUID is stored and 24
+   * hours have passed since the last answered request. Same match and same
    * `'lost'` as `markPending`.
    */
-  abstract markFailed(
+  abstract markDone(
     id: Types.ObjectId,
     leaseToken: string,
-    message: string,
+    done: {
+      readonly at: Date;
+      readonly verification: PosthogPersonDeletionVerification;
+    },
   ): Promise<PosthogPersonDeletionWrite>;
+
+  /**
+   * Sends the rows the code before #6645 ended without a check back through the
+   * drain. Two writes, one `updateMany` per kind, failed rows first:
+   * - `status: 'failed'` with no `verification` field (the old code gave up on
+   *   a row after 8 tries; nothing retries it), and
+   * - `status` `suppressed` or `completed` with no `verification` field at all
+   *   (marked done without any check).
+   * Each sets `status: 'pending'`, `available_at: now` (the caller's clock; the
+   * adapter reads none) and `error_count: 0`, and removes `lease_token`,
+   * `lease_expires_at`, `completed_at` and `last_error`. Every other field is
+   * kept, `vendor_job_id` (the drain reads the old `requested:<ISO time>`
+   * marker on it), `requested_at`, `attempts`, `distinct_id` and
+   * `user_id_hash` among them.
+   *
+   * It never touches a row that has a `verification` field, whatever its value
+   * (a `null` or a label this code does not know counts as one), a `pending`
+   * row or a `leased` row. Answers counts only. A second call answers zeros:
+   * a re-armed row is `pending` and no longer matches.
+   *
+   * Why the counts are exact when the drain is not running: a document is
+   * matched and updated in one atomic step, a row matches at most one of the two
+   * kinds, and the first write turns its rows into `pending`, which the second
+   * filter never matches. With the drain running at the same time: the drain
+   * claims only `pending` and `leased` rows, and it never writes `failed`, so it
+   * cannot take a row out from under either filter. A row it ends has a
+   * `verification`, so it is not matched. The only writer that can close a row
+   * with no `verification` is `suppress`; a row it closes between the two writes
+   * is counted by the second one, and every row counted was changed.
+   *
+   * A row closed by `suppress` (the tombstone) has no `verification` either
+   * and is re-armed with the others. That is intended: a tombstone marks an id
+   * whose data must not exist at the provider, so asking the provider to delete
+   * it is the right next step. While it is `pending` again `isSuppressed`
+   * answers false for it, until the drain closes it.
+   *
+   * Differs from `summarize(...).closed.unchecked`: that counts a closed row
+   * with a `verification` that is `null` or a label this code does not know as
+   * unchecked; this method never re-arms one. It also differs on `failed`:
+   * `summarize` counts every failed row, this one only those with no
+   * `verification`. So `summarize` cannot answer the dry look: use
+   * `countRearmable`. A store failure throws.
+   */
+  abstract rearmUnchecked(now: Date): Promise<PosthogPersonDeletionRearmCounts>;
+
+  /**
+   * Read only: the two counts `rearmUnchecked` would answer now, with the same
+   * two filters and no write. A store failure throws.
+   */
+  abstract countRearmable(): Promise<PosthogPersonDeletionRearmCounts>;
 }
