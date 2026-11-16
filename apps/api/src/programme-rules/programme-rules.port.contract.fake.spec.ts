@@ -200,5 +200,7 @@ describe('MongoProgrammeRulesAdapter on the fake store (CI)', () => {
       model.insertRaw(row);
     },
     brokenPort: () => new MongoProgrammeRulesAdapter(brokenModel() as never),
+    prepareInsertionOrder: async () => {},
+    restoreStoreOrder: async () => {},
   }));
 });

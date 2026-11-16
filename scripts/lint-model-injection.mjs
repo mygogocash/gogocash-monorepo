@@ -129,6 +129,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'fx',
   // #6400 Part 1
   'problem-report',
+  // #6396 Part 3
+  'market-availability',
+  'programme-rules',
 ]);
 
 /**
@@ -160,6 +163,36 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
+  },
+  {
+    file: 'market-availability/market-availability.service.ts',
+    call: '@InjectModel(FeeRate.name)',
+    ticket: '#6405',
+    why: 'Readiness loads the FeeRate document to resolve a market withdraw fee rule, and the withdraw module moves behind the layer in #6405.',
+  },
+  {
+    file: 'market-availability/market-availability.service.ts',
+    call: '@InjectModel(LegalDocument.name)',
+    ticket: '#6396',
+    why: 'Readiness loads legal documents that name a market, and those documents move in later parts of #6396.',
+  },
+  {
+    file: 'market-availability/markets-summary.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The markets summary counts members and recent signups on User, and the user module moves behind the layer in #6399.',
+  },
+  {
+    file: 'market-availability/markets-summary.service.ts',
+    call: '@InjectModel(Withdraw.name)',
+    ticket: '#6405',
+    why: 'The markets summary counts pending withdrawals on Withdraw, and the withdraw module moves behind the layer in #6405.',
+  },
+  {
+    file: 'programme-rules/programme-rules.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6463',
+    why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
   },
 ]);
 

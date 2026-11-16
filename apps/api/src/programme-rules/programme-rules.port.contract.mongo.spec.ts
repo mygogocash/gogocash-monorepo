@@ -67,6 +67,13 @@ describeLocalMongo(
       port: () => new MongoProgrammeRulesAdapter(records),
       reset: async () => {
         await records.deleteMany({});
+        await records.createIndexes();
+      },
+      prepareInsertionOrder: async () => {
+        await records.collection.dropIndex(PROGRAMME_RULES_SEQUENCE_INDEX);
+      },
+      restoreStoreOrder: async () => {
+        await records.createIndexes();
       },
       stored: () => storedRows(connection, records.collection.name),
       storeRaw: async (row) => {

@@ -22,9 +22,18 @@ export interface ProgrammeRulesContractHarness {
   storeRaw(row: Record<string, unknown>): Promise<void>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): ProgrammeRulesPort;
+  /**
+   * Makes an unsorted read follow insertion order. On MongoDB the sequence
+   * index already returns the highest sequence, so a missing sort would
+   * still pass. The fake store already reads in insertion order.
+   */
+  prepareInsertionOrder(): Promise<void>;
+  /** Puts back whatever `prepareInsertionOrder` changed. */
+  restoreStoreOrder(): Promise<void>;
 }
 
 const OLDER = new Date('2026-11-14T05:00:00.000Z');
+const MIDDLE = new Date('2026-11-14T17:00:00.000Z');
 const NEWER = new Date('2026-11-15T05:00:00.000Z');
 const OFFER = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 
@@ -90,6 +99,53 @@ export function describeProgrammeRulesPortContract(
           .port()
           .latest('involve', '4242', 'partner_terms');
         expect(partner).toMatchObject({ kind: 'partner_terms' });
+      });
+
+      it('does not answer a newer row of another kind', async () => {
+        await h
+          .port()
+          .append(
+            record({ kind: 'operator', sequence: 1, recorded_at: OLDER }),
+          );
+        await h.port().append(
+          record({
+            kind: 'partner_terms',
+            sequence: 4,
+            recorded_at: NEWER,
+          }),
+        );
+        const row = await h.port().latest('involve', '4242', 'operator');
+        expect(row).toMatchObject({
+          kind: 'operator',
+          sequence: 1,
+          recorded_at: OLDER,
+        });
+      });
+
+      it('answers the higher sequence when a lower one was inserted after it', async () => {
+        await h.prepareInsertionOrder();
+        try {
+          await h.storeRaw({
+            source: 'involve',
+            programme_id: '4242',
+            kind: 'operator',
+            sequence: 1,
+            cashback: 'prohibited',
+            recorded_at: NEWER,
+          });
+          await h.storeRaw({
+            source: 'involve',
+            programme_id: '4242',
+            kind: 'operator',
+            sequence: 2,
+            cashback: 'allowed',
+            recorded_at: OLDER,
+          });
+          const row = await h.port().latest('involve', '4242', 'operator');
+          expect(row).toMatchObject({ sequence: 2, cashback: 'allowed' });
+        } finally {
+          await h.restoreStoreOrder();
+        }
       });
 
       it('answers a raw row without filling an absent field', async () => {
@@ -189,6 +245,35 @@ export function describeProgrammeRulesPortContract(
         await h.port().append(record({ sequence: 2, recorded_at: NEWER }));
         const rows = await h.port().history('involve', '4242', 2);
         expect(rows.map((row) => row.sequence)).toEqual([3, 2]);
+      });
+
+      it('answers newest recorded_at first when the rows were inserted in another order', async () => {
+        await h.storeRaw({
+          source: 'involve',
+          programme_id: '4242',
+          kind: 'operator',
+          sequence: 1,
+          cashback: 'allowed',
+          recorded_at: NEWER,
+        });
+        await h.storeRaw({
+          source: 'involve',
+          programme_id: '4242',
+          kind: 'operator',
+          sequence: 3,
+          cashback: 'prohibited',
+          recorded_at: OLDER,
+        });
+        await h.storeRaw({
+          source: 'involve',
+          programme_id: '4242',
+          kind: 'operator',
+          sequence: 2,
+          cashback: 'unknown',
+          recorded_at: MIDDLE,
+        });
+        const rows = await h.port().history('involve', '4242', 3);
+        expect(rows.map((row) => row.sequence)).toEqual([1, 2, 3]);
       });
 
       it('does not include another programme', async () => {

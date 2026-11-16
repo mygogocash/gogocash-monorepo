@@ -34,10 +34,10 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 | Remaining | 2561 | 458 | 430.0 | 443.3 | 956.2 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
 | Remaining, not in locked files | 1843 | 306 | 307.1 | 316.5 | 682.8 |
-| Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2551 | 457 | 428.4 | 441.6 | 952.7 |
+| Remaining, in folders on the lint list | 17 | 1 | 2.6 | 2.7 | 5.9 |
+| Remaining, in folders not on the lint list | 2544 | 457 | 427.4 | 440.5 | 950.3 |
 
-Totals: 2698 model calls in 101 folders, 137 moved (in adapter files), 2561 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 430.0, 443.3, 956.2.
+Totals: 2698 model calls in 101 folders, 137 moved (in adapter files), 2561 remaining, 458 of them passing a session, 718 remaining in locked files, 17 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 430.0, 443.3, 956.2.
 
 Also: 212 distinct model names in 303 files.
 
@@ -154,13 +154,13 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | app-open-popup | 7 | 7 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | common/scheduler-lock | 7 | 0 | 7 | 1 | 1 | 2 | no | no | 1.1 | 1.2 | 2.6 |  |
 | fx | 7 | 7 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
-| market-availability | 7 | 2 | 5 | 0 | 5 | 3 | no | no | 0.7 | 0.8 | 1.7 |  |
+| market-availability | 7 | 2 | 5 | 0 | 5 | 3 | no | partly (5 direct calls left) | 0.7 | 0.8 | 1.7 |  |
 | play-integrity | 7 | 0 | 7 | 0 | 2 | 3 | no | no | 1.0 | 1.1 | 2.3 |  |
 | withdraw/cronjob | 7 | 0 | 7 | 0 | 3 | 2 | yes | no | 1.0 | 1.1 | 2.3 |  |
 | admin/lookup | 6 | 0 | 6 | 0 | 4 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | admin/session | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
 | optimise | 6 | 0 | 6 | 0 | 2 | 1 | no | no | 0.9 | 0.9 | 2.0 |  |
-| programme-rules | 6 | 4 | 2 | 0 | 2 | 2 | no | no | 0.3 | 0.3 | 0.7 |  |
+| programme-rules | 6 | 4 | 2 | 0 | 2 | 2 | no | partly (2 direct calls left) | 0.3 | 0.3 | 0.7 |  |
 | admin/gogopass | 5 | 0 | 5 | 0 | 3 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
 | countries | 5 | 4 | 1 | 0 | 2 | 2 | no | partly (1 direct calls left) | 0.1 | 0.2 | 0.3 |  |
 | email/resend-webhook | 5 | 2 | 3 | 0 | 3 | 2 | no | no | 0.4 | 0.5 | 1.0 |  |
