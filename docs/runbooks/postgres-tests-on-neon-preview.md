@@ -45,6 +45,10 @@ The string must carry `sslmode=verify-full`. The helper refuses to run unless
 string without TLS would send the password in clear text. The helper never
 prints the string, so the failure message names the rule only.
 
+The string must not carry `uselibpqcompat` in any form. With that switch the
+driver reads `sslmode=require` as "encrypt, but do not check the certificate".
+The helper refuses a string that has it.
+
 `pg` 8.23.1 (with `pg-connection-string` 2.14.1) treats `require` and
 `verify-ca` like `verify-full`: it checks the server certificate and the host
 name. It prints a one-time security warning for `require` and `verify-ca`. That

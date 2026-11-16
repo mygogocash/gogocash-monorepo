@@ -58,6 +58,12 @@ export const TEST_SCHEMA_PREFIX = 'app_chrome_test_';
 const LOCAL_USER = 'chrome_test';
 
 const EMPTY_URL_MESSAGE = 'POSTGRES_TEST_URL is set but empty';
+/**
+ * `uselibpqcompat` changes what the driver does with `sslmode`: with it,
+ * `require` encrypts without checking the certificate. It is refused outright.
+ */
+const LIBPQ_COMPAT_MESSAGE =
+  'POSTGRES_TEST_URL must not carry uselibpqcompat: it turns off the certificate check';
 const BAD_URL_MESSAGE =
   'POSTGRES_TEST_URL is not a postgres:// or postgresql:// URL';
 const TLS_MESSAGE =
@@ -96,6 +102,9 @@ function readExternalUrl(env: NodeJS.ProcessEnv): string | null {
   const modes = parsed.searchParams.getAll('sslmode');
   if (modes.length === 0 || !modes.every((mode) => TLS_MODES.has(mode))) {
     throw new Error(TLS_MESSAGE);
+  }
+  if (parsed.searchParams.has('uselibpqcompat')) {
+    throw new Error(LIBPQ_COMPAT_MESSAGE);
   }
   return value;
 }

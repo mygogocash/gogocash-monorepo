@@ -9,6 +9,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import {
+  externalPostgresConfigured,
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
@@ -90,6 +91,10 @@ const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       'None while the service only writes destinations from closed lists. Decide whether the port must refuse it on both stores.',
   },
 ];
+
+// First, before any reason to skip: an empty or unusable POSTGRES_TEST_URL
+// fails this file. It must never skip or fall back to the local server.
+externalPostgresConfigured();
 
 const mongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 

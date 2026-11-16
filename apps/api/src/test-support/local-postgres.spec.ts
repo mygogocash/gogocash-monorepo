@@ -432,6 +432,27 @@ describe('POSTGRES_TEST_URL without TLS', () => {
     },
   );
 
+  // Second security review: `uselibpqcompat` makes the driver read `require`
+  // as "encrypt, but do not check the certificate". Any use of it is refused.
+  it.each([
+    '?sslmode=require&uselibpqcompat=true',
+    '?sslmode=verify-full&uselibpqcompat=true',
+    '?uselibpqcompat=false&sslmode=verify-full',
+    '?sslmode=verify-ca&uselibpqcompat',
+  ])(
+    'refuses %j: the libpq compatibility switch is not allowed',
+    async (query) => {
+      process.env.POSTGRES_TEST_URL = `${base}${query}`;
+      for (const failure of [
+        await failureOf(() => postgresTestSkipReason()),
+        await failureOf(() => startTestPostgres()),
+      ]) {
+        expect(failure.message).toMatch(/must not carry uselibpqcompat/);
+        expectNoSecrets(printable(failure), SECRETS);
+      }
+    },
+  );
+
   it.each(['require', 'verify-ca', 'verify-full'])(
     'accepts sslmode=%s, and no driver warning holds the address',
     async (mode) => {

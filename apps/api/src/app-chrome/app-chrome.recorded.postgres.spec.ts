@@ -6,6 +6,7 @@ import { CountriesService } from 'src/countries/countries.service';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import {
+  externalPostgresConfigured,
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
@@ -50,6 +51,10 @@ jest.mock('@gogocash/contracts', () => {
  * names. The helper prints nothing about that server, and the table lives in a
  * random schema that the helper drops.
  */
+// First, before any reason to skip: an empty or unusable POSTGRES_TEST_URL
+// fails this file. It must never skip or fall back to the local server.
+externalPostgresConfigured();
+
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const skipReason: string | null = !baseMongoUri
   ? 'no real MongoDB: QA_LOCAL_MONGO_URI is not a loopback URI (use npm run test:mongo)'
