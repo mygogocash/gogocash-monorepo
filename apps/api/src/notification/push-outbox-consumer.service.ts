@@ -5,16 +5,15 @@ import {
   type PushNotificationPayload,
 } from '@gogocash/contracts';
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { PushDevicePort } from './push-device.port';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { isPushEnabled } from './push-enabled';
+import { PushOutboxPort } from './push-outbox.port';
 import type { PushTarget } from './push-transport';
-import { PushDevice } from './schemas/push-device.schema';
-import { PushOutbox, PushOutboxDocument } from './schemas/push-outbox.schema';
 
 const LEASE_MS = 30_000;
 const BATCH_LIMIT_PER_TICK = 20;
@@ -111,10 +110,8 @@ export class PushOutboxConsumerService {
   private draining = false;
 
   constructor(
-    @InjectModel(PushOutbox.name)
-    private readonly outboxModel: Model<PushOutboxDocument>,
-    @InjectModel(PushDevice.name)
-    private readonly deviceModel: Model<PushDevice>,
+    private readonly outbox: PushOutboxPort,
+    private readonly devices: PushDevicePort,
     private readonly dispatcher: PushDispatcherService,
   ) {}
 
@@ -152,26 +149,7 @@ export class PushOutboxConsumerService {
   /** Lease and process one row. Returns false when there was nothing to do. */
   async drainOne(now = new Date()): Promise<boolean> {
     const leaseToken = randomUUID();
-    const leased = await this.outboxModel.findOneAndUpdate(
-      {
-        $or: [
-          { status: 'retryable', available_at: { $lte: now } },
-          // A row whose lease expired: the previous drain died mid-flight. Safe
-          // to re-lease, because the worst case is one duplicate push to one
-          // device and the alternative is a permanently stuck row.
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: leaseToken,
-          lease_expires_at: new Date(now.getTime() + LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after', sort: { available_at: 1 } },
-    );
+    const leased = await this.outbox.claimNext(leaseToken, now, LEASE_MS);
     if (!leased) return false;
 
     const attempts = Math.max(1, Number(leased.attempts ?? 1));
@@ -186,9 +164,9 @@ export class PushOutboxConsumerService {
       return true;
     }
 
-    const device = (await this.deviceModel
-      .findById(leased.device_id)
-      .lean()) as unknown as DeviceRow | null;
+    const device = (await this.devices.findById(
+      leased.device_id,
+    )) as unknown as DeviceRow | null;
 
     if (!device || !String(device.token ?? '').trim()) {
       // The device was unregistered or pruned since the failure. Nothing to
@@ -236,16 +214,11 @@ export class PushOutboxConsumerService {
       return true;
     }
 
-    await this.outboxModel.updateOne(
-      { _id: leased._id, lease_token: leaseToken },
-      {
-        $set: {
-          status: 'retryable',
-          available_at: new Date(now.getTime() + pushRetryBackoffMs(attempts)),
-          ...(result.reason ? { error_class: result.reason } : {}),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
+    await this.outbox.retryLater(
+      leased._id,
+      leaseToken,
+      new Date(now.getTime() + pushRetryBackoffMs(attempts)),
+      result.reason,
     );
     return true;
   }
@@ -256,16 +229,12 @@ export class PushOutboxConsumerService {
     status: 'completed' | 'quarantined',
     errorClass?: string,
   ): Promise<void> {
-    await this.outboxModel.updateOne(
-      { _id: id, lease_token: leaseToken },
-      {
-        $set: {
-          status,
-          completed_at: new Date(),
-          ...(errorClass ? { error_class: errorClass } : {}),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
+    await this.outbox.settle(
+      id as Types.ObjectId,
+      leaseToken,
+      status,
+      new Date(),
+      errorClass,
     );
   }
 
@@ -276,9 +245,6 @@ export class PushOutboxConsumerService {
    * device stopped accepting pushes, and deleting them deletes the evidence.
    */
   private async pruneCompleted(): Promise<void> {
-    await this.outboxModel.deleteMany({
-      status: 'completed',
-      completed_at: { $lte: new Date(Date.now() - RETENTION_MS) },
-    });
+    await this.outbox.pruneCompleted(new Date(Date.now() - RETENTION_MS));
   }
 }

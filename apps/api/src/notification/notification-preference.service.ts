@@ -7,8 +7,8 @@ import {
   isLineNotifyAvailable,
   isLineNotifyEnabled,
 } from './line-notify-enabled';
-import { PushDevice } from './schemas/push-device.schema';
-import { NotificationPreference } from './schemas/notification-preference.schema';
+import { NotificationPreferencePort } from './notification-preference.port';
+import { PushDevicePort } from './push-device.port';
 
 /** One channel's state as the client needs to render it. */
 export interface NotificationChannelState {
@@ -62,21 +62,17 @@ interface Deliverability {
 export class NotificationPreferenceService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(NotificationPreference.name)
-    private readonly preferenceModel: Model<NotificationPreference>,
-    @InjectModel(PushDevice.name)
-    private readonly deviceModel: Model<PushDevice>,
+    private readonly preferences: NotificationPreferencePort,
+    private readonly devices: PushDevicePort,
   ) {}
 
   async getPreferences(userId: string): Promise<NotificationPreferenceState> {
     const { userObjectId, emailDeliverable, lineLinked } =
       await this.resolveSubject(userId);
-    const stored = (await this.preferenceModel
-      .findOne({ user_id: userObjectId })
-      .lean()) as StoredPreference | null;
-    const pushAvailable = Boolean(
-      await this.deviceModel.exists({ user_id: userObjectId }),
-    );
+    const stored = (await this.preferences.findByUser(
+      userObjectId,
+    )) as StoredPreference | null;
+    const pushAvailable = await this.devices.hasAnyFor(userObjectId);
 
     return this.toState(stored, {
       emailDeliverable,
@@ -109,9 +105,7 @@ export class NotificationPreferenceService {
     }
     let pushAvailable: boolean | undefined;
     if (patch.push === true) {
-      pushAvailable = Boolean(
-        await this.deviceModel.exists({ user_id: userObjectId }),
-      );
+      pushAvailable = await this.devices.hasAnyFor(userObjectId);
     }
     if (patch.push === true && !pushAvailable) {
       // The client must first prove OS/browser permission by registering the
@@ -150,17 +144,12 @@ export class NotificationPreferenceService {
       );
     }
 
-    const updated = (await this.preferenceModel
-      .findOneAndUpdate(
-        { user_id: userObjectId },
-        { $set: set },
-        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
-      )
-      .lean()) as StoredPreference | null;
+    const updated = (await this.preferences.upsert(
+      userObjectId,
+      set,
+    )) as StoredPreference | null;
 
-    pushAvailable ??= Boolean(
-      await this.deviceModel.exists({ user_id: userObjectId }),
-    );
+    pushAvailable ??= await this.devices.hasAnyFor(userObjectId);
     return this.toState(updated, {
       emailDeliverable,
       pushAvailable,

@@ -13,6 +13,11 @@ import { NotificationService } from './notification.service';
 import { ExpoPushAdapter } from './expo-push.adapter';
 import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
 import { LineNotifyTransport } from './line-notify.transport';
+import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from './notification-delivery.mongo.adapter';
+import { NOTIFICATION_PREFERENCE_PORT_PROVIDER } from './notification-preference.mongo.adapter';
+import { EXPO_PUSH_RECEIPT_PORT_PROVIDER } from './expo-push-receipt.mongo.adapter';
+import { PUSH_DEVICE_PORT_PROVIDER } from './push-device.mongo.adapter';
+import { PUSH_OUTBOX_PORT_PROVIDER } from './push-outbox.mongo.adapter';
 import { PushDeviceService } from './push-device.service';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { PushOutboxConsumerService } from './push-outbox-consumer.service';
@@ -54,6 +59,11 @@ import {
   ],
   controllers: [NotificationController],
   providers: [
+    NOTIFICATION_DELIVERY_PORT_PROVIDER,
+    NOTIFICATION_PREFERENCE_PORT_PROVIDER,
+    PUSH_DEVICE_PORT_PROVIDER,
+    PUSH_OUTBOX_PORT_PROVIDER,
+    EXPO_PUSH_RECEIPT_PORT_PROVIDER,
     NotificationService,
     NotificationPreferenceService,
     // Read side of the same ledger NotificationService writes. Not exported:

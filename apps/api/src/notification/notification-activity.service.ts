@@ -2,10 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
-// mongoose 9 does not root-export FilterQuery; the codebase types query filters
-// as plain objects and casts at the model call sites (see involve-xtra/explore.service.ts).
-type QueryFilter = Record<string, unknown>;
-
 import {
   NOTIFICATION_ACTIVITY_CATEGORIES,
   NOTIFICATION_ACTIVITY_CHANNEL,
@@ -23,7 +19,7 @@ import {
   type NotificationEventVars,
 } from './notification-event.catalog';
 import { renderNotificationCopy } from './notification-copy.catalog';
-import { NotificationDelivery } from './schemas/notification-delivery.schema';
+import { NotificationDeliveryPort } from './notification-delivery.port';
 
 export const NOTIFICATION_ACTIVITY_DEFAULT_LIMIT = 20;
 export const NOTIFICATION_ACTIVITY_MAX_LIMIT = 50;
@@ -88,8 +84,7 @@ const EMPTY_PAGE: NotificationActivityListResponse = {
 export class NotificationActivityService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(NotificationDelivery.name)
-    private readonly deliveryModel: Model<NotificationDelivery>,
+    private readonly deliveries: NotificationDeliveryPort,
   ) {}
 
   async list(
@@ -107,23 +102,14 @@ export class NotificationActivityService {
     }
     const userObjectId = new Types.ObjectId(subject);
 
-    const filter: QueryFilter = {
-      user_id: userObjectId,
-      channel: NOTIFICATION_ACTIVITY_CHANNEL,
-      // Belt and braces. In-app rows are written `sent` and never updated, so
-      // this excludes nothing today — but it means a future write path that
-      // marks a row failed cannot surface a broken row on a member's screen.
-      status: { $ne: 'failed' },
-    };
-
     const [total, rows, user] = await Promise.all([
-      this.deliveryModel.countDocuments(filter as never),
-      this.deliveryModel
-        .find(filter as never)
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
+      this.deliveries.countVisible(userObjectId, NOTIFICATION_ACTIVITY_CHANNEL),
+      this.deliveries.listVisible(
+        userObjectId,
+        NOTIFICATION_ACTIVITY_CHANNEL,
+        (page - 1) * limit,
+        limit,
+      ),
       this.userModel.findById(userObjectId).select({ locale: 1 }).lean(),
     ]);
 

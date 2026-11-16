@@ -1,23 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { ExpoPushAdapter } from './expo-push.adapter';
+import { ExpoPushReceiptPort } from './expo-push-receipt.port';
+import { PushDevicePort } from './push-device.port';
 import { isPushEnabled } from './push-enabled';
 import type {
   PushReceiptOutcome,
   PushSendResult,
   PushTarget,
 } from './push-transport';
-import {
-  ExpoPushReceipt,
-  ExpoPushReceiptDocument,
-} from './schemas/expo-push-receipt.schema';
-import { PushDevice } from './schemas/push-device.schema';
 
 const RECEIPT_DELAY_MS = 15 * 60_000;
 const RECEIPT_LEASE_MS = 60_000;
@@ -54,16 +50,14 @@ export class ExpoReceiptReconcilerService {
   private draining = false;
 
   constructor(
-    @InjectModel(ExpoPushReceipt.name)
-    private readonly receiptModel: Model<ExpoPushReceiptDocument>,
-    @InjectModel(PushDevice.name)
-    private readonly deviceModel: Model<PushDevice>,
+    private readonly receipts: ExpoPushReceiptPort,
+    private readonly devices: PushDevicePort,
     private readonly expo: ExpoPushAdapter,
   ) {}
 
   async prepareForSend(): Promise<boolean> {
     try {
-      this.indexSetup ??= this.receiptModel.createIndexes().then(
+      this.indexSetup ??= this.receipts.ensureStorage().then(
         () => undefined,
         (error: unknown) => {
           this.indexSetup = undefined;
@@ -109,23 +103,9 @@ export class ExpoReceiptReconcilerService {
     if (rows.length === 0) return 0;
 
     try {
-      await this.receiptModel.bulkWrite(
-        rows.map(({ receiptId, deviceId }) => ({
-          updateOne: {
-            filter: { receipt_id: receiptId },
-            update: {
-              $setOnInsert: {
-                receipt_id: receiptId,
-                device_id: deviceId,
-                status: 'pending',
-                attempts: 0,
-                available_at: new Date(now.getTime() + RECEIPT_DELAY_MS),
-              },
-            },
-            upsert: true,
-          },
-        })),
-        { ordered: false },
+      await this.receipts.recordPending(
+        rows,
+        new Date(now.getTime() + RECEIPT_DELAY_MS),
       );
       return rows.length;
     } catch (error) {
@@ -162,16 +142,7 @@ export class ExpoReceiptReconcilerService {
         // tick must not spend retry budget on a receipt lookup we deliberately
         // skipped, so atomically hand each row back and undo that increment.
         const undos = await Promise.allSettled(
-          leased.map(({ row, token }) =>
-            this.receiptModel.updateOne(
-              { _id: row._id, lease_token: token },
-              {
-                $set: { status: 'retryable' },
-                $inc: { attempts: -1 },
-                $unset: { lease_token: 1, lease_expires_at: 1 },
-              },
-            ),
-          ),
+          leased.map(({ row, token }) => this.receipts.release(row._id, token)),
         );
         for (const undo of undos) {
           if (undo.status === 'rejected') {
@@ -214,23 +185,10 @@ export class ExpoReceiptReconcilerService {
     now: Date,
   ): Promise<{ row: LeasedReceipt; token: string } | null> {
     const token = randomUUID();
-    const row = (await this.receiptModel.findOneAndUpdate(
-      {
-        $or: [
-          { status: 'pending', available_at: { $lte: now } },
-          { status: 'retryable', available_at: { $lte: now } },
-          { status: 'leased', lease_expires_at: { $lte: now } },
-        ],
-      },
-      {
-        $set: {
-          status: 'leased',
-          lease_token: token,
-          lease_expires_at: new Date(now.getTime() + RECEIPT_LEASE_MS),
-        },
-        $inc: { attempts: 1 },
-      },
-      { returnDocument: 'after', sort: { available_at: 1 } },
+    const row = (await this.receipts.claimNext(
+      token,
+      now,
+      RECEIPT_LEASE_MS,
     )) as unknown as LeasedReceipt | null;
     return row ? { row, token } : null;
   }
@@ -247,7 +205,7 @@ export class ExpoReceiptReconcilerService {
       return;
     }
     if (outcome.outcome === 'prune') {
-      await this.deviceModel.deleteOne({ _id: leased.row.device_id });
+      await this.devices.deleteById(leased.row.device_id);
       await this.settle(
         leased,
         'completed',
@@ -276,18 +234,11 @@ export class ExpoReceiptReconcilerService {
       await this.settle(leased, 'quarantined', errorClass);
       return;
     }
-    await this.receiptModel.updateOne(
-      { _id: leased.row._id, lease_token: leased.token },
-      {
-        $set: {
-          status: 'retryable',
-          error_class: errorClass,
-          available_at: new Date(
-            now.getTime() + expoReceiptBackoffMs(attempts),
-          ),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
+    await this.receipts.retryLater(
+      leased.row._id,
+      leased.token,
+      new Date(now.getTime() + expoReceiptBackoffMs(attempts)),
+      errorClass,
     );
   }
 
@@ -296,25 +247,18 @@ export class ExpoReceiptReconcilerService {
     status: 'completed' | 'quarantined',
     errorClass?: string,
   ): Promise<void> {
-    await this.receiptModel.updateOne(
-      { _id: leased.row._id, lease_token: leased.token },
-      {
-        $set: {
-          status,
-          completed_at: new Date(),
-          ...(errorClass ? { error_class: errorClass } : {}),
-        },
-        $unset: { lease_token: 1, lease_expires_at: 1 },
-      },
+    await this.receipts.settle(
+      leased.row._id,
+      leased.token,
+      status,
+      new Date(),
+      errorClass,
     );
   }
 
   private async pruneCompleted(now: Date): Promise<void> {
-    await this.receiptModel.deleteMany({
-      status: 'completed',
-      completed_at: {
-        $lte: new Date(now.getTime() - RECEIPT_RETENTION_MS),
-      },
-    });
+    await this.receipts.pruneCompleted(
+      new Date(now.getTime() - RECEIPT_RETENTION_MS),
+    );
   }
 }
