@@ -556,6 +556,21 @@ describe('admin geo scope on reads', () => {
     await h.service.list('VN', HQ_ACCESS);
     expect(h.campaigns.listNewestInMarket).toHaveBeenCalledWith('VN', 200);
   });
+
+  // #6400 Part 21 review, L1: nothing pinned which campaign was read, or in
+  // which market.
+  it('reads one campaign by its id, in the market asked for', async () => {
+    const h = harness();
+    await h.service.get(String(CAMPAIGN_ID), 'VN', HQ_ACCESS);
+    expect(h.campaigns.findInMarket).toHaveBeenCalledTimes(1);
+    const [id, market] = h.campaigns.findInMarket.mock.calls[0] as unknown as [
+      Types.ObjectId,
+      string,
+    ];
+    expect(id).toBeInstanceOf(Types.ObjectId);
+    expect(String(id)).toBe(String(CAMPAIGN_ID));
+    expect(market).toBe('VN');
+  });
 });
 
 /**
@@ -850,6 +865,46 @@ describe('scheduled send', () => {
 
   afterEach(() => {
     delete process.env.PUSH_ENABLED;
+  });
+
+  // #6400 Part 21 review, L2: the status a new campaign is stored with was
+  // not pinned on either side.
+  it('stores a new schedule as scheduled with its approved count, and a save without a time as a draft', async () => {
+    const h = harness();
+    await h.service.create(
+      {
+        name: 'Scheduled',
+        copy: { en: { title: 'a', body: 'b' } },
+        audience: {},
+        scheduled_at: '2026-08-30T10:00:00.000Z',
+        expected_recipient_count: 3,
+      } as never,
+      undefined,
+      'TH',
+    );
+    expect(h.campaigns.createCampaign).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        status: 'scheduled',
+        scheduled_at: new Date('2026-08-30T10:00:00.000Z'),
+        scheduled_recipient_count: 3,
+      }),
+    );
+
+    await h.service.create(
+      {
+        name: 'Draft',
+        copy: { en: { title: 'a', body: 'b' } },
+        audience: {},
+      } as never,
+      undefined,
+      'TH',
+    );
+    expect(h.campaigns.createCampaign).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'draft', scheduled_at: null }),
+    );
+    expect(
+      h.campaigns.createCampaign.mock.calls.at(-1)?.[0],
+    ).not.toHaveProperty('scheduled_recipient_count');
   });
 
   it('requires an approved preview count when saving a schedule', async () => {
