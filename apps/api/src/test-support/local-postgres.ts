@@ -13,7 +13,11 @@ import path from 'node:path';
 import { inspect } from 'node:util';
 
 import pg from 'pg';
-import { parse as parseConnectionString } from 'pg-connection-string';
+
+// The `.ts` suffix is required: the signal spec loads this file as native
+// ESM (`node --input-type=module`), which does not resolve an extensionless
+// TypeScript import. Jest and `tsc` accept it (`allowImportingTsExtensions`).
+import { readDriverPostgresUrl } from '../data-access/postgres/read-driver-url.ts';
 
 /**
  * A PostgreSQL for the specs of the Postgres adapters (#6589).
@@ -116,34 +120,13 @@ const DRIVER_TLS_MESSAGE =
   'the driver would not check the certificate for POSTGRES_TEST_URL';
 
 /**
- * The only query keys of a hosted string. `pg` 8.23.1 ignores
- * `channel_binding`: the keyword is not read anywhere in `pg` or
- * `pg-connection-string` 2.14.1, which only copies it into the parsed result.
- * Channel binding is switched on by the helper's own `enableChannelBinding`
- * option. Neon's default strings carry `channel_binding=require`, so the key is
- * allowed, and its value is limited to the three words libpq knows.
+ * The driver's reading of the string (which query keys are allowed, how a
+ * space or a bad percent escape is refused, and the certificate check) lives
+ * in `read-driver-url.ts`, shared with the pool. `pg` 8.23.1 ignores
+ * `channel_binding` and only copies it; the helper switches channel binding
+ * on itself. Neon's strings carry `channel_binding=require`, so that key is
+ * allowed.
  */
-const ALLOWED_QUERY_KEYS = new Set(['sslmode', 'channel_binding']);
-const CHANNEL_BINDING_VALUES = new Set(['require', 'prefer', 'disable']);
-/** What the driver's parser returns besides the query keys. */
-const PARSED_KEYS = new Set([
-  'user',
-  'password',
-  'host',
-  'port',
-  'database',
-  'ssl',
-  'sslmode',
-  'sslrootcert',
-  'channel_binding',
-]);
-/**
- * A space, or a `%` that does not start a two-digit escape. In these cases
- * `pg-connection-string` re-encodes the whole string (its line 20 to 23) and
- * reads the query keys another way than Node's `URL` does, so such a string is
- * refused instead of compared.
- */
-const DRIVER_REENCODES = /\s|%(?![0-9a-f]{2})/i;
 
 /**
  * Certificates of the throwaway servers this process started. The string of a
@@ -227,97 +210,16 @@ function readExternalUrl(env: NodeJS.ProcessEnv): ExternalTarget | null {
  * not agree on. Nothing here prints the string or a parsed field.
  */
 function driverView(value: string, node: URL): ExternalTarget {
-  if (DRIVER_REENCODES.test(value)) throw new Error(ESCAPE_MESSAGE);
-  // The query keys, after Node's decoding. The driver decodes the same way
-  // once the string holds no space and no bad escape (checked above), and the
-  // parsed keys are compared below as well.
-  let ownCertificate: string | undefined;
-  for (const [key, keyValue] of node.searchParams) {
-    if (key === 'sslrootcert' && OWN_CERTIFICATES.has(keyValue)) {
-      ownCertificate = keyValue;
-      continue;
-    }
-    if (!ALLOWED_QUERY_KEYS.has(key)) throw new Error(KEYS_MESSAGE);
-    if (key === 'channel_binding' && !CHANNEL_BINDING_VALUES.has(keyValue)) {
-      throw new Error(KEYS_MESSAGE);
-    }
-  }
-
-  let driver: Record<string, unknown>;
-  try {
-    // `parse` can quote the input in its errors, and it reads `sslrootcert`
-    // from disk. Only the stand-in's own certificate can reach this point.
-    driver = parseConnectionString(value) as Record<string, unknown>;
-  } catch {
-    throw new Error(DRIVER_PARSE_MESSAGE);
-  }
-  for (const key of Object.keys(driver)) {
-    if (!PARSED_KEYS.has(key)) throw new Error(KEYS_MESSAGE);
-  }
-  if (driver.sslrootcert !== undefined && ownCertificate === undefined) {
-    throw new Error(KEYS_MESSAGE);
-  }
-
-  // TLS with the certificate checked. With no `uselibpqcompat`, `pg` 8.23.1
-  // gives `ssl = {}` for `require`, `verify-ca` and `verify-full`: Node's TLS
-  // default, which checks the chain and the host name. Only the stand-in's
-  // `ca` may be there besides, and nothing that turns the check off.
-  const ssl = driver.ssl;
-  if (typeof ssl !== 'object' || ssl === null) {
-    throw new Error(DRIVER_TLS_MESSAGE);
-  }
-  const sslFields = ssl as Record<string, unknown>;
-  const sslKeys = Object.keys(sslFields).filter(
-    (key) => sslFields[key] !== undefined,
-  );
-  const expectedCa = ownCertificate !== undefined ? sslFields.ca : undefined;
-  if (
-    sslFields.rejectUnauthorized === false ||
-    sslFields.checkServerIdentity !== undefined ||
-    sslKeys.some((key) => key !== 'ca') ||
-    (ownCertificate !== undefined && typeof expectedCa !== 'string') ||
-    (ownCertificate === undefined && sslFields.ca !== undefined)
-  ) {
-    throw new Error(DRIVER_TLS_MESSAGE);
-  }
-
-  // The two parsers must agree on where the connection goes. The host is
-  // compared as Node holds it (the driver decodes `%2F` to a socket path);
-  // the others are decoded the way the driver decodes them.
-  let user: string;
-  let password: string;
-  let database: string;
-  try {
-    user = decodeURIComponent(node.username);
-    password = decodeURIComponent(node.password);
-    database = decodeURI(node.pathname.slice(1));
-  } catch {
-    throw new Error(ESCAPE_MESSAGE);
-  }
-  const host = node.hostname.replace(/^\[(.+)\]$/, '$1');
-  const same =
-    host !== '' &&
-    user !== '' &&
-    password !== '' &&
-    database !== '' &&
-    driver.host === host &&
-    driver.user === user &&
-    driver.password === password &&
-    driver.database === database &&
-    driver.port === node.port;
-  if (!same) throw new Error(MISMATCH_MESSAGE);
-  const port = node.port === '' ? 5432 : Number(node.port);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(MISMATCH_MESSAGE);
-  }
-  return {
-    host,
-    port,
-    user,
-    password,
-    database,
-    ca: ownCertificate !== undefined ? (expectedCa as string) : undefined,
-  };
+  return readDriverPostgresUrl(value, node, {
+    allowRootCert: (certPath) => OWN_CERTIFICATES.has(certPath),
+    messages: {
+      escape: ESCAPE_MESSAGE,
+      keys: KEYS_MESSAGE,
+      driverParse: DRIVER_PARSE_MESSAGE,
+      driverTls: DRIVER_TLS_MESSAGE,
+      mismatch: MISMATCH_MESSAGE,
+    },
+  });
 }
 
 /**
