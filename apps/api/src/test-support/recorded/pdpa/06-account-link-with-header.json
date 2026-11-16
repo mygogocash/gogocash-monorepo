@@ -1,0 +1,148 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/pdpa/consent/account-link",
+    "headers": {
+      "x-recorded-sub": "665f1c2e9b3a7d0012345678",
+      "x-pdpa-consent-id": "install-recorded-link"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "47",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2f-Mmufh5n9GWVqqFEZxm+0g3QxNVI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "linked": true,
+      "id": "d298a6353634691bcb2e0c5f"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "consent": [
+      {
+        "op": "inserted",
+        "row": {
+          "method": "ACCOUNT_LINK",
+          "consentId": "install-recorded-link",
+          "userId": {
+            "$oid": "665f1c2e9b3a7d0012345678"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "purposes": [
+            {
+              "purposeCode": "ACCOUNT_LINK",
+              "granted": true
+            }
+          ],
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "pdpa-consent",
+        "filter": {
+          "consentId": "install-recorded-link",
+          "userId": {
+            "$oid": "665f1c2e9b3a7d0012345678"
+          },
+          "method": "ACCOUNT_LINK"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "d298a6353634691bcb2e0c5f"
+            },
+            "consentId": "install-recorded-link",
+            "userId": {
+              "$oid": "665f1c2e9b3a7d0012345678"
+            },
+            "method": "ACCOUNT_LINK",
+            "purposes": [
+              {
+                "__parentArray": {
+                  "$circular": true
+                },
+                "__index": 0,
+                "$__": {
+                  "activePaths": {
+                    "paths": {
+                      "granted": "modify",
+                      "purposeCode": "modify"
+                    },
+                    "states": {
+                      "require": {},
+                      "modify": {
+                        "purposeCode": true,
+                        "granted": true
+                      }
+                    }
+                  }
+                },
+                "_doc": {
+                  "purposeCode": "ACCOUNT_LINK",
+                  "granted": true
+                }
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "email": [],
+    "storage": [],
+    "analytics": []
+  }
+}

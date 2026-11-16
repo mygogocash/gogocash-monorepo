@@ -1,0 +1,184 @@
+{
+  "call": {
+    "method": "requestDataExport",
+    "email": "rejected"
+  },
+  "output": {
+    "rejected": {
+      "name": "EmailDeliveryError",
+      "status": 503,
+      "response": {
+        "message": "Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.",
+        "error": "Service Unavailable",
+        "statusCode": 503
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [
+      {
+        "op": "inserted",
+        "row": {
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "requestedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "status": "failed",
+          "sizeBytes": 64,
+          "mayHaveBeenDelivered": false,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "claims": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "data-export-claim",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "claimedAt": {
+            "$lt": {
+              "$date": "2026-11-15T04:45:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "claimedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "token": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {
+          "$or": [
+            {
+              "status": "sent"
+            },
+            {
+              "mayHaveBeenDelivered": true
+            }
+          ],
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "requestedAt": {
+            "$gte": {
+              "$date": "2026-11-14T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": {
+          "requestedAt": -1
+        },
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "data-export-request",
+        "document": {
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "requestedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "status": "failed",
+          "sizeBytes": 64,
+          "mayHaveBeenDelivered": false,
+          "_id": {
+            "$oid": "6af93c500903090903000001"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "delete",
+        "collection": "data-export-claim",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "token": "00000000-0000-4000-8000-000000000001"
+        },
+        "limit": 1
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [
+      [
+        {
+          "to": "seeker@example.com",
+          "subject": "Your GoGoCash data export",
+          "text": "Your data export ZIP is attached to this email.",
+          "tags": {
+            "event": "pdpa.data_export",
+            "category": "privacy"
+          },
+          "attachment": {
+            "filename": "gogocash-data-export.zip",
+            "contentType": "application/zip",
+            "bytes": 64
+          }
+        }
+      ]
+    ],
+    "storage": []
+  }
+}

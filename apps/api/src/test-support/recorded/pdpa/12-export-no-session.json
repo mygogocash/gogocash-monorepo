@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/pdpa/data-export",
+    "body": {
+      "locale": "en"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-0ARv08mZjJOtcr6HHImv9N6RslI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/pdpa/data-export"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "email": [],
+    "storage": [],
+    "analytics": []
+  }
+}

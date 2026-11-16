@@ -1,0 +1,78 @@
+{
+  "call": {
+    "method": "requestDataExport",
+    "store": "claim-down"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 166
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "data_export_claim_failing",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "claimedAt": {
+            "$lt": {
+              "$date": "2026-11-15T04:45:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "claimedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "token": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

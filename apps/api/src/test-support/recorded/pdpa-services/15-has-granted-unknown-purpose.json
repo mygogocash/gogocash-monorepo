@@ -1,0 +1,51 @@
+{
+  "call": {
+    "method": "hasGrantedPurpose",
+    "purpose": "TRACKING_EVERYTHING"
+  },
+  "output": {
+    "resolved": false
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

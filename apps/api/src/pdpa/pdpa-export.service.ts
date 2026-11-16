@@ -6,20 +6,16 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { PassThrough } from 'stream';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { EmailService } from 'src/email/email.service';
 import { emailMayHaveBeenDelivered } from 'src/email/email-delivery-error';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
-import { DataExportClaim } from './schemas/data-export-claim.schema';
-import {
-  DataExportRequest,
-  type DataExportDelivery,
-} from './schemas/data-export-request.schema';
+import { PdpaExportPort } from './pdpa-export.port';
+import { type DataExportDelivery } from './schemas/data-export-request.schema';
 import { PdpaGatherService, type PdpaDataBundle } from './pdpa-gather.service';
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -106,14 +102,6 @@ function exportInProgressRefusal(): HttpException {
   );
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
 export type PdpaDataExportResult = {
   requestId: string;
   status: 'sent' | 'failed';
@@ -125,10 +113,7 @@ export class PdpaExportService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(PdpaExportService.name);
   constructor(
-    @InjectModel(DataExportRequest.name)
-    private readonly requestModel: Model<DataExportRequest>,
-    @InjectModel(DataExportClaim.name)
-    private readonly claimModel: Model<DataExportClaim>,
+    private readonly store: PdpaExportPort,
     private readonly gatherService: PdpaGatherService,
     private readonly emailService: EmailService,
     private readonly r2: R2ObjectStorageService,
@@ -176,20 +161,13 @@ export class PdpaExportService {
   ): Promise<string | null> {
     const now = new Date();
     const token = randomUUID();
-    try {
-      await this.claimModel.updateOne(
-        {
-          _id: memberId,
-          claimedAt: { $lt: new Date(now.getTime() - EXPORT_CLAIM_STALE_MS) },
-        },
-        { $set: { claimedAt: now, token } },
-        { upsert: true },
-      );
-      return token;
-    } catch (error) {
-      if (isDuplicateKeyError(error)) return null;
-      throw error;
-    }
+    const outcome = await this.store.claimSlot({
+      memberId: memberId.toHexString(),
+      now,
+      staleBefore: new Date(now.getTime() - EXPORT_CLAIM_STALE_MS),
+      token,
+    });
+    return outcome === 'held' ? null : token;
   }
 
   /**
@@ -202,7 +180,7 @@ export class PdpaExportService {
     token: string,
   ): Promise<void> {
     try {
-      await this.claimModel.deleteOne({ _id: memberId, token });
+      await this.store.releaseSlot(memberId.toHexString(), token);
     } catch (error) {
       this.logger.warn(
         `Data export slot was not given back; it frees itself in ${
@@ -277,8 +255,8 @@ export class PdpaExportService {
       }
     } catch (error) {
       const mayHaveBeenDelivered = emailMayHaveBeenDelivered(error);
-      await this.requestModel.create({
-        userId: new Types.ObjectId(userId),
+      await this.store.insertRequest({
+        userId,
         requestedAt: new Date(),
         status: 'failed',
         sizeBytes,
@@ -291,8 +269,8 @@ export class PdpaExportService {
       throw error;
     }
 
-    const audit = await this.requestModel.create({
-      userId: new Types.ObjectId(userId),
+    const audit = await this.store.insertRequest({
+      userId,
       requestedAt: new Date(),
       delivery,
       status: 'sent',
@@ -305,7 +283,7 @@ export class PdpaExportService {
         .capture(
           'data_export_requested',
           { userId, distinctId: userId, platform: 'api' },
-          { request_id: String(audit._id) },
+          { request_id: audit.id },
         )
         .catch((error: unknown) =>
           this.logger.error(
@@ -317,7 +295,7 @@ export class PdpaExportService {
     }
 
     return {
-      requestId: String(audit._id),
+      requestId: audit.id,
       status: 'sent',
       delivery,
     };
@@ -334,14 +312,7 @@ export class PdpaExportService {
    */
   private async assertRateLimit(userId: string): Promise<void> {
     const since = new Date(Date.now() - RATE_LIMIT_MS);
-    const recent = await this.requestModel
-      .findOne({
-        userId: new Types.ObjectId(userId),
-        requestedAt: { $gte: since },
-        $or: [{ status: 'sent' }, { mayHaveBeenDelivered: true }],
-      })
-      .sort({ requestedAt: -1 })
-      .lean();
+    const recent = await this.store.findLatestCounted(userId, since);
     if (
       recent &&
       recent.status !== 'sent' &&

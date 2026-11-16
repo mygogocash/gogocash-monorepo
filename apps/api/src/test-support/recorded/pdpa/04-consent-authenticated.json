@@ -1,0 +1,248 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/pdpa/consent",
+    "body": {
+      "consentId": "install-recorded-auth",
+      "method": "banner accept (web)",
+      "purposes": [
+        {
+          "purposeCode": "product_analytics",
+          "granted": true,
+          "consentText": "Allow analytics"
+        },
+        {
+          "purposeCode": "essential",
+          "granted": true,
+          "consentText": "Essential"
+        }
+      ],
+      "locale": "en",
+      "policyVersion": 1
+    },
+    "headers": {
+      "x-recorded-sub": "665f1c2e9b3a7d0012345678"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "49",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"31-itSl47lX4NGDliN+L5KS8t4tfqE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recorded": true,
+      "id": "6af93c500903090903000002"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "consent": [
+      {
+        "op": "inserted",
+        "row": {
+          "consentId": "install-recorded-auth",
+          "userId": {
+            "$oid": "665f1c2e9b3a7d0012345678"
+          },
+          "method": "banner accept (web)",
+          "purposes": [
+            {
+              "purposeCode": "product_analytics",
+              "granted": true,
+              "consentText": "Allow analytics"
+            },
+            {
+              "purposeCode": "essential",
+              "granted": true,
+              "consentText": "Essential"
+            }
+          ],
+          "locale": "en",
+          "policyVersion": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "method": "ACCOUNT_LINK",
+          "consentId": "install-recorded-auth",
+          "userId": {
+            "$oid": "665f1c2e9b3a7d0012345678"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "purposes": [
+            {
+              "purposeCode": "ACCOUNT_LINK",
+              "granted": true
+            }
+          ],
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "pdpa-consent",
+        "document": {
+          "consentId": "install-recorded-auth",
+          "userId": {
+            "$oid": "665f1c2e9b3a7d0012345678"
+          },
+          "method": "banner accept (web)",
+          "purposes": [
+            {
+              "purposeCode": "product_analytics",
+              "granted": true,
+              "consentText": "Allow analytics"
+            },
+            {
+              "purposeCode": "essential",
+              "granted": true,
+              "consentText": "Essential"
+            }
+          ],
+          "locale": "en",
+          "policyVersion": 1,
+          "_id": {
+            "$oid": "6af93c500903090903000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "pdpa-consent",
+        "filter": {
+          "consentId": "install-recorded-auth",
+          "userId": {
+            "$oid": "665f1c2e9b3a7d0012345678"
+          },
+          "method": "ACCOUNT_LINK"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "5d822fac0dc33f514610c58f"
+            },
+            "consentId": "install-recorded-auth",
+            "userId": {
+              "$oid": "665f1c2e9b3a7d0012345678"
+            },
+            "method": "ACCOUNT_LINK",
+            "purposes": [
+              {
+                "__parentArray": {
+                  "$circular": true
+                },
+                "__index": 0,
+                "$__": {
+                  "activePaths": {
+                    "paths": {
+                      "granted": "modify",
+                      "purposeCode": "modify"
+                    },
+                    "states": {
+                      "require": {},
+                      "modify": {
+                        "purposeCode": true,
+                        "granted": true
+                      }
+                    }
+                  }
+                },
+                "_doc": {
+                  "purposeCode": "ACCOUNT_LINK",
+                  "granted": true
+                }
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "email": [],
+    "storage": [],
+    "analytics": [
+      [
+        "consent_granted",
+        {
+          "userId": "665f1c2e9b3a7d0012345678",
+          "distinctId": "665f1c2e9b3a7d0012345678",
+          "anonymousId": "install-recorded-auth",
+          "platform": "api"
+        },
+        {
+          "purposes": [
+            "product_analytics"
+          ],
+          "method": "banner accept (web)",
+          "consent_id": "install-recorded-auth",
+          "cross_border_ack": false
+        }
+      ]
+    ]
+  }
+}

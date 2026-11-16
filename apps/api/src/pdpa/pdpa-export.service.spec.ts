@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { fromBuffer } from 'yauzl';
 import type { Entry } from 'yauzl';
+import { MongoPdpaExportAdapter } from './pdpa-export.mongo.adapter';
 import { PdpaExportService } from './pdpa-export.service';
 import { DataExportRequestSchema } from './schemas/data-export-request.schema';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
@@ -231,8 +232,7 @@ function makeExportService(
 
   // Override the real ZIP builder when a delivery test needs a controlled size.
   const service = new PdpaExportService(
-    requestModel as never,
-    claimModel as never,
+    new MongoPdpaExportAdapter(requestModel as never, claimModel as never),
     { gatherForUser } as never,
     { sendEmail } as never,
     { uploadBuffer, getSignedDownloadUrl } as never,

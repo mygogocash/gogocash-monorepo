@@ -129,6 +129,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'fx',
   // #6400 Part 1
   'problem-report',
+  // #6399 Part 3: consent and export. The gather reads stay until Part 4.
+  'pdpa',
 ]);
 
 /**
@@ -161,6 +163,33 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
   },
+  ...[
+    'User.name',
+    'UserMyCashback.name',
+    'WithdrawMethod.name',
+    'FavoriteOffer.name',
+    'MissionOrder.name',
+    'Point.name',
+    'SocialReward.name',
+    'Deeplink.name',
+    'AffiliateMintReservation.name',
+    'GototrackActivationEvent.name',
+    'GototrackUserSettings.name',
+    'TermsAcceptance.name',
+    'TermsDecision.name',
+    'Membership.name',
+    'GoGoPassEnrollmentPermit.name',
+    'SpendWallet.name',
+    'SpendCategory.name',
+    'SpendTx.name',
+    'CommerceOrder.name',
+    'Withdraw.name',
+  ].map((model) => ({
+    file: 'pdpa/pdpa-gather.service.ts',
+    call: `@InjectModel(${model})`,
+    ticket: '#6399',
+    why: `The data export reads ${model.replace('.name', '')} while it gathers a member's copy. That model belongs to another module. Part 4 of #6399 moves the read; until then this injection stays.`,
+  })),
 ]);
 
 const NAMES = [

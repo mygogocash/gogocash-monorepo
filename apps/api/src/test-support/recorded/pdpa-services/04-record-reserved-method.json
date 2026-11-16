@@ -1,0 +1,60 @@
+{
+  "call": {
+    "method": "recordConsent",
+    "user": "665f0c0ffee0000000000001",
+    "reserved": true
+  },
+  "output": {
+    "rejected": {
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "ACCOUNT_LINK is reserved for identity linking",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

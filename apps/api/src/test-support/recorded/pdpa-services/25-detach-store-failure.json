@@ -1,0 +1,65 @@
+{
+  "call": {
+    "method": "detachUserOnAccountDeletion",
+    "store": "down"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 166
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "pdpa_consent_failing",
+        "filter": {
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "method": "ACCOUNT_LINK"
+        },
+        "limit": 0
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

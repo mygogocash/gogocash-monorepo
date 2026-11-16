@@ -5241,8 +5241,8 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
-      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "file": "apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts",
+      "enclosing": "MongoPdpaConsentAdapter.upsertAccountLink",
       "count": 1
     },
     {
@@ -7641,14 +7641,14 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/pdpa/pdpa-consent.service.ts",
-      "enclosing": "PdpaConsentService.linkConsentToUser",
+      "file": "apps/api/src/pdpa/pdpa-consent.mongo.adapter.ts",
+      "enclosing": "MongoPdpaConsentAdapter.upsertAccountLink",
       "count": 2
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/pdpa/pdpa-export.service.ts",
-      "enclosing": "PdpaExportService.claimExportSlot",
+      "file": "apps/api/src/pdpa/pdpa-export.mongo.adapter.ts",
+      "enclosing": "MongoPdpaExportAdapter.claimSlot",
       "count": 1
     },
     {
