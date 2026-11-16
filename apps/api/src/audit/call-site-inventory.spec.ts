@@ -1,14 +1,22 @@
 import { readFileSync } from 'node:fs';
 
 import {
-  CALL_SITE_INVENTORY_JSON_PATH,
-  LOCKED_PATH,
   CALL_SITE_INVENTORY_MARKDOWN_PATH,
+  CALL_SITE_ROWS_PATH,
+  CALL_SITE_TOTALS_JSON_PATH,
+  LOCKED_PATH,
   renderCallSiteInventoryMarkdown,
   scanCallSites,
-  serializeCallSiteInventory,
+  serializeCallSiteRows,
+  serializeCallSiteTotals,
 } from './call-site-inventory';
-import { buildStage1Modules } from './stage-1-modules';
+import { listsToWrite } from './call-site-lists';
+import { parseRows } from './inventory-rows';
+import {
+  buildStage1Modules,
+  loadStage1Inputs,
+  STAGE_1_ROWS_PATH,
+} from './stage-1-modules';
 
 const scanText = (
   text: string,
@@ -610,18 +618,18 @@ describe('call site inventory (#6344)', () => {
     const before = scanText(SERVICE);
     const after = scanText(more);
 
-    it('writes no sampled site into the page or the data', () => {
+    it('writes no sampled site into the page, the rows or the totals', () => {
       const page = renderCallSiteInventoryMarkdown(before);
       expect(page).not.toMatch(/the sample of model calls|six sites of #6362/i);
       expect(page).not.toContain('SampleService.read');
-      const data = JSON.parse(serializeCallSiteInventory(before));
-      expect(Object.keys(data).sort()).toEqual([
+      const totals = JSON.parse(serializeCallSiteTotals(before));
+      expect(Object.keys(totals).sort()).toEqual([
         'byMethod',
-        'byModule',
         'counts',
         'definitions',
       ]);
-      expect(JSON.stringify(data)).not.toContain('SampleService.read');
+      expect(JSON.stringify(totals)).not.toContain('SampleService.read');
+      expect(serializeCallSiteRows(before)).not.toContain('SampleService.read');
     });
 
     it('changes only count rows when one model call is added', () => {
@@ -633,8 +641,8 @@ describe('call site inventory (#6344)', () => {
       for (const line of changed) {
         expect(line).toMatch(/^\| [^|]+ \| \d+ \|/);
       }
-      const dataA = JSON.parse(serializeCallSiteInventory(before));
-      const dataB = JSON.parse(serializeCallSiteInventory(after));
+      const dataA = JSON.parse(serializeCallSiteTotals(before));
+      const dataB = JSON.parse(serializeCallSiteTotals(after));
       expect(dataB.definitions).toEqual(dataA.definitions);
       expect(dataB.counts['model calls']).toBe(dataA.counts['model calls'] + 1);
     });
@@ -656,20 +664,158 @@ describe('call site inventory (#6344)', () => {
     });
   });
 
-  describe('the committed list', () => {
-    const fresh = scanCallSites();
-
-    it('matches a fresh scan, so a new model call needs a regenerated list', () => {
-      // Stale? Run: npm run audit:call-sites -w gogocash-api
-      expect(readFileSync(CALL_SITE_INVENTORY_JSON_PATH, 'utf8')).toBe(
-        serializeCallSiteInventory(fresh),
+  describe('the rows file (#6667)', () => {
+    // Module `c` has the most calls, `a` the fewest: a count order would put them c, b, a.
+    const manyCalls = (n: number) =>
+      `class S { constructor(@InjectModel(X.name) private readonly xModel: Model<X>) {}
+        run() { ${'this.xModel.find({}); '.repeat(n)} } }`;
+    const modules = (counts: Record<string, number>) =>
+      scanCallSites(
+        Object.entries(counts).map(([m, n]) => ({
+          file: `apps/api/src/${m}/${m}.service.ts`,
+          text: manyCalls(n),
+        })),
       );
+    const base = modules({ a: 1, b: 2, c: 3, d: 1 });
+
+    it('holds one row per module, in module name order, never in count order', () => {
+      const rows = parseRows<{ module: string }>(serializeCallSiteRows(base));
+      expect(rows.map((r) => r.module)).toEqual(['a', 'b', 'c', 'd']);
     });
 
-    it('has a page that matches a fresh scan', () => {
-      expect(readFileSync(CALL_SITE_INVENTORY_MARKDOWN_PATH, 'utf8')).toBe(
-        renderCallSiteInventoryMarkdown(fresh),
+    it('holds only numbers that depend on one module: its calls and its calls in a transaction', () => {
+      const rows = parseRows<Record<string, unknown>>(
+        serializeCallSiteRows(base),
       );
+      for (const row of rows) {
+        expect(Object.keys(row).sort()).toEqual([
+          'calls',
+          'inTransaction',
+          'module',
+        ]);
+      }
+      expect(rows.find((r) => r.module === 'c')).toEqual({
+        module: 'c',
+        calls: 3,
+        inTransaction: 0,
+      });
+    });
+
+    it('is the same in every order of the input', () => {
+      const reversed = scanCallSites(
+        ['d', 'c', 'b', 'a'].map((m) => ({
+          file: `apps/api/src/${m}/${m}.service.ts`,
+          text: manyCalls({ a: 1, b: 2, c: 3, d: 1 }[m]!),
+        })),
+      );
+      expect(serializeCallSiteRows(reversed)).toBe(serializeCallSiteRows(base));
+    });
+
+    it('puts one JSON object on a line and an empty line between rows, so a change in one module cannot touch a neighbour line', () => {
+      const text = serializeCallSiteRows(base);
+      expect(text.endsWith('}\n')).toBe(true);
+      const lines = text.slice(0, -1).split('\n');
+      lines.forEach((line, i) => {
+        if (i % 2 === 0) expect(() => JSON.parse(line)).not.toThrow();
+        else expect(line).toBe('');
+      });
+      // Module b gains a call: only b's line differs, and a and c keep their lines.
+      const changed = serializeCallSiteRows(
+        modules({ a: 1, b: 5, c: 3, d: 1 }),
+      ).split('\n');
+      const diff = changed
+        .map((line, i) => (line === text.split('\n')[i] ? -1 : i))
+        .filter((i) => i >= 0);
+      expect(diff).toEqual([2]);
+    });
+
+    it('does not move any other row when a module gains or loses a call and changes rank', () => {
+      const text = serializeCallSiteRows(base).split('\n');
+      const changed = serializeCallSiteRows(
+        modules({ a: 9, b: 2, c: 3, d: 1 }),
+      ).split('\n');
+      expect(changed).toHaveLength(text.length);
+      expect(changed.filter((l, i) => l !== text[i])).toHaveLength(1);
+    });
+  });
+
+  describe('the committed rows (#6667)', () => {
+    const fresh = scanCallSites();
+    const committed = () => readFileSync(CALL_SITE_ROWS_PATH, 'utf8');
+
+    it('match a fresh scan (stale? run: npm run audit:call-sites -w gogocash-api)', () => {
+      expect(committed()).toBe(serializeCallSiteRows(fresh));
+    });
+
+    it('name every module folder with a model call exactly once, in sorted order', () => {
+      const names = parseRows<{ module: string }>(committed()).map(
+        (r) => r.module,
+      );
+      expect(names).toEqual(
+        [...new Set(fresh.sites.map((s) => s.module))].sort(),
+      );
+      expect(new Set(names).size).toBe(names.length);
+    });
+
+    it('are the source of the totals: a fresh scan counts what the committed rows add up to', () => {
+      const rows = parseRows<{ calls: number; inTransaction: number }>(
+        committed(),
+      );
+      const sum = (key: 'calls' | 'inTransaction') =>
+        rows.reduce((n, r) => n + r[key], 0);
+      expect(sum('calls')).toBe(fresh.counts['model calls']);
+      expect(sum('inTransaction')).toBe(
+        fresh.counts['model calls that pass a session'],
+      );
+      expect(fresh.byMethod.reduce((n, r) => n + r.calls, 0)).toBe(
+        sum('calls'),
+      );
+    });
+  });
+
+  describe('which files a run writes (#6667)', () => {
+    const inventory = scanText(SERVICE);
+    const table = buildStage1Modules(inventory.sites, () => false);
+    const names = (totals: boolean) =>
+      listsToWrite(inventory, table, loadStage1Inputs(), totals)
+        .map((f) => f.path.replace(/^.*\/docs\/migration\//, ''))
+        .sort();
+
+    it('the plain command writes the two rows files and nothing else', () => {
+      expect(names(false)).toEqual([
+        'call-sites.rows.jsonl',
+        'stage-1-modules.rows.jsonl',
+      ]);
+      expect(
+        listsToWrite(inventory, table, loadStage1Inputs(), false).map(
+          (f) => f.path,
+        ),
+      ).toContain(CALL_SITE_ROWS_PATH);
+      expect(STAGE_1_ROWS_PATH).toMatch(/stage-1-modules\.rows\.jsonl$/);
+    });
+
+    it('--totals writes the rows files and the four totals files', () => {
+      expect(names(true)).toEqual([
+        'call-sites.md',
+        'call-sites.rows.jsonl',
+        'call-sites.totals.json',
+        'stage-1-modules.md',
+        'stage-1-modules.rows.jsonl',
+        'stage-1-modules.totals.json',
+      ]);
+    });
+  });
+
+  describe('the totals files (#6667)', () => {
+    it('are written on request only: a stale page or totals file is not a failure, but both exist', () => {
+      const page = readFileSync(CALL_SITE_INVENTORY_MARKDOWN_PATH, 'utf8');
+      expect(page).toMatch(/--totals/);
+      expect(page.split('\n').slice(0, 6).join('\n')).toMatch(
+        /may be behind the rows/i,
+      );
+      expect(() =>
+        JSON.parse(readFileSync(CALL_SITE_TOTALS_JSON_PATH, 'utf8')),
+      ).not.toThrow();
     });
   });
 });
