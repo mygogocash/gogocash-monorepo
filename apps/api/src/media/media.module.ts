@@ -7,6 +7,7 @@ import { R2ObjectStorageService } from './r2-object-storage.service';
 import { ImageOptimizerService } from './image-optimizer.service';
 import { StoredMediaService } from './stored-media.service';
 import { CdnCachePurgeService } from './cdn-cache-purge.service';
+import { MEDIA_PORT_PROVIDER } from './media.mongo.adapter';
 import { MediaOriginalArchiveService } from './media-original-archive.service';
 import {
   MediaOriginalArchive,
@@ -25,6 +26,7 @@ import {
     ImageOptimizerService,
     StoredMediaService,
     CdnCachePurgeService,
+    MEDIA_PORT_PROVIDER,
     MediaOriginalArchiveService,
   ],
   exports: [

@@ -5019,14 +5019,14 @@
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/fx/bot-fx-outage.service.ts",
-      "enclosing": "BotFxOutageService.recordFailure",
+      "file": "apps/api/src/fx/fx.mongo.adapter.ts",
+      "enclosing": "MongoFxAdapter.noteHealthFailure",
       "count": 1
     },
     {
       "kind": "find-and-update",
-      "file": "apps/api/src/fx/fallback-fx-refusal-alert.service.ts",
-      "enclosing": "FallbackFxRefusalAlertService.recordRefusal",
+      "file": "apps/api/src/fx/fx.mongo.adapter.ts",
+      "enclosing": "MongoFxAdapter.noteHealthRefusal",
       "count": 1
     },
     {
@@ -7443,20 +7443,20 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/fx/bot-fx-outage.service.ts",
-      "enclosing": "BotFxOutageService.recordFailure",
+      "file": "apps/api/src/fx/fx.mongo.adapter.ts",
+      "enclosing": "MongoFxAdapter.noteHealthFailure",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/fx/fallback-fx-refusal-alert.service.ts",
-      "enclosing": "FallbackFxRefusalAlertService.recordRefusal",
+      "file": "apps/api/src/fx/fx.mongo.adapter.ts",
+      "enclosing": "MongoFxAdapter.noteHealthRefusal",
       "count": 1
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/fx/fx-rate-store.service.ts",
-      "enclosing": "FxRateStoreService.saveLastGood",
+      "file": "apps/api/src/fx/fx.mongo.adapter.ts",
+      "enclosing": "MongoFxAdapter.upsertSnapshotIfOlder",
       "count": 1
     },
     {
@@ -7551,8 +7551,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/media/media-original-archive.service.ts",
-      "enclosing": "MediaOriginalArchiveService.archiveOriginal",
+      "file": "apps/api/src/media/media.mongo.adapter.ts",
+      "enclosing": "MongoMediaAdapter.upsertOriginal",
       "count": 1
     },
     {

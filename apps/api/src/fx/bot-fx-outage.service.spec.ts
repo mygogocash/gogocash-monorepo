@@ -9,6 +9,7 @@ import {
   resetBotFxStateForTests,
 } from './bot-fx-rates';
 import { BotFxOutageService } from './bot-fx-outage.service';
+import { MongoFxAdapter } from './fx.mongo.adapter';
 import {
   FxSourceHealth,
   FxSourceHealthSchema,
@@ -19,6 +20,13 @@ const AT = new Date('2026-10-03T05:00:00.000Z');
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+
+function openBot(model: unknown, alerts: unknown) {
+  return new BotFxOutageService(
+    new MongoFxAdapter({} as never, model as never),
+    alerts as never,
+  );
+}
 
 type Doc = Record<string, unknown>;
 
@@ -199,7 +207,7 @@ function build(
   alerts: { dispatch: jest.Mock } = opsAlerts(),
 ) {
   return {
-    service: new BotFxOutageService(model as never, alerts as never),
+    service: openBot(model as never, alerts as never),
     model,
     alerts,
   };
@@ -524,7 +532,7 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
       }),
     };
     const alerts = opsAlerts();
-    const service = new BotFxOutageService(model as never, alerts as never);
+    const service = openBot(model as never, alerts as never);
 
     await expect(
       service.recordFailure('request_failed', AT),
@@ -579,7 +587,7 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
       deleteOne: () => ({ exec: async () => ({ deletedCount: 1 }) }),
     };
     const alerts = opsAlerts();
-    const service = new BotFxOutageService(realWrite as never, alerts as never);
+    const service = openBot(realWrite as never, alerts as never);
 
     await service.recordFailure('request_failed', AT);
 

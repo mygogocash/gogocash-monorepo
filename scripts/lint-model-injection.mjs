@@ -119,6 +119,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'floating-widget',
   // #6395 Part 5: the permit collection only (the Point ledger is an exception below)
   'ads',
+  // #6396 Part 1
+  'media',
+  'fx',
 ]);
 
 /**

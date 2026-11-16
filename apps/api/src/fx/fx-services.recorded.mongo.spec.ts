@@ -26,6 +26,7 @@ import {
   EXCHANGERATE_API_FX_SOURCE,
   getFxRatePersistence,
 } from './fx-rate-persistence';
+import { MongoFxAdapter } from './fx.mongo.adapter';
 import { FxRateStoreService } from './fx-rate-store.service';
 import {
   FxRateSnapshot,
@@ -190,13 +191,24 @@ describeLocalMongo(
         throw new Error(`health collection is ${health.collection.name}`);
       }
       const ops = { dispatch } as never;
-      store = new FxRateStoreService(snapshots, ops);
-      storeFailing = new FxRateStoreService(throwingSnapshot() as never, ops);
-      bot = new BotFxOutageService(health, ops);
-      botFailing = new BotFxOutageService(throwingHealth() as never, ops);
-      fallback = new FallbackFxRefusalAlertService(health, ops);
+      const fxPort = (snapshot: unknown, sourceHealth: unknown) =>
+        new MongoFxAdapter(snapshot as never, sourceHealth as never);
+      store = new FxRateStoreService(fxPort(snapshots, health), ops);
+      storeFailing = new FxRateStoreService(
+        fxPort(throwingSnapshot(), throwingHealth()),
+        ops,
+      );
+      bot = new BotFxOutageService(fxPort(snapshots, health), ops);
+      botFailing = new BotFxOutageService(
+        fxPort(throwingSnapshot(), throwingHealth()),
+        ops,
+      );
+      fallback = new FallbackFxRefusalAlertService(
+        fxPort(snapshots, health),
+        ops,
+      );
       fallbackFailing = new FallbackFxRefusalAlertService(
-        throwingHealth() as never,
+        fxPort(throwingSnapshot(), throwingHealth()),
         ops,
       );
       const flaky = {
@@ -213,7 +225,7 @@ describeLocalMongo(
         }),
       };
       fallbackDeleteFails = new FallbackFxRefusalAlertService(
-        flaky as never,
+        fxPort(snapshots, flaky),
         ops,
       );
     });
@@ -615,7 +627,7 @@ describeLocalMongo(
       replay(
         '31-bot-init-destroy',
         call('BotFxOutageService', 'onModuleInit', {}),
-        () => {
+        async () => {
           bot.onModuleInit();
           bot.onModuleDestroy();
         },
@@ -799,7 +811,7 @@ describeLocalMongo(
       replay(
         '44-refusal-init-destroy',
         call('FallbackFxRefusalAlertService', 'onModuleInit', {}),
-        () => {
+        async () => {
           fallback.onModuleInit();
           fallback.onModuleDestroy();
         },

@@ -15,6 +15,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 
 import { MEDIA_FOLDER } from './media-folders.config';
+import { MongoMediaAdapter } from './media.mongo.adapter';
 import { MediaOriginalArchiveService } from './media-original-archive.service';
 import {
   MediaOriginalArchive,
@@ -154,12 +155,15 @@ describeLocalMongo(
           return nextUpload();
         },
       };
-      service = new MediaOriginalArchiveService(drive as never, archive);
+      service = new MediaOriginalArchiveService(
+        drive as never,
+        new MongoMediaAdapter(archive),
+      );
       failing = new MediaOriginalArchiveService(
         drive as never,
-        {
+        new MongoMediaAdapter({
           updateOne: () => Promise.reject(new Error('mongo down')),
-        } as never,
+        } as never),
       );
     });
 
