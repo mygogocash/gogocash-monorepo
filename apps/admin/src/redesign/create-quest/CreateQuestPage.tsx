@@ -11,6 +11,7 @@ import {
 } from "@/components/quest/questBannerFields";
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import {
   questListQueryKey,
   questManagementCapabilitiesQueryKey,
@@ -65,8 +66,14 @@ const LOCK_LINE =
 export default function CreateQuestPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { can, canMutateGlobal } = usePermissions();
-  const mayWrite = can("quest:manage") && (canMutateGlobal ?? true);
+  const { apiRole, can, canMutateGlobal } = usePermissions();
+  // Launch saves through `PATCH /point/admin-quest/:id/campaign|tasks|rewards`,
+  // all `@Roles('superadmin')` with no permission way round, so only a
+  // Super Admin may fill the steps (#6549), as in the classic editor.
+  const mayWrite =
+    can("quest:manage") &&
+    (canMutateGlobal ?? true) &&
+    isSuperadminApiRole(apiRole);
 
   const capsQ = useQuery({
     queryKey: questManagementCapabilitiesQueryKey,
@@ -164,7 +171,7 @@ export default function CreateQuestPage() {
 
       {!mayWrite ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          Viewers can read the steps. Only a Super Admin can launch a quest.
+          You can read the steps. Only a Super Admin can launch a quest.
         </p>
       ) : null}
 

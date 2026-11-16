@@ -263,8 +263,9 @@ describe("PlatformActivityPage: drawn states", () => {
           action: firstAction,
           actor_id: "admin-7",
           entity_id: "rec-9",
-          from: "2026-10-01",
-          to: "2026-10-31",
+          // #6547: the whole of each Bangkok day, never midnight UTC.
+          from: "2026-09-30T17:00:00.000Z",
+          to: "2026-10-31T16:59:59.999Z",
         }),
       ),
     );

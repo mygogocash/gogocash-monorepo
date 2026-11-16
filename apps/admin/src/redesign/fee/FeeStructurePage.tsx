@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePermissions } from "@/hooks/usePermissions";
 import apiClient from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { ResponseFee } from "@/types/api";
 
 import PageHeader from "../PageHeader";
@@ -39,12 +40,16 @@ const SECTION_NAMES: Record<SectionKey, string> = {
  *
  * Same data and rules as the old Fee Structure form: `GET
  * /admin/get-fee-rate` to read, `PATCH /admin/update-fee-rate/:id` to save.
- * Edit needs what the server needs: the `fee:manage` permission on a
- * worldwide (HQ) account. Everyone else sees the page read only.
+ * Edit needs what the server needs: a Super Admin with the `fee:manage`
+ * permission on a worldwide (HQ) account. Everyone else sees the page read only.
  */
 export default function FeeStructurePage() {
-  const { can, canMutateGlobal } = usePermissions();
-  const mayEdit = canMutateGlobal && can("fee:manage");
+  const { apiRole, can, canMutateGlobal } = usePermissions();
+  // `PATCH /admin/update-fee-rate/:id` is `@Roles('superadmin')` with
+  // `fee:manage`: an Admin or a custom role holding fee:manage is still
+  // refused (roles.guard.ts), so Edit is a head-office Super Admin's (#6548).
+  const mayEdit =
+    canMutateGlobal && can("fee:manage") && isSuperadminApiRole(apiRole);
   const queryClient = useQueryClient();
   const feeQuery = useQuery({
     queryKey: FEE_STRUCTURE_QUERY_KEY,
@@ -157,7 +162,7 @@ export default function FeeStructurePage() {
       />
       {!mayEdit ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          Only HQ admins with fee rights can change fees
+          Only a head-office Super Admin can change fees
         </p>
       ) : null}
       {body}

@@ -26,6 +26,7 @@ import {
   ACTIVITY_ACTION_FILTERS,
   actionArea,
   actionLabel,
+  activityRangeQuery,
   actorKindLabel,
   eventSentence,
   eventTimeLabel,
@@ -118,8 +119,7 @@ export default function PlatformActivityPage() {
       action: action || undefined,
       actor_id: actorId.trim() || undefined,
       entity_id: entityId.trim() || undefined,
-      from: from || undefined,
-      to: to || undefined,
+      ...activityRangeQuery(from, to),
       include_reads: activeTab === "personal" ? true : undefined,
     }),
     [

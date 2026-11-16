@@ -73,7 +73,11 @@ import {
 } from "./adminUsersModel";
 import ChangeRoleDialog, { type RoleCatalogState } from "./ChangeRoleDialog";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
+import AccessPanel from "./AccessPanel";
+import { POSITION_LABELS, accessSummary } from "./accessCatalog";
 import InviteAdminPanel, { type InviteDraft } from "./InviteAdminPanel";
+
+const BUILT_IN_POSITIONS = new Set(Object.keys(POSITION_LABELS));
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const USERS_KEY = ["admin", "admin-users"] as const;
@@ -253,6 +257,8 @@ export default function AdminUsersPage() {
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [accessFor, setAccessFor] = useState<AdminUserListRow | null>(null);
+  const accessOpener = useRef<HTMLElement | null>(null);
   const [inviteDraft, setInviteDraft] = useState<InviteDraft>(() =>
     emptyInviteDraft(
       scope.kind === "region" ? "country" : "hq",
@@ -380,6 +386,18 @@ export default function AdminUsersPage() {
     () => inviteRoleOptions(roles, apiRole),
     [roles, apiRole],
   );
+  // Custom roles from the Roles page, drawn under the positions (Admin Access
+  // Setup, 16 Nov 2026).
+  const customRoles = useMemo(
+    () =>
+      roles
+        .filter((role) => !BUILT_IN_POSITIONS.has(role.id))
+        .map((role) => ({ id: role.id, label: role.label })),
+    [roles],
+  );
+  const inviteLabel = isSuperadminApiRole(apiRole)
+    ? "Invite an admin"
+    : "Invite to the team";
 
   const invalidateUsers = () =>
     queryClient.invalidateQueries({ queryKey: USERS_KEY });
@@ -713,6 +731,7 @@ export default function AdminUsersPage() {
       setInviteError(null);
     }
     setInviteKept(false);
+    setAccessFor(null);
     setInviteOpen(true);
   };
 
@@ -898,9 +917,33 @@ export default function AdminUsersPage() {
       // Words only: a select here changed someone's access on one stray
       // arrow key. Change role is in More (#5705).
       key: "role",
-      header: "Role",
+      header: "Position",
       width: "minmax(140px, 0.9fr)",
       cell: (row) => <TextCell>{row.roleLabel}</TextCell>,
+    },
+    {
+      // Admin Access Setup (16 Nov 2026): what the person starts with; opens
+      // their access panel.
+      key: "access",
+      header: "Access",
+      width: "minmax(110px, 0.8fr)",
+      cell: (row) => {
+        const summary = accessSummary(fromApiRole(row.roleId));
+        return (
+          <button
+            type="button"
+            aria-label={`Access for ${row.name}: ${summary}`}
+            className="text-ggc-body text-ggc-accent text-left font-medium underline-offset-2 hover:underline"
+            onClick={(event) => {
+              accessOpener.current = event.currentTarget;
+              setMoreFor(null);
+              setAccessFor(row);
+            }}
+          >
+            {summary}
+          </button>
+        );
+      },
     },
     {
       key: "countries",
@@ -994,6 +1037,19 @@ export default function AdminUsersPage() {
                     Change countries
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle px-3 py-2 text-left"
+                  onClick={() => {
+                    accessOpener.current =
+                      moreButtons.current.get(row.id) ?? null;
+                    setMoreFor(null);
+                    setAccessFor(row);
+                  }}
+                >
+                  Set access
+                </button>
                 {actions.resetPassword ? (
                   <button
                     type="button"
@@ -1161,7 +1217,11 @@ export default function AdminUsersPage() {
         title="Admin users"
         icon="user"
         tile="info"
-        subtitle="Control who can sign in to the admin, their role and which countries they see."
+        subtitle={
+          isSuperadminApiRole(apiRole)
+            ? "Control who can sign in to the admin, their position, what they can do and which countries they see."
+            : "Add Editors and Viewers to your team and set what they can do."
+        }
         actions={
           canInvite ? (
             <Button
@@ -1169,9 +1229,8 @@ export default function AdminUsersPage() {
               size="header"
               disabled={countriesMutation.isPending}
               onClick={openInvite}
-              aria-label="Invite an admin"
             >
-              Invite an admin
+              {inviteLabel}
             </Button>
           ) : null
         }
@@ -1200,10 +1259,20 @@ export default function AdminUsersPage() {
       {body}
 
       <DetailPanelDock>
+        <AccessPanel
+          open={accessFor !== null}
+          person={accessFor}
+          granterApiRole={apiRole}
+          customRoles={customRoles}
+          onClose={() => setAccessFor(null)}
+          returnFocus={() => accessOpener.current}
+        />
         <InviteAdminPanel
           open={inviteOpen}
           draft={inviteDraft}
           roles={inviteRoles}
+          customRoles={customRoles}
+          granterApiRole={apiRole}
           regions={regions}
           allowedKinds={inviteAllowedKinds}
           allowedCountryCodes={inviteAllowedCountryCodes}

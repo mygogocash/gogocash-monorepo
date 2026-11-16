@@ -14,6 +14,7 @@ import {
   ACTIVITY_ACTION_FILTERS,
   actionArea,
   actionLabel,
+  activityRangeQuery,
   actorKindLabel,
   bangkokDayKey,
   changeLine,
@@ -249,5 +250,39 @@ describe("eventTimeLabel (one date per day header)", () => {
     expect(eventTimeLabel({ ...FIXTURE_FEE, occurred_at: "not a date" })).toBe(
       "—",
     );
+  });
+});
+
+describe("activityRangeQuery (#6547)", () => {
+  it("activityRangeQuery > given one Bangkok day > then it spans that whole day, 00:00 to 23:59:59.999 Bangkok", () => {
+    expect(activityRangeQuery("2026-11-15", "2026-11-15")).toEqual({
+      from: "2026-11-14T17:00:00.000Z",
+      to: "2026-11-15T16:59:59.999Z",
+    });
+  });
+
+  it("activityRangeQuery > given only a From day > then To stays open", () => {
+    expect(activityRangeQuery("2026-11-01", "")).toEqual({
+      from: "2026-10-31T17:00:00.000Z",
+      to: undefined,
+    });
+  });
+
+  it("activityRangeQuery > given only a To day > then it ends at the close of that Bangkok day", () => {
+    expect(activityRangeQuery("", "2026-12-31")).toEqual({
+      from: undefined,
+      to: "2026-12-31T16:59:59.999Z",
+    });
+  });
+
+  it("activityRangeQuery > given empty or unreadable days > then nothing is sent", () => {
+    expect(activityRangeQuery("", "")).toEqual({
+      from: undefined,
+      to: undefined,
+    });
+    expect(activityRangeQuery("2026-02-30", "soon")).toEqual({
+      from: undefined,
+      to: undefined,
+    });
   });
 });
