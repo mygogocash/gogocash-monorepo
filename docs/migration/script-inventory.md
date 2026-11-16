@@ -209,7 +209,7 @@ ask rows are not in this estimate.
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
 | `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
-| `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, knowledge page, package script. |
+| `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, document, knowledge page, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs` | keep-and-port | yes (write method) | Named by: API source or test, list, package script. |
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs` | keep-and-port | no | A test: it follows sync-offer-media-from-manifest.mjs. |
 | `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test. |
