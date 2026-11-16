@@ -1,0 +1,5 @@
+# A redesign write gate copies the endpoint's `@Roles` floor, not only its permission
+
+- Lesson: When a redesign page decides whether to show Edit / Save / Launch, read the endpoint's `@Roles(...)` as well as its `@RequirePermission(...)`. A built-in role never passes a higher `@Roles` floor through a permission (`roles.guard.ts` `rankOrPermission`; custom roles are capped at approver, #4262), so an Admin holding `fee:manage` or `quest:manage` is still refused on a `@Roles('superadmin')` route. Gate those controls with `isSuperadminApiRole(apiRole)` (as the brand, marketplace shop, credit score and refresh pages do). The local mock does not apply `@Roles` floors, so a save that "works" on the preview proves nothing about this: grep the controller.
+- Why: Fee structure offered Admins Edit (#6548) and Create quest / Quest tasks let Editors and Admins build a whole quest (#6549); on the live API every one of those saves would have been refused after the work was done.
+- Source: #6548, #6549

@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
 
 const perms = vi.hoisted(() => ({
   manage: true,
+  /** The API role when it is not the one `manage` implies. */
+  apiRole: null as string | null,
 }));
 
 vi.mock("@/lib/query/questQueries", async () => {
@@ -45,7 +47,7 @@ vi.mock("@/hooks/usePermissions", () => ({
     can: (permission: string) =>
       permission === "quest:manage" ? perms.manage : true,
     canMutateGlobal: true,
-    apiRole: perms.manage ? "super_admin" : "viewer",
+    apiRole: perms.apiRole ?? (perms.manage ? "super_admin" : "viewer"),
     role: perms.manage ? "super_admin" : "viewer",
   }),
 }));
@@ -86,6 +88,7 @@ function renderPage() {
 
 beforeEach(() => {
   perms.manage = true;
+  perms.apiRole = null;
   vi.spyOn(Date, "now").mockReturnValue(FIXTURE_NOW_MS);
   api.fetchAdminQuests.mockResolvedValue([FIXTURE_QUEST]);
   api.fetchQuestEffectiveTasks.mockResolvedValue({
@@ -184,6 +187,18 @@ describe("QuestTasksPage: drawn states (#4250)", () => {
     expect(await screen.findByText(/Could not load quests/i)).toBeTruthy();
     expect(screen.getByText(/Quest service unavailable/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
+  });
+
+  it("QuestTasksPage > given an Admin with quest:manage > then no edit control, because only a Super Admin can save tasks (#6549)", async () => {
+    perms.apiRole = "approver";
+    renderPage();
+    await screen.findByText(/Shop at Shopee/i);
+    expect(screen.queryByRole("button", { name: "Add a task" })).toBeNull();
+    await userEvent.setup().click(screen.getByText(/Shop at Shopee/i));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Save task" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove task" })).toBeNull();
+    });
   });
 
   it("viewer analyst@gogocash.co sees no edit or decision control", async () => {
