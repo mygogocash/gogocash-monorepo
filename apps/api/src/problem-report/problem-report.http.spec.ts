@@ -31,6 +31,7 @@ import { EmailDeliveryError } from '../email/email-delivery-error';
 import { EmailService } from '../email/email.service';
 
 import { AdminProblemReportsController } from './admin-problem-reports.controller';
+import { PROBLEM_REPORT_PORT_PROVIDER } from './problem-report.mongo.adapter';
 import { ProblemReportService } from './problem-report.service';
 import {
   PROBLEM_REPORT_SETTINGS_ID,
@@ -217,6 +218,9 @@ describe('Send to Super Admin (#5710 E7)', () => {
         Reflector,
         RolesGuard,
         ProblemReportService,
+        // The real adapter over the same model stand-ins: the specs' model
+        // assertions now check what the adapter sends.
+        PROBLEM_REPORT_PORT_PROVIDER,
         {
           provide: getModelToken(ProblemReportSettings.name),
           useValue: fakes.settingsModel,

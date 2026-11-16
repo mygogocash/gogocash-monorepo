@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/problem-reports/email",
+    "body": {
+      "email": " ops@gogocash.test "
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "69",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"45-3waDsLil9cUCaQQ9Z5FInpn8i5g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "email": "ops@gogocash.test",
+      "updated_at": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "problem_report.email_changed",
+        "entity_type": "problem_report_settings",
+        "entity_id": "singleton",
+        "summary": "Changed the problem report email",
+        "metadata": {
+          "was_set": false,
+          "now_set": true,
+          "was": null,
+          "now": "o***@gogocash.test"
+        }
+      }
+    ],
+    "problem_report_records": [],
+    "EmailService.sendEmail": [],
+    "problem_report_settings": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "singleton",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "email": "ops@gogocash.test",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updated_by": "recorder-admin"
+        }
+      }
+    ]
+  }
+}
