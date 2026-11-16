@@ -69,6 +69,7 @@ describeLocalMongo(
       store: async (...docs) => {
         await connection.collection(sections.collection.name).insertMany(docs);
       },
+      missingId: () => new mongoose.Types.ObjectId().toHexString(),
       brokenPort: () => new MongoDiscoverSectionAdapter(broken),
     }));
 

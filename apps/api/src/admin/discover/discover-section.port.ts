@@ -20,7 +20,11 @@ export type StoredDiscoverSectionRawItem = DiscoverSectionItemRow & {
   _id?: unknown;
 };
 
-/** A discover section as stored on the wire for list/item-mutation responses. */
+/**
+ * A discover section as stored on the wire for list and item-mutation
+ * responses. `_id` and `__v` keep those names because the HTTP bodies use
+ * them.
+ */
 export type StoredDiscoverSectionRow = {
   _id?: unknown;
   type: string;
@@ -45,8 +49,12 @@ export type StoredDiscoverSection = {
    * what the schema (`_id: false`) exposes on hydrated items.
    */
   items: DiscoverSectionItemRow[];
-  /** Opaque to the service: hand it back to `replaceItems`. */
-  version: number;
+  /**
+   * The version read with the section, handed back to `replaceItems`.
+   * `null` when the stored row has no version: the write then matches on
+   * `id` alone and repairs the version. A stored `0` stays `0`.
+   */
+  version: number | null;
 };
 
 export type NewDiscoverSectionItem = {
@@ -80,20 +88,23 @@ export abstract class DiscoverSectionPort {
 
   /**
    * Replaces `items` on section `id` if its version is still `version`,
-   * advancing the version and `updatedAt`. Validates each item against the
-   * store's rules and throws on an invalid item. Answers `'stale'` when no
-   * row matched `id` at `version`.
+   * advancing the version and `updatedAt`. `version === null` matches on
+   * `id` alone (the stored row has no version) and the write repairs it.
+   * Validates each item against the store's rules and throws on an invalid
+   * item. Answers `'stale'` when no row matched.
    */
   abstract replaceItems(
     id: string,
-    version: number,
+    version: number | null,
     items: readonly DiscoverSectionItemRow[],
   ): Promise<'replaced' | 'stale'>;
 
   /**
    * Appends an item (`sort_order: 999`, defaulting falsy `custom_title` to
    * `''`) to the section of `type`, creating the section with defaults if
-   * absent, and bumps the version. Returns the stored section after the write.
+   * absent, and bumps the version. Sets `createdAt` on that insert and moves
+   * `updatedAt`. Returns the stored section after the write. A legacy item
+   * `_id` stays on this wire row, because the response body shows it.
    */
   abstract addItem(
     type: string,
@@ -103,7 +114,8 @@ export abstract class DiscoverSectionPort {
   /**
    * Updates only the defined fields (`custom_title`, `sort_order`) on the item
    * whose `_id` is `itemId` in section `type`. Does not bump the version.
-   * Returns the stored section after the write, or null when missing.
+   * Moves `updatedAt`. Returns the stored section after the write, or null
+   * when missing.
    */
   abstract updateItem(
     type: string,

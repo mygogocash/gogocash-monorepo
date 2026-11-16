@@ -43,7 +43,9 @@ function toStoredDiscoverSection(
       const { _id: _dropped, ...rest } = item as Record<string, unknown>;
       return rest as DiscoverSectionItemRow;
     }),
-    version: typeof plain.__v === 'number' ? plain.__v : 0,
+    // A missing version is not 0. The old save omitted `__v` from the filter
+    // and the `$inc` repaired it. Matching `__v: 0` would answer stale forever.
+    version: typeof plain.__v === 'number' ? plain.__v : null,
   };
 }
 
@@ -87,11 +89,11 @@ export class MongoDiscoverSectionAdapter extends DiscoverSectionPort {
 
   async replaceItems(
     id: string,
-    version: number,
+    version: number | null,
     items: readonly DiscoverSectionItemRow[],
   ): Promise<'replaced' | 'stale'> {
     const result = await this.sectionModel.updateOne(
-      { _id: id, __v: version },
+      version === null ? { _id: id } : { _id: id, __v: version },
       { $set: { items }, $inc: { __v: 1 } },
       { runValidators: true },
     );

@@ -44,6 +44,25 @@ function discoverItemSnapshot(item: Record<string, unknown> | null) {
   };
 }
 
+/**
+ * True when every reordered item equals the stored item at that position.
+ * The old save then had no delta and sent no update.
+ */
+function discoverItemsUnchanged(
+  current: readonly DiscoverSectionItemRow[],
+  reordered: readonly DiscoverSectionItemRow[],
+): boolean {
+  if (current.length !== reordered.length) return false;
+  return current.every((item, index) => {
+    const next = reordered[index];
+    return (
+      item.offer_id === next.offer_id &&
+      item.custom_title === next.custom_title &&
+      item.sort_order === next.sort_order
+    );
+  });
+}
+
 @Injectable()
 export class DiscoverService {
   constructor(
@@ -87,6 +106,12 @@ export class DiscoverService {
       throw new BadRequestException(
         'Reorder must list every item in the section exactly once.',
       );
+    }
+    // Nothing changed, so the old save sent no update: the version and
+    // updatedAt stay put, no activity row is written, and an add that lands
+    // after this read is kept instead of answering 409.
+    if (discoverItemsUnchanged(current, reordered)) {
+      return { success: true };
     }
     // The update is guarded by the version read above; an add that landed
     // after the read bumps it, so the reorder answers 'stale' rather than
@@ -150,10 +175,10 @@ export class DiscoverService {
         actor_label: actor.label,
         action: 'discover_item.added',
         entity_type: 'discover_item',
-        entity_id: String(
-          (added as { _id?: { toString(): string } })?._id?.toString() ??
-            item.offer_id,
-        ),
+        // A hydrated item hides a legacy `_id` (`_id: false`). The wire row
+        // still carries it, because the response body does. The activity
+        // row names the offer, which is what that hydrated item exposed.
+        entity_id: String(item.offer_id),
         summary: summarizeActivityChanges(changes),
         metadata: { section_type: type, changes },
       });
