@@ -117,18 +117,19 @@ export type EnqueueDeletionInput = {
  *   request we sent for a found person, less 60 seconds, up to the claim's
  *   time plus 60 seconds (the same margin on both sides). The event deletion
  *   runs in a weekend batch, so "completed" can come one to two weeks after the
- *   request. Every stored UUID is read, then the verdict is `waiting` (a
- *   counted row of any UUID is not `completed`: check again in 6 hours, and
- *   NEVER send a new request, a repeat could move the row's place in the
- *   provider's batch), else `unseen` (a UUID has no counted row at all), else
- *   `completed` (every UUID has counted rows, all `completed`:
- *   `provider_completed`). `unseen` is checked again in 6 hours until 24 hours
+ *   request. Every stored UUID is read, then the verdict is `waiting` (a row
+ *   of any stored UUID is not `completed`, whatever its time says: check again
+ *   in 6 hours, and NEVER send a new request, a repeat could move the row's
+ *   place in the provider's batch), else `unseen` (a UUID has no counted row),
+ *   else `completed` (every UUID has a counted row and all its rows are
+ *   `completed`: `provider_completed`). `unseen` is checked again in 6 hours until 24 hours
  *   have passed since the last answered request; then the request path runs
  *   again (lookup, attempt, delete, answer): the provider may never have made
  *   a row (the two endpoints can disagree for a moment). One repeat request a
  *   day at most, and 5 answered requests per row in all; after that the row is
- *   only polled and stays open. A row with UUIDs and no time to compare with
- *   is `waiting`, never verified.
+ *   only polled and stays open (the limit is read only here: it never stops
+ *   a first request or a look after the 24 hours). A row with UUIDs and no
+ *   time to compare with is `waiting`, never verified.
  *
  * Any error (HTTP, timeout, an answer of the wrong shape, `deletion_errors`
  * with entries) is retried with a doubling back-off, 30 s up to 6 h. A row is
@@ -357,9 +358,10 @@ export class PosthogPersonDeletionService {
         !dayPassed ||
         count(row.vendor_answers_read) >= MAX_ANSWERED_REQUESTS
       ) {
-        // Never a new request while any of PostHog's rows is pending: a repeat
-        // could move its place in the provider's batch. And not for ever: past
-        // the limit of answered requests the row is only polled.
+        // Never a new request while PostHog shows a row that is not completed
+        // for a stored person: a repeat could move its place in the provider's
+        // batch. And not for ever: past the limit of answered requests the row
+        // is only polled.
         await this.deletions.markPending(row._id, leaseToken, again());
       } else {
         // A stored uuid PostHog never made a status row for, none pending, a
@@ -581,11 +583,13 @@ export class PosthogPersonDeletionService {
    * `since` less the margin up to `now` plus the margin: the provider keeps one
    * row per person UUID, so an older row is not ours, and a request cannot have
    * been made in the future.
-   * - `waiting`: at least one counted row, of any UUID, is not `completed`
-   *   (and that wins: nothing may be asked again while a row is pending).
-   * - `unseen`: no counted row is pending, and at least one UUID has no
-   *   counted row at all.
-   * - `completed`: every UUID has counted rows and all are `completed`.
+   * - `waiting`: at least one row of a stored UUID is not `completed`, whatever
+   *   its `created_at` says (and that wins: nothing may be asked again, and
+   *   nothing is proven, while a row is pending).
+   * - `unseen`: no row is pending, and at least one UUID has no counted row.
+   * - `completed`: every UUID has a counted row, and every row it has is
+   *   `completed`.
+   * The time window decides only which `completed` rows are ours.
    * Every stored UUID is read before the verdict. Only the first page of the answer (newest first, filtered by person UUID) is
    * read; one row per person UUID means one page is enough.
    */
@@ -619,12 +623,17 @@ export class PosthogPersonDeletionService {
       if (!Array.isArray(body.results)) {
         throw new Error('unexpected answer from persons deletion_status');
       }
-      const rows = (body.results as unknown[]).filter((entry) => {
-        const row = entry as {
-          person_uuid?: unknown;
-          created_at?: unknown;
-        } | null;
-        if (row?.person_uuid !== uuid) return false;
+      const mine = (body.results as unknown[]).filter(
+        (entry) =>
+          (entry as { person_uuid?: unknown } | null)?.person_uuid === uuid,
+      ) as Array<{ status?: unknown; created_at?: unknown }>;
+      // A row for this person that is not `completed`, whatever its time says:
+      // PostHog is still working on it, or the answer is not one we can read.
+      if (mine.some((row) => row.status !== 'completed')) {
+        waiting = true;
+        continue;
+      }
+      const counted = mine.filter((row) => {
         if (typeof row.created_at !== 'string') return false;
         // A time with no offset is read in the server's zone: not usable.
         if (!HAS_OFFSET.test(row.created_at)) return false;
@@ -632,9 +641,8 @@ export class PosthogPersonDeletionService {
         return (
           Number.isFinite(created) && created >= earliest && created <= latest
         );
-      }) as Array<{ status?: unknown }>;
-      if (rows.length === 0) unseen = true;
-      else if (!rows.every((r) => r.status === 'completed')) waiting = true;
+      });
+      if (counted.length === 0) unseen = true;
     }
     if (waiting) return 'waiting';
     return unseen ? 'unseen' : 'completed';
