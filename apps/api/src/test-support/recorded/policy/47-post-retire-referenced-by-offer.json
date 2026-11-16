@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000002/retire",
+    "body": {
+      "request_key": "retire-food-referenced-01",
+      "expected_revision": 5
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "319",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13f-92a54EcdC0ozK3UPgabd1Pka1EY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Category is referenced by offers and cannot be retired.",
+      "code": "POLICY_CATEGORY_REFERENCED",
+      "reference_counts": {
+        "offer_policy_category_id": 1,
+        "offer_categories_normalized": 1,
+        "unique_offers": 1
+      },
+      "timestamp": "2026-11-15T05:48:00.000Z",
+      "path": "/policy/category/646200000000000000000002/retire"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}

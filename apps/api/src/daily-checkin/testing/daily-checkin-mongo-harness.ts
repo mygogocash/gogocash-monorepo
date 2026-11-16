@@ -13,6 +13,10 @@ import { DailyCheckinMemberDataService } from '../daily-checkin-member-data.serv
 import { MongoDailyCheckinAdapter } from '../daily-checkin.mongo.adapter';
 import { DailyCheckinService } from '../daily-checkin.service';
 import {
+  DailyCheckinFence,
+  DailyCheckinFenceSchema,
+} from '../schemas/daily-checkin-fence.schema';
+import {
   DailyCheckin,
   DailyCheckinSchema,
 } from '../schemas/daily-checkin.schema';
@@ -153,6 +157,8 @@ export type Counts = { checkins: number; points: number };
 export type Harness = {
   connection: mongoose.Connection;
   checkinModel: AnyModel;
+  /** The first-claim fence rows (#6610). */
+  fenceModel: AnyModel;
   pointModel: AnyModel;
   userModel: AnyModel;
   capture: jest.Mock<Promise<undefined>, unknown[]>;
@@ -199,6 +205,11 @@ export async function makeHarness(
     DailyCheckinSchema as mongoose.Schema,
     'daily_checkins',
   );
+  const fenceModel = model(
+    DailyCheckinFence.name,
+    DailyCheckinFenceSchema as mongoose.Schema,
+    'daily_checkin_first_claim_fences',
+  );
   const pointModel = model(
     Point.name,
     PointSchema as mongoose.Schema,
@@ -211,7 +222,7 @@ export async function makeHarness(
   const indexed: AnyModel[] =
     options.checkinStorage === 'service'
       ? [pointModel]
-      : [checkinModel, pointModel];
+      : [checkinModel, fenceModel, pointModel];
   for (const m of indexed) {
     await m.createCollection();
     await m.createIndexes();
@@ -220,7 +231,10 @@ export async function makeHarness(
 
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const transactions = new MongoTransactionAdapter(connection);
-  const checkinPort = new MongoDailyCheckinAdapter(checkinModel as never);
+  const checkinPort = new MongoDailyCheckinAdapter(
+    checkinModel as never,
+    fenceModel as never,
+  );
   const service = new DailyCheckinService(
     // The real adapters, on this harness's own models and connection.
     checkinPort,
@@ -235,7 +249,7 @@ export async function makeHarness(
   const memberData = new DailyCheckinMemberDataService(checkinPort);
 
   async function drop(): Promise<void> {
-    for (const m of [checkinModel, pointModel, userModel]) {
+    for (const m of [checkinModel, fenceModel, pointModel, userModel]) {
       await m.collection.drop().catch(() => undefined);
     }
     for (const name of Object.keys(connection.models)) {
@@ -312,6 +326,7 @@ export async function makeHarness(
   return {
     connection,
     checkinModel,
+    fenceModel,
     pointModel,
     userModel,
     capture,

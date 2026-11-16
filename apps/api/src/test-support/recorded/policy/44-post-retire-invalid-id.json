@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/not-an-id/retire",
+    "body": {
+      "request_key": "retire-bad-id-01",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-cWnP+2VEKrdqsWLX4+rjDbeHmjs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The category id you provided is not valid.",
+      "timestamp": "2026-11-15T05:45:00.000Z",
+      "path": "/policy/category/not-an-id/retire"
+    }
+  },
+  "effects": {
+    "categories": [],
+    "policies": [],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [],
+    "policy_media_cleanup": []
+  }
+}
