@@ -1060,8 +1060,8 @@
       "pipeline": "in call"
     },
     {
-      "file": "apps/api/src/ops-alert/partner-order-notice.service.ts",
-      "enclosing": "PartnerOrderNoticeService.totalsBetween",
+      "file": "apps/api/src/ops-alert/partner-order-notice.mongo.adapter.ts",
+      "enclosing": "MongoPartnerOrderNoticeAdapter.outcomeCounts",
       "ordinal": 1,
       "stages": [
         "$match",
@@ -1071,8 +1071,8 @@
       "pipeline": "in call"
     },
     {
-      "file": "apps/api/src/ops-alert/partner-order-notice.service.ts",
-      "enclosing": "PartnerOrderNoticeService.awaitingPullBetween",
+      "file": "apps/api/src/ops-alert/partner-order-notice.mongo.adapter.ts",
+      "enclosing": "MongoPartnerOrderNoticeAdapter.awaitingPullGroups",
       "ordinal": 1,
       "stages": [
         "$match",

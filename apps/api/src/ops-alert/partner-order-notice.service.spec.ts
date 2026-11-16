@@ -1,3 +1,4 @@
+import { MongoPartnerOrderNoticeAdapter } from './partner-order-notice.mongo.adapter';
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
 import { CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV } from './partner-order-notice';
 import {
@@ -22,7 +23,11 @@ describe('PartnerOrderNoticeService (#3133)', () => {
     const aggregate = jest.fn();
     const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
     const service = new PartnerOrderNoticeService(
-      { create, findOne, aggregate } as never,
+      new MongoPartnerOrderNoticeAdapter({
+        create,
+        findOne,
+        aggregate,
+      } as never),
       opts?.withAlerts === false ? undefined : ({ dispatch } as never),
     );
     return { service, create, findOne, aggregate, dispatch };

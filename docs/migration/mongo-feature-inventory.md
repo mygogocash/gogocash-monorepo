@@ -90,7 +90,7 @@ MongoDB deletes these rows by itself. Postgres does not. A time of 0 means the f
 | apps/api/src/admin/payout-details-expiry/payout-details-expiry.service.ts | 2 | $group $match |
 | apps/api/src/involve/involve-tracking-liveness.service.ts | 2 | $addFields $group $limit $match $skip $sort |
 | apps/api/src/notification-campaign/notification-campaign.service.ts | 2 | $count $facet $limit $lookup $match $project $sort |
-| apps/api/src/ops-alert/partner-order-notice.service.ts | 2 | $group $match |
+| apps/api/src/ops-alert/partner-order-notice.mongo.adapter.ts | 2 | $group $match |
 | apps/api/src/ops-alert/shop-orders-watch.service.ts | 2 | $group $match |
 | apps/api/src/ops-alert/taps-vs-conversions-weekly.service.ts | 2 | $group $match |
 | apps/api/src/point/referral-bonus-clawback.ts | 2 | $limit $lookup $match $project $sort |

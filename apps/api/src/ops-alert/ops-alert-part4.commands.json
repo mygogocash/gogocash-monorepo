@@ -1,0 +1,254 @@
+{
+  "claimSent": [
+    {
+      "op": "insert",
+      "collection": "opsalertdeliveries",
+      "document": {
+        "event_key": "ops.withdrawal.requested",
+        "recipient": "ops@example.test",
+        "channel": "email",
+        "idempotency_key": "ops.withdrawal.requested:email:occ-plain",
+        "status": "claimed",
+        "createdAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "__v": 0
+      }
+    },
+    {
+      "op": "update",
+      "collection": "opsalertdeliveries",
+      "filter": {
+        "idempotency_key": "ops.withdrawal.requested:email:occ-plain"
+      },
+      "update": {
+        "$set": {
+          "status": "sent",
+          "provider_message_id": "msg-ops-1",
+          "sent_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      },
+      "upsert": false,
+      "multi": false
+    }
+  ],
+  "claimBatched": [
+    {
+      "op": "insert",
+      "collection": "opsalertdeliveries",
+      "document": {
+        "event_key": "ops.withdrawal.requested",
+        "recipient": "ops@example.test",
+        "channel": "email",
+        "idempotency_key": "ops.withdrawal.requested:email:occ-batch",
+        "status": "claimed",
+        "batch_size": 4,
+        "createdAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "__v": 0
+      }
+    },
+    {
+      "op": "update",
+      "collection": "opsalertdeliveries",
+      "filter": {
+        "idempotency_key": "ops.withdrawal.requested:email:occ-batch"
+      },
+      "update": {
+        "$set": {
+          "status": "sent",
+          "provider_message_id": "msg-ops-1",
+          "sent_at": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      },
+      "upsert": false,
+      "multi": false
+    }
+  ],
+  "claimFailed": [
+    {
+      "op": "insert",
+      "collection": "opsalertdeliveries",
+      "document": {
+        "event_key": "ops.withdrawal.requested",
+        "recipient": "ops@example.test",
+        "channel": "email",
+        "idempotency_key": "ops.withdrawal.requested:email:occ-fail",
+        "status": "claimed",
+        "createdAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "__v": 0
+      }
+    },
+    {
+      "op": "update",
+      "collection": "opsalertdeliveries",
+      "filter": {
+        "idempotency_key": "ops.withdrawal.requested:email:occ-fail"
+      },
+      "update": {
+        "$set": {
+          "status": "failed",
+          "provider_error_kind": "internal",
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      },
+      "upsert": false,
+      "multi": false
+    }
+  ],
+  "claimDuplicate": [
+    {
+      "op": "insert",
+      "collection": "opsalertdeliveries",
+      "document": {
+        "event_key": "ops.withdrawal.requested",
+        "recipient": "ops@example.test",
+        "channel": "email",
+        "idempotency_key": "ops.withdrawal.requested:email:occ-plain",
+        "status": "claimed",
+        "createdAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "updatedAt": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "__v": 0
+      }
+    }
+  ],
+  "noticeSaved": [
+    {
+      "op": "insert",
+      "collection": "partner_order_notices",
+      "document": {
+        "received_at": {
+          "$date": "2026-11-16T05:00:00.000Z"
+        },
+        "partner": "involve",
+        "outcome": "saved",
+        "reason": "saved",
+        "conversion_id": "conv-1",
+        "offer_id": 12,
+        "conversion_status": "pending"
+      }
+    }
+  ],
+  "noticeAwaiting": [
+    {
+      "op": "insert",
+      "collection": "partner_order_notices",
+      "document": {
+        "received_at": {
+          "$date": "2026-11-16T04:00:00.000Z"
+        },
+        "partner": "involve",
+        "outcome": "dropped",
+        "reason": "postback_awaits_pull",
+        "conversion_id": "conv-2"
+      }
+    }
+  ],
+  "latest": [
+    {
+      "op": "find",
+      "collection": "partner_order_notices",
+      "filter": {
+        "partner": "involve"
+      },
+      "limit": 1,
+      "sort": {
+        "received_at": -1
+      },
+      "projection": {
+        "received_at": 1
+      }
+    }
+  ],
+  "totals": [
+    {
+      "op": "aggregate",
+      "collection": "partner_order_notices",
+      "pipeline": [
+        {
+          "$match": {
+            "partner": "involve",
+            "received_at": {
+              "$gte": {
+                "$date": "2026-11-16T00:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-17T00:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": "$outcome",
+            "count": {
+              "$sum": 1
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "awaiting": [
+    {
+      "op": "aggregate",
+      "collection": "partner_order_notices",
+      "pipeline": [
+        {
+          "$match": {
+            "partner": "involve",
+            "received_at": {
+              "$gte": {
+                "$date": "2026-11-16T00:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-17T00:00:00.000Z"
+              }
+            },
+            "outcome": "dropped",
+            "reason": "postback_awaits_pull"
+          }
+        },
+        {
+          "$group": {
+            "_id": "$conversion_id",
+            "count": {
+              "$sum": 1
+            },
+            "latest_at": {
+              "$max": "$received_at"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

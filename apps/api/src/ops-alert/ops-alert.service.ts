@@ -1,7 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
@@ -15,8 +13,8 @@ import {
   type OpsAlertEventKey,
   type OpsAlertVars,
 } from './ops-alert-event.catalog';
-import { isDuplicateKeyError } from './scheduler-health.mongo.adapter';
-import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
+import { alertLedgerFrom } from './alert-ledger.mongo.adapter';
+import { AlertLedgerPort } from './alert-ledger.port';
 
 export type OpsAlertStatus =
   'sent' | 'skipped_duplicate' | 'skipped_not_configured' | 'failed';
@@ -72,10 +70,10 @@ const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export class OpsAlertService {
   private readonly logger = new Logger(OpsAlertService.name);
   private readonly recipient: string;
+  private readonly ledger: AlertLedgerPort;
 
   constructor(
-    @InjectModel(OpsAlertDelivery.name)
-    private readonly deliveryModel: Model<OpsAlertDelivery>,
+    ledger: AlertLedgerPort,
     private readonly emailService: EmailService,
     private readonly branded: BrandedEmailRenderer,
     private readonly recipients: OpsAlertRecipientsService,
@@ -90,6 +88,7 @@ export class OpsAlertService {
     @Optional()
     private readonly skipCounter?: NotificationSkipCounterService,
   ) {
+    this.ledger = alertLedgerFrom(ledger);
     this.recipient = (config.get<string>('env.OPS_ALERT_EMAIL') ?? '').trim();
   }
 
@@ -177,23 +176,16 @@ export class OpsAlertService {
     }
 
     const idempotencyKey = `${input.event}:email:${occurrenceId}`;
-    try {
-      await this.deliveryModel.create({
-        event_key: input.event,
-        recipient: this.recipient,
-        channel: 'email',
-        idempotency_key: idempotencyKey,
-        status: 'claimed',
-        ...(input.batchSize === undefined
-          ? {}
-          : { batch_size: input.batchSize }),
-      });
-    } catch (err) {
-      if (isDuplicateKeyError(err)) {
-        this.noteSkip(input.event, 'duplicate');
-        return { status: 'skipped_duplicate' };
-      }
-      throw err;
+    const claimed = await this.ledger.claim({
+      event_key: input.event,
+      recipient: this.recipient,
+      channel: 'email',
+      idempotency_key: idempotencyKey,
+      ...(input.batchSize === undefined ? {} : { batch_size: input.batchSize }),
+    });
+    if (claimed === 'duplicate') {
+      this.noteSkip(input.event, 'duplicate');
+      return { status: 'skipped_duplicate' };
     }
 
     const rendered = renderOpsAlertEvent(
@@ -241,10 +233,7 @@ export class OpsAlertService {
       // `provider_error` may still have been delivered; see
       // `EmailProviderErrorKind` before replaying one.
       const kind = emailFailureKind(error);
-      await this.deliveryModel.updateOne(
-        { idempotency_key: idempotencyKey },
-        { $set: { status: 'failed', provider_error_kind: kind } },
-      );
+      await this.ledger.markFailed(idempotencyKey, kind);
       this.logger.error(
         `Ops alert transport rejected event ${input.event} (${kind}).`,
       );
@@ -256,16 +245,7 @@ export class OpsAlertService {
     // manual-replay signal, which would page the mailbox twice. The row stays
     // `claimed`, which nothing replays.
     try {
-      await this.deliveryModel.updateOne(
-        { idempotency_key: idempotencyKey },
-        {
-          $set: {
-            status: 'sent',
-            provider_message_id: providerMessageId,
-            sent_at: new Date(),
-          },
-        },
-      );
+      await this.ledger.markSent(idempotencyKey, providerMessageId, new Date());
     } catch (error) {
       this.logger.error(
         `Ops alert sent but not recorded for event ${input.event}: ${
