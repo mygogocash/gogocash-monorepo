@@ -30,14 +30,14 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
 | All model calls | 2700 | 467 | - | - | - |
-| Moved, in adapter files | 101 | 9 | - | - | - |
-| Remaining | 2599 | 458 | 435.7 | 449.1 | 968.9 |
+| Moved, in adapter files | 105 | 9 | - | - | - |
+| Remaining | 2595 | 458 | 435.1 | 448.5 | 967.5 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1881 | 306 | 312.8 | 322.4 | 695.4 |
+| Remaining, not in locked files | 1877 | 306 | 312.2 | 321.8 | 694.1 |
 | Remaining, in folders on the lint list | 10 | 1 | 1.6 | 1.6 | 3.6 |
-| Remaining, in folders not on the lint list | 2589 | 457 | 434.1 | 447.5 | 965.3 |
+| Remaining, in folders not on the lint list | 2585 | 457 | 433.5 | 446.9 | 964.0 |
 
-Totals: 2700 model calls in 101 folders, 101 moved (in adapter files), 2599 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 435.7, 449.1, 968.9.
+Totals: 2700 model calls in 101 folders, 105 moved (in adapter files), 2595 remaining, 458 of them passing a session, 718 remaining in locked files, 10 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 435.1, 448.5, 967.5.
 
 Also: 212 distinct model names in 300 files.
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2599 | 458 | 718 | 27.6 | 435.7 | 449.1 | 968.9 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1881 | 306 | 0 | 0.0 | 312.8 | 322.4 | 695.4 |
+| a. All remaining calls | Every call not yet in an adapter file | 2595 | 458 | 718 | 27.7 | 435.1 | 448.5 | 967.5 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1877 | 306 | 0 | 0.0 | 312.2 | 321.8 | 694.1 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 752 | 0 | 13 | 1.7 | 112.5 | 116.0 | 250.2 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 748 | 0 | 13 | 1.7 | 111.9 | 115.4 | 248.9 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1847 | 458 | 705 | 38.2 | 323.2 | 333.1 | 718.6 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -132,7 +132,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | product-access | 18 | 0 | 18 | 0 | 3 | 2 | no | no | 2.7 | 2.8 | 6.0 |  |
 | tasks | 18 | 0 | 18 | 0 | 5 | 3 | no | no | 2.7 | 2.8 | 6.0 |  |
 | admin/payout-details-expiry | 16 | 0 | 16 | 3 | 2 | 1 | yes | no | 2.7 | 2.8 | 6.0 |  |
-| analytics | 16 | 0 | 16 | 0 | 3 | 4 | no | no | 2.4 | 2.5 | 5.3 |  |
+| analytics | 16 | 4 | 12 | 0 | 3 | 4 | no | no | 1.8 | 1.9 | 4.0 |  |
 | admin/subscriptions | 15 | 0 | 15 | 5 | 3 | 1 | no | no | 2.8 | 2.8 | 6.1 |  |
 | admin/shop-links | 14 | 0 | 14 | 1 | 4 | 2 | no | no | 2.2 | 2.3 | 4.9 |  |
 | admin/user-admin | 14 | 0 | 14 | 1 | 1 | 1 | no | no | 2.2 | 2.3 | 4.9 |  |
