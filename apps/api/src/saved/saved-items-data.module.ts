@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { SAVED_ITEMS_MEMBER_DATA_PORT_PROVIDER } from './saved-items-member-data.mongo.adapter';
 import { SavedItemsMemberDataService } from './saved-items-member-data.service';
 import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
 
@@ -15,7 +16,10 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
       { name: SavedItem.name, schema: SavedItemSchema },
     ]),
   ],
-  providers: [SavedItemsMemberDataService],
+  providers: [
+    SAVED_ITEMS_MEMBER_DATA_PORT_PROVIDER,
+    SavedItemsMemberDataService,
+  ],
   exports: [SavedItemsMemberDataService],
 })
 export class SavedItemsDataModule {}

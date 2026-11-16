@@ -1,0 +1,144 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/claim-brands?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "839",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"347-nybfpuuNt2jX+eF4kJ8NPp2ZKCo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "6553f1640000000000000000",
+          "brand": "Live Shop 00",
+          "live": true
+        },
+        {
+          "id": "6553f1650000000000000000",
+          "brand": "Live Shop 01",
+          "live": true
+        },
+        {
+          "id": "6553f1660000000000000000",
+          "brand": "Live Shop 02",
+          "live": true
+        },
+        {
+          "id": "6553f1670000000000000000",
+          "brand": "Live Shop 03",
+          "live": true
+        },
+        {
+          "id": "6553f1680000000000000000",
+          "brand": "Live Shop 04",
+          "live": true
+        },
+        {
+          "id": "6553f1690000000000000000",
+          "brand": "Live Shop 05",
+          "live": true
+        },
+        {
+          "id": "6553f16a0000000000000000",
+          "brand": "Live Shop 06",
+          "live": true
+        },
+        {
+          "id": "6553f16b0000000000000000",
+          "brand": "Live Shop 07",
+          "live": true
+        },
+        {
+          "id": "6553f16c0000000000000000",
+          "brand": "Live Shop 08",
+          "live": true
+        },
+        {
+          "id": "6553f16d0000000000000000",
+          "brand": "Live Shop 09",
+          "live": true
+        },
+        {
+          "id": "6553f1c90000000000000000",
+          "brand": "Manual Shop",
+          "live": true
+        },
+        {
+          "id": "6553f1c80000000000000000",
+          "brand": "Rejected Shop",
+          "live": false
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "TH",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1
+        }
+      }
+    ],
+    "rate_limit_hits": [],
+    "offers": [],
+    "conversions": []
+  }
+}

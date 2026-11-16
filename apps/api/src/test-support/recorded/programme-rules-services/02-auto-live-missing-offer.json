@@ -1,0 +1,47 @@
+{
+  "call": {
+    "method": "assertAutoLiveAllowed",
+    "offerId": "000000000000000000000001"
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "statusCode": 409,
+      "code": "PROGRAMME_RULES_MISSING",
+      "message": "Programme not found."
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "find": "offers",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "singleBatch": true
+      }
+    ],
+    "rows": []
+  }
+}

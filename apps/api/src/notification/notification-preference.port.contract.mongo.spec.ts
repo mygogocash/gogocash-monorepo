@@ -1,4 +1,4 @@
-import mongoose, { type Connection, type Model } from 'mongoose';
+import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
 import {
   localMongoDatabaseUri,
@@ -64,6 +64,11 @@ describeLocalMongo(
       port: () => new MongoNotificationPreferenceAdapter(preferences as never),
       reset: async () => {
         await preferences.deleteMany({});
+        // A case that dropped the unique member index leaves it back.
+        await preferences.createIndexes();
+      },
+      dropIndexes: async () => {
+        await preferences.collection.dropIndexes();
       },
       stored: () =>
         connection
@@ -80,6 +85,62 @@ describeLocalMongo(
       },
       brokenPort: () => new MongoNotificationPreferenceAdapter(broken as never),
     }));
+
+    // #6400 Part 18: the in-app marketing read goes through the native driver
+    // so that the schema can never change who it answers. Proof against a
+    // model compiled from a copy of the schema that does not declare the field,
+    // with strict queries on (the mode that drops an undeclared path).
+    describe('the in-app marketing read does not depend on the Mongoose schema', () => {
+      const inApp = (id: Types.ObjectId, value?: boolean) => ({
+        user_id: id,
+        ...(value === undefined ? {} : { marketing_in_app_enabled: value }),
+      });
+
+      it('answers the same members through a model whose schema has no marketing_in_app_enabled path, while a Mongoose query on that model drops the path and answers everyone', async () => {
+        const yes = new Types.ObjectId();
+        const no = new Types.ObjectId();
+        const missing = new Types.ObjectId();
+        await preferences.deleteMany({});
+        for (const row of [
+          inApp(yes, true),
+          inApp(no, false),
+          inApp(missing),
+        ]) {
+          await connection
+            .collection(preferences.collection.name)
+            .insertOne({ ...row });
+        }
+        const strippedSchema = NotificationPreferenceSchema.clone();
+        strippedSchema.remove('marketing_in_app_enabled');
+        strippedSchema.set('strictQuery', true);
+        expect(strippedSchema.path('marketing_in_app_enabled')).toBeUndefined();
+        const stripped = connection.model(
+          `${NotificationPreference.name}WithoutMarketing`,
+          strippedSchema,
+          preferences.collection.name,
+        ) as never as Model<NotificationPreference>;
+        const chunk = [yes, no, missing];
+        const ids = (rows: unknown[]) => rows.map(String).sort();
+
+        for (const value of [true, false]) {
+          const declared = await new MongoNotificationPreferenceAdapter(
+            preferences as never,
+          ).inAppMarketingMemberIds(chunk, value);
+          const undeclared = await new MongoNotificationPreferenceAdapter(
+            stripped as never,
+          ).inAppMarketingMemberIds(chunk, value);
+          expect(ids(undeclared)).toEqual(ids(declared));
+          expect(ids(undeclared)).toEqual(ids([value ? yes : no]));
+        }
+
+        // What a Mongoose query would have done on the same model.
+        const viaMongoose = await stripped.distinct('user_id', {
+          user_id: { $in: chunk },
+          marketing_in_app_enabled: true,
+        } as never);
+        expect(ids(viaMongoose)).toEqual(ids(chunk));
+      });
+    });
 
     it('keeps the notificationpreferences collection and its unique member index', async () => {
       expect(preferences.collection.name).toBe('notificationpreferences');

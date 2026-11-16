@@ -1,0 +1,25 @@
+{
+  "call": {
+    "service": "ShopLinksMemberService",
+    "method": "liveShopsFor",
+    "source": "nope",
+    "offer_id": 5031,
+    "merchant_id": 103877
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Unknown partner source",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "shops": [],
+    "commands": []
+  }
+}

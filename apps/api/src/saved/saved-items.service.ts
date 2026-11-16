@@ -4,27 +4,12 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { ExploreService } from 'src/involve-xtra/explore.service';
-import {
-  INVOLVE_SHOP_SOURCE,
-  InvolveShop,
-} from 'src/involve-xtra/schemas/involve-shop.schema';
 
-import {
-  SavedItem,
-  type SavedItemDocument,
-  type SavedItemKind,
-} from './schemas/saved-item.schema';
-
-/** Mongo duplicate-key (11000 / 11001): the unique index already holds this save. */
-function isDuplicateKeyError(error: unknown): boolean {
-  if (!error || typeof error !== 'object' || !('code' in error)) return false;
-  const code = (error as { code?: unknown }).code;
-  return code === 11000 || code === 11001;
-}
+import { SavedItemsPort } from './saved-items.port';
+import { type SavedItemKind } from './schemas/saved-item.schema';
 
 /**
  * At most this many saved items per member per kind. Saving a NEW item past it
@@ -38,7 +23,6 @@ export const SAVED_ITEMS_PER_KIND_CAP = 500;
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 100;
-const NEWEST_FIRST = { createdAt: -1, _id: -1 } as const;
 const SHOP_REF = /^[1-9]\d*$/;
 
 export type SavedItemResult = {
@@ -69,21 +53,16 @@ type SavedRow = { ref: string; createdAt: Date };
 @Injectable()
 export class SavedItemsService {
   constructor(
-    @InjectModel(SavedItem.name)
-    private readonly savedModel: Model<SavedItemDocument>,
-    @InjectModel(InvolveShop.name)
-    private readonly shopModel: Model<InvolveShop>,
+    private readonly port: SavedItemsPort,
     private readonly explore: ExploreService,
   ) {}
 
   async saveShop(userId: string, shopId: number): Promise<SavedItemResult> {
     const userOid = toUserOid(userId);
-    const known = await this.shopModel.exists({
-      source: INVOLVE_SHOP_SOURCE,
-      shopId,
-    });
-    if (!known) throw new NotFoundException('Shop not found.');
-    return this.save(userOid, 'shop', String(shopId));
+    if (!(await this.port.shopExists(shopId))) {
+      throw new NotFoundException('Shop not found.');
+    }
+    return this.saveNew(userOid, 'shop', String(shopId));
   }
 
   async unsaveShop(userId: string, shopId: number): Promise<SavedItemResult> {
@@ -120,7 +99,7 @@ export class SavedItemsService {
   }
 
   async saveProduct(userId: string, ref: string): Promise<SavedItemResult> {
-    return this.save(toUserOid(userId), 'product', ref);
+    return this.saveNew(toUserOid(userId), 'product', ref);
   }
 
   async unsaveProduct(userId: string, ref: string): Promise<SavedItemResult> {
@@ -145,35 +124,25 @@ export class SavedItemsService {
     };
   }
 
-  private async save(
+  private async saveNew(
     userOid: Types.ObjectId,
     kind: SavedItemKind,
     ref: string,
   ): Promise<SavedItemResult> {
-    const key = { user_id: userOid, kind, ref };
+    const userId = userOid.toHexString();
     const result: SavedItemResult = { saved: true, kind, ref };
-    if (await this.savedModel.exists(key)) return result;
+    if (await this.port.itemExists({ userId, kind, ref })) return result;
 
-    const held = await this.savedModel.countDocuments({
-      user_id: userOid,
-      kind,
-    });
+    const held = await this.port.countKind(userId, kind);
     if (held >= SAVED_ITEMS_PER_KIND_CAP) {
       throw new ConflictException(
         `You can save up to ${SAVED_ITEMS_PER_KIND_CAP} items. Remove one to save another.`,
       );
     }
 
-    try {
-      await this.savedModel.updateOne(
-        key,
-        { $setOnInsert: key },
-        { upsert: true },
-      );
-    } catch (error) {
-      // A double tap: the other request inserted the same row first.
-      if (!isDuplicateKeyError(error)) throw error;
-    }
+    // 'inserted' and 'duplicate' are both the state the caller asked for.
+    // Any other store error is rethrown by the port.
+    await this.port.insertIfAbsent({ userId, kind, ref });
     return result;
   }
 
@@ -182,7 +151,11 @@ export class SavedItemsService {
     kind: SavedItemKind,
     ref: string,
   ): Promise<SavedItemResult> {
-    await this.savedModel.deleteOne({ user_id: userOid, kind, ref });
+    await this.port.deleteOne({
+      userId: userOid.toHexString(),
+      kind,
+      ref,
+    });
     return { saved: false, kind, ref };
   }
 
@@ -193,24 +166,18 @@ export class SavedItemsService {
   ): Promise<Omit<SavedPage<never>, 'data'> & { rows: SavedRow[] }> {
     const page = query.page ?? DEFAULT_PAGE;
     const limit = query.limit ?? DEFAULT_LIMIT;
-    const filter = { user_id: userOid, kind };
-    const [total, rows] = await Promise.all([
-      this.savedModel.countDocuments(filter),
-      this.savedModel
-        .find(filter)
-        .select('ref createdAt')
-        .sort(NEWEST_FIRST)
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean()
-        .exec(),
-    ]);
+    const { total, rows } = await this.port.page(
+      userOid.toHexString(),
+      kind,
+      (page - 1) * limit,
+      limit,
+    );
     return {
       page,
       limit,
       total,
       totalPages: Math.ceil(total / limit),
-      rows: rows as unknown as SavedRow[],
+      rows,
     };
   }
 }

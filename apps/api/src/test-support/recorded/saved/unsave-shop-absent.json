@@ -1,0 +1,34 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "unsaveShop",
+    "userId": "639700000000000000000018",
+    "shopId": 303
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "saved": false,
+      "kind": "shop",
+      "ref": "303"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000018"
+          },
+          "kind": "shop",
+          "ref": "303"
+        },
+        "limit": 1
+      }
+    ]
+  }
+}

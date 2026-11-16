@@ -5,13 +5,12 @@ import {
   Optional,
   forwardRef,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import {
   normalizeConsentPurpose,
   purposeCodeAliases,
   type ConsentPurpose,
 } from '@gogocash/analytics-schema';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   emitConsentAnalyticsAfterCommit,
@@ -19,16 +18,12 @@ import {
 } from 'src/analytics/pdpa-consent-analytics.hooks';
 import {
   ACCOUNT_LINK_METHOD,
-  accountLinkObjectId,
   MAX_CONSENT_ID_LENGTH,
-  MAX_LINKED_INSTALL_SCAN,
 } from './account-link-identity';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
+import { PdpaConsentPort } from './pdpa-consent.port';
 import { RecordConsentDto } from './dto/record-consent.dto';
-import {
-  PdpaConsent,
-  type PdpaConsentDocument,
-} from './schemas/pdpa-consent.schema';
+import { type PdpaConsent } from './schemas/pdpa-consent.schema';
 
 /**
  * Lazy token: AnalyticsService already depends on PdpaConsentService for the
@@ -70,8 +65,7 @@ export type GrantedPurposesResult =
 @Injectable()
 export class PdpaConsentService {
   constructor(
-    @InjectModel(PdpaConsent.name)
-    private readonly consentModel: Model<PdpaConsent>,
+    private readonly consent: PdpaConsentPort,
     private readonly decisionCache: ConsentDecisionCacheService,
     // Optional: AnalyticsService already depends on PdpaConsentService (consent
     // gate). Lazy token + @Optional avoids the static import cycle; unit tests
@@ -97,9 +91,9 @@ export class PdpaConsentService {
 
     const validUserId =
       userId && Types.ObjectId.isValid(userId) ? userId : undefined;
-    const created = await this.consentModel.create({
+    const created = await this.consent.insertDecision({
       consentId: dto.consentId,
-      userId: validUserId ? new Types.ObjectId(validUserId) : undefined,
+      userId: validUserId,
       method: dto.method,
       purposes: dto.purposes,
       locale: dto.locale,
@@ -133,7 +127,7 @@ export class PdpaConsentService {
       }
     }
 
-    return { recorded: true, id: created._id.toString() };
+    return { recorded: true, id: created.id };
   }
 
   /**
@@ -156,50 +150,12 @@ export class PdpaConsentService {
       return { linked: false };
     }
 
-    const objectUserId = new Types.ObjectId(userId);
-    const identity = {
-      consentId: trimmed,
-      userId: objectUserId,
-      method: ACCOUNT_LINK_METHOD,
-    };
-    const deterministicId = accountLinkObjectId(
-      trimmed,
-      objectUserId.toHexString(),
-    );
-    let linked: PdpaConsentDocument | null;
-    try {
-      linked = await this.consentModel.findOneAndUpdate(
-        identity,
-        {
-          $setOnInsert: {
-            _id: deterministicId,
-            ...identity,
-            purposes: [{ purposeCode: ACCOUNT_LINK_METHOD, granted: true }],
-          },
-        },
-        {
-          returnDocument: 'after',
-          setDefaultsOnInsert: true,
-          upsert: true,
-        },
-      );
-    } catch (error: unknown) {
-      if ((error as { code?: unknown })?.code !== 11000) throw error;
-
-      // A concurrent replica can win the deterministic `_id` insert after this
-      // replica's predicate read. Accept only that exact committed tuple. If the
-      // id belongs to anything else (cryptographic collision/corruption), keep
-      // the failure visible instead of treating it as linked.
-      linked = await this.consentModel.findOne({
-        _id: deterministicId,
-        ...identity,
-      });
-      if (!linked) throw error;
-    }
+    // A duplicate key on the deterministic id is resolved in the port: the
+    // exact tuple answers linked, and any other collision rethrows the
+    // store's own error.
+    const linked = await this.consent.upsertAccountLink(trimmed, userId);
     this.decisionCache.invalidate({ consentId: trimmed, userId });
-    return linked?._id
-      ? { linked: true, id: linked._id.toString() }
-      : { linked: false };
+    return linked ? { linked: true, id: linked.id } : { linked: false };
   }
 
   /**
@@ -253,22 +209,22 @@ export class PdpaConsentService {
     }
 
     try {
-      let record: Pick<PdpaConsent, 'purposes'> | null = null;
+      let record: { purposes?: PdpaConsent['purposes'] } | null = null;
       // Assume the decision is what's missing; only the bridge can downgrade
       // this to "no link", and only when it is the path actually taken.
       let denyReason: ConsentDenyReason = 'missing_decision_row';
 
       if (consentId) {
-        record = await this.findLatest({
+        record = await this.consent.findLatest({
+          kind: 'install-decision',
           consentId,
-          method: { $ne: ACCOUNT_LINK_METHOD },
         });
       }
 
       if (!record && userId) {
-        record = await this.findLatest({
-          userId: new Types.ObjectId(userId),
-          method: { $ne: ACCOUNT_LINK_METHOD },
+        record = await this.consent.findLatest({
+          kind: 'account-decision',
+          userId,
         });
       }
 
@@ -301,16 +257,14 @@ export class PdpaConsentService {
       // latest-decision-wins is preserved. What changes is that account-level
       // callers can now find that row at all.
       if (!record && userId && !consentId) {
-        const linkedConsentIds = await this.findLinkedConsentIds(
-          new Types.ObjectId(userId),
-        );
+        const linkedConsentIds = await this.findLinkedConsentIds(userId);
         if (linkedConsentIds.length === 0) {
           denyReason = 'missing_link_row';
         }
         if (linkedConsentIds.length > 0) {
-          record = await this.findLatest({
-            consentId: { $in: linkedConsentIds },
-            method: { $ne: ACCOUNT_LINK_METHOD },
+          record = await this.consent.findLatest({
+            kind: 'linked-decisions',
+            consentIds: linkedConsentIds,
           });
         }
       }
@@ -343,19 +297,21 @@ export class PdpaConsentService {
   ): Promise<boolean> {
     const aliases = purposeCodeAliases(canonical);
     const consentId = input.consentId?.trim();
-    let record: Pick<PdpaConsent, 'purposes'> | null = null;
+    let record: { purposes?: PdpaConsent['purposes'] } | null = null;
 
     if (consentId) {
-      record = await this.findLatest({
+      record = await this.consent.findLatest({
+        kind: 'install-purpose',
         consentId,
-        'purposes.purposeCode': { $in: aliases },
+        purposeCodes: aliases,
       });
     }
 
     if (!record && input.userId && Types.ObjectId.isValid(input.userId)) {
-      record = await this.findLatest({
-        'purposes.purposeCode': { $in: aliases },
-        userId: new Types.ObjectId(input.userId),
+      record = await this.consent.findLatest({
+        kind: 'account-purpose',
+        userId: input.userId,
+        purposeCodes: aliases,
       });
     }
 
@@ -380,34 +336,16 @@ export class PdpaConsentService {
    * pruned them. New links are idempotent, but old accounts can still carry
    * duplicates. The cap is on links scanned, not installs resolved.
    */
-  private async findLinkedConsentIds(
-    userId: Types.ObjectId,
-  ): Promise<string[]> {
-    const rows = (await this.consentModel
-      .find({ userId, method: ACCOUNT_LINK_METHOD }, { consentId: 1 })
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(MAX_LINKED_INSTALL_SCAN)
-      .lean()
-      .exec()) as Array<{ consentId?: string }> | null;
-
+  private async findLinkedConsentIds(userId: string): Promise<string[]> {
+    const rows = await this.consent.findLinkedConsentIds(userId);
     const consentIds: string[] = [];
-    for (const row of rows ?? []) {
+    for (const row of rows) {
       const consentId = row?.consentId?.trim();
       if (consentId && !consentIds.includes(consentId)) {
         consentIds.push(consentId);
       }
     }
     return consentIds;
-  }
-
-  private async findLatest(
-    filter: Record<string, unknown>,
-  ): Promise<Pick<PdpaConsent, 'purposes'> | null> {
-    return this.consentModel
-      .findOne(filter, { purposes: 1 })
-      .sort({ createdAt: -1, _id: -1 })
-      .lean()
-      .exec() as Promise<Pick<PdpaConsent, 'purposes'> | null>;
   }
 
   /**
@@ -428,15 +366,8 @@ export class PdpaConsentService {
     if (!raw || !Types.ObjectId.isValid(raw)) {
       return { detached: 0 };
     }
-    const objectUserId = new Types.ObjectId(raw);
-    const result = await this.consentModel.deleteMany(
-      {
-        userId: objectUserId,
-        method: ACCOUNT_LINK_METHOD,
-      },
-      { allowAccountLinkPurge: true } as never,
-    );
+    const detached = await this.consent.deleteAccountLinks(raw);
     this.decisionCache.invalidate({ userId: raw });
-    return { detached: result?.deletedCount ?? 0 };
+    return { detached };
   }
 }

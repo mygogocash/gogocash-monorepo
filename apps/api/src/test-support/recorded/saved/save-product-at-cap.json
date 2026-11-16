@@ -1,0 +1,62 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "saveProduct",
+    "userId": "639700000000000000000015",
+    "ref": "pcap-new"
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "You can save up to 500 items. Remove one to save another.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "saved_items",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "639700000000000000000015"
+              },
+              "kind": "product"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000015"
+          },
+          "kind": "product",
+          "ref": "pcap-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

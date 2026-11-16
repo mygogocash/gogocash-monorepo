@@ -4,13 +4,16 @@ import type { NotificationEventVars } from './notification-event.catalog';
 
 /**
  * The per-occurrence delivery ledger, as a port of the data-access layer
- * (#6400 Part 4). It is the ledger's port, and this Part gives it the
- * read side only: `NotificationActivityService` reads the member's `in_app`
- * rows through it, and the admin email counts (#6400 Part 6) read the ledger
- * by message, channel and outcome. The writes (`NotificationService` claims and settles
- * rows) still go to the model until the Part that moves them, and that Part
- * adds its methods here. `MongoNotificationDeliveryAdapter` is the MongoDB
- * side, and every adapter runs `notification-delivery.port.contract.ts`.
+ * (#6400 Part 4). Part 4 gave the port the read side only:
+ * `NotificationActivityService` reads the member's `in_app` rows through it,
+ * and the admin email counts (#6400 Part 6) read the ledger by message,
+ * channel and outcome. Part 18 added the promotional push cap's slot methods
+ * (`claimSlot` and `releaseSlot`), which the campaign outbox consumer uses.
+ *
+ * The other writes (`NotificationService` claims and settles rows) still go to
+ * the model until the Part that moves them, and that Part adds its methods
+ * here. `MongoNotificationDeliveryAdapter` is the MongoDB side, and every
+ * adapter runs `notification-delivery.port.contract.ts`.
  */
 
 /**
@@ -59,6 +62,20 @@ export type EmailCountQuery = {
   readonly channels: readonly string[];
   readonly from: Date;
   readonly to: Date;
+};
+
+/**
+ * One promotional push cap slot: a ledger row that exists only to hold a
+ * unique `idempotency_key`. Every field is the caller's, the time included.
+ */
+export type NotificationDeliverySlot = {
+  readonly userId: Types.ObjectId;
+  readonly eventKey: string;
+  readonly channel: string;
+  /** The slot's identity. A second claim of the same key is `'held'`. */
+  readonly idempotencyKey: string;
+  /** When the slot was taken. The caller's clock, not the store's. */
+  readonly sentAt: Date;
 };
 
 export abstract class NotificationDeliveryPort {
@@ -111,4 +128,33 @@ export abstract class NotificationDeliveryPort {
    * throws: it is never read as "not set up".
    */
   abstract countIndexReady(): Promise<boolean>;
+
+  /**
+   * Takes one slot: inserts one row with the member, event key, channel,
+   * idempotency key and `sentAt` exactly as given, and `status` always
+   * `'sent'` (a slot is `sent` the moment it exists). Answers `'claimed'` when
+   * it stored the row. Answers `'held'` when a row with that idempotency key
+   * already exists: that row stays exactly as it was and nothing is written.
+   * The only error read as `'held'` is a duplicate key (code 11000, the number
+   * and nothing else). Any other failure throws, a store that is down and a
+   * row the store refuses as invalid included, and is never answered as
+   * `'held'`: a store that is down must not look like a taken slot. Many
+   * callers at once for one key end with one row, one answering `'claimed'`
+   * and the rest `'held'`. The guard is the ledger's unique
+   * `uniq_notification_delivery_idempotency_key` index; without it two claims
+   * of one key both answer `'claimed'`. The clock is never read here.
+   */
+  abstract claimSlot(
+    slot: NotificationDeliverySlot,
+  ): Promise<'claimed' | 'held'>;
+
+  /**
+   * Gives a slot back: deletes the one row whose idempotency key is given.
+   * Answers true when a row went, false when none had that key. A key that is
+   * not a non-empty string (`undefined`, `null`, the empty string) deletes
+   * nothing and answers false: it is never sent to the store as an empty
+   * filter. A store failure throws, and is never answered as false. A released
+   * key can be claimed again.
+   */
+  abstract releaseSlot(idempotencyKey: string): Promise<boolean>;
 }

@@ -15,6 +15,12 @@ import { Category, CategorySchema } from '../src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { CategoryIntegrityService } from '../src/policy/category-integrity.service';
 import { PolicyAggregateService } from '../src/policy/policy-aggregate.service';
+import { TRANSACTION_PORT_PROVIDER } from '../src/data-access/transaction.mongo.adapter';
+import {
+  MongoPolicyIntegrityFenceAdapter,
+  POLICY_FENCE_CALLER_SESSION_PROVIDER,
+  POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+} from '../src/policy/policy-integrity-fence.mongo.adapter';
 import { PolicyIntegrityFenceService } from '../src/policy/policy-integrity-fence.service';
 import { PolicyMediaAssetRegistryService } from '../src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from '../src/policy/policy-media-cleanup.service';
@@ -148,6 +154,10 @@ suite('PolicyAggregateService — real Mongo rs0 transaction', () => {
       ],
       providers: [
         PolicyAggregateService,
+        MongoPolicyIntegrityFenceAdapter,
+        POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+        POLICY_FENCE_CALLER_SESSION_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         PolicyIntegrityFenceService,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,

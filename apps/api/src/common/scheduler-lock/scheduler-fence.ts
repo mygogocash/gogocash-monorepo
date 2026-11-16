@@ -1,9 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import type { ClientSession, Model } from 'mongoose';
+import type { ClientSession } from 'mongoose';
 
 import { isSchedulerLockEnabled } from '../legacy-cron-gate';
-import type { SchedulerLock } from './scheduler-lock.schema';
 
 /**
  * The fence's switch, for a job that builds a fence of its own and must not
@@ -95,39 +94,6 @@ const REFUSES_EVERY_WRITE: WriteFence = Object.freeze({
   assertInSession: () => Promise.reject(new WriteFenceLostError()),
   assertHeld: () => Promise.reject(new WriteFenceLostError()),
 });
-
-/** The fence for one held counter. The values are fixed when it is made. */
-export function schedulerLockFence(
-  lockModel: Model<SchedulerLock>,
-  held: HeldSchedulerLock,
-): WriteFence {
-  const filter = Object.freeze({
-    _id: held.lockKey,
-    owner_token: held.ownerToken,
-    counter: held.counter,
-    incarnation: held.incarnation,
-  });
-  const callTimeoutMs = held.callTimeoutMs;
-  return Object.freeze({
-    async assertInSession(session: ClientSession): Promise<void> {
-      if (!session.inTransaction()) {
-        throw new Error('A write fence check needs an open transaction.');
-      }
-      const fenced = await lockModel
-        .updateOne({ ...filter }, { $inc: { fenced_writes: 1 } }, { session })
-        .maxTimeMS(callTimeoutMs)
-        .exec();
-      if (fenced.matchedCount !== 1) throw new WriteFenceLostError();
-    },
-    async assertHeld(): Promise<void> {
-      const found = await lockModel
-        .exists({ ...filter })
-        .maxTimeMS(callTimeoutMs)
-        .exec();
-      if (found === null) throw new WriteFenceLostError();
-    },
-  });
-}
 
 let fenceSource: (() => WriteFence | null) | null = null;
 

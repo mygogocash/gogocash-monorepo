@@ -1,0 +1,22 @@
+{
+  "call": {
+    "service": "CompareService",
+    "method": "rank",
+    "case": "duplicate-slot"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "code": "COMPARE_DUPLICATE_SLOT",
+      "message": "Each compare slot can only be used once."
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "fees": [],
+    "commands": []
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "saveShop",
+    "userId": "639700000000000000000011",
+    "shopId": 202
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "saved": true,
+      "kind": "shop",
+      "ref": "202"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "shopId": 202
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000011"
+          },
+          "kind": "shop",
+          "ref": "202"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

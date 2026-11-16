@@ -1,3 +1,4 @@
+import { MongoSchedulerHealthAdapter } from './scheduler-health.mongo.adapter';
 import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.service';
 
 const MINUTE = 60_000;
@@ -13,8 +14,10 @@ function harness(
   const flowLean = jest.fn().mockResolvedValue(flows);
   const dispatch = jest.fn().mockResolvedValue({ status: dispatchStatus });
   const service = new SchedulerHealthyDigestService(
-    { find: () => ({ lean }) } as never,
-    { find: () => ({ lean: flowLean }) } as never,
+    new MongoSchedulerHealthAdapter(
+      { find: () => ({ lean }) } as never,
+      { find: () => ({ lean: flowLean }) } as never,
+    ),
     { dispatch } as never,
     debt as never,
   );

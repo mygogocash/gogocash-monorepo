@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 
+import { MongoShopLinksMemberAdapter } from './shop-links-member.mongo.adapter';
 import { ShopLinksMemberService } from './shop-links-member.service';
 
 const ENV = 'SHOP_LINKS_MEMBER_ENABLED';
@@ -53,8 +54,10 @@ function build(opts: {
   const rowsSelect = jest.fn().mockReturnValue({ sort: rowsSort });
   const shopFind = jest.fn().mockReturnValue({ select: rowsSelect });
   const service = new ShopLinksMemberService(
-    { find: shopFind } as never,
-    { findOne: offerFindOne } as never,
+    new MongoShopLinksMemberAdapter(
+      { find: shopFind } as never,
+      { findOne: offerFindOne } as never,
+    ),
   );
   return { service, offerFindOne, shopFind, rowsLimit, rowsSort };
 }

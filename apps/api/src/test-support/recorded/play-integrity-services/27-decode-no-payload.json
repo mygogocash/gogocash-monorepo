@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "PlayIntegrityDecoder",
+    "method": "decode",
+    "configured": true,
+    "payload": false
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "failure": "unavailable",
+      "decodeMs": 0
+    },
+    "google": [
+      {
+        "packageName": "co.gogocash.app",
+        "hasToken": true
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [
+      [
+        "play-integrity decode returned no payload"
+      ]
+    ],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}
