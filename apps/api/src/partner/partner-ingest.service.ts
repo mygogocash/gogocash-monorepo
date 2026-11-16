@@ -489,6 +489,7 @@ export class PartnerIngestService {
       }
       const verifyInput = {
         partner_key: partner.partner_key,
+        event_id: eventId,
         action_key: action.action_key,
         chain_id: event.chain_id,
         tx_hash: event.tx_hash,

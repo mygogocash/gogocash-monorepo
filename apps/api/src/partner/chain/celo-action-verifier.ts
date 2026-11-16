@@ -40,6 +40,12 @@ export type CeloVerifierRejection =
 export interface CeloActionVerifierInput {
   /** Partner key requesting verification (for logging + metrics). */
   partner_key: string;
+  /**
+   * The partner's own event id from the ingest call. The verifier writes it
+   * on the claim row for audit. It is required because the claim schema
+   * refuses an empty event id.
+   */
+  event_id: string;
   /** Action key that triggered verification — used to select min amounts etc. */
   action_key: string;
   /** Chain the partner claims the tx is on. Must match the receipt. */
