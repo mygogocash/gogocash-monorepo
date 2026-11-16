@@ -120,6 +120,7 @@ import {
   TermsDecision,
   TermsDecisionSchema,
 } from '../src/legal-documents/schemas/terms-decision.schema';
+import { MARKET_AVAILABILITY_PORT_PROVIDER } from '../src/market-availability/market-availability.mongo.adapter';
 import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
 import {
   MarketAvailabilityEntry,
@@ -637,6 +638,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         AdminActivityService,
         CountriesService,
         COUNTRIES_PORT_PROVIDER,
+        MARKET_AVAILABILITY_PORT_PROVIDER,
         MarketAvailabilityService,
         { provide: AnalyticsService, useValue: new TestAnalytics() },
         // QuestTaskProgressService reads the GoGoPass options. An empty

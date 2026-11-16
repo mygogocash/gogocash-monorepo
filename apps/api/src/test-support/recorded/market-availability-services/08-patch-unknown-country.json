@@ -1,0 +1,21 @@
+{
+  "call": {
+    "method": "applyPatch",
+    "market": "ZZ",
+    "launched": true
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Unknown country ZZ. Create it in Markets first.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}

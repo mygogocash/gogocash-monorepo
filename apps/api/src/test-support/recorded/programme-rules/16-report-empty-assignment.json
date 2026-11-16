@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/programme-rules/report"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-SX5R7HCK+pLgPhKlAIffifQYHPU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "generated_at": "2026-11-15T05:00:00.000Z",
+      "truncated": false,
+      "counts": {
+        "live": 0,
+        "prohibits_cashback": 0,
+        "no_rules": 0,
+        "terms_changed": 0,
+        "recheck_due": 0
+      },
+      "rows": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      }
+    ]
+  }
+}

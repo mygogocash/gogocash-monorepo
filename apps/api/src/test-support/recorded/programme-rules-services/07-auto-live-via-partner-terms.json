@@ -1,0 +1,92 @@
+{
+  "call": {
+    "method": "assertAutoLiveAllowed",
+    "offerId": "aaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "viaPartnerTerms": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "aaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "find": "offers",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "operator",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "partner_terms",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      }
+    ],
+    "rows": [
+      {
+        "source": "involve",
+        "programme_id": "4242",
+        "kind": "partner_terms",
+        "sequence": 1,
+        "allowed_methods": [
+          "cashback"
+        ],
+        "prohibited_methods": [],
+        "cashback": "allowed",
+        "recorded_at": "2026-11-15T05:00:00.000Z",
+        "programme_name": "Recorded Shop",
+        "terms_hash": "5717a7d7c67b3e8793d1f71bc927f7ddb9157f226a9aac9d2ffae8907b68ed03",
+        "terms_text": "Cashback is allowed.",
+        "parse_status": "parsed",
+        "offer_ref": null,
+        "source_url": null,
+        "checked_on": null,
+        "note": null,
+        "recorded_by_id": null,
+        "recorded_by_label": null,
+        "against_terms_hash": null,
+        "contradicts_partner_terms": false
+      }
+    ]
+  }
+}

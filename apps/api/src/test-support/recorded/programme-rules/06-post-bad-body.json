@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/programme-rules/offer/aaaaaaaaaaaaaaaaaaaaaaaa",
+    "body": {
+      "cashback": "maybe"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "1078",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"436-VUWuP77fPiKDIjEczlfpDetM674\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "each value in allowed_methods must be one of the following values: cashback, incentivised_loyalty, coupon_codes, social_media, chat_apps, email, search_ads, display_ads, content_sites, sub_network, browser_extension, push_notifications, allowed_methods must contain no more than 12 elements, allowed_methods must be an array, each value in prohibited_methods must be one of the following values: cashback, incentivised_loyalty, coupon_codes, social_media, chat_apps, email, search_ads, display_ads, content_sites, sub_network, browser_extension, push_notifications, prohibited_methods must contain no more than 12 elements, prohibited_methods must be an array, cashback must be one of the following values: allowed, prohibited, source_url must be a URL address, source_url must be shorter than or equal to 500 characters, source_url must be a string, checked_on must match /^\\d{4}-\\d{2}-\\d{2}$/ regular expression, checked_on must be a string",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/programme-rules/offer/aaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "effects": {
+    "commands": []
+  }
+}

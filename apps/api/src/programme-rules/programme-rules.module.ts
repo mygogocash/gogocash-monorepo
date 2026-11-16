@@ -11,6 +11,7 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 
 import { ProgrammeRulesController } from './programme-rules.controller';
+import { PROGRAMME_RULES_PORT_PROVIDER } from './programme-rules.mongo.adapter';
 import { ProgrammeRulesService } from './programme-rules.service';
 import {
   ProgrammeRulesRecord,
@@ -36,7 +37,12 @@ import {
     ]),
   ],
   controllers: [ProgrammeRulesController],
-  providers: [ProgrammeRulesService, AuthAdminGuard, RolesGuard],
+  providers: [
+    PROGRAMME_RULES_PORT_PROVIDER,
+    ProgrammeRulesService,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [ProgrammeRulesService],
 })
 export class ProgrammeRulesModule {}

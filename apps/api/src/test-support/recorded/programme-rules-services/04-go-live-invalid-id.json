@@ -1,0 +1,16 @@
+{
+  "call": {
+    "method": "assertGoLiveAllowed",
+    "offerId": "not-an-id"
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "commands": [],
+    "rows": []
+  }
+}

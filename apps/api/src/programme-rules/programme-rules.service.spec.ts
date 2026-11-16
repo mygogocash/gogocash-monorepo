@@ -13,6 +13,7 @@ import {
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 
 import { PROGRAMME_RULES_ALERT_ENABLED_ENV } from './programme-rules-alert';
+import { MongoProgrammeRulesAdapter } from './programme-rules.mongo.adapter';
 import { ProgrammeRulesService } from './programme-rules.service';
 import { partnerTermsHash } from './programme-rules.terms';
 
@@ -168,7 +169,7 @@ function setup(offers: Row[] = []) {
   };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const service = new ProgrammeRulesService(
-    records as never,
+    new MongoProgrammeRulesAdapter(records as never),
     offerModel as never,
     opsAlerts as never,
     adminActivity as never,

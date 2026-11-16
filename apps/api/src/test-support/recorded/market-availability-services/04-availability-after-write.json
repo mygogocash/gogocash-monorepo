@@ -1,0 +1,26 @@
+{
+  "call": "getAvailability",
+  "output": {
+    "ok": true,
+    "value": {
+      "TH": {
+        "launched": true,
+        "withdrawalsEnabled": true
+      },
+      "VN": {
+        "launched": false,
+        "withdrawalsEnabled": true
+      }
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "market_availability"
+      }
+    ]
+  }
+}

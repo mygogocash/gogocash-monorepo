@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/programme-rules/report"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-kficwit/Q79/M20cL1/XSEyYbCU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "generated_at": "2026-11-15T05:00:00.000Z",
+      "truncated": false,
+      "rows": [],
+      "counts": {
+        "live": 0,
+        "prohibits_cashback": 0,
+        "no_rules": 0,
+        "terms_changed": 0,
+        "recheck_due": 0
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "find": "offers",
+        "limit": 2001,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      }
+    ]
+  }
+}

@@ -7574,8 +7574,8 @@
     },
     {
       "kind": "upsert",
-      "file": "apps/api/src/market-availability/market-availability.service.ts",
-      "enclosing": "MarketAvailabilityService.writeRow",
+      "file": "apps/api/src/market-availability/market-availability.mongo.adapter.ts",
+      "enclosing": "MongoMarketAvailabilityAdapter.writeRow",
       "count": 1
     },
     {

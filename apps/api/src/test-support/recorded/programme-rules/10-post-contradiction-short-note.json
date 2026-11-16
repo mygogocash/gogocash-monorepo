@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/programme-rules/offer/aaaaaaaaaaaaaaaaaaaaaaaa",
+    "body": {
+      "allowed_methods": [
+        "content_sites"
+      ],
+      "prohibited_methods": [
+        "email"
+      ],
+      "cashback": "allowed",
+      "source_url": "https://partner.example/terms",
+      "checked_on": "2026-11-15",
+      "note": "too short"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "282",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11a-OHcJS0OIXtbf1srYAxMIOVLZcSM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The partner's terms read as prohibiting cashback. To record Allowed, add a note with the evidence (for example the account manager's written answer).",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/programme-rules/offer/aaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "aaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "find": "offers",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "operator",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "partner_terms",
+          "programme_id": "4242",
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "limit": 1,
+        "singleBatch": true,
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      }
+    ]
+  }
+}

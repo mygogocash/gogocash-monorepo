@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/programme-rules/offer/aaaaaaaaaaaaaaaaaaaaaaaa",
+    "body": {
+      "allowed_methods": [
+        "content_sites"
+      ],
+      "prohibited_methods": [
+        "content_sites"
+      ],
+      "cashback": "allowed",
+      "source_url": "https://partner.example/terms",
+      "checked_on": "2026-11-15",
+      "note": "Account manager confirmed cashback in writing."
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-EMNovHBMLKPlXMnR9aGjqvCv9ug\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A promotion method cannot be both allowed and prohibited.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/programme-rules/offer/aaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      }
+    ]
+  }
+}

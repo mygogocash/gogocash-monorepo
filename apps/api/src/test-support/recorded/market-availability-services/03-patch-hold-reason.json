@@ -1,0 +1,123 @@
+{
+  "call": {
+    "method": "applyPatch",
+    "market": "TH",
+    "holdReason": "Recorded hold"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "availability": {
+        "TH": {
+          "launched": true,
+          "withdrawalsEnabled": true
+        },
+        "VN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        }
+      },
+      "recorded": [
+        {
+          "market": "TH",
+          "hold_reason": "Recorded hold",
+          "updated_at": "2026-11-15T05:00:00.000Z",
+          "updated_by": "recorder-admin"
+        }
+      ],
+      "readiness": [
+        {
+          "market": "TH",
+          "feeRule": "not-required",
+          "legalVariants": 0
+        },
+        {
+          "market": "VN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "market_availability.hold_reason_changed",
+        "entity_type": "market_availability",
+        "entity_id": "TH",
+        "summary": "TH hold reason updated",
+        "metadata": {
+          "market": "TH",
+          "changes": [
+            {
+              "field": "hold_reason",
+              "from": null,
+              "to": "Recorded hold"
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "market": {
+            "$ne": null
+          }
+        },
+        "find": "legal_documents",
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "feerates",
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "market_availability"
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "market_availability"
+      },
+      {
+        "commandName": "update",
+        "ordered": true,
+        "update": "market_availability",
+        "updates": [
+          {
+            "q": {
+              "market": "TH"
+            },
+            "u": {
+              "$set": {
+                "hold_reason": "Recorded hold",
+                "market": "TH",
+                "updated_at": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "updated_by": "recorder-admin"
+              },
+              "$setOnInsert": {
+                "__v": 0
+              }
+            },
+            "upsert": true
+          }
+        ]
+      }
+    ]
+  }
+}

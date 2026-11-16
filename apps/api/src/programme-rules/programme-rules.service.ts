@@ -68,9 +68,10 @@ import {
   type PromotionMethod,
 } from './programme-rules.terms';
 import {
-  ProgrammeRulesRecord,
-  type ProgrammeRulesKind,
-} from './schemas/programme-rules-record.schema';
+  ProgrammeRulesPort,
+  type ProgrammeRulesWrite,
+} from './programme-rules.port';
+import type { ProgrammeRulesKind } from './schemas/programme-rules-record.schema';
 
 /** The partner text the sync received for one programme. */
 export type PartnerTermsObservation = {
@@ -105,10 +106,6 @@ const IN_CHUNK = 500;
 const CONTRADICTION_NOTE_MIN = 10;
 const EARLIEST_CHECK = Date.UTC(2020, 0, 1);
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
-
-function isDuplicateKey(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 11000;
-}
 
 function bangkokToday(now: Date): string {
   return new Date(now.getTime() + BANGKOK_OFFSET_MS).toISOString().slice(0, 10);
@@ -151,8 +148,7 @@ export class ProgrammeRulesService {
   private readonly logger = new Logger(ProgrammeRulesService.name);
 
   constructor(
-    @InjectModel(ProgrammeRulesRecord.name)
-    private readonly records: Model<ProgrammeRulesRecord>,
+    private readonly records: ProgrammeRulesPort,
     @InjectModel(Offer.name) private readonly offers: Model<Offer>,
     private readonly opsAlerts: OpsAlertService,
     private readonly adminActivity: AdminActivityService,
@@ -304,7 +300,7 @@ export class ProgrammeRulesService {
       cashback: input.cashback,
       recorded_at: now,
       programme_name: name,
-      offer_ref: new Types.ObjectId(String(offer._id)),
+      offer_ref: String(offer._id),
       source_url: input.source_url.trim(),
       checked_on: checkedOn,
       note: note || null,
@@ -598,11 +594,7 @@ export class ProgrammeRulesService {
     key: ProgrammeKey,
     kind: ProgrammeRulesKind,
   ): Promise<ProgrammeRulesRow | null> {
-    return (await this.records
-      .findOne({ source: key.source, programme_id: key.programme_id, kind })
-      .sort({ sequence: -1, recorded_at: -1, _id: -1 })
-      .lean()
-      .exec()) as ProgrammeRulesRow | null;
+    return this.records.latest(key.source, key.programme_id, kind);
   }
 
   private async latestMany(
@@ -612,26 +604,14 @@ export class ProgrammeRulesService {
   ): Promise<Map<string, ProgrammeRulesRow>> {
     const rows: ProgrammeRulesRow[] = [];
     for (const chunk of chunks(programmeIds, IN_CHUNK)) {
-      rows.push(
-        ...((await this.records
-          .find({ source, kind, programme_id: { $in: chunk } })
-          .sort({ programme_id: 1, sequence: -1 })
-          .lean()
-          .exec()) as ProgrammeRulesRow[]),
-      );
+      rows.push(...(await this.records.findByProgrammes(source, kind, chunk)));
     }
     return latestBySequence(rows);
   }
 
   /** True when appended; false when that sequence already exists. */
-  private async append(record: Record<string, unknown>): Promise<boolean> {
-    try {
-      await this.records.create(record);
-      return true;
-    } catch (error) {
-      if (isDuplicateKey(error)) return false;
-      throw error;
-    }
+  private async append(record: ProgrammeRulesWrite): Promise<boolean> {
+    return this.records.append(record);
   }
 
   private async alert(change: ProgrammeRulesChange): Promise<boolean> {
@@ -669,12 +649,7 @@ export class ProgrammeRulesService {
     const { key, state, latestTermsRow } = await this.stateFor(offer);
     const block = programmeRulesGoLiveBlock(state);
     const history = key
-      ? ((await this.records
-          .find({ source: key.source, programme_id: key.programme_id })
-          .sort({ recorded_at: -1, sequence: -1 })
-          .limit(HISTORY_LIMIT)
-          .lean()
-          .exec()) as ProgrammeRulesRow[])
+      ? await this.records.history(key.source, key.programme_id, HISTORY_LIMIT)
       : [];
     const termsText =
       latestTermsRow && typeof latestTermsRow.terms_text === 'string'

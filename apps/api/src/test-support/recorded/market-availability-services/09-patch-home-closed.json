@@ -1,0 +1,21 @@
+{
+  "call": {
+    "method": "applyPatch",
+    "market": "TH",
+    "launched": false
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "TH is the home market and cannot be closed: every account that cannot be placed in its declared market falls back to it, so closing it would strand registration itself. To stop its payouts, pause withdrawals for TH instead.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}

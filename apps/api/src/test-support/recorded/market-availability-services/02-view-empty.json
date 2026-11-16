@@ -1,0 +1,61 @@
+{
+  "call": "getView",
+  "output": {
+    "ok": true,
+    "value": {
+      "availability": {
+        "TH": {
+          "launched": true,
+          "withdrawalsEnabled": true
+        },
+        "VN": {
+          "launched": false,
+          "withdrawalsEnabled": true
+        }
+      },
+      "recorded": [],
+      "readiness": [
+        {
+          "market": "TH",
+          "feeRule": "not-required",
+          "legalVariants": 0
+        },
+        {
+          "market": "VN",
+          "feeRule": "lane-default",
+          "feeRuleCurrency": "USD",
+          "legalVariants": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "market": {
+            "$ne": null
+          }
+        },
+        "find": "legal_documents",
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "feerates",
+        "limit": 1,
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "market_availability"
+      }
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "call": {
+    "method": "recordPartnerTerms",
+    "source": "involve",
+    "programme_id": " "
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "baseline": 0,
+      "changed": 0,
+      "unchanged": 0,
+      "skipped": 0,
+      "alerted": 0,
+      "failed": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "commands": [],
+    "rows": []
+  }
+}

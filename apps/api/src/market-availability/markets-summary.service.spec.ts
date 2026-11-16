@@ -7,6 +7,7 @@ import {
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
+import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
 import { MarketAvailabilityService } from './market-availability.service';
 import { MarketsSummaryService } from './markets-summary.service';
 
@@ -279,7 +280,7 @@ describe('MarketsSummaryService.summary (#4361)', () => {
       })),
     };
     const availability = new MarketAvailabilityService(
-      entryModel as never,
+      new MongoMarketAvailabilityAdapter(entryModel as never),
       feeRateModel as never,
       legalModel as never,
       {} as never,

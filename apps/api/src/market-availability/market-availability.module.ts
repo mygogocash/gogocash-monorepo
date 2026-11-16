@@ -15,6 +15,7 @@ import { User, UserSchema } from '../user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
+import { MARKET_AVAILABILITY_PORT_PROVIDER } from './market-availability.mongo.adapter';
 import { MarketAvailabilityService } from './market-availability.service';
 import { MarketsSummaryService } from './markets-summary.service';
 import {
@@ -51,6 +52,7 @@ import {
   ],
   controllers: [AdminMarketAvailabilityController],
   providers: [
+    MARKET_AVAILABILITY_PORT_PROVIDER,
     MarketAvailabilityService,
     MarketsSummaryService,
     AuthAdminGuard,

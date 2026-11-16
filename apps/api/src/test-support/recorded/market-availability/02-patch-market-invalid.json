@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/market-availability",
+    "body": {
+      "market": "1",
+      "launched": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-omuXtU+PVSIU6ZUVwu7W3XaIyFA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must match /^[A-Z]{2}$/ regular expression",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/market-availability"
+    }
+  },
+  "effects": {
+    "commands": []
+  }
+}

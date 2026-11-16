@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/market-availability",
+    "body": {
+      "market": "TH",
+      "launched": false
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "329",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"149-xEV3o8BicR5slg/2bK114FwFgiQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "TH is the home market and cannot be closed: every account that cannot be placed in its declared market falls back to it, so closing it would strand registration itself. To stop its payouts, pause withdrawals for TH instead.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/market-availability"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      }
+    ]
+  }
+}

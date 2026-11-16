@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/market-availability/summary"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-yDMcisS4LeTzSUQ/jCItswFBKmI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/market-availability/summary"
+    }
+  },
+  "effects": {
+    "commands": []
+  }
+}

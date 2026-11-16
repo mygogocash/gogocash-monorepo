@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/market-availability",
+    "body": {
+      "market": "ZZ",
+      "launched": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-EgXubC94iYXxe6ZAQ75a7zakqRY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unknown country ZZ. Create it in Markets first.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/market-availability"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "countries",
+        "sort": {}
+      }
+    ]
+  }
+}
