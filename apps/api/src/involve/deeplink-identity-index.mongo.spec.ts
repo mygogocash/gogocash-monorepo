@@ -1,6 +1,7 @@
 import mongoose, { Connection, Model, Types } from 'mongoose';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolveService } from './involve.service';
+import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
 import {
   Deeplink,
   DeeplinkSchema,
@@ -102,6 +103,7 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
       {} as never,
       involveShopModel as never,
       {} as never,
+      new MongoInvolveStorageIndexAdapter(offerModel as never, deeplinkModel),
     );
   }
 
