@@ -1,0 +1,46 @@
+{
+  "call": "assertInvolveWrappedProgrammeAllowsCashback:9100",
+  "output": {
+    "ok": false,
+    "name": "UnprocessableEntityException",
+    "status": 422,
+    "response": {
+      "statusCode": 422,
+      "code": "CASHBACK_NOT_ALLOWED",
+      "message": "This cashback program is not available right now. Please try another shop."
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 9100
+            },
+            {
+              "provider_offer_id": 9100
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$or\":[{\"offer_id\":9100},{\"provider_offer_id\":9100}],\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

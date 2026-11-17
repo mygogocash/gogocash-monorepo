@@ -1,0 +1,33 @@
+{
+  "call": "programmeForbidsCashbackFor:involve:4648",
+  "output": {
+    "ok": true,
+    "value": false
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 4648,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":4648,\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}
