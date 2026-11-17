@@ -152,7 +152,7 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
         new MongoShopOrdersWatchRunsAdapter(model as never),
       );
 
-      await service.save(recordOf(THREE_ROWS));
+      await service.recordRun(recordOf(THREE_ROWS));
 
       expect(model.replaceOne).toHaveBeenCalledTimes(1);
       const [filter, doc, options] = model.replaceOne.mock.calls[0];
@@ -213,7 +213,7 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
       );
       const rows = Array.from({ length: 105 }, (_, i) => okRow(i));
 
-      await service.save(recordOf(rows, { programmes: 105 }));
+      await service.recordRun(recordOf(rows, { programmes: 105 }));
 
       const doc = model.replaceOne.mock.calls[0][1];
       expect(SHOP_ORDERS_WATCH_RUN_MAX_SHOPS).toBe(100);
@@ -229,7 +229,7 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
         new MongoShopOrdersWatchRunsAdapter(model as never),
       );
 
-      await service.save(
+      await service.recordRun(
         recordOf([], {
           status: 'taps_unreadable',
           tapReadReason: 'missing_index',
@@ -251,7 +251,7 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
         new MongoShopOrdersWatchRunsAdapter(model as never),
       );
 
-      await service.save(recordOf(THREE_ROWS));
+      await service.recordRun(recordOf(THREE_ROWS));
 
       expect(SHOP_ORDERS_WATCH_RUN_RETENTION_DAYS).toBe(90);
       expect(model.deleteMany).toHaveBeenCalledWith({
@@ -272,7 +272,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
 
-      await expect(service.save(recordOf(THREE_ROWS))).resolves.toBeUndefined();
+      await expect(
+        service.recordRun(recordOf(THREE_ROWS)),
+      ).resolves.toBeUndefined();
       expect(warn).toHaveBeenCalledWith(
         `shop_orders_watch_run not saved day=${DAY} name=MongoServerError`,
       );
@@ -292,7 +294,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
 
-      await expect(service.save(recordOf(THREE_ROWS))).resolves.toBeUndefined();
+      await expect(
+        service.recordRun(recordOf(THREE_ROWS)),
+      ).resolves.toBeUndefined();
       expect(model.replaceOne).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
         'shop_orders_watch_run old runs not removed before=2026-07-31 name=MongoServerError',

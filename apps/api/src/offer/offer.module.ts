@@ -34,6 +34,8 @@ import {
   TopBrandConfig,
   TopBrandConfigSchema,
 } from './schemas/top-brand-config.schema';
+import { TOP_BRAND_MEMBERSHIP_PORT_PROVIDER } from './top-brand-membership.mongo.adapter';
+import { TopBrandMembershipPort } from './top-brand-membership.port';
 import {
   LandingRailConfig,
   LandingRailConfigSchema,
@@ -151,6 +153,10 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
   // (which shares the InvolveModule singleton), so no duplicate is needed.
   providers: [
     OfferService,
+    // The curated Top brands config and the offers' `extra_store` flag
+    // (#6463 Part 6). AdminService still reaches them through the model-first
+    // bridge in top-brand-membership.ts until #6402.
+    TOP_BRAND_MEMBERSHIP_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,
@@ -165,7 +171,8 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     BRAND_NAME_LOOKUP_PORT_PROVIDER,
   ],
   // ShareModule's shop cards read through findOne, so a smart link is gated
-  // exactly like `GET /offer/:id`.
-  exports: [OfferService],
+  // exactly like `GET /offer/:id`. TopBrandMembershipPort is exported for
+  // AdminService to inject once #6402 moves it off the model-first bridge.
+  exports: [OfferService, TopBrandMembershipPort],
 })
 export class OfferModule {}

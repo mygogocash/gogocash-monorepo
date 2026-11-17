@@ -1,20 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
-import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { TRACKING_TAP_COLLECTION } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import { bangkokDayKey } from 'src/tracking-tap/tracking-tap-drop-count';
+
 import {
-  bangkokDayKey,
-  TRACKING_TAP_DROP_COUNTS_COLLECTION,
-  type TrackingTapDropCountDocument,
-} from 'src/tracking-tap/tracking-tap-drop-count';
+  TapReportsPort,
+  type FailedTapBucket,
+  type TapReportOfferName,
+} from './tap-reports.port';
 
 /**
  * Failed "Shop now" taps for the daily ops report (#2878, section 3).
  *
  * The tap record is #2873's append-only `tracking_taps` collection (#3706).
- * This file reads it BY COLLECTION NAME through the Offer model's connection
+ * This file reads it through `TapReportsPort` (#6401 Part 6), whose MongoDB
+ * adapter reads it BY COLLECTION NAME through the Offer model's connection
  * and does not register the TrackingTap model or import TrackingTapModule, so
  * OpsAlertModule's wiring stays free of it:
  *  - Until tap recording has rows from before the end of the reported day,
@@ -65,24 +65,6 @@ export interface FailedTapsReader {
   droppedTaps(dayStart: Date): Promise<number>;
 }
 
-interface FailedTapBucket {
-  _id: {
-    offer_id?: number | null;
-    partner?: string | null;
-    shop_id?: string | null;
-    countries?: string[] | null;
-  };
-  failed: number;
-  codes: Array<{ code?: string | null; n: number }>;
-}
-
-interface OfferName {
-  offer_id?: number;
-  source?: string;
-  offer_name?: string;
-  offer_name_display?: string;
-}
-
 /** `OFFER_NOT_AVAILABLE` -> "Offer not available". */
 function plainReason(code?: string | null): string | undefined {
   const words = String(code ?? '')
@@ -101,61 +83,19 @@ function topReason(codes: FailedTapBucket['codes']): string | undefined {
 
 @Injectable()
 export class TrackingTapsFailedTapsReader implements FailedTapsReader {
-  constructor(
-    // The native collection is reached through an already-registered model's
-    // connection, the same route the stuck-mint sweep uses for reservations.
-    @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
-  ) {}
+  constructor(private readonly taps: TapReportsPort) {}
 
   async failedTaps(window: {
     from: Date;
     to: Date;
   }): Promise<FailedTapsReport> {
-    const taps = this.offerModel.db.collection(TRACKING_TAPS_COLLECTION);
-
     // "Recording existed during the day" = at least one tap, of any result,
     // before the day ended. Without this an absent collection reads as zero.
-    const recorded = await taps.findOne(
-      { occurred_at: { $lt: window.to } },
-      { projection: { _id: 1 } },
-    );
-    if (!recorded) return { available: false };
+    if (!(await this.taps.hasTapBefore(window.to))) {
+      return { available: false };
+    }
 
-    const buckets = (await taps
-      .aggregate([
-        {
-          $match: {
-            result: 'failure',
-            occurred_at: { $gte: window.from, $lt: window.to },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              offer_id: '$offer_id',
-              partner: '$partner',
-              shop_id: '$shop_id',
-              countries: '$countries',
-              code: '$failure_code',
-            },
-            n: { $sum: 1 },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              offer_id: '$_id.offer_id',
-              partner: '$_id.partner',
-              shop_id: '$_id.shop_id',
-              countries: '$_id.countries',
-            },
-            failed: { $sum: '$n' },
-            codes: { $push: { code: '$_id.code', n: '$n' } },
-          },
-        },
-        { $sort: { failed: -1 } },
-      ])
-      .toArray()) as unknown as FailedTapBucket[];
+    const buckets = await this.taps.failedTapBuckets(window.from, window.to);
 
     const names = await this.offerNames(buckets);
     const groups: FailedTapGroup[] = buckets.map((b) => {
@@ -186,19 +126,15 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
   }
 
   async droppedTaps(dayStart: Date): Promise<number> {
-    const row = await this.offerModel.db
-      .collection<TrackingTapDropCountDocument>(
-        TRACKING_TAP_DROP_COUNTS_COLLECTION,
-      )
-      .findOne({ _id: bangkokDayKey(dayStart) });
-    const count = Number(row?.count ?? 0);
+    const stored = await this.taps.droppedTapCount(bangkokDayKey(dayStart));
+    const count = Number(stored ?? 0);
     return Number.isSafeInteger(count) && count > 0 ? count : 0;
   }
 
   /** Shop names for the partner offer ids in the buckets, one query. */
   private async offerNames(
     buckets: readonly FailedTapBucket[],
-  ): Promise<Map<string, OfferName>> {
+  ): Promise<Map<string, TapReportOfferName>> {
     const ids = [
       ...new Set(
         buckets
@@ -206,13 +142,9 @@ export class TrackingTapsFailedTapsReader implements FailedTapsReader {
           .filter((id): id is number => typeof id === 'number'),
       ),
     ];
-    const map = new Map<string, OfferName>();
+    const map = new Map<string, TapReportOfferName>();
     if (ids.length === 0) return map;
-    const offers = (await this.offerModel
-      .find({ offer_id: { $in: ids } })
-      .select('offer_id source offer_name offer_name_display')
-      .lean()
-      .exec()) as unknown as OfferName[];
+    const offers = await this.taps.offerNames(ids);
     for (const o of offers) {
       map.set(`${String(o.source ?? '')}:${o.offer_id}`, o);
       if (!map.has(`*:${o.offer_id}`)) map.set(`*:${o.offer_id}`, o);

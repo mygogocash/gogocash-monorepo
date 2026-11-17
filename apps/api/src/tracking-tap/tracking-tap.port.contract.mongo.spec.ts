@@ -6,6 +6,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { TrackingTap, TrackingTapSchema } from './schemas/tracking-tap.schema';
 import { MongoTrackingTapAdapter } from './tracking-tap.mongo.adapter';
 import { describeTrackingTapPortContract } from './tracking-tap.port.contract';
@@ -23,6 +24,8 @@ describeLocalMongo('MongoTrackingTapAdapter on a real MongoDB (#6398)', () => {
   let connection: Connection;
   let taps: Model<TrackingTap>;
   let broken: Model<TrackingTap>;
+  let offers: Model<Offer>;
+  let brokenOffers: Model<Offer>;
 
   beforeAll(async () => {
     connection = await mongoose
@@ -43,6 +46,18 @@ describeLocalMongo('MongoTrackingTapAdapter on a real MongoDB (#6398)', () => {
       TrackingTapSchema,
       'tracking_taps_failing',
     ) as never;
+    offers = connection.model(Offer.name, OfferSchema) as never;
+    await offers.createCollection();
+    await createFailingView(
+      connection,
+      offers.collection.name,
+      'offers_failing',
+    );
+    brokenOffers = connection.model(
+      `${Offer.name}Failing`,
+      OfferSchema,
+      'offers_failing',
+    ) as never;
   });
 
   afterAll(async () => {
@@ -51,9 +66,10 @@ describeLocalMongo('MongoTrackingTapAdapter on a real MongoDB (#6398)', () => {
   });
 
   describeTrackingTapPortContract('MongoDB', () => ({
-    port: () => new MongoTrackingTapAdapter(taps),
+    port: () => new MongoTrackingTapAdapter(taps, offers),
     reset: async () => {
       await taps.deleteMany({});
+      await offers.deleteMany({});
     },
     stored: async () =>
       (await connection
@@ -63,7 +79,10 @@ describeLocalMongo('MongoTrackingTapAdapter on a real MongoDB (#6398)', () => {
     seed: async (rows) => {
       await connection.collection(taps.collection.name).insertMany(rows);
     },
-    brokenPort: () => new MongoTrackingTapAdapter(broken),
+    seedOffers: async (rows) => {
+      await connection.collection(offers.collection.name).insertMany(rows);
+    },
+    brokenPort: () => new MongoTrackingTapAdapter(broken, brokenOffers),
   }));
 
   it('keeps the tap collection name', () => {

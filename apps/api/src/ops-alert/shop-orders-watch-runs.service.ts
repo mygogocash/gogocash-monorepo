@@ -193,7 +193,7 @@ export class ShopOrdersWatchRunsService {
    * Saves the run for its Bangkok day, then removes the days past retention.
    * Never throws.
    */
-  async save(record: ShopOrdersWatchRunRecord): Promise<void> {
+  async recordRun(record: ShopOrdersWatchRunRecord): Promise<void> {
     const day = bangkokDayKey(record.ranAt);
     try {
       const shops = record.rows

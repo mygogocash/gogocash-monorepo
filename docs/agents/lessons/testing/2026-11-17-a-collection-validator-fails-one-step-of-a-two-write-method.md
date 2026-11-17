@@ -1,0 +1,5 @@
+# A collection validator fails one step of a two-write method on a real MongoDB
+
+- Lesson: To make only one step of a method that sends two writes fail on the test replica set, give the collection a `collMod` validator that refuses the value that step writes (`{ extra_store: { $ne: true } }` refuses the flag going on, `{ $ne: false }` the flag going off), seed the rows first, and lift it in `afterEach` with `validator: {}` and `validationLevel: 'off'`. The failing view in `createFailingView` fails every step, so it cannot show that the first write stays applied when the second is refused. Assert the rows after each failure, and pair the test with one that stubs the model's second call to reject, so CI holds it too.
+- Why: `setExtraStoreMembers` flags the named offers on and then every other flagged offer off, and no transaction joins the two writes. Three tests on a real server show that a refused first write leaves every flag as it was, that a refused second write leaves the first applied, and that the clear-all write fails the same way.
+- Source: #6463 Part 6 (`top-brand-membership.port.contract.mongo.spec.ts`, `top-brand-membership.mongo.adapter.spec.ts`)

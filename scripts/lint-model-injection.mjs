@@ -173,13 +173,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'common/scheduler-lock',
   // #6401 Part 3. The calls still in this folder are exceptions below.
   'ops-alert',
-  // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
+  // #6398 Part 1.
   'tracking-tap',
   // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
   // injected only inside the adapter.
   'impact',
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
   'admin/member-lookup',
+  // #6398 Part 4
+  'accesstrade',
 ]);
 
 /**
@@ -332,43 +334,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
-  // #6401 Part 6
-  {
-    file: 'ops-alert/failed-taps.reader.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The failed-taps reader still reads offers. Part 6 moves the tap reports onto their port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The shop-orders watch still reads conversions. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The shop-orders watch still reads offers. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: 'this.runs.save({ranAt:now,mode,status:result.status,tapReadReason:findings.tapReadReason,windows,programmes:findings.programmes,rows:findings.rows,})',
-    ticket: '#6401',
-    why: 'The watch records the day through ShopOrdersWatchRunsService.save. Part 6 moves that service. The lint treats every .save( as a model write.',
-  },
-  {
-    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The taps-versus-conversions report still reads conversions. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The taps-versus-conversions report still reads offers. Part 6 moves that read onto the tap-reports port.',
-  },
   // #6401 Part 7
   {
     file: 'ops-alert/offer-pending-review-alert.service.ts',
@@ -492,12 +457,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Offer.name)',
     ticket: '#6463',
     why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
-  },
-  {
-    file: 'tracking-tap/tracking-tap.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'A tap records the countries of its offer, read from the offers collection, and the offer module moves behind the layer in #6463.',
   },
   ...[
     'User.name',
