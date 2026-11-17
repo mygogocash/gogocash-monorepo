@@ -306,11 +306,18 @@ export function stepDownSeconds(hold) {
   return hold;
 }
 
+/**
+ * maxTimeMS stays under mongod 8.3.7's 60s RSTL fassert. A forced step-down
+ * that waits out that limit aborts the process (fassert 7152000).
+ */
+export const STEP_DOWN_MAX_TIME_MS = 10_000;
+
 export function stepDownCommand(hold) {
   return {
     replSetStepDown: stepDownSeconds(hold),
     secondaryCatchUpPeriodSecs: 0,
     force: true,
+    maxTimeMS: STEP_DOWN_MAX_TIME_MS,
   };
 }
 
@@ -455,13 +462,57 @@ async function restoreWrites(client) {
   }
 }
 
+/**
+ * hello can say primary while fsyncLock still blocks the write. A timeout is
+ * not a writable member. A server answer such as Unauthorized is: the member
+ * took the command.
+ */
+function writeShowsWritable(result) {
+  if (result.ok) return true;
+  if (result.codeName === "MaxTimeMSExpired") return false;
+  if (transientName(result.codeName)) return false;
+  if (refusedByStepDown(result.codeName)) return false;
+  return true;
+}
+
+async function memberWritable(client) {
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    let state = null;
+    try {
+      state = await hello(client);
+    } catch (error) {
+      if (!retryable(error)) throw error;
+    }
+    if (state?.isWritablePrimary === true) {
+      const write = await oneWrite(client);
+      if (writeShowsWritable(write)) return true;
+      // A lock that never answers is not a step-up race. Do not keep waiting.
+      if (write.codeName === "MaxTimeMSExpired" || transientName(write.codeName)) return false;
+    }
+    if (Date.now() > deadline) return false;
+    await sleep(100);
+  }
+}
+
+function codeAfterRelease(code, writable) {
+  if (writable) return code;
+  return code === 0 ? 1 : code;
+}
+
 async function releaseFresh(uri, io) {
   const client = await connect(uri);
   try {
     await restoreWrites(client);
-    say(io, "step: release hold: ok");
+    if (await memberWritable(client)) {
+      say(io, "step: release hold: ok");
+      return true;
+    }
+    say(io, "step: release hold: not writable");
+    return false;
   } catch (error) {
     say(io, `step: release hold: error (${classify(error).codeName})`);
+    return false;
   } finally {
     await client.close().catch(() => {});
   }
@@ -476,8 +527,8 @@ async function finish(uri, held, result, io, signal) {
     return { code: result.code, held };
   }
   if (result.release && held) {
-    await releaseFresh(uri, io);
-    return { code: result.code, held: false };
+    const writable = await releaseFresh(uri, io);
+    return { code: codeAfterRelease(result.code, writable), held: false };
   }
   return { code: result.code, held };
 }
@@ -724,9 +775,9 @@ async function watch(uri, conn, clock, mark, io, signal) {
 
 async function runAbort(client, io) {
   await restoreWrites(client);
-  say(io, "step: release hold: ok");
   const primary = await waitForPrimary(client, PRIMARY_WAIT_MS);
   if (!primary.ok) {
+    say(io, "step: release hold: not writable");
     say(io, "step: primary: not ready");
     return 1;
   }
@@ -734,9 +785,15 @@ async function runAbort(client, io) {
   const write = await oneWrite(client);
   if (!write.ok) {
     say(io, `step: prove write: error (${write.codeName})`);
+    if (writeShowsWritable(write)) {
+      say(io, "step: release hold: ok");
+    } else {
+      say(io, "step: release hold: not writable");
+    }
     return 1;
   }
   say(io, "step: prove write: ok");
+  say(io, "step: release hold: ok");
   say(io, "step: writes restored");
   return 0;
 }
@@ -783,8 +840,7 @@ async function runFreeze(uri, hold, io, signal) {
       const kind = classify(error);
       if (!kind.transient) {
         say(io, `step: hold: error (${kind.codeName})`);
-        await releaseFresh(uri, io);
-        return 1;
+        return codeAfterRelease(1, await releaseFresh(uri, io));
       }
       await conn.client.close().catch(() => {});
       conn.client = await connect(uri);
@@ -815,8 +871,7 @@ async function runFreeze(uri, hold, io, signal) {
       const word = write.ok ? "ok" : `error (${write.codeName ?? "Error"})`;
       say(io, `step: prove write: ${word}`);
       held = false;
-      await releaseFresh(uri, io);
-      return 1;
+      return codeAfterRelease(1, await releaseFresh(uri, io));
     }
     const read = await proveRead(uri, setName, conn, clock, mark, io, signal);
     let closing = null;
@@ -841,8 +896,7 @@ async function runFreeze(uri, hold, io, signal) {
             : `step: prove read: error (${read.codeName})`,
         );
         held = false;
-        await releaseFresh(uri, io);
-        return 1;
+        return codeAfterRelease(1, await releaseFresh(uri, io));
       }
       const kept = await maintain(uri, conn, clock, mark, io, signal);
       if (kept) {

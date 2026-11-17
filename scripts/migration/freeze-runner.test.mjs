@@ -35,6 +35,7 @@ import {
   renewalPlan,
   restarted,
   refusedByStepDown,
+  STEP_DOWN_MAX_TIME_MS,
   stepDownCommand,
   stepDownSeconds,
   userCanFreeze,
@@ -657,6 +658,9 @@ describe("freeze runner rules", () => {
     assert.ok(plan.renewMs * 3 <= 15_000);
     assert.equal(stepDownSeconds(15), 15);
     assert.equal(stepDownCommand(40).replSetStepDown, 40);
+    assert.equal(stepDownCommand(40).maxTimeMS, STEP_DOWN_MAX_TIME_MS);
+    assert.equal(STEP_DOWN_MAX_TIME_MS, 10_000);
+    assert.ok(STEP_DOWN_MAX_TIME_MS < 20_000);
     assert.match(RUNNER_SOURCE, /command\(stepDownCommand\(hold\)\)/);
     assert.doesNotMatch(RUNNER_SOURCE, /replSetStepDown:\s*1\b/);
   });
@@ -1206,8 +1210,17 @@ describe("freeze runner on one member", { concurrency: 1 }, () => {
           await finished(run, 15_000);
         } else {
           const result = await finished(run, 10_000);
+          assert.equal(result.code, 1, scrub(result.text));
+          // The block is longer than the step-down maxTimeMS, so the command
+          // expires. The client can lose that reply and then see the member
+          // still primary. Either failure is honest, and the member must
+          // take a write again.
+          assert.match(
+            result.text,
+            /freeze-runner: failed: (StillPrimary|MaxTimeMSExpired)/,
+            scrub(result.text),
+          );
           assert.match(result.text, /step: release hold: ok/, scrub(result.text));
-          assert.doesNotMatch(result.text, /StillPrimary/);
           assert.doesNotMatch(result.text, /failed: MongoNetworkTimeoutError/);
           const writeDeadline = Date.now() + 8_000;
           let restored = false;
@@ -1265,4 +1278,42 @@ describe("freeze runner on one member", { concurrency: 1 }, () => {
       }
     });
   });
+
+  replicaTest("a step-down behind fsyncLock gives up and withholds release hold: ok", async () => {
+    await withServer(async (handle) => {
+      const before = await memberSample(handle.uri);
+      const locker = await connect(handle.uri);
+      const started = Date.now();
+      try {
+        await locker.db("admin").command({ fsync: 1, lock: true });
+        const run = startRunner(handle, [], 0, { defaultHold: true });
+        const result = await finished(run, 40_000);
+        const elapsed = Date.now() - started;
+        assert.equal(result.code, 1, scrub(result.text));
+        assert.match(result.text, /freeze-runner: failed: MaxTimeMSExpired/, scrub(result.text));
+        assert.match(result.text, /step: release hold: not writable/, scrub(result.text));
+        assert.doesNotMatch(result.text, /step: release hold: ok/);
+        assert.ok(
+          elapsed >= 8_000 && elapsed < 30_000,
+          `elapsed ${elapsed}: ${scrub(result.text)}`,
+        );
+        assert.equal(handle.server().child.exitCode, null);
+        assert.equal(handle.server().child.signalCode, null);
+        await locker.db("admin").command({ fsyncUnlock: 1 });
+        await waitUntilPrimary(handle.uri);
+        const write = await probeWrite(handle.uri);
+        assert.equal(write.ok, true, write.codeName ?? scrub(result.text));
+        assert.equal(await isPrimary(handle.uri), true);
+        const after = await memberSample(handle.uri);
+        assert.equal(after.pid, before.pid);
+        assert.equal(after.processId, before.processId);
+        assert.equal(handle.server().child.exitCode, null);
+        assert.doesNotMatch(result.text, /step: release hold: ok/);
+        assertClean(result.text);
+      } finally {
+        await locker.db("admin").command({ fsyncUnlock: 1 }).catch(() => {});
+        await locker.close();
+      }
+    });
+  }, 90_000);
 });
