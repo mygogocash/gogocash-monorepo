@@ -1,57 +1,47 @@
-import { HttpException, Logger } from '@nestjs/common';
-import mongoose, { Types, type Connection, type Model } from 'mongoose';
+import { Types } from 'mongoose';
 
-import {
-  WalletAdjustment,
-  WalletAdjustmentSchema,
-} from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import { legacyNetworkConversionId } from 'src/affiliate/network-conversion-id';
-import {
-  GototrackActivationEvent,
-  GototrackActivationEventSchema,
-} from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
+import { legacyNetworkConversionId } from 'src/affiliate/network-conversion-id';
 import { mapImpactNoticeToConversionPayload } from 'src/impact/impact.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
-import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
-import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
-import {
-  QuestConversionQuarantine,
-  QuestConversionQuarantineSchema,
-} from 'src/quest-task-engine/schemas/quest-conversion-quarantine.schema';
-import {
-  QuestConversionTransition,
-  QuestConversionTransitionSchema,
-} from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
-import {
-  QuestOutbox,
-  QuestOutboxSchema,
-} from 'src/quest-task-engine/schemas/quest-outbox.schema';
-import {
-  localMongoDatabaseUri,
-  optionalLocalMongoUri,
-} from 'src/test-support/local-mongo-uri';
-import type { EffectSource } from 'src/test-support/recorded-response';
-import {
-  recordedServiceCalls,
-  summarizeMongoCommand,
-} from 'src/test-support/recorded-service-call';
-import { User, UserSchema } from 'src/user/schemas/user.schema';
-import {
-  BrandTermsVersion,
-  BrandTermsVersionSchema,
-} from 'src/withdraw/schemas/brand-terms-version.schema';
-import {
-  Conversion,
-  ConversionSchema,
-} from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
-
+import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import { lineEffectHash } from 'src/withdraw/partner-reversal-line';
 
-import { ConversionIngestService } from './conversion-ingest.service';
-import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
-import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
+import {
+  ACTIVATION,
+  BRAKE,
+  ENV_KEYS,
+  GUARD,
+  HISTORY_FROM,
+  LOCK,
+  MANUAL_ACTIVATION,
+  MINT_AT,
+  MISSING_ACTIVATION,
+  PURCHASE,
+  REVERSAL,
+  TAP,
+  caught,
+  mint,
+  oid,
+  plus,
+  stamp,
+  tag,
+  useIngestRig,
+  USER,
+  USER2,
+  OTHER,
+  MERGED,
+  CHAIN,
+  LOOP_A,
+  ERASED,
+  DISABLED,
+  SG,
+  NO_ACCOUNT,
+  type Env,
+  type Fail,
+  type Row,
+  type World,
+} from './testing/conversion-ingest-recording';
 
 // The exchange-rate lookup is the one call that leaves the process (an
 // exchange-rate website). It is replaced by a stand-in whose calls are
@@ -124,51 +114,21 @@ jest.mock('src/utils/helper', () => ({
  * take-back self-heal's merged-owner read (the notice's member is forwarded to
  * the kept account before it is compared with the stored row's member).
  *
+ * The harness (the connection, the models, the real service with its stand-ins,
+ * the clock, the environment and the failures of a step, and the log of driver
+ * commands) is shared with Part 2 and lives in
+ * `./testing/conversion-ingest-recording.ts`. It moved there from this spec in
+ * Part 2, with every recording here replaying unedited.
+ *
  * A step's clock is 12:00 on 17 Nov 2026 in Bangkok plus its own number in
  * minutes (a letter suffix shares its number's clock). Every id is synthetic,
  * hosts end in `example.test`, and the clock and the environment variables are
  * set per step and restored in `finally`. A failed step does not stop the later
  * steps of its test: every failure is listed when the test ends.
  */
-const RECORDED_NOW = new Date('2026-11-17T05:00:00.000Z');
+
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
-
-type Row = Record<string, unknown>;
-type Env = Record<string, string | null>;
-
-/** A fixed id: the hex starts with `0f`, which no generated id does. */
-const oid = (group: string, n: number) =>
-  new Types.ObjectId(`0f${group}${String(n).padStart(20, '0')}`);
-const USER = oid('a1', 1);
-const USER2 = oid('a1', 2);
-const OTHER = oid('a1', 3);
-const MERGED = oid('a1', 4); // merged into USER
-const CHAIN = oid('a1', 5); // merged into MERGED
-const LOOP_A = oid('a1', 6); // merged into LOOP_B, which merges back
-const LOOP_B = oid('a1', 7);
-const ERASED = oid('a1', 8);
-const DISABLED = oid('a1', 9);
-const SG = oid('a1', 10);
-const NO_ACCOUNT = oid('a1', 11);
-const tag = (id: Types.ObjectId) => `user_id:${id.toHexString()}`;
-const ACTIVATION = oid('b1', 1);
-const MANUAL_ACTIVATION = oid('b1', 2);
-const MISSING_ACTIVATION = oid('b1', 3);
-const TAP = oid('c1', 1);
-
-const PURCHASE = new Date('2026-11-15T05:00:00.000Z');
-const MINT_AT = new Date('2026-11-01T05:00:00.000Z');
-const HISTORY_FROM = '2026-11-01T00:00:00.000Z';
-
-/** Involve sends zone-less local stamps; build one that reads back as `at`. */
-const stamp = (at: Date) => {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return (
-    `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ` +
-    `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`
-  );
-};
 
 type Query = Record<string, string | Date | undefined>;
 /**
@@ -199,98 +159,46 @@ describeLocalMongo(
   'conversion ingest postback routes, recorded before the layer list (#6466 Part 1)',
   () => {
     jest.setTimeout(180_000);
-    let connection: Connection;
-    const models: Record<string, Model<unknown>> = {};
-    let legacy: ConversionIngestService;
-    let v2: ConversionIngestService;
-    const OLD_ENV = { ...process.env };
-    const failures: string[] = [];
-
-    // What the stand-ins were asked, per step.
-    const calls: Record<string, unknown[]> = {
-      analytics: [],
-      notifications: [],
-      provisionalScore: [],
-      sponsorAttribution: [],
-      trackingTaps: [],
-      partnerNotices: [],
-      rejectionReasons: [],
-      revisionFence: [],
-      durableJournalRequired: [],
-      assertReady: [],
-      enabledForIngestion: [],
-      fx: [],
-    };
     let fxRate: number | null = 0.74;
     let tapSnapshot: Row | undefined;
 
-    const replayRaw = recordedServiceCalls(
-      `${__dirname}/../test-support/recorded/conversion-ingest-postback`,
-      {
-        effects: {
-          logs: loggerLines(),
-          collaboratorCalls: {
-            begin() {
-              for (const list of Object.values(calls)) list.length = 0;
-              mockFxToUsd.mockClear();
-            },
-            end() {
-              return normalizeIds(JSON.parse(JSON.stringify(calls)));
-            },
-          },
-          commands: commandLog(() => connection),
-          rows: {
-            begin: () => undefined,
-            async end() {
-              const out: Record<string, unknown> = {};
-              for (const [name, target] of Object.entries(models)) {
-                if (!ROW_SETS.has(name)) continue;
-                out[name] = await rowsOf(target);
-              }
-              return out;
-            },
-          },
-        },
-      },
-    );
-
-    /**
-     * One step. The clock is set from the step's own number (its name prefix),
-     * then the shared replay runs. A failure is kept, not thrown.
-     */
-    const replay = async (
-      name: string,
-      call: unknown,
-      run: () => Promise<unknown>,
-      prepare?: () => Promise<void>,
-    ) => {
-      jest.setSystemTime(
-        new Date(RECORDED_NOW.getTime() + parseInt(name, 10) * 60_000),
-      );
-      generatedIds.clear();
-      try {
-        await replayRaw(name, call, run, prepare);
-      } catch (error) {
-        failures.push(
-          `${name}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    };
-
-    async function withEnv(vars: Env, run: () => Promise<unknown>) {
-      const before = { ...process.env };
-      for (const [key, value] of Object.entries(vars)) {
-        if (value === null) delete process.env[key];
-        else process.env[key] = value;
-      }
-      try {
-        return await run();
-      } finally {
-        process.env = before;
-      }
-    }
-
-    const pick = (kind: 'legacy' | 'v2') => (kind === 'v2' ? v2 : legacy);
+    // The harness (the connection, the models, the real service with its
+    // stand-ins, the clock and the failures of a step) is shared with the
+    // later Parts of #6466: see ./testing/conversion-ingest-recording.ts.
+    const rig = useIngestRig({
+      recordedDir: `${__dirname}/../test-support/recorded/conversion-ingest-postback`,
+      databasePrefix: 'recorded_ingest_postback',
+      baseMongoUri: baseMongoUri!,
+      fxToUsd: mockFxToUsd,
+      fxRate: () => fxRate,
+      tapSnapshot: () => tapSnapshot,
+      callKeys: [
+        'analytics',
+        'notifications',
+        'provisionalScore',
+        'sponsorAttribution',
+        'trackingTaps',
+        'partnerNotices',
+        'rejectionReasons',
+        'revisionFence',
+        'durableJournalRequired',
+        'assertReady',
+        'enabledForIngestion',
+        'fx',
+      ],
+    });
+    const {
+      models,
+      replay,
+      withEnv,
+      withFailure,
+      seed,
+      pick,
+      stages,
+      setRow,
+      APPROVED,
+      PAID,
+    } = rig;
 
     type Options = {
       kind?: 'legacy' | 'v2';
@@ -302,78 +210,6 @@ describeLocalMongo(
       fx?: number | null;
       /** One store call that fails, as a one-shot rejection before the driver. */
       fail?: Fail;
-    };
-    type Fail = {
-      collection: string;
-      /** Mongoose query op (findOne, updateOne, ...) or `create`. */
-      op: string;
-      when?: (query: { getFilter(): Row; getUpdate(): unknown }) => boolean;
-      /** Which matching call fails (1 = the first). */
-      nth?: number;
-    };
-
-    /** Runs with the one store call failing; restores the store in `finally`. */
-    async function withFailure(
-      fail: Fail | undefined,
-      run: () => Promise<unknown>,
-    ): Promise<unknown> {
-      if (!fail) return run();
-      let seen = 0;
-      const hit = () => {
-        seen += 1;
-        return seen === (fail.nth ?? 1);
-      };
-      let spy: jest.SpyInstance;
-      if (fail.op === 'create') {
-        const original = (
-          models[fail.collection].create as (...a: unknown[]) => unknown
-        ).bind(models[fail.collection]);
-        spy = jest
-          .spyOn(models[fail.collection], 'create')
-          .mockImplementation(((...args: unknown[]) =>
-            hit()
-              ? Promise.reject(new Error('mongo down'))
-              : original(...args)) as never);
-      } else {
-        const original = mongoose.Query.prototype.exec;
-        spy = jest
-          .spyOn(mongoose.Query.prototype, 'exec')
-          .mockImplementation(function (
-            this: {
-              op: string;
-              model: { collection: { collectionName: string } };
-              getFilter(): Row;
-              getUpdate(): unknown;
-            },
-            ...args: unknown[]
-          ) {
-            const matches =
-              this.op === fail.op &&
-              this.model.collection.collectionName ===
-                models[fail.collection].collection.collectionName &&
-              (!fail.when || fail.when(this));
-            if (matches && hit())
-              return Promise.reject(new Error('mongo down'));
-            return (original as (...a: unknown[]) => unknown).apply(this, args);
-          } as never);
-      }
-      try {
-        return await run();
-      } finally {
-        spy.mockRestore();
-      }
-    }
-    type World = {
-      offers?: Row[];
-      mints?: Row[];
-      users?: Row[];
-      lines?: Row[];
-      activations?: Row[];
-      fee?: Row | null;
-      versions?: Row[];
-      conversions?: Row[];
-      /** Leave out the base mints (the member has no issued link). */
-      dropMints?: boolean;
     };
 
     /** Involve: one `upsertFromPostback` step. */
@@ -472,340 +308,18 @@ describeLocalMongo(
       (source: Network, payload: Record<string, unknown>, env: Env = {}) =>
       async () => {
         await withEnv({ ...GUARD, ...env }, async () => {
-          await legacy.upsertFromNetworkPostback(
+          await pick('legacy').upsertFromNetworkPostback(
             MAPPERS[source](payload) as Row,
             source,
           );
         });
       };
-    const stages =
-      (...list: Array<() => Promise<void>>) =>
-      async () => {
-        for (const one of list) await one();
-      };
-    /** The pull's approval, or any other stored change, made directly. */
-    const setRow = (filter: Row, set: Row) => async () => {
-      await models.conversions.collection.updateOne(filter, { $set: set });
-    };
-
-    // ------------------------------------------------------------- world
-
-    const BASE_OFFERS: Row[] = [
-      {
-        source: 'involve',
-        offer_id: 10,
-        merchant_id: 77,
-        offer_name: 'Synthetic Shop',
-        commission_store: 2.5,
-        max_cap: 500,
-        currency: 'THB',
-      },
-      {
-        source: 'accesstrade',
-        offer_id: 5101,
-        merchant_id: 5101,
-        offer_name: 'Synthetic AccessTrade Shop',
-        commission_store: 2,
-        currency: 'THB',
-      },
-      {
-        source: 'optimise',
-        offer_id: 5201,
-        merchant_id: 5200,
-        offer_name: 'Synthetic Optimise Shop',
-        commission_store: 2,
-        currency: 'THB',
-      },
-      {
-        source: 'impact',
-        offer_id: 5301,
-        merchant_id: 5301,
-        offer_name: 'Synthetic Impact Shop',
-        commission_store: 2,
-        currency: 'THB',
-      },
-    ];
-    let mintSeq = 0;
-    const mint = (
-      user: Types.ObjectId,
-      offer: number,
-      merchant: number,
-      source = 'involve',
-    ): Row => ({
-      _id: oid('d1', (mintSeq += 1)),
-      source,
-      user_id: user,
-      offer_id: offer,
-      merchant_id: merchant,
-      createdAt: MINT_AT,
-    });
-    const member = (id: Types.ObjectId, extra: Row = {}): Row => ({
-      _id: id,
-      market: 'TH',
-      ...extra,
-    });
-    const BASE_USERS: Row[] = [
-      member(USER),
-      member(USER2),
-      member(OTHER),
-      member(MERGED, { merged_into_user_id: USER }),
-      member(CHAIN, { merged_into_user_id: MERGED }),
-      member(LOOP_A, { merged_into_user_id: LOOP_B }),
-      member(LOOP_B, { merged_into_user_id: LOOP_A }),
-      member(ERASED, { anonymized_at: new Date('2026-11-10T05:00:00.000Z') }),
-      member(DISABLED, { disabled: true }),
-      member(SG, { market: 'SG' }),
-    ];
-    const BASE_MINTS: Row[] = [
-      mint(USER, 10, 77),
-      mint(USER, 5101, 5101, 'accesstrade'),
-      mint(USER, 5201, 5200, 'optimise'),
-      mint(USER, 5301, 5301, 'impact'),
-      mint(MERGED, 10, 77),
-      mint(CHAIN, 10, 77),
-      mint(LOOP_A, 10, 77),
-      mint(ERASED, 10, 77),
-      mint(DISABLED, 10, 77),
-      mint(SG, 10, 77),
-      mint(NO_ACCOUNT, 10, 77),
-    ];
-
-    async function seed(world: World) {
-      for (const target of Object.values(models)) {
-        await target.collection.deleteMany({});
-      }
-      await connection
-        .collection('conversion_merchant_order_claims')
-        .deleteMany({});
-      const put = async (name: string, rows: Row[] | undefined) => {
-        if (rows && rows.length > 0) {
-          await models[name].collection.insertMany(rows as never);
-        }
-      };
-      await put('offers', world.offers ?? BASE_OFFERS);
-      await put('deeplinks', world.mints ?? BASE_MINTS);
-      await put('users', world.users ?? BASE_USERS);
-      await put('walletadjustments', world.lines);
-      await put('activations', world.activations);
-      await put('brandtermsversions', world.versions);
-      await put('conversions', world.conversions);
-      if (world.fee !== null) {
-        await put('feerates', [world.fee ?? { system: 30, max_cap: 100000 }]);
-      }
-    }
-    /** The base world with extra offers, mints, users or lines added. */
-    const plus = (extra: World): World => ({
-      ...extra,
-      offers: [...BASE_OFFERS, ...(extra.offers ?? [])],
-      mints: [...(extra.dropMints ? [] : BASE_MINTS), ...(extra.mints ?? [])],
-      users: [...BASE_USERS, ...(extra.users ?? [])],
-    });
-
-    beforeAll(async () => {
-      jest.useFakeTimers({
-        now: RECORDED_NOW,
-        doNotFake: [
-          'hrtime',
-          'nextTick',
-          'performance',
-          'queueMicrotask',
-          'setImmediate',
-          'clearImmediate',
-          'setInterval',
-          'clearInterval',
-          'setTimeout',
-          'clearTimeout',
-        ],
-      });
-      const database = `recorded_ingest_postback_${process.pid}_${Date.now()}`;
-      connection = await mongoose
-        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
-          autoIndex: false,
-          autoCreate: false,
-          monitorCommands: true,
-        })
-        .asPromise();
-      const hello = await connection.db!.admin().command({ hello: 1 });
-      if (!hello.setName) {
-        throw new Error('This suite needs a replica set (npm run test:mongo).');
-      }
-      const make = (key: string, name: string, schema: mongoose.Schema) => {
-        models[key] = connection.model(name, schema) as never;
-      };
-      make('conversions', Conversion.name, ConversionSchema);
-      make('offers', Offer.name, OfferSchema);
-      make('deeplinks', Deeplink.name, DeeplinkSchema);
-      make('users', User.name, UserSchema);
-      make(
-        'activations',
-        GototrackActivationEvent.name,
-        GototrackActivationEventSchema,
-      );
-      make('walletadjustments', WalletAdjustment.name, WalletAdjustmentSchema);
-      make('feerates', FeeRate.name, FeeRateSchema);
-      make(
-        'brandtermsversions',
-        BrandTermsVersion.name,
-        BrandTermsVersionSchema,
-      );
-      make(
-        'transitions',
-        QuestConversionTransition.name,
-        QuestConversionTransitionSchema,
-      );
-      make(
-        'quarantines',
-        QuestConversionQuarantine.name,
-        QuestConversionQuarantineSchema,
-      );
-      make('outbox', QuestOutbox.name, QuestOutboxSchema);
-      for (const target of Object.values(models)) {
-        await target.createCollection();
-      }
-      await connection.createCollection('conversion_merchant_order_claims');
-      // The unique keys a duplicate conversion and a duplicate line meet.
-      await models.conversions.createIndexes();
-      await models.walletadjustments.createIndexes();
-
-      mockFxToUsd.mockImplementation(
-        async (currency: string, amount: number) => {
-          calls.fx.push({ currency, amount });
-          return fxRate === null
-            ? { usdAmount: null, exchangeRate: null, fxSource: null }
-            : {
-                usdAmount: amount * fxRate,
-                exchangeRate: fxRate,
-                fxSource: {
-                  provider: 'synthetic',
-                  botDay: null,
-                  lastGood: false,
-                },
-              };
-        },
-      );
-
-      const lifecycle = (durable: boolean) =>
-        new QuestConversionLifecycleService(
-          connection,
-          models.conversions as never,
-          models.transitions as never,
-          models.quarantines as never,
-          models.outbox as never,
-          {
-            durableJournalRequired: async (...args: unknown[]) => {
-              calls.durableJournalRequired.push(args);
-              return durable;
-            },
-            assertReady: async (...args: unknown[]) => {
-              calls.assertReady.push(args);
-              return undefined;
-            },
-          } as never,
-          {
-            // Whether a session was passed, never the session itself.
-            freezeMatchingInSession: async (at: unknown, session?: unknown) => {
-              calls.revisionFence.push({
-                at,
-                session: session !== undefined && session !== null,
-              });
-              return 0;
-            },
-          } as never,
-        );
-      const record =
-        (key: string, answer?: () => unknown) =>
-        (...args: unknown[]) => {
-          calls[key].push(args);
-          return answer ? answer() : Promise.resolve();
-        };
-      const build = (kind: 'legacy' | 'v2') =>
-        new ConversionIngestService(
-          models.conversions as never,
-          models.offers as never,
-          models.deeplinks as never,
-          models.users as never,
-          lifecycle(kind === 'v2') as never,
-          { capture: record('analytics') } as never,
-          { dispatch: record('notifications') } as never,
-          models.activations as never,
-          {
-            enabledForIngestion: record('enabledForIngestion', () => true),
-            enqueuePersistedConversion: record('provisionalScore', () =>
-              Promise.resolve(1),
-            ),
-          } as never,
-          { observeConversion: record('sponsorAttribution') } as never,
-          {
-            linkConversion: record('trackingTaps', () =>
-              Promise.resolve(tapSnapshot),
-            ),
-            recordOrderState: record('trackingTaps'),
-          } as never,
-          { record: record('partnerNotices') } as never,
-          { stampAndQueue: record('rejectionReasons') } as never,
-          models.feerates as never,
-          models.walletadjustments as never,
-          models.brandtermsversions as never,
-          new FlaggedProgrammeHoldService(
-            models.offers as never,
-            models.brandtermsversions as never,
-          ),
-        );
-      legacy = build('legacy');
-      v2 = build('v2');
-    });
 
     beforeEach(() => {
       fxRate = 0.74;
       tapSnapshot = undefined;
       for (const key of ENV_KEYS) delete process.env[key];
     });
-
-    afterEach(() => {
-      const failed = failures.splice(0);
-      if (failed.length > 0) {
-        throw new Error(
-          `${failed.length} recorded step(s) failed:\n\n${failed.join('\n\n')}`,
-        );
-      }
-    });
-
-    afterAll(async () => {
-      process.env = { ...OLD_ENV };
-      jest.restoreAllMocks();
-      await connection?.dropDatabase().catch(() => undefined);
-      await connection?.close();
-      jest.useRealTimers();
-      const orphans = replayRaw.unreplayed();
-      if (orphans.length > 0) {
-        throw new Error(`No step replayed ${orphans.join(', ')}`);
-      }
-    });
-
-    // The approved, confirmed state a pull leaves, for the steps that start
-    // from an order the partner already paid.
-    const APPROVED = (id: number) =>
-      setRow(
-        { conversion_id: id },
-        {
-          conversion_status: 'approved',
-          partner_approved_at: new Date('2026-11-16T05:00:00.000Z'),
-        },
-      );
-    const PAID = (id: number) =>
-      setRow(
-        { conversion_id: id },
-        {
-          conversion_status: 'approved',
-          partner_status: 'paid',
-          partner_approved_at: new Date('2026-11-16T05:00:00.000Z'),
-          partner_paid_at: new Date('2026-11-16T06:00:00.000Z'),
-        },
-      );
-    const REVERSAL: Env = { PARTNER_REVERSAL_LINE_ENABLED: '1' };
-    const LOCK: Env = { CASHBACK_LOCK_ENABLED: '1' };
-    const GUARD: Env = { CONVERSION_UPDATE_GUARD_ENABLED: '1' };
-    const BRAKE: Env = { INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED: 'false' };
 
     // ------------------------------------------------- Involve: statuses
 
@@ -1776,7 +1290,7 @@ describeLocalMongo(
               'AT-synthetic-1',
             );
             await withEnv(GUARD, () =>
-              legacy.upsertFromNetworkPostback(
+              pick('legacy').upsertFromNetworkPostback(
                 {
                   ...(MAPPERS.accesstrade(at()) as Row),
                   conversion_id: legacyId,
@@ -2064,261 +1578,3 @@ describeLocalMongo(
     });
   },
 );
-
-// ------------------------------------------------------------------ support
-
-const ENV_KEYS = [
-  'CASHBACK_LOCK_ENABLED',
-  'PARTNER_REVERSAL_LINE_ENABLED',
-  'PAID_ONLY_WITHDRAW_FROM',
-  'INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED',
-  'PROGRAMME_NO_CASHBACK_HOLD_ENABLED',
-  'PROGRAM_CAP_CURRENCY_GUARD_ENABLED',
-  'UPSIZE_MAX_CAP_ENFORCE_FROM',
-  'BRAND_TERMS_HISTORY_FROM',
-  'PULL_ACCEPTS_NO_CLICK_ORDERS_ENABLED',
-  'CONVERSION_UPDATE_GUARD_ENABLED',
-];
-const ROW_SETS = new Set([
-  'conversions',
-  'walletadjustments',
-  'transitions',
-  'quarantines',
-  'outbox',
-]);
-
-/**
- * Generated ids met in the current step, in order of first appearance. The
- * map is cleared when a step starts, and the effects of a step are read in a
- * fixed order, so the same id gets the same number on every run.
- */
-const generatedIds = new Map<string, number>();
-const generatedId = (hex: string) => {
-  const key = hex.toLowerCase();
-  let n = generatedIds.get(key);
-  if (n === undefined) {
-    n = generatedIds.size + 1;
-    generatedIds.set(key, n);
-  }
-  return `generated-id-${n}`;
-};
-
-/**
- * A fixed id keeps its hex; a generated one is numbered by its first
- * appearance in the step (`generated-id-1`, `generated-id-2`), in an
- * ObjectId, in a summarized `{ $oid }` and inside a string such as an
- * idempotency key, so two ids that swap places change the recording.
- */
-function normalizeIds(value: unknown): unknown {
-  if (typeof value === 'string') {
-    // Involve's zone-less local stamp kept in `raw`: shown as its instant, so
-    // the recording does not depend on the time zone of the run.
-    const local = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(
-      value,
-    );
-    if (local) {
-      const [, y, mo, d, h, mi, sec] = local.map(Number);
-      return `local-stamp:${new Date(y, mo - 1, d, h, mi, sec).toISOString()}`;
-    }
-    // A run of exactly 24 hex digits is an id. A longer run is a hash: each
-    // 24-digit part is blanked (the hash differs per run) and the rest kept, so
-    // a change to a hash recipe still shows in its tail.
-    return value.replace(/[0-9a-f]+/g, (run) =>
-      run.length === 24
-        ? run.startsWith('0f')
-          ? run
-          : generatedId(run)
-        : run.replace(/[0-9a-f]{24}/g, (hex) =>
-            hex.startsWith('0f') ? hex : 'generated-id',
-          ),
-    );
-  }
-  if (Array.isArray(value)) return Array.from(value as unknown[], normalizeIds);
-  if (value instanceof Date) return value;
-  if (value && typeof value === 'object') {
-    const bson = value as { _bsontype?: string; toHexString?: () => string };
-    if (bson._bsontype === 'ObjectId' && bson.toHexString) {
-      const hex = bson.toHexString();
-      return hex.startsWith('0f') ? `fixed:${hex}` : generatedId(hex);
-    }
-    if (bson._bsontype) return value;
-    const out: Record<string, unknown> = {};
-    for (const [key, inner] of Object.entries(value)) {
-      // Two hashes are shown as one word. The effect hash of a take-back line
-      // hashes the order's generated id, so it differs on every run. The
-      // ambiguity key of a quarantine hashes only synthetic values, and two full
-      // runs with it unforced kept its value, but the recordings were not
-      // byte-identical (the key order of the quarantine's payload moves from run
-      // to run), and a 64-digit hash under a key named `key` is flagged by the
-      // secret scan at commit. So it stays forced; the word is used only for a
-      // 64-digit hex value, so a change to its shape still shows.
-      const hashed =
-        typeof inner === 'string' &&
-        (key === 'idempotency_effect_hash' ||
-          (key === 'ambiguity_key' && /^[0-9a-f]{64}$/.test(inner)));
-      out[key] = hashed ? 'hash-of-generated-id' : normalizeIds(inner);
-    }
-    return out;
-  }
-  return value;
-}
-
-async function rowsOf(target: Model<unknown>): Promise<unknown[]> {
-  const rows = (await target.find().sort({ _id: 1 }).lean().exec()) as Row[];
-  return rows.map((row) => normalizeIds(row));
-}
-
-async function caught(run: () => Promise<unknown>): Promise<unknown> {
-  try {
-    const value = await run();
-    return {
-      ok: true,
-      value: normalizeIds(value === undefined ? null : value),
-    };
-  } catch (error) {
-    const code = (error as { code?: unknown })?.code;
-    return {
-      ok: false,
-      name: error instanceof Error ? error.name : 'unknown',
-      message:
-        typeof code === 'number'
-          ? '(driver message left out)'
-          : error instanceof Error
-            ? error.message
-            : String(error),
-      ...(typeof code === 'number' ? { code } : {}),
-      ...(error instanceof HttpException
-        ? { status: error.getStatus(), response: error.getResponse() }
-        : {}),
-    };
-  }
-}
-
-function loggerLines(): EffectSource {
-  const lines: unknown[] = [];
-  const spies: jest.SpyInstance[] = [];
-  return {
-    begin() {
-      lines.length = 0;
-      for (const spy of spies.splice(0)) spy.mockRestore();
-      for (const level of ['log', 'warn', 'error'] as const) {
-        spies.push(
-          jest
-            .spyOn(Logger.prototype, level)
-            .mockImplementation((message: unknown) => {
-              lines.push({ level, message: String(message) });
-            }),
-        );
-      }
-    },
-    end() {
-      for (const spy of spies.splice(0)) spy.mockRestore();
-      return lines.splice(0);
-    },
-  };
-}
-
-/** A command with each Mongoose document array copied into a plain array. */
-function plainCommand(value: unknown): unknown {
-  if (Array.isArray(value)) return Array.from(value as unknown[], plainCommand);
-  if (value instanceof Date) return value;
-  // The driver keeps a sort as a Map: kept as ordered [key, direction] pairs,
-  // so a sort on two keys records which one comes first.
-  if (value instanceof Map) {
-    return Array.from(value.entries(), ([key, inner]) => [
-      key,
-      plainCommand(inner),
-    ]);
-  }
-  if (value && typeof value === 'object') {
-    if ((value as { _bsontype?: string })._bsontype) return value;
-    const owned = value as { toObject?: () => unknown };
-    if (typeof owned.toObject === 'function') {
-      return plainCommand(owned.toObject());
-    }
-    const out: Record<string, unknown> = {};
-    for (const [key, inner] of Object.entries(value)) {
-      out[key] = plainCommand(inner);
-    }
-    return out;
-  }
-  return value;
-}
-
-/**
- * Driver commands the connection sends that carry no collection data of
- * their own: the handshake, health checks, authentication and session
- * clean-up. Every other command on the step's database is recorded.
- */
-const NO_COLLECTION_COMMANDS = new Set([
-  'hello',
-  'isMaster',
-  'ismaster',
-  'ping',
-  'endSessions',
-  'saslStart',
-  'saslContinue',
-  'buildInfo',
-  'buildinfo',
-  'connectionStatus',
-  'getParameter',
-  'listDatabases',
-]);
-
-/**
- * Driver commands on every collection of the step's database during one
- * step, summarized as the shared log does, plus what it drops:
- * `inTransaction: true` on a command sent with `autocommit: false`, and
- * `commitTransaction` and `abortTransaction` as rows with no collection. A
- * command the shared summary does not know (a `distinct`, a `getMore`) is
- * kept as `{ op, collection }`, so a move that starts to send one shows up.
- * No collection is left out: a command on a collection no step seeds or reads
- * is recorded all the same.
- */
-function commandLog(connection: () => Connection): EffectSource {
-  const seen: unknown[] = [];
-  type Started = { commandName: string; command: Record<string, unknown> };
-  let listener: ((event: Started) => void) | undefined;
-  const client = () => connection().getClient();
-  return {
-    begin() {
-      seen.length = 0;
-      if (listener) client().off('commandStarted', listener);
-      listener = (event) => {
-        if (
-          event.commandName === 'commitTransaction' ||
-          event.commandName === 'abortTransaction'
-        ) {
-          seen.push({ op: event.commandName });
-          return;
-        }
-        if (NO_COLLECTION_COMMANDS.has(event.commandName)) return;
-        const command = plainCommand(event.command) as Record<string, unknown>;
-        if (command.$db !== connection().db?.databaseName) return;
-        let rows = summarizeMongoCommand(event.commandName, command);
-        if (rows.length === 0) {
-          const named =
-            event.commandName === 'getMore'
-              ? command.collection
-              : command[event.commandName];
-          if (typeof named === 'string') {
-            rows = [{ op: event.commandName, collection: named }];
-          }
-        }
-        for (const row of rows) {
-          seen.push(
-            command.autocommit === false
-              ? { ...(row as object), inTransaction: true }
-              : row,
-          );
-        }
-      };
-      client().on('commandStarted', listener);
-    },
-    end() {
-      if (listener) client().off('commandStarted', listener);
-      listener = undefined;
-      return normalizeIds(seen.splice(0));
-    },
-  };
-}
