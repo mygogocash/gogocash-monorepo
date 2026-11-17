@@ -44,6 +44,17 @@ COPY apps/api ./apps/api
 # so no repository code executes before this line.
 COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs
 RUN node scripts/check-hidden-code.mjs --dir apps/api --dir packages
+# The Prisma client for DATA_STORE=postgres (#6408 PR B). `npm ci` above ran with
+# --ignore-scripts and nothing generates the client at install, so it is
+# generated here and compiled to `.js` next to its `.ts`: Node refuses to load a
+# `.ts` file from node_modules, and the built code loads the `.js`
+# (generatedClientFile in transaction.postgres.adapter.ts). It lands in
+# apps/api/node_modules/.generated/prisma, which the runtime stage copies whole
+# with the rest of that folder below, so no runtime-stage step is needed. The
+# schema engine is stubbed (prisma/schema-engine-disabled.cjs) and version 7 has
+# no query engine binary. Before the build and the prunes below, which leave it
+# alone.
+RUN npm run prisma:compile -w gogocash-api
 # The spec prune happens HERE, in the build stage, so the runtime stage can copy
 # an already-pruned tree. It cannot be done in the runtime stage — see the long
 # note above `COPY --from=build /app/apps/api/src` below. Runs AFTER the build so

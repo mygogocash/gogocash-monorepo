@@ -17,9 +17,21 @@
 // prisma-client.spec.ts runs it in beforeAll, so the client is never missing
 // or older than this file. No file may import the client's types until the
 // follow-up in knowledge/practice/data-access-pattern.md moves the output.
+//
+// The API image runs `npm run prisma:compile` (#6408 PR B): it generates the
+// client, then compiles every file to `.js` next to its `.ts`. Node refuses to
+// load a `.ts` file from node_modules, so the built code loads the `.js`; Jest
+// and the specs load the `.ts`.
+//
+// `importFileExtension = ""` is what lets one set of files serve both. Left to
+// itself the generator copies tsconfig's allowImportingTsExtensions and writes
+// `./enums.ts` specifiers, swc keeps specifiers as written, and the compiled
+// client would require the `.ts` files again. An extensionless specifier
+// resolves to the `.js` after the compile and to the `.ts` in Jest.
 generator client {
-  provider = "prisma-client"
-  output   = "../node_modules/.generated/prisma"
+  provider            = "prisma-client"
+  output              = "../node_modules/.generated/prisma"
+  importFileExtension = ""
 }
 
 datasource db {
