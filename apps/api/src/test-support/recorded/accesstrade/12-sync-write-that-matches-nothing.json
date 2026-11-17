@@ -1,0 +1,100 @@
+{
+  "call": {
+    "method": "syncOffers",
+    "intake": "1",
+    "note": "upsert false, no row"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "upserted": 1
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [
+      {
+        "method": "get",
+        "path": "/publishers/auth/synthetic"
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/affiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/unaffiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 5103
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5103,
+            "merchant_id": 5103,
+            "provider_external_id": "5103",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://track.example.test/c/5103",
+            "partner_display_name": "Programme 5103"
+          },
+          "$set": {
+            "commissions": [
+              {
+                "CPA_SALES": "5%"
+              }
+            ],
+            "currency": "THB",
+            "commission_tracking": "CPA_SALES",
+            "source": "accesstrade",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:12:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:12:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "offerRows": [
+      {
+        "_id": "fixed:65c000000000000000005101",
+        "source": "accesstrade",
+        "offer_id": 5101,
+        "merchant_id": 5101,
+        "offer_name": "Programme 5101",
+        "status": "approved"
+      }
+    ],
+    "deeplinkRows": []
+  }
+}

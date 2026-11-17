@@ -1,0 +1,40 @@
+{
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "$or": [
+          {
+            "_id": {
+              "$oid": "63990c000000000000000001"
+            }
+          }
+        ],
+        "market": {
+          "$in": [
+            "VN"
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 5,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "email": 1,
+        "market": 1,
+        "mobile": 1,
+        "username": 1,
+        "verified_phone_e164": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

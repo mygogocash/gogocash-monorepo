@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -298,7 +300,7 @@ function build(extra: { users?: Doc[]; subscriptions?: Doc[] } = {}) {
   };
   const activity = { append: jest.fn(), appendRequired: jest.fn() };
   const service = new SubscriptionsService(
-    userModel as never,
+    new MongoUserReadAdapter(userModel as never),
     subscriptionPlanModel as never,
     subscriptionModel as never,
     activity as never,

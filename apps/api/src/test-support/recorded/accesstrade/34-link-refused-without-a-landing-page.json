@@ -1,0 +1,29 @@
+{
+  "call": {
+    "method": "createTrackingLink",
+    "userId": "64b000000000000000000001",
+    "offerId": 6001,
+    "merchantId": 6001,
+    "targetUrl": ""
+  },
+  "output": {
+    "ok": false,
+    "name": "UnprocessableEntityException",
+    "message": "Cashback tracking is not available for this shop right now. Please try another shop.",
+    "status": 422,
+    "response": {
+      "message": "Cashback tracking is not available for this shop right now. Please try another shop.",
+      "code": "AFFILIATE_MEMBER_TAG_UNAVAILABLE"
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [],
+    "offerRows": [],
+    "deeplinkRows": []
+  }
+}
