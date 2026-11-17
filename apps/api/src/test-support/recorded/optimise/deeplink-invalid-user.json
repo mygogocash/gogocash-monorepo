@@ -1,0 +1,20 @@
+{
+  "call": {
+    "service": "OptimiseService",
+    "method": "readCachedDestinationLink",
+    "case": "invalid-user"
+  },
+  "output": {
+    "ok": false,
+    "name": "BSONError",
+    "message": "input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "deeplinks": [],
+    "baselines": [],
+    "fees": [],
+    "commands": []
+  }
+}

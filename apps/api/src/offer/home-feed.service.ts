@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import {
   HOME_FEED_CURSOR_VERSION,
   HOME_FEED_INTERLEAVE_PATTERN,
@@ -19,21 +18,11 @@ import {
   type HomeFeedItemKind,
   type HomeFeedResponse,
 } from '@gogocash/contracts';
-import { Model, Types } from 'mongoose';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { resolveXtraMarketCountry } from 'src/involve-xtra/involve-xtra.markets';
-import {
-  INVOLVE_CAMPAIGN_SOURCE,
-  InvolveCampaign,
-} from 'src/involve-xtra/schemas/involve-campaign.schema';
-import { bangkokDayKey } from 'src/utils/bangkok-day';
-import {
-  countryEligibilityClause,
-  countryIsoInTokens,
-  toIso2Server,
-} from 'src/utils/country';
-import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import { INVOLVE_CAMPAIGN_SOURCE } from 'src/involve-xtra/schemas/involve-campaign.schema';
+import { countryIsoInTokens, toIso2Server } from 'src/utils/country';
 import { isCashbackAllowedOffer } from './cashback-allowed';
 import type { HomeFeedQueryDto } from './dto/home-feed-query.dto';
 import {
@@ -43,17 +32,13 @@ import {
   engagementBrandName,
   isoCurrency,
 } from './engagement-card-values';
-import {
-  BRAND_PRESENTATION_SELECT,
-  SHOP_DETAIL_GATE_FILTER,
-  passesShopDetailGate,
-} from './home-feed-parent-gate';
+import { passesShopDetailGate } from './home-feed-parent-gate';
+import { HOME_FEED_OFFER_QUERY_LIMIT, HomeFeedPort } from './home-feed.port';
 import {
   couponBangkokBoundary,
   isPublicCouponEligible,
   parseBoolean,
 } from './public-coupon-eligibility';
-import { Coupon } from './schemas/coupon.schema';
 import { Offer } from './schemas/offer.schema';
 import { resolveOfferCashbackLabel } from './top-brand.contract';
 
@@ -99,20 +84,12 @@ export function isHomeFeedEnabled(
 const HOME_FEED_SNAPSHOT_MAX_ITEMS = 120;
 
 /**
- * Query caps. The live catalogue is a few hundred offers and well under fifty
- * coupons, so these never bite today; they bound a public read that has no
- * operator between the catalogue and the response.
- *
- * The offer cap is different in kind: the offers it loads are the parent
- * universe for all three pools. A coupon or deal is served only when its
- * parent was loaded, and the brand pool ranks only loaded offers, so an
- * `_id`-ordered truncation silently drops every newer brand's card, coupons
- * and deals. It therefore sits an order of magnitude above any real market
- * catalogue, and reaching it is logged (`home_feed_offer_pool_truncated`).
+ * The offer cap is the parent universe for all three pools. A coupon or deal
+ * is served only when its parent was loaded, and the brand pool ranks only
+ * loaded offers, so an `_id`-ordered truncation silently drops every newer
+ * brand's card, coupons and deals. The number lives on `HomeFeedPort`.
+ * Reaching it is logged (`home_feed_offer_pool_truncated`).
  */
-const OFFER_POOL_QUERY_LIMIT = 5000;
-const COUPON_POOL_QUERY_LIMIT = 200;
-const DEAL_POOL_QUERY_LIMIT = 200;
 
 /** Distinct market snapshots kept in memory (oldest evicted first). */
 const SNAPSHOT_CACHE_MAX_MARKETS = 64;
@@ -121,73 +98,6 @@ const SNAPSHOT_CACHE_MAX_MARKETS = 64;
 const DEFAULT_FEED_MARKET = 'TH';
 
 const IMAGE_URL_MAX_CHARS = 2048;
-
-const OFFER_POOL_SELECT = [
-  '_id',
-  'brand_id',
-  'offer_id',
-  'merchant_id',
-  'offer_name',
-  'offer_name_display',
-  'source',
-  'status',
-  'disabled',
-  'partner_availability',
-  'cashback_allowed',
-  'is_global',
-  'countries_iso',
-  // #3129: the member-rate fields the brand rate reads. The partner's
-  // `commissions` are never a shown rate, so they are not selected.
-  'commission_store',
-  'product_type',
-  'logo',
-  'logo_desktop',
-  'logo_mobile',
-  'logo_circle',
-  'logo_asset',
-  'banner',
-  'banner_mobile',
-  'banner_asset',
-].join(' ');
-
-/**
- * `code` and `code_enabled` are read only to derive `hasCode`; the rest is what
- * `isPublicCouponEligible` and the item mapping need. `link` is not selected.
- */
-const COUPON_POOL_SELECT = [
-  '_id',
-  'name',
-  'offer_id',
-  'code',
-  'code_enabled',
-  'start_date',
-  'end_date',
-  'start_time',
-  'end_time',
-  'min_spend',
-  'min_spend_currency',
-  'discount',
-  'discount_type',
-  'discount_currency',
-  'quantity',
-  'quantity_used',
-  'unlimited_amount_enabled',
-  'disabled',
-].join(' ');
-
-/** `voucherCode` is read only to derive `hasCode`; `trackingLink` is never read. */
-const DEAL_POOL_SELECT = [
-  '_id',
-  'source',
-  'country',
-  'active',
-  'offerId',
-  'campaignName',
-  'voucherCode',
-  'bannerImageUrl',
-  'dateStart',
-  'dateEnd',
-].join(' ');
 
 type LeanRow = Record<string, any>;
 
@@ -367,13 +277,7 @@ export class HomeFeedService {
     { bucket: number; promise: Promise<HomeFeedSnapshot> }
   >();
 
-  constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(Coupon.name) private readonly couponModel: Model<Coupon>,
-    @InjectModel(InvolveCampaign.name)
-    private readonly campaignModel: Model<InvolveCampaign>,
-  ) {}
+  constructor(private readonly homeFeed: HomeFeedPort) {}
 
   /**
    * One page of the feed. Input is validated before the kill switch is read,
@@ -480,25 +384,12 @@ export class HomeFeedService {
     market: string,
   ): Promise<Map<string, ParentBrand>> {
     const marketTokens = countryIsoInTokens(market) ?? [];
-    const countryClause = countryEligibilityClause(market);
-    const offers = (await this.offerModel
-      .find({
-        ...ACTIVE_OFFER_FILTER,
-        // The shop-detail gate (`OfferService.findOne`): the card opens
-        // `/shop/{brandId}`, which 404s manual rows and unmintable triples.
-        ...SHOP_DETAIL_GATE_FILTER,
-        // Always present for an ISO-2 market. `$and` because the clause is an
-        // `$or`, which must never be spread beside another one.
-        ...(countryClause ? { $and: [countryClause] } : {}),
-      } as never)
-      .select(OFFER_POOL_SELECT)
-      .sort({ _id: 1 })
-      .limit(OFFER_POOL_QUERY_LIMIT)
-      .lean()
-      .exec()) as unknown as LeanRow[];
-    if (offers.length >= OFFER_POOL_QUERY_LIMIT) {
+    const offers = (await this.homeFeed.findParentOffers(
+      market,
+    )) as unknown as LeanRow[];
+    if (offers.length >= HOME_FEED_OFFER_QUERY_LIMIT) {
       this.logger.warn(
-        `home_feed_offer_pool_truncated market=${market} limit=${OFFER_POOL_QUERY_LIMIT}`,
+        `home_feed_offer_pool_truncated market=${market} limit=${HOME_FEED_OFFER_QUERY_LIMIT}`,
       );
     }
 
@@ -513,11 +404,9 @@ export class HomeFeedService {
       ),
     ];
     const brandDocs = brandIds.length
-      ? ((await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as never)
-          .select(BRAND_PRESENTATION_SELECT)
-          .lean()
-          .exec()) as unknown as LeanRow[])
+      ? ((await this.homeFeed.findBrandsByIds(
+          brandIds,
+        )) as unknown as LeanRow[])
       : [];
     const brandById = new Map(
       brandDocs.map((brand) => [idOf(brand._id), brand] as const),
@@ -556,30 +445,15 @@ export class HomeFeedService {
     now: Date,
     horizon: Date,
   ): Promise<HomeFeedCouponItem[]> {
-    // `coupons.offer_id` is an ObjectId path (#2867), so Mongoose casts both
-    // spellings below to the same ObjectId, and the hex entries add nothing.
-    // A coupon row stored with a string `offer_id` would no longer match; the
-    // #2867 production count found none. Coupons are written with an ObjectId
-    // (`OfferService.updateCoupon`). The rows are re-keyed through `idOf`
-    // below, which reads both.
+    // The port applies the catalogue filter (not archived, not disabled, end
+    // day today or later, both `offer_id` spellings). Eligibility is still
+    // decided below by `isPublicCouponEligible`. Rows are re-keyed through
+    // `idOf`, which reads an ObjectId and a hex string.
     const parentIds = [...parents.keys()];
-    const rows = (await this.couponModel
-      .find({
-        archived_at: { $exists: false },
-        disabled: { $ne: true },
-        offer_id: {
-          $in: [...parentIds.map((id) => new Types.ObjectId(id)), ...parentIds],
-        },
-        // A coupon's end date is a Bangkok calendar day ('YYYY-MM-DD…'), so
-        // anything before today cannot be live. Eligibility is still decided
-        // below by `isPublicCouponEligible`.
-        end_date: { $gte: bangkokDayKey(now) },
-      } as never)
-      .select(COUPON_POOL_SELECT)
-      .sort({ end_date: 1, _id: 1 })
-      .limit(COUPON_POOL_QUERY_LIMIT)
-      .lean()
-      .exec()) as unknown as LeanRow[];
+    const rows = (await this.homeFeed.findCouponsForParents(
+      parentIds,
+      now,
+    )) as unknown as LeanRow[];
 
     const ranked: Ranked<HomeFeedCouponItem>[] = [];
     for (const row of rows) {
@@ -628,23 +502,12 @@ export class HomeFeedService {
     const xtraCountry = resolveXtraMarketCountry(market);
     if (!xtraCountry) return [];
 
-    const rows = (await this.campaignModel
-      .find({
-        source: INVOLVE_CAMPAIGN_SOURCE,
-        country: xtraCountry,
-        active: true,
-        // Deals without a resolved parent offer are dropped by the `$in`.
-        offerId: { $in: [...parents.keys()] },
-        $and: [
-          { $or: [{ dateEnd: null }, { dateEnd: { $gte: horizon } }] },
-          { $or: [{ dateStart: null }, { dateStart: { $lte: now } }] },
-        ],
-      } as never)
-      .select(DEAL_POOL_SELECT)
-      .sort({ dateEnd: 1, _id: 1 })
-      .limit(DEAL_POOL_QUERY_LIMIT)
-      .lean()
-      .exec()) as unknown as LeanRow[];
+    const rows = (await this.homeFeed.findDealsForParents(
+      [...parents.keys()],
+      xtraCountry,
+      now,
+      horizon,
+    )) as unknown as LeanRow[];
 
     const ranked: Ranked<HomeFeedDealItem>[] = [];
     for (const row of rows) {

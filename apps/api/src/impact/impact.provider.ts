@@ -6,8 +6,6 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AffiliateNetworkProvider,
@@ -15,21 +13,13 @@ import {
 } from 'src/affiliate/affiliate-provider.interface';
 import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import { isTrustedImpactTrackingLink } from 'src/affiliate/tracking-link-authority';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
-import {
-  flagManualMemberRateAfterPartnerSync,
-  manualFeeFlagBefore,
-  manualFeeFlagPercent,
-} from 'src/offer/program-fee-mode';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { flagManualMemberRateAfterPartnerSync } from 'src/offer/program-fee-mode';
+import { ImpactPort } from './impact.port';
 import { ImpactService } from './impact.service';
 import {
-  IMPACT_REFRESH_STORED_FILTER,
   impactCatalogueRefreshMode,
   type ImpactRefreshUpdate,
   planImpactCatalogueRefresh,
-  type StoredImpactProgramme,
 } from './impact-catalogue-refresh';
 
 /** The member tag is the user's ObjectId hex, as the order mapper reads it back. */
@@ -123,19 +113,14 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
   private readonly logger = new Logger(ImpactAffiliateProvider.name);
 
   constructor(
-    @InjectModel(Offer.name)
-    private readonly offerModel?: Model<OfferDocument>,
-    // #3111: the issued-link receipt the order re-read checks.
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel?: Model<Deeplink>,
+    // #6398 Part 3: the Offer, Deeplink (the issued-link receipt the order
+    // re-read checks) and Fee Structure reads and writes.
+    private readonly port: ImpactPort,
     // #3111 slice 3: the Partner API contracts read the catalogue refresh uses.
     private readonly impactService?: ImpactService,
-    // #4969: the Manual fee flag's activity log and Fee Structure. Optional
-    // only for hand-built specs; affiliate.module.spec asserts both resolve.
+    // #4969: the Manual fee flag's activity log. Optional only for hand-built
+    // specs; affiliate.module.spec asserts it resolves.
     @Optional() private readonly adminActivity?: AdminActivityService,
-    @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   isEnabled(): boolean {
@@ -160,7 +145,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
       );
       return { upserted: 0 };
     }
-    if (!this.offerModel || !this.impactService) {
+    if (!this.impactService) {
       throw new ServiceUnavailableException(
         'Impact catalogue refresh is not available',
       );
@@ -168,16 +153,11 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     // #4969: Fee Structure's fee for the Manual fee flag, once per run, and
     // only while PROGRAM_MANUAL_FEE_ENABLED=1 on an applying run.
     const manualFeePercent =
-      mode === 'apply'
-        ? await manualFeeFlagPercent(this.feeRateModel)
-        : undefined;
+      mode === 'apply' ? await this.port.manualFeePercent() : undefined;
     // An admin-set manual row keeps the terms its admin entered.
-    const stored = (await this.offerModel
-      .find(IMPACT_REFRESH_STORED_FILTER)
-      .select('offer_id commissions')
-      .limit(IMPACT_REFRESH_MAX_STORED + 1)
-      .lean()
-      .exec()) as unknown as StoredImpactProgramme[];
+    const stored = await this.port.readStoredProgrammes(
+      IMPACT_REFRESH_MAX_STORED + 1,
+    );
     if (stored.length > IMPACT_REFRESH_MAX_STORED) {
       throw new Error('IMPACT_CATALOGUE_TOO_MANY_PROGRAMMES');
     }
@@ -194,34 +174,27 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     if (mode === 'apply') {
       for (const update of plan.updates) {
         try {
-          const writeFilter = {
-            source: 'impact' as const,
-            offer_id: update.offer_id,
-            sync_mode: { $ne: 'manual' as const },
-          };
           // #4969: the Manual fee flag compares with the program as this
           // write finds it, read just before the write by its own filter,
           // not the copy this run read before calling Impact: another writer
           // may have saved the same terms since, or an admin set the program
           // to Manual. Read only while the switch is on.
-          const manualBefore = await manualFeeFlagBefore(
-            this.offerModel,
-            writeFilter,
+          const manualBefore = await this.port.manualFeeBefore(
+            update.offer_id,
             manualFeePercent,
           );
           // No upsert: only a row the store already holds is matched. The
           // refresh's own clock is partner_last_synced_at, so updatedAt stays
           // the row's edit clock (the ops daily report and the merchant-domain
           // backfill read it).
-          const result = await this.offerModel.updateOne(
-            writeFilter,
-            { $set: update.$set },
-            { timestamps: false },
+          const outcome = await this.port.refreshProgramme(
+            update.offer_id,
+            update.$set,
           );
           // Counted only when the write modified a row. A row set to manual or
           // removed since the read matches nothing: it is not written, gets no
           // undo line, and is counted as unmatched.
-          if (result.modifiedCount === 1) {
+          if (outcome === 'written') {
             written += 1;
             if (update.changed) this.logTermsChange(mode, update);
             // #4969: new terms above a Manual program's typed rate are
@@ -233,7 +206,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
               feePercent: manualFeePercent,
               now: update.$set.partner_last_synced_at,
             });
-          } else if (result.matchedCount === 0) {
+          } else if (outcome === 'unmatched') {
             unmatched += 1;
           }
         } catch (error) {
@@ -292,24 +265,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
       throw memberTagUnavailable();
     }
 
-    if (!this.offerModel) {
-      throw new ServiceUnavailableException(
-        'Impact offerModel is not available for minting',
-      );
-    }
-    if (!this.deeplinkModel) {
-      throw new ServiceUnavailableException(
-        'Impact deeplinkModel is not available for minting',
-      );
-    }
-
-    const offer = await this.offerModel
-      .findOne({
-        source: 'impact',
-        offer_id: req.offerId,
-      })
-      .lean()
-      .exec();
+    const offer = await this.port.readOffer(req.offerId);
 
     const baseLink = offer?.tracking_link;
     if (!baseLink || typeof baseLink !== 'string') {
@@ -350,19 +306,16 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     const destinationHash = createHash('sha256')
       .update(destination, 'utf8')
       .digest('hex');
-    await this.deeplinkModel!.updateOne(
+    await this.port.recordMintReceipt(
       {
-        source: 'impact',
-        user_id: new Types.ObjectId(req.userId),
-        offer_id: req.offerId,
-        merchant_id: req.merchantId,
-        destination_hash: destinationHash,
+        userId: req.userId,
+        offerId: req.offerId,
+        merchantId: req.merchantId,
+        destinationHash,
+        deeplink,
+        destinationUrl: destination,
       },
-      {
-        $set: { deeplink, destination_url: destination },
-        $push: { click_date: new Date() },
-      },
-      { upsert: true },
+      new Date(),
     );
   }
 
@@ -376,12 +329,9 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     assertImpactProductionReady();
 
     const offerId = Number(offer.offer_id);
-    if (!offerId || !this.offerModel) return null;
+    if (!offerId) return null;
 
-    const refreshed = await this.offerModel
-      .findOne({ source: 'impact', offer_id: offerId })
-      .lean()
-      .exec();
+    const refreshed = await this.port.readOffer(offerId);
 
     if (!refreshed) return null;
 

@@ -164,6 +164,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'shop-links',
   // #6397 Part 2
   'saved',
+  // #6397 Part 3. Offer, Deeplink, FeeRate and PartnerFeedBaseline are
+  // owned by other modules and injected only inside the adapter.
+  'optimise',
   // #6396 Part 5
   'auth-provider-availability',
   // #6396 Part 4
@@ -172,6 +175,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'ops-alert',
   // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
   'tracking-tap',
+  // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
+  // injected only inside the adapter.
+  'impact',
 ]);
 
 /**
@@ -329,19 +335,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
-  },
-  // #6401 Part 5
-  {
-    file: 'ops-alert/untagged-order-alert-settings.service.ts',
-    call: '@InjectModel(UntaggedOrderAlertSettings.name)',
-    ticket: '#6401',
-    why: 'Untagged-order alert settings still use their own model. Part 5 moves them onto their port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch-runs.service.ts',
-    call: '@InjectModel(ShopOrdersWatchRun.name)',
-    ticket: '#6401',
-    why: 'Shop-orders watch runs still use their own model. Part 5 moves them onto their port.',
   },
   // #6401 Part 6
   {
