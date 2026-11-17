@@ -35,10 +35,17 @@ import { AccesstradeService } from './accesstrade.service';
  * code for the provisioning call, the JWT headers, the campaign paging, the
  * single-campaign read and the custom-creative post all run; only the network
  * does not. The credentials are the word "synthetic" and the host is on
- * `example.test`. The clock moves one minute per step from 12:00 on 15 Nov
- * 2026 in Bangkok. A failing store is a one-shot rejection on the real model,
- * which stops that command being sent. `recordedServiceCalls` keeps no
- * `maxTimeMS`, no `sort` map and no `$readPreference`.
+ * `example.test`. A step's clock is 12:00 on 15 Nov 2026 in Bangkok plus its
+ * own number in minutes (the two-digit prefix of its name), so it does not
+ * depend on which steps ran before it. A failing store is a one-shot
+ * rejection on the real model, which stops that command being sent. A failed
+ * step does not stop the later steps of its test: every failure is listed when
+ * the test ends. What a recording can see is what `summarizeMongoCommand`
+ * keeps: the filter, the update, `sort`, `limit`, the projection, a non-zero
+ * `skip`, `upsert` and `multi`. It drops `maxTimeMS`, `hint`, `collation`,
+ * `arrayFilters`, `writeConcern`, `readConcern`, `session`,
+ * `$readPreference` and the `_id` generated for an insert. `.lean()` is a
+ * Mongoose option that never reaches the driver, so it is not visible either.
  *
  * The tap append of a reused link is not awaited by the service. `tapAppends`
  * wraps `Deeplink.updateOne`, keeps each promise the service gets back and,
@@ -162,7 +169,7 @@ describeLocalMongo(
     const activityCalls: unknown[] = [];
     const alertCalls: unknown[] = [];
     const OLD_ENV = { ...process.env };
-    let stepNumber = 0;
+    const failures: string[] = [];
 
     const replayRaw = recordedServiceCalls(
       `${__dirname}/../test-support/recorded/accesstrade`,
@@ -208,18 +215,27 @@ describeLocalMongo(
       },
     );
 
-    /** One step: the clock moves a minute, then the shared replay runs. */
+    /**
+     * One step. The clock is set from the step's own number (its name prefix),
+     * then the shared replay runs. A failure is kept, not thrown, so the later
+     * steps of the test still run; `afterEach` fails the test with all of them.
+     */
     const replay = async (
       name: string,
       call: unknown,
       run: () => Promise<unknown>,
       prepare?: () => Promise<void>,
     ) => {
-      stepNumber += 1;
       jest.setSystemTime(
-        new Date(RECORDED_NOW.getTime() + stepNumber * 60_000),
+        new Date(RECORDED_NOW.getTime() + parseInt(name, 10) * 60_000),
       );
-      await replayRaw(name, call, run, prepare);
+      try {
+        await replayRaw(name, call, run, prepare);
+      } catch (error) {
+        failures.push(
+          `${name}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     };
 
     const build = (
@@ -408,6 +424,15 @@ describeLocalMongo(
       tapFault = null;
       activityFails = false;
       alertAnswer = { status: 'sent' };
+    });
+
+    afterEach(() => {
+      const failed = failures.splice(0);
+      if (failed.length > 0) {
+        throw new Error(
+          `${failed.length} recorded step(s) failed:\n\n${failed.join('\n\n')}`,
+        );
+      }
     });
 
     afterAll(async () => {
@@ -773,6 +798,37 @@ describeLocalMongo(
       );
     });
 
+    it('records the sync with both flags on', async () => {
+      // The order of the two reads before the upsert: the Manual fee read
+      // first, the currency guard read second.
+      await seedFee();
+      feed = {
+        ...emptyFeed(),
+        affiliated: [campaign(5401, { currency: 'JPY' })],
+      };
+      await replay(
+        '28b-both-flags-on-read-the-manual-fee-programme-before-the-guard-read',
+        { method: 'syncOffers', feeSwitch: '1', guard: '1' },
+        () =>
+          sync({
+            PROGRAM_MANUAL_FEE_ENABLED: '1',
+            PROGRAM_CAP_CURRENCY_GUARD_ENABLED: '1',
+          }),
+        () =>
+          reseedOffers([
+            stored(5401, {
+              brand_id: BRAND,
+              currency: 'THB',
+              max_cap: 500,
+              fee_mode: 'manual',
+              commission_store: 90,
+              commissions: [{ CPA_SALES: '2%' }],
+              countries_iso: ['TH'],
+            }),
+          ]),
+      );
+    });
+
     it('records the ended-programme check that hides programmes', async () => {
       const HIDE = 'ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED';
       const live = (n: number, extra: Row = {}) =>
@@ -869,7 +925,12 @@ describeLocalMongo(
         '34-link-refused-without-a-landing-page',
         { method: 'createTrackingLink', ...base, targetUrl: '' },
         () => mint({ ...base, targetUrl: '' }),
-        () => reseedLinks([]),
+        async () => {
+          // The link steps read and write `deeplinks` only. `offers` starts
+          // empty here, so a link recording holds no sync leftovers.
+          await reseedOffers([]);
+          await reseedLinks([]);
+        },
       );
       await replay(
         '35-link-refused-for-an-unsafe-landing-page',
@@ -1095,6 +1156,34 @@ describeLocalMongo(
           : null;
       });
 
+    it('keeps the tap-append wrapper transparent: await and exec each run one update', async () => {
+      const wrapper = tapAppends(
+        () => deeplinks,
+        () => null,
+      );
+      const log = commandLog(() => connection, ['deeplinks']);
+      await reseedLinks([receipt(20)]);
+      const push = () =>
+        (deeplinks as unknown as Model<Row>).updateOne(
+          { _id: linkOid(20) },
+          { $push: { click_date: new Date() } },
+        ) as unknown as PromiseLike<unknown> & { exec: () => Promise<unknown> };
+      await wrapper.begin();
+      await log.begin();
+      await push();
+      const viaExec = push();
+      await viaExec.exec();
+      await viaExec.exec();
+      const counted = await wrapper.end();
+      const updates = (await log.end()) as unknown[];
+      expect(counted).toBe(2);
+      expect(updates).toHaveLength(2);
+      const row = (await deeplinks.collection.findOne({
+        _id: linkOid(20),
+      })) as unknown as Row;
+      expect(row.click_date).toHaveLength(3);
+    });
+
     it('records the cached link read and its tap', async () => {
       const ask = { userId: USER, offerId: 6001, merchantId: 6001 };
       await replay(
@@ -1233,12 +1322,19 @@ function tapAppends(
       ) => {
         const mode = fault();
         if (mode === 'throw') throw new Error('mongo down');
+        // ONE promise per call. A Mongoose query runs when it is awaited and
+        // throws if it runs twice, so `then` and `exec` both read this one.
         const promise =
           mode === 'reject'
             ? Promise.reject(new Error('mongo down'))
             : Promise.resolve(original(...args));
         pending.push(promise);
-        return promise;
+        return {
+          then: promise.then.bind(promise),
+          catch: promise.catch.bind(promise),
+          finally: promise.finally.bind(promise),
+          exec: () => promise,
+        };
       }) as never);
     },
     async end() {
