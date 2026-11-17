@@ -37,6 +37,48 @@
             }
           },
           "limit": 0
+        },
+        {
+          "op": "aggregate",
+          "collection": "play_integrity_challenges",
+          "pipeline": [
+            {
+              "$match": {
+                "user_id": {
+                  "$oid": "64b0000000000000000000a2"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": 1,
+                "n": {
+                  "$sum": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "op": "aggregate",
+          "collection": "play_integrity_verdicts",
+          "pipeline": [
+            {
+              "$match": {
+                "user_id": {
+                  "$oid": "64b0000000000000000000a2"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": 1,
+                "n": {
+                  "$sum": 1
+                }
+              }
+            }
+          ]
         }
       ],
       "challenges": [
