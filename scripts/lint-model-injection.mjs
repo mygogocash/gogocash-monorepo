@@ -199,19 +199,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
   },
-  // #6401 Part 5
-  {
-    file: 'ops-alert/untagged-order-alert-settings.service.ts',
-    call: '@InjectModel(UntaggedOrderAlertSettings.name)',
-    ticket: '#6401',
-    why: 'Untagged-order alert settings still use their own model. Part 5 moves them onto their port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch-runs.service.ts',
-    call: '@InjectModel(ShopOrdersWatchRun.name)',
-    ticket: '#6401',
-    why: 'Shop-orders watch runs still use their own model. Part 5 moves them onto their port.',
-  },
   // #6401 Part 6
   {
     file: 'ops-alert/failed-taps.reader.ts',

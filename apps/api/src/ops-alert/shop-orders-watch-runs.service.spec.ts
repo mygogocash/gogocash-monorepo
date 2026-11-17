@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 
 import { shopOrdersWatchWindows } from './shop-orders-watch';
+import { MongoShopOrdersWatchRunsAdapter } from './shop-orders-watch-runs.mongo.adapter';
 import {
   SHOP_ORDERS_WATCH_RUN_MAX_SHOPS,
   SHOP_ORDERS_WATCH_RUN_RETENTION_DAYS,
@@ -147,7 +148,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
   describe('save', () => {
     it('keys one record by the Bangkok day, replaces the whole record, and counts the verdicts', async () => {
       const { model } = runModel();
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
 
       await service.save(recordOf(THREE_ROWS));
 
@@ -205,7 +208,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
 
     it('keeps the first 100 shops and counts the rest as left out', async () => {
       const { model } = runModel();
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
       const rows = Array.from({ length: 105 }, (_, i) => okRow(i));
 
       await service.save(recordOf(rows, { programmes: 105 }));
@@ -220,7 +225,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
 
     it('stores the tap read reason only when there is one', async () => {
       const { model } = runModel();
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
 
       await service.save(
         recordOf([], {
@@ -240,7 +247,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
 
     it('then removes the days before 90 days back, by _id, using the Bangkok day', async () => {
       const { model } = runModel();
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
 
       await service.save(recordOf(THREE_ROWS));
 
@@ -256,7 +265,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
           name: 'MongoServerError',
         }),
       });
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
@@ -274,7 +285,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
           name: 'MongoServerError',
         }),
       });
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
       const warn = jest
         .spyOn(Logger.prototype, 'warn')
         .mockImplementation(() => undefined);
@@ -319,7 +332,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
         list: [SUMMARY],
         one: STORED_DAY,
       });
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
 
       const report = await service.read();
 
@@ -401,7 +416,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
           shops: [],
         },
       });
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
 
       const report = await service.read('2026-10-27');
 
@@ -418,7 +435,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
 
     it('with no runs at all, returns run null and reads no detail', async () => {
       const { model } = runModel({ list: [] });
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
 
       await expect(service.read()).resolves.toEqual({
         retention_days: 90,
@@ -441,7 +460,9 @@ describe('ShopOrdersWatchRunsService (#3133 F2)', () => {
           shops: [],
         },
       });
-      const service = new ShopOrdersWatchRunsService(model as never);
+      const service = new ShopOrdersWatchRunsService(
+        new MongoShopOrdersWatchRunsAdapter(model as never),
+      );
 
       const report = await service.read(DAY);
 

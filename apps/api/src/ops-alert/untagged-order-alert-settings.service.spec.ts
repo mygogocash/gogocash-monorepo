@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { MongoUntaggedOrderAlertSettingsAdapter } from './untagged-order-alert-settings.mongo.adapter';
 import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
 import {
   UNTAGGED_ORDER_ALERT_ENABLED_ENV,
@@ -31,7 +32,9 @@ describe('UntaggedOrderAlertSettingsService (#4955)', () => {
     const model = {
       findById: jest.fn().mockReturnValue(leanExec(null)),
     };
-    const service = new UntaggedOrderAlertSettingsService(model as never);
+    const service = new UntaggedOrderAlertSettingsService(
+      new MongoUntaggedOrderAlertSettingsAdapter(model as never),
+    );
     await expect(service.read()).resolves.toEqual({
       weekly_threshold: 8,
       alert_enabled: true,
@@ -51,7 +54,9 @@ describe('UntaggedOrderAlertSettingsService (#4955)', () => {
         }),
       ),
     };
-    const service = new UntaggedOrderAlertSettingsService(model as never);
+    const service = new UntaggedOrderAlertSettingsService(
+      new MongoUntaggedOrderAlertSettingsAdapter(model as never),
+    );
     await expect(service.read()).resolves.toEqual({
       weekly_threshold: 3,
       alert_enabled: false,
@@ -71,7 +76,9 @@ describe('UntaggedOrderAlertSettingsService (#4955)', () => {
       findById: jest.fn().mockReturnValue(leanExec(null)),
       findByIdAndUpdate,
     };
-    const service = new UntaggedOrderAlertSettingsService(model as never);
+    const service = new UntaggedOrderAlertSettingsService(
+      new MongoUntaggedOrderAlertSettingsAdapter(model as never),
+    );
     await expect(
       service.update({ weekly_threshold: 7, alert_enabled: true }, 'admin-1'),
     ).resolves.toEqual({
@@ -87,7 +94,9 @@ describe('UntaggedOrderAlertSettingsService (#4955)', () => {
       findById: jest.fn().mockReturnValue(leanExec(null)),
       findByIdAndUpdate: jest.fn(),
     };
-    const service = new UntaggedOrderAlertSettingsService(model as never);
+    const service = new UntaggedOrderAlertSettingsService(
+      new MongoUntaggedOrderAlertSettingsAdapter(model as never),
+    );
     await expect(service.update({}, 'admin-1')).rejects.toBeInstanceOf(
       BadRequestException,
     );
