@@ -1,0 +1,51 @@
+{
+  "call": {
+    "function": "syncOfferTopBrandMembership",
+    "offerId": "   ",
+    "enabled": true,
+    "seed": {
+      "configs": [
+        {
+          "id": "665f0c0ffee0000000000c01",
+          "market": "TH",
+          "brandsDesktop": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "output": {
+    "resolved": true
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,15 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
-import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { bangkokIsoWeek } from 'src/utils/bangkok-day';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
-import { TRACKING_TAPS_COLLECTION } from './failed-taps.reader';
 import { DAILY_REPORT_NOT_AVAILABLE } from './ops-alert-event.catalog';
 import { OpsAlertService } from './ops-alert.service';
+import {
+  TapReportsPort,
+  type ConversionCountBucket,
+  type TapCountBucket,
+} from './tap-reports.port';
 import {
   TAPS_VS_CONVERSIONS_MAX_TABLE_ROWS,
   conversionProgramme,
@@ -20,29 +19,6 @@ import {
 } from './taps-vs-conversions-weekly';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-interface TapBucket {
-  _id?: { source?: unknown; offer_id?: unknown };
-  count?: unknown;
-}
-
-interface ConversionBucket {
-  _id?: {
-    source?: unknown;
-    offer_id?: unknown;
-    catalog_offer_source?: unknown;
-    catalog_offer_id?: unknown;
-  };
-  count?: unknown;
-  offer_name?: unknown;
-}
-
-interface OfferName {
-  offer_id?: unknown;
-  source?: unknown;
-  offer_name?: unknown;
-  offer_name_display?: unknown;
-}
 
 export interface TapsVsConversionsWeekReport {
   /** `2026-W41`. */
@@ -88,10 +64,10 @@ function trimmedText(value: unknown): string {
  * #3096: recorded Shop Now taps vs tracked conversions, per partner
  * programme, for the last completed Bangkok ISO week.
  *
- * READ ONLY. It reads `tracking_taps` by collection name through the Offer
- * model's connection (the daily report's route, so TrackingTapModule is not
- * imported), the conversions ingest stores, and offer names. No Involve click
- * API. Successful taps only. Payouts GoGoCash minted (quest rewards, referral
+ * READ ONLY. It reads taps, conversions and offer names through
+ * TapReportsPort (#6401 Part 6), whose MongoDB adapter reads `tracking_taps`
+ * by collection name through the Offer model's connection (the daily report's
+ * route, so TrackingTapModule is not imported). No Involve click API. Successful taps only. Payouts GoGoCash minted (quest rewards, referral
  * bonuses) are not conversions here. A manual programme's orders are counted
  * under the manual programme, beside its own taps. Counts and shop names
  * only: no member id, link or order number reaches the email.
@@ -105,10 +81,7 @@ export class TapsVsConversionsWeeklyService {
   private readonly logger = new Logger(TapsVsConversionsWeeklyService.name);
 
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<OfferDocument>,
+    private readonly taps: TapReportsPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -129,7 +102,7 @@ export class TapsVsConversionsWeeklyService {
     const [tapBuckets, conversionBuckets] = await Promise.all([
       tapsAvailable
         ? this.countSuccessTaps(from, to)
-        : Promise.resolve<TapBucket[]>([]),
+        : Promise.resolve<TapCountBucket[]>([]),
       this.countConversions(from, to),
     ]);
 
@@ -249,63 +222,23 @@ export class TapsVsConversionsWeeklyService {
    * an environment that has never recorded a tap, would read as too few taps.
    */
   private async tapsCoverWeek(weekStart: Date): Promise<boolean> {
-    const taps = this.offerModel.db.collection(TRACKING_TAPS_COLLECTION);
-    const earlier = await taps.findOne(
-      { occurred_at: { $lt: weekStart } },
-      { projection: { _id: 1 } },
-    );
-    return Boolean(earlier);
+    return this.taps.hasTapBefore(weekStart);
   }
 
-  private async countSuccessTaps(from: Date, to: Date): Promise<TapBucket[]> {
-    const taps = this.offerModel.db.collection(TRACKING_TAPS_COLLECTION);
-    return (await taps
-      .aggregate([
-        {
-          $match: {
-            result: 'success',
-            occurred_at: { $gte: from, $lt: to },
-            offer_id: { $type: 'number' },
-          },
-        },
-        {
-          $group: {
-            _id: { source: '$partner', offer_id: '$offer_id' },
-            count: { $sum: 1 },
-          },
-        },
-      ])
-      .toArray()) as unknown as TapBucket[];
+  private async countSuccessTaps(
+    from: Date,
+    to: Date,
+  ): Promise<TapCountBucket[]> {
+    return this.taps.successTapCounts(from, to);
   }
 
   private async countConversions(
     from: Date,
     to: Date,
-  ): Promise<ConversionBucket[]> {
-    // Partner orders only: quest rewards and referral bonuses are payouts
-    // GoGoCash minted, not purchases.
-    const match: Record<string, unknown> = {
-      ...notASyntheticPayoutFilter,
-      datetime_conversion: { $gte: from, $lt: to },
-      offer_id: { $type: 'number' },
-    };
-    return (await this.conversionModel
-      .aggregate([
-        { $match: match },
-        {
-          $group: {
-            _id: {
-              source: '$source',
-              offer_id: '$offer_id',
-              catalog_offer_source: '$catalog_offer_source',
-              catalog_offer_id: '$catalog_offer_id',
-            },
-            count: { $sum: 1 },
-            offer_name: { $max: '$offer_name' },
-          },
-        },
-      ])
-      .exec()) as ConversionBucket[];
+  ): Promise<ConversionCountBucket[]> {
+    // Partner orders only: the port leaves out quest rewards and referral
+    // bonuses, which are payouts GoGoCash minted, not purchases.
+    return this.taps.conversionCounts(from, to);
   }
 
   /** Shop names for the week's programmes, in one query. */
@@ -321,11 +254,7 @@ export class TapsVsConversionsWeeklyService {
     ];
     const names = new Map<string, string>();
     if (ids.length === 0) return names;
-    const offers = (await this.offerModel
-      .find({ offer_id: { $in: ids } })
-      .select('offer_id source offer_name offer_name_display')
-      .lean()
-      .exec()) as unknown as OfferName[];
+    const offers = await this.taps.offerNames(ids);
     for (const offer of offers) {
       const name =
         trimmedText(offer.offer_name_display) || trimmedText(offer.offer_name);

@@ -334,43 +334,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
-  // #6401 Part 6
-  {
-    file: 'ops-alert/failed-taps.reader.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The failed-taps reader still reads offers. Part 6 moves the tap reports onto their port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The shop-orders watch still reads conversions. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The shop-orders watch still reads offers. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: 'this.runs.save({ranAt:now,mode,status:result.status,tapReadReason:findings.tapReadReason,windows,programmes:findings.programmes,rows:findings.rows,})',
-    ticket: '#6401',
-    why: 'The watch records the day through ShopOrdersWatchRunsService.save. Part 6 moves that service. The lint treats every .save( as a model write.',
-  },
-  {
-    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The taps-versus-conversions report still reads conversions. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The taps-versus-conversions report still reads offers. Part 6 moves that read onto the tap-reports port.',
-  },
   // #6401 Part 7
   {
     file: 'ops-alert/offer-pending-review-alert.service.ts',

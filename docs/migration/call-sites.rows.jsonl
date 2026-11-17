@@ -148,7 +148,7 @@
 
 {"module":"offer","calls":106,"inTransaction":12}
 
-{"module":"ops-alert","calls":42,"inTransaction":0}
+{"module":"ops-alert","calls":41,"inTransaction":0}
 
 {"module":"optimise","calls":5,"inTransaction":0}
 

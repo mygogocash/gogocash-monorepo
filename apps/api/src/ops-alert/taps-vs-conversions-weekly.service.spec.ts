@@ -1,3 +1,4 @@
+import { MongoTapReportsAdapter } from './tap-reports.mongo.adapter';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 
 /** Monday 12 Oct 2026, 06:45 Bangkok: the cron's own moment; 2026-W41 just ended. */
@@ -41,8 +42,7 @@ function harness(opts: HarnessOptions = {}) {
   const dispatch =
     opts.dispatch ?? jest.fn().mockResolvedValue({ status: 'sent' });
   const service = new TapsVsConversionsWeeklyService(
-    conversionModel as never,
-    offerModel as never,
+    new MongoTapReportsAdapter(offerModel as never, conversionModel as never),
     { dispatch } as never,
   );
   return { service, dispatch, tapsCollection, offerModel, conversionModel };

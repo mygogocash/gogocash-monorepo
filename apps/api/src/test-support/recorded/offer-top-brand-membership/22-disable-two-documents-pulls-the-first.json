@@ -1,0 +1,129 @@
+{
+  "call": {
+    "function": "syncOfferTopBrandMembership",
+    "offerId": "665f0c0ffee0000000000a01",
+    "enabled": false,
+    "seed": {
+      "configs": [
+        {
+          "id": "665f0c0ffee0000000000c01",
+          "market": "TH",
+          "brands": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ]
+        },
+        {
+          "id": "665f0c0ffee0000000000c02",
+          "market": "VN",
+          "brands": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "output": {
+    "resolved": true
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000c01"
+          },
+          "market": "TH",
+          "brands": [],
+          "brandsDesktop": [],
+          "brandsMobile": [],
+          "createdAt": {
+            "$date": "2026-11-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-07T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-12-07T05:00:00.000Z"
+            }
+          },
+          "$pull": {
+            "brands": {
+              "offerId": "665f0c0ffee0000000000a01"
+            },
+            "brandsDesktop": {
+              "offerId": "665f0c0ffee0000000000a01"
+            },
+            "brandsMobile": {
+              "offerId": "665f0c0ffee0000000000a01"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}
