@@ -2,9 +2,10 @@ import { inspect } from 'node:util';
 
 import type { Provider } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import pg from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   PostgresTransactionAdapter,
@@ -57,6 +58,9 @@ const TOUCHED = [
 
 type EnvSnapshot = Record<(typeof TOUCHED)[number], string | undefined>;
 
+/** Settings to change on a setup the providers accept; `undefined` removes one. */
+type Changes = Partial<EnvSnapshot>;
+
 // A URL the checks accept. Nothing connects to it.
 const USER = 'checkin_di_user';
 const PASSWORD = 'checkin_di_pass_7b31';
@@ -67,6 +71,39 @@ const ROW_PROVIDERS = [
   ['the check-in rows port', DAILY_CHECKIN_STORE_PORT_PROVIDER],
   ['the Point port', POINT_STORE_PORT_PROVIDER],
 ] as const;
+
+/** Each row port: its provider, its token, and the Postgres adapter it gives. */
+const ROW_PORTS = [
+  [
+    'the check-in rows port',
+    DAILY_CHECKIN_STORE_PORT_PROVIDER,
+    DailyCheckinPort,
+    DailyCheckinPostgresAdapter,
+  ],
+  [
+    'the Point port',
+    POINT_STORE_PORT_PROVIDER,
+    PointPort,
+    PointPostgresAdapter,
+  ],
+] as const;
+
+/**
+ * Changes to the setup the providers accept (`DATA_STORE=postgres`, a good
+ * `POSTGRES_URL`, `NODE_ENV=test`) that `resolveDataStoreConfig` refuses. Each
+ * differs from the accepted setup in that one setting alone.
+ */
+const REFUSED_CHANGES: ReadonlyArray<readonly [string, Changes]> = [
+  ['DATA_STORE=sqlite', { DATA_STORE: 'sqlite' }],
+  ['DATA_STORE=POSTGRES', { DATA_STORE: 'POSTGRES' }],
+  ['DATA_STORE=Mongo', { DATA_STORE: 'Mongo' }],
+  ['an empty DATA_STORE', { DATA_STORE: '' }],
+  [
+    'the production gate (NODE_ENV=production without POSTGRES_PRODUCTION_ENABLED=1)',
+    { NODE_ENV: 'production' },
+  ],
+  ['a missing POSTGRES_URL', { POSTGRES_URL: undefined }],
+];
 
 function snapshotEnv(): EnvSnapshot {
   return Object.fromEntries(
@@ -88,6 +125,26 @@ function useStore(mode: 'unset' | 'mongo' | 'postgres'): void {
   if (mode === 'unset') return;
   process.env.DATA_STORE = mode;
   if (mode === 'postgres') process.env.POSTGRES_URL = POSTGRES_URL;
+}
+
+/** The Postgres setup the providers accept, with `changes` made to it. */
+function usePostgresWith(changes: Changes): void {
+  useStore('postgres');
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
+/** What `resolveDataStoreConfig` says to the current environment. */
+function resolverRefusal(): string {
+  try {
+    resolveDataStoreConfig(process.env);
+  } catch (error) {
+    if (error instanceof Error && error.message !== '') return error.message;
+    throw new Error('the resolver refused with no message');
+  }
+  throw new Error('the resolver accepts this setup, so it is no refusal');
 }
 
 /** Every `pg.Pool` built from here on. */
@@ -153,7 +210,7 @@ function expectNoAddress(text: string): void {
 function bootProvider(
   provider: Provider,
   pool: 'no pool provider' | null | object,
-): Promise<{ close(): Promise<void> }> {
+): Promise<TestingModule> {
   const providers: Provider[] = [
     provider,
     { provide: getModelToken(DailyCheckin.name), useValue: {} },
@@ -335,4 +392,50 @@ describe('DATA_STORE=postgres fails the boot, never falling back to MongoDB', ()
     expect(text).toContain(POSTGRES_CLIENT_MISSING_MESSAGE);
     expectNoAddress(text);
   });
+
+  // Each row port follows the resolver for every setting it refuses (#6744,
+  // from the #6743 review, F1). The pool is there and the client loads, so
+  // only the switch can refuse: a provider that read `process.env.DATA_STORE`
+  // itself would build a MongoDB adapter, or boot on Postgres, instead.
+  describe.each(ROW_PORTS)(
+    '%s follows the resolver',
+    (_name, provider, token, adapter) => {
+      it.each(REFUSED_CHANGES)('refuses %s', async (_change, changes) => {
+        usePostgresWith(changes);
+        const refusal = resolverRefusal();
+        const { opened } = standInClient();
+
+        const text = await bootFailure(() =>
+          bootProvider(provider, { standIn: 'pool' }),
+        );
+
+        expect(text).toContain(refusal);
+        expect(opened).toEqual([]);
+        expectNoAddress(text);
+      });
+
+      // The accepted setups that each refusal above differs from in one setting.
+      it.each([
+        ['the accepted setup', {}],
+        [
+          'NODE_ENV=production once POSTGRES_PRODUCTION_ENABLED=1 lifts the gate',
+          { NODE_ENV: 'production', POSTGRES_PRODUCTION_ENABLED: '1' },
+        ],
+      ] as const)(
+        'boots with the Postgres adapter on %s',
+        async (_setup, changes) => {
+          usePostgresWith(changes);
+          const { client } = standInClient();
+          const moduleRef = await bootProvider(provider, { standIn: 'pool' });
+          try {
+            const port = moduleRef.get(token);
+            expect(port).toBeInstanceOf(adapter);
+            expectSame('the client', field(port, 'prisma'), client);
+          } finally {
+            await moduleRef.close();
+          }
+        },
+      );
+    },
+  );
 });

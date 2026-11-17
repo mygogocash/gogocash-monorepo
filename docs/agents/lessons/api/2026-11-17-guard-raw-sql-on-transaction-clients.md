@@ -1,5 +1,5 @@
 # Guard raw SQL on transaction clients across template arrays, strings, and nesting
 
-- Lesson: Guard raw SQL on a transaction client by inspecting `TemplateStringsArray` inputs as well as strings and `.text`, and back the guard with a `now()` comparison before `COMMIT`.
-- Why: On `#6621` round 2, the initial guard on `postgresClientOf` still let `$executeRaw\`COMMIT\``, `"SELECT 1; COMMIT"`, a leading comment, and a nested `$transaction` client commit the outer transaction.
-- Source: #6621 round 2
+- Lesson: Guard raw SQL on a transaction client by inspecting `TemplateStringsArray` inputs as well as strings and `.text`, and back the guard with what the server reports while the callback runs (see `2026-11-17-a-transaction-guard-needs-a-backstop.md`), not with a `now()` comparison before `COMMIT`: that comparison never runs when the callback throws, and it cannot see a session setting. A scanner that reads plain strings as PostgreSQL does with `standard_conforming_strings` on must also refuse every change to that setting it can read, including `SET LOCAL`: with it off, `'x\'` is not a closed string, and a COMMIT the scanner reads as inside a string runs. A change it cannot read (a bound name, say) is left to the server's reports.
+- Why: On `#6621` round 2, the initial guard on `postgresClientOf` still let `$executeRaw\`COMMIT\``, `"SELECT 1; COMMIT"`, a leading comment, and a nested `$transaction` client commit the outer transaction. #6408 N1b replaced the `now()` backstop, and #6725's review hid a COMMIT behind `SET LOCAL standard_conforming_strings = off`, which committed a partial write past the guard.
+- Source: #6621 round 2, amended by #6725 fix round 1 (from #6725's review)
