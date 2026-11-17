@@ -308,18 +308,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'Retention still deletes old SupportThread rows. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(SupportMessage.name)',
-    ticket: '#6468',
-    why: 'Retention still deletes old SupportMessage rows. A later part of #6468 moves the message model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
     call: '@InjectModel(MissionOrder.name)',
     ticket: '#6403',
     why: 'Retention still deletes old missing-order rows. MissionOrder moves behind the layer in #6403.',

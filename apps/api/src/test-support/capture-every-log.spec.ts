@@ -32,7 +32,26 @@ function logAt(
   );
 }
 
+/**
+ * The 19 methods as they are when this file loads, before any test in it has
+ * made a capture. A `restore()` that leaves a spy behind leaks it into every
+ * later test, so originals read inside the last test would already be those
+ * spies and could not tell (#6717 review F1).
+ */
+const ORIGINALS = {
+  prototype: NEST_LEVELS.map((level) => Logger.prototype[level]),
+  statics: NEST_LEVELS.map((level) => Logger[level]),
+  console: CONSOLE_METHODS.map((method) => console[method]),
+  stdout: process.stdout.write,
+  stderr: process.stderr.write,
+};
+
 describe('captureEveryLog', () => {
+  // A capture that was never restored must not reach the next test.
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it.each(NEST_LEVELS)(
     'sees the phrase at %s on an instance, and records where it went',
     (level) => {
@@ -166,29 +185,30 @@ describe('captureEveryLog', () => {
   });
 
   it('puts every method back, so a later test logs for real', () => {
-    const originals = {
-      prototype: NEST_LEVELS.map((level) => Logger.prototype[level]),
-      statics: NEST_LEVELS.map((level) => Logger[level]),
-      console: CONSOLE_METHODS.map((method) => console[method]),
-      stdout: process.stdout.write,
-      stderr: process.stderr.write,
-    };
     const capture = captureEveryLog();
-    expect(jest.isMockFunction(Logger.prototype.fatal)).toBe(true);
-    expect(jest.isMockFunction(Logger.fatal)).toBe(true);
-    expect(jest.isMockFunction(console.log)).toBe(true);
-    expect(jest.isMockFunction(process.stdout.write)).toBe(true);
-    capture.restore();
-    expect(NEST_LEVELS.map((level) => Logger.prototype[level])).toEqual(
-      originals.prototype,
-    );
-    expect(NEST_LEVELS.map((level) => Logger[level])).toEqual(
-      originals.statics,
-    );
-    expect(CONSOLE_METHODS.map((method) => console[method])).toEqual(
-      originals.console,
-    );
-    expect(process.stdout.write).toBe(originals.stdout);
-    expect(process.stderr.write).toBe(originals.stderr);
+    try {
+      expect(jest.isMockFunction(Logger.prototype.fatal)).toBe(true);
+      expect(jest.isMockFunction(Logger.fatal)).toBe(true);
+      expect(jest.isMockFunction(console.log)).toBe(true);
+      expect(jest.isMockFunction(process.stdout.write)).toBe(true);
+    } finally {
+      capture.restore();
+    }
+    // Every one of the 19 methods the capture spies on is the method it was
+    // when this file loaded, and none is a mock any longer.
+    NEST_LEVELS.forEach((level, index) => {
+      expect(Logger.prototype[level]).toBe(ORIGINALS.prototype[index]);
+      expect(Logger[level]).toBe(ORIGINALS.statics[index]);
+      expect(jest.isMockFunction(Logger.prototype[level])).toBe(false);
+      expect(jest.isMockFunction(Logger[level])).toBe(false);
+    });
+    CONSOLE_METHODS.forEach((method, index) => {
+      expect(console[method]).toBe(ORIGINALS.console[index]);
+      expect(jest.isMockFunction(console[method])).toBe(false);
+    });
+    expect(process.stdout.write).toBe(ORIGINALS.stdout);
+    expect(process.stderr.write).toBe(ORIGINALS.stderr);
+    expect(jest.isMockFunction(process.stdout.write)).toBe(false);
+    expect(jest.isMockFunction(process.stderr.write)).toBe(false);
   });
 });

@@ -43,7 +43,10 @@ export type EveryLogCapture = {
    * string or list cut short. Then, so a text that `util.inspect` escapes (a
    * newline, a backslash, a quote) is still found, every string argument, the
    * message and stack of every `Error` argument, and every stream write, raw.
-   * `JSON.stringify` shows an `Error` as `{}`.
+   * Raw means at the top of the argument list only: a text nested in an
+   * object or in an `Error`'s `cause` is found only as `util.inspect` prints
+   * it (see "Not seen" on `captureEveryLog`). `JSON.stringify` shows an
+   * `Error` as `{}`.
    */
   dump(): string;
   /** Puts every method back. Call it in `finally`. */
@@ -68,8 +71,14 @@ function rawTextOf(args: readonly unknown[]): string[] {
  *
  * Not seen: `console.trace`, `table`, `dir`, `group` and `assert`; a value
  * nested deeper than 10 levels (it prints as `[Object]`); output that never
- * passes through these (a child process, a file). Prove a new "never logged"
- * test with a mutant for each channel that matters to it.
+ * passes through these (a child process, a file); and a multi-line or quoted
+ * text inside a nested object or an `Error`'s `cause`. The raw pass reads only
+ * the top of the argument list (a string, a top-level `Error`'s message and
+ * stack) and the stream writes. `util.inspect` escapes a newline, a backslash
+ * and a quote, and indents a nested stack, so that text is not found as
+ * written. To prove a nested value is never logged, plant a one-line phrase
+ * with no quote or backslash in it. Prove a new "never logged" test with a
+ * mutant for each channel that matters to it.
  */
 export function captureEveryLog(): EveryLogCapture {
   const calls: LoggedCall[] = [];

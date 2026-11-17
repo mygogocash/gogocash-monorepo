@@ -296,6 +296,7 @@ export function describeSupportWakePushPortContract(
             .claimMemberPushSlot(claim(TARGET))
             .catch(() => undefined);
           expect(logs.calls).toEqual([]);
+          expect(logs.writes).toEqual([]);
         } finally {
           logs.restore();
         }

@@ -23,6 +23,8 @@ import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
 import { SupportRetentionCron } from './support-retention.cron';
+import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
+import { SupportRetentionPort } from './support-retention.port';
 import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
 import { MongoSupportWakePushAdapter } from './support-wake-push.mongo.adapter';
@@ -188,6 +190,17 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(moduleRef.get(SupportRetentionService)).toBeInstanceOf(
       SupportRetentionService,
     );
+    // #6468 Part 3: the sweep reaches threads and messages through the port.
+    expect(moduleRef.get(SupportRetentionPort)).toBeInstanceOf(
+      MongoSupportRetentionAdapter,
+    );
+    expect(
+      (
+        moduleRef.get(SupportRetentionService) as unknown as {
+          retention?: unknown;
+        }
+      ).retention,
+    ).toBe(moduleRef.get(SupportRetentionPort));
     expect(moduleRef.get(SupportRetentionCron)).toBeInstanceOf(
       SupportRetentionCron,
     );

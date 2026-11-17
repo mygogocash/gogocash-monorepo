@@ -1,0 +1,23 @@
+{
+  "call": {
+    "dryRun": false,
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "ok": false,
+    "name": "SupportRetentionDisabledError",
+    "message": "SUPPORT_RETENTION_SWEEP_ENABLED is not 1; only a dry run is allowed."
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [],
+    "messages": [],
+    "missingOrders": [],
+    "campaignItems": [],
+    "campaignCursors": [],
+    "trace": []
+  }
+}
