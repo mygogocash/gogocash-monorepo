@@ -231,8 +231,8 @@ export function resolveDataStoreConfig(
   // In production (or under NODE_ENV=production unless RAILWAY_ENVIRONMENT_NAME
   // positively identifies a known non-production environment), DATA_STORE=postgres
   // refuses to start until Stage 4 (#6440) sets POSTGRES_PRODUCTION_ENABLED=1.
-  // Outside production, selecting Postgres is allowed for pre-cutover testing
-  // (the Postgres adapter is not wired yet).
+  // Outside production, selecting Postgres is allowed for pre-cutover testing.
+  // The transaction port then uses the Postgres adapter on the shared pool.
   if (isProductionDataStoreDeployment(env) && !postgresProductionEnabled) {
     throw new Error(
       `Refusing to start in production with DATA_STORE=postgres unless ${POSTGRES_PRODUCTION_ENABLED_ENV}=1`,

@@ -34,6 +34,7 @@ import {
   SponsoredMission,
   SponsoredMissionSchema,
 } from './schemas/sponsored-mission.schema';
+import { SPONSOR_ADMIN_PORT_PROVIDER } from './sponsor-admin.mongo.adapter';
 import { SponsorAdminController } from './sponsor.admin.controller';
 import { SponsorAttributionModule } from './sponsor-attribution.module';
 import { SponsorGoController } from './sponsor-go.controller';
@@ -84,6 +85,7 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
     SponsorPartnerEventsController,
   ],
   providers: [
+    SPONSOR_ADMIN_PORT_PROVIDER,
     SponsorService,
     SPONSOR_GO_PORT_PROVIDER,
     SponsorGoService,

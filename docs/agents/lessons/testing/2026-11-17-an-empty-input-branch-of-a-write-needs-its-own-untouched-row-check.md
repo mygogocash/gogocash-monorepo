@@ -1,0 +1,5 @@
+# An empty-input branch of a write needs its own untouched-row check
+
+- Lesson: When a write returns early on an empty input and sends a different command there (`setExtraStoreMembers([])` is one `updateMany` with its own filter), call that input in the untouched-row check too, because the decoys of the non-empty path prove nothing about it. Seed decoys that differ from the filter in both ways a row can, field absent and field false, since `$exists: true` hits one and `$ne: false` hits the other. Where the harness read maps absent and false to one value, give the harness an opaque whole-row snapshot and assert it did not move.
+- Why: In #6718 the byte-for-byte check only called `setExtraStoreMembers([A])`, so dropping `extra_store: true` from the clear-all filter left all 67 Mongo contract tests green: the extra rows only gained `extra_store: false` and a new `updatedAt`, and `storedOffers` reads that as it read before.
+- Source: #6718 (`top-brand-membership.port.contract.ts`, `top-brand-membership.port.contract.mongo.spec.ts`)

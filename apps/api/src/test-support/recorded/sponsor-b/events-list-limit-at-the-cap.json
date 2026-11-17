@@ -1,0 +1,85 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/events",
+    "limit": "500"
+  },
+  "output": {
+    "ok": true,
+    "body": [
+      {
+        "_id": "6397d10000000000000000f3",
+        "type": "track",
+        "quest_id": "quest-a",
+        "mission_id": "6397d10000000000000000b1",
+        "sponsor_campaign_id": "6397d10000000000000000c1",
+        "link_id": "6397d10000000000000000d1",
+        "click_id": "clk_new",
+        "billable": false,
+        "billable_reason": "click",
+        "occurred_at": "2026-10-10T00:00:00.000Z",
+        "received_at": "2026-10-10T00:00:00.000Z",
+        "sandbox": false,
+        "createdAt": "2026-10-01T00:00:00.000Z",
+        "updatedAt": "2026-10-01T00:00:00.000Z",
+        "__v": 0
+      },
+      {
+        "_id": "6397d10000000000000000f2",
+        "type": "confirm",
+        "quest_id": "quest-a",
+        "mission_id": "6397d10000000000000000b1",
+        "sponsor_campaign_id": "6397d10000000000000000c1",
+        "link_id": "6397d10000000000000000d1",
+        "click_id": "clk_mid",
+        "billable": true,
+        "billable_reason": "confirmed",
+        "occurred_at": "2026-10-06T00:00:00.000Z",
+        "received_at": "2026-10-06T00:00:00.000Z",
+        "sandbox": false,
+        "createdAt": "2026-10-01T00:00:00.000Z",
+        "updatedAt": "2026-10-01T00:00:00.000Z",
+        "__v": 0,
+        "conversion_id": "conv-1",
+        "gmv_satang": 100000,
+        "meta_json": {
+          "note": "kept",
+          "nested": {
+            "deep": "6397d10000000000000000f9"
+          }
+        }
+      },
+      {
+        "_id": "6397d10000000000000000f1",
+        "type": "click",
+        "quest_id": "quest-a",
+        "mission_id": "6397d10000000000000000b1",
+        "sponsor_campaign_id": "6397d10000000000000000c1",
+        "link_id": "6397d10000000000000000d1",
+        "click_id": "clk_old",
+        "billable": false,
+        "billable_reason": "click",
+        "occurred_at": "2026-10-02T00:00:00.000Z",
+        "received_at": "2026-10-02T00:00:00.000Z",
+        "sandbox": false,
+        "createdAt": "2026-10-01T00:00:00.000Z",
+        "updatedAt": "2026-10-01T00:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {},
+        "limit": 500,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/invoices/:id/submit-signoff",
+    "from": "pending_signoff"
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "code": "INVALID_INVOICE_TRANSITION",
+      "message": "Cannot submit invoice pending_signoff \u2192 pending_signoff"
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_invoices",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000e2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

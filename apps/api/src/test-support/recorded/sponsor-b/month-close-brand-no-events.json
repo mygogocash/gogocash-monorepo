@@ -1,0 +1,53 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/campaigns/:id/month-close.csv",
+    "events": 0
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "headers": [
+        [
+          "Content-Type",
+          "text/csv; charset=utf-8"
+        ],
+        [
+          "Content-Disposition",
+          "attachment; filename=\"sponsor-month-close-6397d10000000000000000c1.csv\""
+        ]
+      ],
+      "body": "month,quest_id,mission_id,sponsor_campaign_id,clicks,tracked_count,confirmed_count,confirmed_gmv_thb,cpa_estimate_thb,notes"
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "sponsor_campaign_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

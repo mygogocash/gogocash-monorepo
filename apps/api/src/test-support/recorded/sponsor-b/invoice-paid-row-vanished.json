@@ -1,0 +1,77 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/invoices/:id/mark-paid",
+    "race": "deleted"
+  },
+  "output": {
+    "ok": false,
+    "name": "DocumentNotFoundError",
+    "message": "No document found for query \"{ _id: new ObjectId('6397d10000000000000000e1') }\" on model \"SponsorInvoice\""
+  },
+  "effects": {
+    "rows": {
+      "invoices": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000e1"
+            },
+            "campaign_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "kind": "slot",
+            "amount_satang": 500000,
+            "vat_satang": 35000,
+            "currency": "THB",
+            "status": "draft",
+            "prepared_by": "kong",
+            "entity_legal_name": "GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP",
+            "entity_reg": "0323568000161",
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_invoices",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000e1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsor_invoices",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000e1"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "paid",
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

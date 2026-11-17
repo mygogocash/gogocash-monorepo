@@ -1,0 +1,25 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/events",
+    "rows": 0
+  },
+  "output": {
+    "ok": true,
+    "body": []
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {},
+        "limit": 100,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

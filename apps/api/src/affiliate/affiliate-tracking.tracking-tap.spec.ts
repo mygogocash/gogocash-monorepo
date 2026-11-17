@@ -226,15 +226,14 @@ describe('AffiliateTrackingService tap ID slot (#3109)', () => {
     });
     const tapModel = { create, findOne } as never;
     const taps = new TrackingTapService(
-      new MongoTrackingTapAdapter(tapModel),
-      new MongoTrackingTapDropCountAdapter(tapModel),
-      {
+      new MongoTrackingTapAdapter(tapModel, {
         findOne: () => ({
           select: () => ({
             maxTimeMS: () => ({ lean: () => Promise.resolve(null) }),
           }),
         }),
-      } as never,
+      } as never),
+      new MongoTrackingTapDropCountAdapter(tapModel),
     );
     const service = new AffiliateTrackingService(
       offerModel as never,

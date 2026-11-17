@@ -1,0 +1,57 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/campaigns",
+    "store": "readonly"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.sponsor_campaigns_ro is a view, not a collection"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "sponsor_campaigns_ro",
+        "document": {
+          "account_id": {
+            "$oid": "6397d10000000000000000a1"
+          },
+          "quest_id": "quest-new",
+          "month": "2026-12",
+          "sku": "spark",
+          "slot_fee_satang": 500000,
+          "cpa_type": "fixed_thb",
+          "cpa_value_satang": 2500,
+          "attr_window_days": 7,
+          "multiplier_cap": 3,
+          "margin_worksheet_url": "https://example.test/margin-new",
+          "status": "draft",
+          "slot_exception_unpaid_live": false,
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

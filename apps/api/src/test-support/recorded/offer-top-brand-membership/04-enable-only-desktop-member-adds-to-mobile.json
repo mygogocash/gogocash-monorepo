@@ -1,0 +1,172 @@
+{
+  "call": {
+    "function": "syncOfferTopBrandMembership",
+    "offerId": "665f0c0ffee0000000000a02",
+    "enabled": true,
+    "seed": {
+      "configs": [
+        {
+          "id": "665f0c0ffee0000000000c01",
+          "market": "TH",
+          "brands": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee0000000000a02",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "output": {
+    "resolved": true
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000c01"
+          },
+          "market": "TH",
+          "brands": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee0000000000a02",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee0000000000a02",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee0000000000a02",
+              "cashback": ""
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-19T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-19T05:00:00.000Z"
+            },
+            "market": "TH"
+          },
+          "$set": {
+            "brands": [
+              {
+                "offerId": "665f0c0ffee0000000000a01",
+                "cashback": ""
+              },
+              {
+                "offerId": "665f0c0ffee0000000000a02",
+                "cashback": ""
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "offerId": "665f0c0ffee0000000000a01",
+                "cashback": ""
+              },
+              {
+                "offerId": "665f0c0ffee0000000000a02",
+                "cashback": ""
+              }
+            ],
+            "brandsMobile": [
+              {
+                "offerId": "665f0c0ffee0000000000a01",
+                "cashback": ""
+              },
+              {
+                "offerId": "665f0c0ffee0000000000a02",
+                "cashback": ""
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-19T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

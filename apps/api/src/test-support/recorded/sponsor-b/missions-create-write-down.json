@@ -1,0 +1,54 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions",
+    "store": "readonly"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.sponsored_missions_ro is a view, not a collection"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "sponsored_missions_ro",
+        "document": {
+          "campaign_id": {
+            "$oid": "6397d10000000000000000c1"
+          },
+          "title_th": "Title TH",
+          "cta_label_th": "Shop now",
+          "creative_url": "https://cdn.example/c.webp",
+          "destination_url": "https://saas.example/signup",
+          "multiplier": 2,
+          "sponsored_badge_required": true,
+          "placement": "quest_board",
+          "status": "draft",
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

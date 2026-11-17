@@ -1,0 +1,90 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/links",
+    "kind": "saas_redirect",
+    "network": "none"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "mission_id": "6397d10000000000000000b1",
+      "code": "YmJiYmJiYmJi",
+      "destination_kind": "saas_redirect",
+      "is_active": true,
+      "_id": "generated",
+      "createdAt": "2026-11-17T08:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "rows": {
+      "links": [
+        {
+          "op": "inserted",
+          "row": {
+            "mission_id": {
+              "$oid": "6397d10000000000000000b1"
+            },
+            "code": "YmJiYmJiYmJi",
+            "destination_kind": "saas_redirect",
+            "is_active": true,
+            "createdAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "sponsor_links",
+        "document": {
+          "mission_id": {
+            "$oid": "6397d10000000000000000b1"
+          },
+          "code": "YmJiYmJiYmJi",
+          "destination_kind": "saas_redirect",
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

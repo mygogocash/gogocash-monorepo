@@ -1,0 +1,5 @@
+# The Top brands cap is 30, and the Plan's "max 10" is the home page's display floor
+
+- Lesson: Read a numeric cap from its constant and its pin spec before a boundary test names it. The Top brands cap is `MAX_TOP_BRANDS`, 30 (`top-brand.contract.ts`, pinned by `top-brand.contract.spec.ts`). The 10 in the #6463 Plan ("max-10 guard") is `MIN_TOP_BRANDS`, the number of cards the home page fills up to. Write the cap into the contract as a literal (`CAP = 30`) so a change to the constant fails the contract too, and test both sides of it for each device list on its own: 29 entries accept the 30th, 30 refuse the 31st.
+- Why: A test written from the Plan (a list of 10, the 11th refused) fails against the code and never reaches the refusal it was meant to pin. The Plan was drafted from a static read of `offer.service.ts`, where `MIN_TOP_BRANDS = 10` sits beside the Top brands code.
+- Source: #6463 Part 6 (`top-brand-membership.port.contract.ts`; recordings 08 to 12 under `recorded/offer-top-brand-membership/`)
