@@ -1,0 +1,45 @@
+{
+  "call": {
+    "userId": "64b0000000000000000000a1",
+    "type": "withdrawal",
+    "ref_id": "64b0000000000000000000e1"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "refId": "64b0000000000000000000e1",
+      "snapshot": {
+        "shop_name": null,
+        "source_status": "pending",
+        "amount_minor": null,
+        "currency": "USDC",
+        "occurred_at": "2026-11-10T08:30:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "orders": [],
+    "withdraws": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000e1"
+          },
+          "user_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "withdraws",
+        "limit": 1,
+        "projection": {
+          "createdAt": 1,
+          "currency": 1,
+          "status": 1
+        },
+        "singleBatch": true
+      }
+    ]
+  }
+}
