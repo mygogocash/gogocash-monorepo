@@ -52,6 +52,15 @@ export interface TopBrandMembershipContractHarness {
   seedOffers(rows: readonly OfferSeed[]): Promise<void>;
   /** Every offer, in insertion order. A never-flagged offer reads as false. */
   storedOffers(): Promise<StoredOffer[]>;
+  /**
+   * Every offer exactly as the store holds it, in insertion order, as a value
+   * the contract only compares with an earlier snapshot of the same store and
+   * never reads into. `storedOffers` cannot show a write that leaves the flag
+   * as the port reads it, because a never-flagged offer and one flagged off
+   * both read as false. A snapshot can: it moves when the store writes the
+   * offer at all, a stamp on the row included.
+   */
+  offerSnapshots(): Promise<unknown[]>;
   brokenPort(): TopBrandMembershipPort;
 }
 
@@ -60,6 +69,7 @@ const B = '665f0c0ffee0000000000a02';
 const C = '665f0c0ffee0000000000a03';
 const D = '665f0c0ffee0000000000a04';
 const E = '665f0c0ffee0000000000a05';
+const F = '665f0c0ffee0000000000a06';
 const FIRST = '665f0c0ffee0000000000c01';
 const SECOND = '665f0c0ffee0000000000c02';
 
@@ -510,6 +520,69 @@ export function describeTopBrandMembershipPortContract(
           false,
           false,
         ]);
+      });
+
+      // Naming no valid offer can take a path of its own in an adapter (on
+      // MongoDB it is one write with its own filter), so a decoy that only the
+      // calls of the other path can reach proves nothing about it.
+      const nothingNamed: [string, string[]][] = [
+        ['no offer is named', []],
+        ['it names only ids that are not ids', ['not-an-id', '', '   ']],
+      ];
+
+      it.each(nothingNamed)(
+        'writes only the flagged offers when %s: an offer flagged off and one never flagged are left as stored',
+        async (_when, named) => {
+          await h.seedOffers(offers);
+          const before = await h.offerSnapshots();
+
+          await h.port().setExtraStoreMembers(named);
+
+          const after = await h.offerSnapshots();
+          expect(await h.storedOffers()).toEqual([
+            { id: A, name: 'Offer A', extraStore: false },
+            { id: B, name: 'Offer B', extraStore: false },
+            { id: C, name: 'Offer C', extraStore: false },
+            { id: D, name: 'Offer D', extraStore: false },
+          ]);
+          // B and C were flagged, so the write reached them and their snapshot
+          // moves: that is what shows a snapshot can see a write at all.
+          expect(after[1]).not.toEqual(before[1]);
+          expect(after[2]).not.toEqual(before[2]);
+          // A was flagged off and D never flagged: each differs from "flagged"
+          // in the one way it can, and each must be exactly as it was.
+          expect(after[0]).toEqual(before[0]);
+          expect(after[3]).toEqual(before[3]);
+        },
+      );
+
+      it('writes no offer that is neither named nor flagged, whether it was never flagged or flagged off', async () => {
+        await h.seedOffers([
+          { id: A, name: 'Offer A', extraStore: false },
+          { id: B, name: 'Offer B', extraStore: true },
+          { id: C, name: 'Offer C', extraStore: true },
+          { id: D, name: 'Offer D' },
+          { id: F, name: 'Offer F', extraStore: false },
+        ]);
+        const before = await h.offerSnapshots();
+
+        await h.port().setExtraStoreMembers([A, C]);
+
+        const after = await h.offerSnapshots();
+        expect(await h.storedOffers()).toEqual([
+          { id: A, name: 'Offer A', extraStore: true },
+          { id: B, name: 'Offer B', extraStore: false },
+          { id: C, name: 'Offer C', extraStore: true },
+          { id: D, name: 'Offer D', extraStore: false },
+          { id: F, name: 'Offer F', extraStore: false },
+        ]);
+        // A is named and was flagged off, B was flagged and is not named.
+        expect(after[0]).not.toEqual(before[0]);
+        expect(after[1]).not.toEqual(before[1]);
+        // D was never flagged and F was flagged off, and neither is named.
+        // Each is the other way round from "flagged", and neither is written.
+        expect(after[3]).toEqual(before[3]);
+        expect(after[4]).toEqual(before[4]);
       });
 
       it('ignores an id that names no offer or is not an id, and creates no row', async () => {

@@ -123,6 +123,12 @@ describeLocalMongo(
       }));
     };
 
+    // The whole stored document, `updatedAt` and a missing `extra_store`
+    // included: the contract compares two of these to see whether a row was
+    // written, which `storedOffers` (missing reads as false) cannot show.
+    const offerSnapshots = async (): Promise<unknown[]> =>
+      offers.collection.find({}, { sort: { _id: 1 } }).toArray();
+
     const seedConfigs = async (rows: readonly ConfigSeed[]) => {
       for (const row of rows) {
         const { id, ...lists } = row;
@@ -165,6 +171,7 @@ describeLocalMongo(
       storedConfigs,
       seedOffers,
       storedOffers,
+      offerSnapshots,
       brokenPort: () =>
         new MongoTopBrandMembershipAdapter(brokenConfigs, brokenOffers),
     }));
@@ -231,6 +238,43 @@ describeLocalMongo(
         expect(after[1].updatedAt.getTime()).toBeGreaterThan(
           before[1].updatedAt.getTime(),
         );
+      });
+
+      it('clears a flagged offer by setting false and stamping it, and leaves an unflagged offer byte for byte as it was, when no offer is named', async () => {
+        await seedOffers([
+          { id: A, name: 'Offer A', extraStore: false },
+          { id: B, name: 'Offer B', extraStore: true },
+          { id: D, name: 'Offer D' },
+        ]);
+        const before = await offers.collection
+          .find({}, { sort: { _id: 1 } })
+          .toArray();
+
+        await port.setExtraStoreMembers([]);
+
+        const after = await offers.collection
+          .find({}, { sort: { _id: 1 } })
+          .toArray();
+        // The flagged offer: the flag is stored as false and not removed, the
+        // stamp moves, and no other field changes.
+        const {
+          extra_store: wasFlagged,
+          updatedAt: wasStamped,
+          ...fieldsBefore
+        } = before[1];
+        const {
+          extra_store: isFlagged,
+          updatedAt: isStamped,
+          ...fieldsAfter
+        } = after[1];
+        expect(wasFlagged).toBe(true);
+        expect(isFlagged).toBe(false);
+        expect(isStamped.getTime()).toBeGreaterThan(wasStamped.getTime());
+        expect(fieldsAfter).toEqual(fieldsBefore);
+        // The offer flagged off and the one never flagged are not written.
+        expect(after[0]).toEqual(before[0]);
+        expect(after[2]).toEqual(before[2]);
+        expect(after[2]).not.toHaveProperty('extra_store');
       });
     });
 
