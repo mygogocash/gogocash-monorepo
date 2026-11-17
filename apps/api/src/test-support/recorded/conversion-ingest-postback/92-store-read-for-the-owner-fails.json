@@ -1,0 +1,198 @@
+{
+  "call": {
+    "method": "upsertFromPostback",
+    "note": "users read rejects",
+    "kind": "legacy",
+    "env": {},
+    "query": {
+      "conversion_id": "7001",
+      "offer_id": "10",
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "payout": "37.55",
+      "sale_amount": "1250.5",
+      "aff_sub": "user_id:0fa100000000000000000001"
+    }
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "partnerNotices": [
+        [
+          {
+            "outcome": "save_failed",
+            "reason": "ingest_exception",
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "partner": "involve"
+          }
+        ]
+      ],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "fx": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 10,
+          "source": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            },
+            {
+              "source": "involve_xtra_click"
+            }
+          ],
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 10,
+          "merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_status": 1,
+          "flag_reason": 1,
+          "user_id": 1,
+          "aff_sub1": 1,
+          "hold_release": 1,
+          "hold_keep": 1,
+          "raw.hold_kept_at": 1,
+          "programme_cashback_held_at": 1,
+          "cap_currency_held_at": 1,
+          "raw.released_at": 1,
+          "raw.released_by": 1,
+          "raw.released_from_status": 1,
+          "raw.release_note": 1,
+          "raw.compensation_adjustment_id": 1,
+          "raw.compensated_at": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            },
+            {
+              "source": "involve_xtra_click"
+            }
+          ],
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 10,
+          "merchant_id": 77
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": {
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}
