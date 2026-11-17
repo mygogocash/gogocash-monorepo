@@ -398,6 +398,8 @@
 
 {"file":"apps/api/src/point/purchase-payout-repair.ts","countedUses":[{"kind":"pattern-match","enclosing":"memberPurchasePointsOwedFilter","count":1}]}
 
+{"file":"apps/api/src/point/quest-brand-popularity.mongo.adapter.ts","aggregations":[{"enclosing":"MongoQuestBrandPopularityAdapter.mostConvertingMerchants","ordinal":1,"stages":["$match","$group","$sort","$limit"],"nestedStages":[],"pipeline":"followed"}]}
+
 {"file":"apps/api/src/point/quest-media-cleanup.service.ts","countedUses":[{"kind":"array-match","enclosing":"QuestMediaCleanupService.deleteRow","count":1},{"kind":"find-and-update","enclosing":"QuestMediaCleanupService.deleteRow","count":1},{"kind":"increment","enclosing":"QuestMediaCleanupService.deleteRow","count":1},{"kind":"upsert","enclosing":"QuestMediaCleanupService.journal","count":2}]}
 
 {"file":"apps/api/src/point/quest-media-qa.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"QuestMediaQaService.cleanupAcceptance","count":2},{"kind":"pattern-match","enclosing":"QuestMediaQaService.status","count":1}]}
@@ -406,9 +408,11 @@
 
 {"file":"apps/api/src/point/quest-revision.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"QuestRevisionService.createRevision","count":1},{"kind":"find-and-update","enclosing":"QuestRevisionService.publishRevision","count":1},{"kind":"upsert","enclosing":"QuestRevisionService.createRevision","count":2}]}
 
-{"file":"apps/api/src/point/quest-task-catalog.service.ts","aggregations":[{"enclosing":"QuestTaskCatalogService.merchantPopularityOrder","ordinal":1,"stages":["$match","$group","$sort","$limit"],"nestedStages":[],"pipeline":"followed"}],"countedUses":[{"kind":"populate","enclosing":"QuestTaskCatalogService.getAdminCatalog","count":1}]}
+{"file":"apps/api/src/point/quest-task-activity.mongo.adapter.ts","aggregations":[{"enclosing":"MongoQuestTaskActivityAdapter.engagementByTask","ordinal":1,"stages":["$match","$group","$group"],"nestedStages":[],"pipeline":"in call"}]}
 
-{"file":"apps/api/src/point/quest-task-insights.service.ts","aggregations":[{"enclosing":"QuestTaskInsightsService.getInsights","ordinal":1,"stages":["$match","$group","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"increment","enclosing":"QuestTaskInsightsService.upsertEvent","count":1},{"kind":"populate","enclosing":"QuestTaskInsightsService.getInsights","count":1},{"kind":"upsert","enclosing":"QuestTaskInsightsService.upsertEvent","count":2}]}
+{"file":"apps/api/src/point/quest-task-catalog.service.ts","countedUses":[{"kind":"populate","enclosing":"QuestTaskCatalogService.getAdminCatalog","count":1}]}
+
+{"file":"apps/api/src/point/quest-task-insights.service.ts","countedUses":[{"kind":"increment","enclosing":"QuestTaskInsightsService.upsertEvent","count":1},{"kind":"populate","enclosing":"QuestTaskInsightsService.getInsights","count":1},{"kind":"upsert","enclosing":"QuestTaskInsightsService.upsertEvent","count":2}]}
 
 {"file":"apps/api/src/point/referral-bonus-clawback.ts","aggregations":[{"enclosing":"readPage","ordinal":1,"stages":["$match","$sort","$lookup","$match","$limit","$project"],"nestedStages":[],"pipeline":"followed"},{"enclosing":"finishUnmarkedTakeBacks","ordinal":1,"stages":["$match","$sort","$lookup","$match","$limit","$project"],"nestedStages":[],"pipeline":"followed"}],"countedUses":[{"kind":"array-match","enclosing":"takeBackCandidatePipeline","count":1},{"kind":"expression-filter","enclosing":"unfinishedTakeBackLinePipeline","count":1},{"kind":"pattern-match","enclosing":"unfinishedTakeBackLinePipeline","count":1}]}
 

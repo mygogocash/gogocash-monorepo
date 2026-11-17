@@ -1,0 +1,80 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "getInsights",
+    "questId": "6403a2a00000000000000008",
+    "access": {
+      "scope": {
+        "kind": "country",
+        "countryCodes": [
+          "TH"
+        ]
+      },
+      "countrySet": [
+        "TH"
+      ]
+    }
+  },
+  "output": {
+    "rejected": {
+      "name": "ForbiddenException",
+      "status": 403,
+      "response": {
+        "message": "This record is outside your assigned markets.",
+        "error": "Forbidden",
+        "statusCode": 403
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403a2a00000000000000008"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6403a2a00000000000001130"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a2a00000000000000008\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6403a2a00000000000001130\"}]}},\"projection\":{\"countries_iso\":1,\"countries\":1}}",
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

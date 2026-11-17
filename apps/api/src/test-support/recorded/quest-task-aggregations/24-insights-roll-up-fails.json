@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "getInsights",
+    "questId": "6403a2a00000000000000006"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 2
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": [
+      "{\"aggregate\":\"quest_task_activities\",\"pipeline\":[{\"$match\":{\"quest_id\":{\"$oid\":\"6403a2a00000000000000006\"}}},{\"$group\":{\"_id\":{\"task_key\":\"$task_key\",\"event_type\":\"$event_type\",\"actor_key\":\"$actor_key\",\"actor_kind\":\"$actor_kind\"},\"task_type\":{\"$first\":\"$task_type\"},\"occurrences\":{\"$sum\":\"$occurrences\"}}},{\"$group\":{\"_id\":{\"task_key\":\"$_id.task_key\",\"event_type\":\"$_id.event_type\"},\"task_type\":{\"$first\":\"$task_type\"},\"totalOccurrences\":{\"$sum\":\"$occurrences\"},\"people\":{\"$sum\":1},\"peopleAuthed\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$_id.actor_kind\",\"user\"]},1,0]}}}}],\"cursor\":{}}"
+    ]
+  }
+}

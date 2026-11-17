@@ -6,6 +6,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoQuestTaskActivityAdapter } from './quest-task-activity.mongo.adapter';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -39,6 +40,8 @@ function makeService(questDoc: unknown) {
       activityModel as never,
       questModel as never,
       { getAdminCatalog: jest.fn() } as never,
+      // #6403 Part 2a: the roll-up reads the stand-in through the real adapter.
+      new MongoQuestTaskActivityAdapter(activityModel as never),
     ),
   };
 }
