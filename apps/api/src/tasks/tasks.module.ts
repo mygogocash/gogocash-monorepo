@@ -89,6 +89,7 @@ import {
   LegacyRewardResolutionCommandSchema,
 } from './schemas/legacy-reward-resolution-command.schema';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
+import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
 
 @Module({
   imports: [
@@ -171,6 +172,13 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     ]),
   ],
   controllers: [TasksController],
-  providers: [TasksService, GoogleDriveService, JobService, WithdrawService],
+  providers: [
+    TasksService,
+    // #6401 Part 10a: the paid-to-approved sweep reads and writes through it.
+    TASKS_PORT_PROVIDER,
+    GoogleDriveService,
+    JobService,
+    WithdrawService,
+  ],
 })
 export class TasksModule {}
