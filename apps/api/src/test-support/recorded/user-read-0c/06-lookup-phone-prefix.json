@@ -1,0 +1,90 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "market": "TH",
+        "maskedEmail": "p***@example.com",
+        "maskedPhone": "***0003",
+        "matchedBy": "phone",
+        "name": {
+          "displayName": "p***",
+          "source": "username"
+        },
+        "status": "active",
+        "userId": "63990c00000000000000000e"
+      },
+      {
+        "market": "TH",
+        "maskedEmail": "p***@example.com",
+        "maskedPhone": "***0002",
+        "matchedBy": "phone",
+        "name": {
+          "displayName": "p***",
+          "source": "username"
+        },
+        "status": "active",
+        "userId": "63990c00000000000000000d"
+      },
+      {
+        "market": "TH",
+        "maskedEmail": "p***@example.com",
+        "maskedPhone": "***0001",
+        "matchedBy": "phone",
+        "name": {
+          "displayName": "p***",
+          "source": "username"
+        },
+        "status": "active",
+        "userId": "63990c00000000000000000b"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "$or": [
+          {
+            "mobile": {
+              "$regex": "^089999"
+            }
+          },
+          {
+            "mobile": {
+              "$regex": "^\\+6689999"
+            }
+          },
+          {
+            "verified_phone_e164": {
+              "$regex": "^\\+6689999"
+            }
+          }
+        ],
+        "anonymized_at": null,
+        "market": {
+          "$in": [
+            "TH"
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 11,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "disabled": 1,
+        "email": 1,
+        "market": 1,
+        "mobile": 1,
+        "username": 1,
+        "verified_phone_e164": 1
+      },
+      "sort": {}
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

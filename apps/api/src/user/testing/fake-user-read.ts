@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { mongoFilterMatches } from '../../test-support/mongo-filter-match';
+
 /**
  * An in-memory `users` stand-in for `MongoUserReadAdapter` (#6399 Part 0).
  *
@@ -66,6 +68,63 @@ function project(
 /** A stand-in for a Mongoose document: not a plain row. */
 const DOCUMENT_PROTO = { constructor: { name: 'model' } };
 
+/**
+ * A list read. Copies before sort so the stored rows stay in insert order.
+ * A `{ _id: -1 }` sort is newest ObjectId first. A missing projection
+ * returns every stored field.
+ */
+function listQuery(matched: FakeUserRow[]) {
+  let fields: Record<string, number> | null = null;
+  let asPlain = false;
+  let descendingId = false;
+  let limit: number | null = null;
+  const resolve = () => {
+    const copy = matched.map((row) => ({ ...row }));
+    if (descendingId) {
+      copy.sort((left, right) => {
+        const a = left._id.toHexString();
+        const b = right._id.toHexString();
+        if (a === b) return 0;
+        return a < b ? 1 : -1;
+      });
+    }
+    const sliced = limit === null ? copy : copy.slice(0, limit);
+    return sliced.map((row) => {
+      const projected = project(row, fields);
+      if (asPlain) return projected;
+      return Object.setPrototypeOf({ ...projected }, DOCUMENT_PROTO);
+    });
+  };
+  const finished = {
+    exec: () => Promise.resolve(resolve()),
+    then: <R1, R2 = never>(
+      onFulfilled?: ((result: unknown) => R1 | PromiseLike<R1>) | null,
+      onRejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+    ) => Promise.resolve(resolve()).then(onFulfilled, onRejected),
+  };
+  const query: Record<string, unknown> = {
+    ...finished,
+    select: (next: Record<string, number> | string) => {
+      fields = asProjection(next);
+      return query;
+    },
+    sort: (spec: { _id?: number } | null | undefined) => {
+      descendingId = spec?._id === -1;
+      return query;
+    },
+    limit: (count: number) => {
+      limit = count;
+      return query;
+    },
+    maxTimeMS: () => query,
+    lean: () => {
+      asPlain = true;
+      return query;
+    },
+  };
+  return query;
+}
+
 function queryFor(row: FakeUserRow | null) {
   let fields: Record<string, number> | null = null;
   let asPlain = false;
@@ -129,6 +188,11 @@ export function createFakeUserRead() {
         return found ? { _id: found._id } : null;
       },
       findById,
+      find(filter: Record<string, unknown> | null | undefined) {
+        const asked = filter ?? {};
+        const matched = rows.filter((row) => mongoFilterMatches(row, asked));
+        return listQuery(matched);
+      },
       findOne(filter: Record<string, unknown> | null | undefined) {
         if (!filter || Object.keys(filter).length === 0) {
           return queryFor(rows[0] ?? null);
