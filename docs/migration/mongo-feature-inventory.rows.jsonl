@@ -352,7 +352,7 @@
 
 {"file":"apps/api/src/offer/specific-page-banner-market-index.reporter.ts","rawDriverCalls":[{"enclosing":"SpecificPageBannerMarketIndexReporter.ensureMarketUniqueIndex","ordinal":1,"via":"collection kept","target":""}]}
 
-{"file":"apps/api/src/offer/top-brand-membership.ts","countedUses":[{"kind":"upsert","enclosing":"syncOfferTopBrandMembership","count":1}]}
+{"file":"apps/api/src/offer/top-brand-membership.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoTopBrandMembershipAdapter.replaceLists","count":1}]}
 
 {"file":"apps/api/src/ops-alert/failed-taps.reader.ts","aggregations":[{"enclosing":"TrackingTapsFailedTapsReader.failedTaps","ordinal":1,"stages":["$match","$group","$group","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"TrackingTapsFailedTapsReader.failedTaps","ordinal":1,"via":"collection()","target":"TRACKING_TAPS_COLLECTION"},{"enclosing":"TrackingTapsFailedTapsReader.droppedTaps","ordinal":1,"via":"collection()","target":"TRACKING_TAP_DROP_COUNTS_COLLECTION"}]}
 
