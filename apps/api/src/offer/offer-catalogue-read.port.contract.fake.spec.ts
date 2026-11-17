@@ -1,5 +1,8 @@
 import { Types } from 'mongoose';
 
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import { customerLiveOfferClauses } from './customer-live-offer-filter';
 import {
@@ -136,6 +139,77 @@ describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
           maxTimeMS: 5_000,
         },
       ]);
+    });
+
+    it('sends the member-links name read with the provider ids, the three name fields and no live rule', async () => {
+      await port().findNamesByProviderOfferIds([7, 9]);
+
+      expect(store.calls).toEqual([
+        {
+          method: 'find',
+          filter: { offer_id: { $in: [7, 9] } },
+          select: 'offer_id offer_name source',
+        },
+      ]);
+    });
+
+    it('reads the names lean: one lean find, and plain rows with hex ids', async () => {
+      // A store that answers a document to a read that never called lean().
+      const browse = fakeOfferStore({
+        uniqueKeys: [['source', 'offer_id']],
+        browse: true,
+      });
+      browse.insert([
+        storedWithObjectIds(
+          {
+            _id: '64c000000000000000000007',
+            offer_id: 7,
+            source: 'involve',
+            offer_name: 'Seven',
+          },
+          [],
+        ),
+      ]);
+
+      const rows = await new MongoOfferCatalogueReadAdapter(
+        browse.model as never,
+      ).findNamesByProviderOfferIds([7]);
+
+      expect(browse.calls).toEqual([
+        {
+          method: 'find',
+          filter: { offer_id: { $in: [7] } },
+          select: 'offer_id offer_name source',
+          lean: true,
+        },
+      ]);
+      expectPlainRow(rows);
+      expect(rows).toEqual([
+        {
+          _id: '64c000000000000000000007',
+          offer_id: 7,
+          source: 'involve',
+          offer_name: 'Seven',
+        },
+      ]);
+    });
+
+    it('logs nothing for the names read, on success or on a store failure', async () => {
+      const broken = new MongoOfferCatalogueReadAdapter(
+        brokenOfferStore() as never,
+      );
+      const capture = captureEveryLog();
+      try {
+        await port().findNamesByProviderOfferIds([7]);
+        await expect(broken.findNamesByProviderOfferIds([7])).rejects.toThrow(
+          'database unavailable',
+        );
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+      } finally {
+        capture.restore();
+      }
     });
 
     it('keeps an ObjectId out of the rows it hands out', async () => {

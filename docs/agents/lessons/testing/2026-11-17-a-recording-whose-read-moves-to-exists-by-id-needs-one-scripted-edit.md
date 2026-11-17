@@ -1,0 +1,5 @@
+# A recording whose member read moves to existsById needs one scripted edit and the pre-move copies kept
+
+- Lesson: `UserReadPort.existsById` sends `find { _id }` with projection `{ _id: 1 }`, limit 1, where a hydrated `findOne` sent the same find with no projection. A recorded route that checked the member through `findOne` therefore differs in exactly that one command after the move, in the summary (`projection`) and in the exact command (`"projection":{"_id":1}` after `filter`). Make the edit with a script that loads each file, changes only the `users` find, fails loudly on any other shape, and writes the file back with `JSON.stringify(rec, null, 2)`. Keep a copy of the files as recorded before the move, and say in the PR how many files changed and that nothing else did.
+- Why: In #6463 Part 11, 11 recordings (4 of Part 2 and 7 new ones) replayed red on that one projection and nothing else; the other 34 steps of the new spec replayed byte for byte, exact commands included. Editing by hand, or recording again on the moved code, would have left no proof that only the member check changed.
+- Source: #6463 Part 11

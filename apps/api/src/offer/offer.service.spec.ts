@@ -14,6 +14,10 @@ import { Types } from 'mongoose';
 import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
+import {
+  MongoOfferFavoriteAdapter,
+  OFFER_FAVORITE_PORT_PROVIDER,
+} from './offer-favorite.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './offer.service';
 import { OfferService } from './offer.service';
@@ -30,6 +34,7 @@ import { MissionOrder } from './schemas/missing-order.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
@@ -102,6 +107,8 @@ describe('OfferService', () => {
   let brandModel: any;
   let deeplinkModel: any;
   let userModel: any;
+  // The member check of findMyOffer reads through UserReadPort (#6463 Part 11).
+  let userRead: { existsById: jest.Mock };
   let categoryModel: any;
   let couponModel: any;
   let favoriteOfferModel: any;
@@ -176,6 +183,8 @@ describe('OfferService', () => {
       exists: jest.fn().mockReturnValue(makeQuery(null)),
     };
     userModel = { findOne: jest.fn() };
+    // Unknown until a test says otherwise, as the model's `findOne` was.
+    userRead = { existsById: jest.fn().mockResolvedValue(false) };
     categoryModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     couponModel = {
       db: { startSession: jest.fn().mockResolvedValue(couponSession) },
@@ -350,6 +359,8 @@ describe('OfferService', () => {
         OFFER_CATEGORY_READ_PORT_PROVIDER,
         OFFER_CATALOGUE_READ_PORT_PROVIDER,
         OFFER_BROWSE_READ_PORT_PROVIDER,
+        OFFER_FAVORITE_PORT_PROVIDER,
+        { provide: UserReadPort, useValue: userRead },
         // Admin reads resolve mintability's provider half through this registry.
         // A stub returning null for every source is the honest default here:
         // these tests assert catalogue filtering, not affiliate dispatch, and a
@@ -1185,26 +1196,33 @@ describe('OfferService', () => {
     it('#3130 > given a favorited offer with raw partner links on its product types > then the list returns only the public product-type fields', async () => {
       const offerId = new Types.ObjectId();
       const LOGO = 'https://media.gogocash.co/offers/oppo.webp';
+      // The list reads the favorites, then the offers they name (it no longer
+      // populates), and puts each offer where `offer_id` was (#6463 Part 11).
       favoriteOfferModel.find.mockReturnValue(
         makeQuery([
           {
             _id: new Types.ObjectId(),
             user_id: new Types.ObjectId(userId),
-            offer_id: {
-              _id: offerId,
-              offer_name: 'Oppo',
-              logo: LOGO,
-              product_type: [
-                {
-                  name: 'Oppo phones',
-                  commission_info: '14.7',
-                  deeplink: 'https://invl.us/raw-1',
-                  tracking_link: 'https://invl.us/raw-1',
-                  url: 'https://invl.us/raw-1',
-                  future_internal: 'x',
-                },
-              ],
-            },
+            offer_id: offerId,
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: offerId,
+            offer_name: 'Oppo',
+            logo: LOGO,
+            product_type: [
+              {
+                name: 'Oppo phones',
+                commission_info: '14.7',
+                deeplink: 'https://invl.us/raw-1',
+                tracking_link: 'https://invl.us/raw-1',
+                url: 'https://invl.us/raw-1',
+                future_internal: 'x',
+              },
+            ],
           },
         ]),
       );
@@ -1217,9 +1235,11 @@ describe('OfferService', () => {
       expect(json).not.toContain('future_internal');
       const [favorite] = result.data;
       const offer = favorite.offer_id as unknown as Record<string, unknown>;
+      // The port hands the offer out with a hex-string id: the JSON the route
+      // sends is the same as with an ObjectId.
       expect(offer).toEqual(
         expect.objectContaining({
-          _id: offerId,
+          _id: offerId.toHexString(),
           offer_name: 'Oppo',
           logo: LOGO,
         }),
@@ -4223,7 +4243,7 @@ describe('OfferService', () => {
     // An invalid/unknown user id must fail loudly rather than silently
     // returning another user's deeplinks.
     it('findMyOffer > given an unknown user > then it throws "User not found"', async () => {
-      userModel.findOne.mockResolvedValue(null);
+      userRead.existsById.mockResolvedValue(false);
 
       await expect(
         service.findMyOffer(new Types.ObjectId().toHexString(), {
@@ -4236,7 +4256,7 @@ describe('OfferService', () => {
 
     it('findMyOffer > given a known user > then each deeplink is enriched with its offer_name', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(
         makeQuery([{ offer_id: 7, user_id: userId }]),
       );
@@ -4267,7 +4287,7 @@ describe('OfferService', () => {
      */
     it('findMyOffer > given an Xtra click row storing the untagged shop link > then the link carries the member tag', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(
         makeQuery([
           {
@@ -4307,7 +4327,7 @@ describe('OfferService', () => {
 
     it('findMyOffer > given an Xtra click row whose stored link is not a safe URL > then the row carries no link', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(
         makeQuery([
           {
@@ -4339,7 +4359,7 @@ describe('OfferService', () => {
      */
     it('findMyOffer > given an AccessTrade quicklink row with no landing page > then the untagged link is left out', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(
         makeQuery([
           {
@@ -4378,7 +4398,7 @@ describe('OfferService', () => {
      */
     it('findMyOffer > given an Involve Shopee TH row (offer 5031) > then it is marked share_restricted and its link is left out', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(
         makeQuery([
           {
@@ -4471,7 +4491,7 @@ describe('OfferService', () => {
       'findMyOffer > given %s > then it is marked and carries no link',
       async (_label, stored) => {
         const userId = new Types.ObjectId();
-        userModel.findOne.mockResolvedValue({ _id: userId });
+        userRead.existsById.mockResolvedValue(true);
         deeplinkModel.find.mockReturnValue(
           makeQuery([
             {
@@ -4542,7 +4562,7 @@ describe('OfferService', () => {
       'findMyOffer > given %s > then share_restricted is false and the link is served',
       async (_label, stored) => {
         const userId = new Types.ObjectId();
-        userModel.findOne.mockResolvedValue({ _id: userId });
+        userRead.existsById.mockResolvedValue(true);
         deeplinkModel.find.mockReturnValue(
           makeQuery([
             {
@@ -4566,7 +4586,7 @@ describe('OfferService', () => {
 
     it('findMyOffer > given many links > then one offer query serves the page, not one per link', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(
         makeQuery([
           { offer_id: 7, user_id: userId },
@@ -4603,7 +4623,7 @@ describe('OfferService', () => {
 
     it("findMyOffer > given the same offer_id on two networks > then each link gets its own network's name", async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(
         makeQuery([
           { offer_id: 7, source: 'optimise', user_id: userId },
@@ -4630,7 +4650,7 @@ describe('OfferService', () => {
 
     it('findMyOffer > given offers returned in a different order > then rows keep deeplink order and shape, and an unknown offer keeps an undefined offer_name', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       const rows = [
         { _id: 'd3', offer_id: 3, user_id: userId, deeplink: 'https://a' },
         { _id: 'd2', offer_id: 2, user_id: userId, deeplink: 'https://b' },
@@ -4675,7 +4695,7 @@ describe('OfferService', () => {
       'findMyOffer > given %j > then the deeplink query skips %i and is limited to %i',
       async (payload, skip, limit) => {
         const userId = new Types.ObjectId();
-        userModel.findOne.mockResolvedValue({ _id: userId });
+        userRead.existsById.mockResolvedValue(true);
         const linkQuery = makeQuery([]);
         deeplinkModel.find.mockReturnValue(linkQuery);
 
@@ -4689,7 +4709,7 @@ describe('OfferService', () => {
 
     it('findMyOffer > given paging > then deeplinks are sorted newest first by _id before skip/limit', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       const deeplinkQuery = makeQuery([]);
       deeplinkModel.find.mockReturnValue(deeplinkQuery);
 
@@ -4703,7 +4723,7 @@ describe('OfferService', () => {
 
     it('findMyOffer > given no deeplinks > then it returns [] without querying offers', async () => {
       const userId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue({ _id: userId });
+      userRead.existsById.mockResolvedValue(true);
       deeplinkModel.find.mockReturnValue(makeQuery([]));
 
       await expect(
@@ -4732,19 +4752,23 @@ describe('OfferService', () => {
     // Toggling a brand-new favourite must PERSIST it and return the saved doc.
     it('favoriteOfferByUser > given no existing favorite > then a new favorite is saved and returned', async () => {
       favoriteOfferModel.findOne.mockResolvedValue(null);
-      const saved = { _id: 'fav-new' };
+      const saved = { toObject: () => ({ _id: new Types.ObjectId(idOffer) }) };
       const save = jest.fn().mockResolvedValue(saved);
-      // The service does `new this.favoriteOfferModel({...})` then `.save()`.
+      // The favorites adapter does `new FavoriteOffer({...})` then `.save()`.
       const ctor: any = jest.fn().mockImplementation(() => ({ save }));
       ctor.findOne = favoriteOfferModel.findOne;
       ctor.deleteOne = favoriteOfferModel.deleteOne;
-      (service as any).favoriteOfferModel = ctor;
+      (service as any).favorites = new MongoOfferFavoriteAdapter(
+        ctor,
+        offerModel,
+      );
 
       const result = await service.favoriteOfferByUser(idUser, idOffer);
 
       expect(save).toHaveBeenCalledTimes(1);
       expect(ctor.deleteOne).not.toHaveBeenCalled();
-      expect(result).toBe(saved);
+      // The row leaves the port as a plain object with a hex-string id.
+      expect(result).toEqual({ _id: idOffer });
     });
   });
 

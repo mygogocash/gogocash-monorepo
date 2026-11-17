@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { FAVORITE_OFFER_CARD_FIELDS } from './offer-favorite.port';
+
 /*
  * #1414 follow-up — the favorites projection is a cross-app contract.
  *
@@ -15,34 +17,25 @@ import { resolve } from 'node:path';
  * `offer_display_tags` the card falls back to "Others" and never shows the Grab
  * Coupon pill, so one brand looks different here than everywhere else.
  *
- * Asserted against source on both sides, because neither omission produces a
- * type error, a runtime throw, or an empty screen — the exact profile of a bug
- * that survives review.
+ * Asserted against the favorites port's field list and the client mapper's
+ * source, because neither omission produces a type error, a runtime throw, or
+ * an empty screen, the exact profile of a bug that survives review. Since
+ * #6463 Part 11 the list is `FAVORITE_OFFER_CARD_FIELDS` (the favorites port),
+ * which the MongoDB adapter sends as its select; the adapter's own spec pins
+ * that select, so this file pins what the list holds.
  */
 
 // apps/api/src/offer -> repo root
 const repoRoot = resolve(__dirname, '../../../..');
 
-const offerServiceSource = readFileSync(
-  resolve(repoRoot, 'apps/api/src/offer/offer.service.ts'),
-  'utf8',
-);
 const catalogMapperSource = readFileSync(
   resolve(repoRoot, 'apps/app/src/api/catalogMapper.ts'),
   'utf8',
 );
 
-/** The `.populate('offer_id', [...])` list inside `getFavoriteOfferByUser`. */
+/** The offer fields each favorite on the list carries. */
 function favoritesProjection(): string[] {
-  const method = offerServiceSource.slice(
-    offerServiceSource.indexOf('async getFavoriteOfferByUser('),
-  );
-  const start = method.indexOf(".populate('offer_id', [");
-  expect(start).toBeGreaterThan(-1);
-  const list = method.slice(start, method.indexOf('])', start));
-  return [...list.matchAll(/'([a-z_]+)'/g)]
-    .map((match) => match[1])
-    .filter((field) => field !== 'offer_id' || true);
+  return [...FAVORITE_OFFER_CARD_FIELDS];
 }
 
 describe('favorite offers > client card projection contract', () => {

@@ -58,6 +58,11 @@ import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-ma
  * same `_id` twice, or a favorite toggle would remove the row the previous
  * step added. `saveMissingOrder` counts against the real 10/min store. The
  * hits are not money and the handler opens no transaction.
+ *
+ * Since #6463 Part 11 the member check of POST /offer/my-offers reads through
+ * `UserReadPort.existsById`, a find of `_id` only. So the `users` find in
+ * steps 01, 02, 03 and 05 carries `projection: { _id: 1 }` where it had none.
+ * Nothing else in those four recordings changed.
  */
 @Module({
   imports: [LegalDocumentModule, OfferModule],

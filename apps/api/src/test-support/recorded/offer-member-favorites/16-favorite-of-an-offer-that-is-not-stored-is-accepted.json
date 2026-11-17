@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/favorite/6556fea20000000000000000",
+    "body": {}
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "195",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c3-P0aSI9PzmzHUSzRg/cK1MkHZD30\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": "6556fea20000000000000000",
+      "user_id": "6556fe410000000000000000",
+      "_id": "6af93c500102030405000001",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": {
+            "$oid": "6556fea20000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "favoriteoffers",
+        "document": {
+          "offer_id": {
+            "$oid": "6556fea20000000000000000"
+          },
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"favoriteoffers\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"},\"offer_id\":{\"$oid\":\"6556fea20000000000000000\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"insert\":\"favoriteoffers\",\"documents\":[{\"offer_id\":{\"$oid\":\"6556fea20000000000000000\"},\"user_id\":{\"$oid\":\"6556fe410000000000000000\"},\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "favoriteoffers": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "offer_id": {
+            "$oid": "6556fea20000000000000000"
+          },
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}
