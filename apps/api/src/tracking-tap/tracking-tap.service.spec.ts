@@ -22,6 +22,7 @@ import {
 import { readTapClient } from './tap-client';
 import type { TrackingTapDropCountPort } from './tracking-tap-drop-count.port';
 import type { TrackingTapPort } from './tracking-tap.port';
+import { TAP_RETENTION_MAX_ORDERS } from './tap-retention';
 
 const USER = new Types.ObjectId().toHexString();
 
@@ -882,6 +883,46 @@ describe('TrackingTapService.recordOrderState (#3109 B2)', () => {
       orders: [{ key: 'k', state: 'confirmed', at: now }],
       hold: false,
       expiresAt: new Date(now.getTime() + 30 * DAY_MS),
+    });
+  });
+
+  // #6398 Part 1 review: nothing pinned that the hold the retention rule
+  // decides reaches the write. A hold that is lost lets the expiry index
+  // delete a tap that must be kept.
+  it('an order past the cap: writes the hold, keeps the orders as they were and sets no deadline', async () => {
+    const stored = Array.from({ length: TAP_RETENTION_MAX_ORDERS }, (_, i) => ({
+      key: `k${i}`,
+      state: 'confirmed',
+      at: new Date(0),
+    }));
+    const m = port([{ retention_orders: stored, retention_version: 7 }]);
+    await tapService(m).recordOrderState(tapId, 'one-more', 'open', now);
+    expect(m.replaceRetention).toHaveBeenCalledTimes(1);
+    expect(m.replaceRetention).toHaveBeenCalledWith({
+      tapId,
+      version: 7,
+      orders: stored,
+      hold: true,
+      expiresAt: null,
+    });
+    expect(m.holdTap).not.toHaveBeenCalled();
+  });
+
+  it('a tap already held stays held when its last order becomes final: no deadline is written', async () => {
+    const m = port([
+      {
+        retention_orders: [{ key: 'k', state: 'open', at: new Date(0) }],
+        retention_hold: true,
+        retention_version: 2,
+      },
+    ]);
+    await tapService(m).recordOrderState(tapId, 'k', 'confirmed', now);
+    expect(m.replaceRetention).toHaveBeenCalledWith({
+      tapId,
+      version: 2,
+      orders: [{ key: 'k', state: 'confirmed', at: now }],
+      hold: true,
+      expiresAt: null,
     });
   });
 
