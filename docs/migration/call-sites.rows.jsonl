@@ -1,4 +1,4 @@
-{"module":"accesstrade","calls":8,"inTransaction":0}
+{"module":"accesstrade","calls":7,"inTransaction":0}
 
 {"module":"admin","calls":149,"inTransaction":31}
 
@@ -148,7 +148,7 @@
 
 {"module":"offer","calls":106,"inTransaction":12}
 
-{"module":"ops-alert","calls":42,"inTransaction":0}
+{"module":"ops-alert","calls":41,"inTransaction":0}
 
 {"module":"optimise","calls":5,"inTransaction":0}
 

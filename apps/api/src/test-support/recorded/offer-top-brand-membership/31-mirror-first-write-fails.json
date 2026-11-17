@@ -1,0 +1,56 @@
+{
+  "call": {
+    "function": "mirrorTopBrandExtraStoreFlags",
+    "memberOfferIds": [
+      "665f0c0ffee0000000000a01"
+    ],
+    "seed": {
+      "offers": [
+        {
+          "id": "665f0c0ffee0000000000a01",
+          "name": "Offer A",
+          "extraStore": false
+        },
+        {
+          "id": "665f0c0ffee0000000000a02",
+          "name": "Offer B",
+          "extraStore": true
+        }
+      ]
+    }
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "message": "mongo down",
+      "status": null
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

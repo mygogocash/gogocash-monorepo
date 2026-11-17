@@ -162,7 +162,7 @@ describeLocalMongo(
       expect(updated.weekly_threshold).toBe(9);
       take('settingsUpdate');
 
-      await runsService.save(record);
+      await runsService.recordRun(record);
       take('watchSave');
 
       const listed = await runsService.read();
@@ -174,7 +174,7 @@ describeLocalMongo(
       expect(asked.run).toBeNull();
       take('watchReadAskedDay');
 
-      await runsService.save({
+      await runsService.recordRun({
         ...record,
         mode: 'apply',
         status: 'sent',

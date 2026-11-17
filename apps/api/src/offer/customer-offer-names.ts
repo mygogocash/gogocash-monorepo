@@ -1,5 +1,8 @@
-import { Types } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 
+import type { Brand } from 'src/brand/schemas/brand.schema';
+
+import { MongoBrandNameLookupAdapter } from './brand-name-lookup.mongo.adapter';
 import { resolveCustomerOfferName } from './offer-display-name';
 
 /*
@@ -57,15 +60,13 @@ export async function loadLinkedBrandNames(
     if (id) ids.add(id);
   }
   if (ids.size === 0) return NO_BRAND_NAMES;
-  const rows = await brandModel
-    .find({ _id: { $in: [...ids] }, disabled: { $ne: true } })
-    .select('brand_name')
-    .lean();
+  const rows = await new MongoBrandNameLookupAdapter(
+    brandModel as unknown as Model<Brand>,
+  ).findEnabledBrandNames([...ids]);
   const names = new Map<string, string>();
-  for (const row of Array.isArray(rows) ? rows : []) {
-    const record = row as { _id?: unknown; brand_name?: unknown };
-    const name = text(record.brand_name)?.trim();
-    if (record._id && name) names.set(String(record._id), name);
+  for (const row of rows) {
+    const name = text(row.brand_name)?.trim();
+    if (row.id && name) names.set(row.id, name);
   }
   return names;
 }

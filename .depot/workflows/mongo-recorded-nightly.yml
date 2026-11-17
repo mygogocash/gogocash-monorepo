@@ -1,22 +1,35 @@
 name: Real-MongoDB recorded specs
 
-# Every spec that reads a real MongoDB, once a night. CI and pre-push do not
-# run them: the api-test job runs test:ci. A hand dispatch proves this
-# workflow. Scheduled workflows run from the default branch.
+# Every real-MongoDB recorded spec, once a night, with the other specs that a
+# run with no paths takes: those under src and test that read MONGO_TEST_URI,
+# QA_LOCAL_MONGO_URI or MONGO_URI. That run leaves out the specs that read
+# none of them, among them the two missing-orders specs, which read a real
+# MongoDB through MISSING_ORDERS_NATIVE_MONGO_URI; the runner names each one
+# as "not run" at the top of every log. CI and pre-push do not run these
+# specs: the api-test job runs test:ci. A hand dispatch proves this workflow.
+# Scheduled workflows run from the default branch.
 #
 # The runner (scripts/mongo-test-replset.mjs) downloads MongoDB, checks its
 # SHA-256, and starts a loopback replica set. It overwrites MONGO_TEST_URI,
 # QA_LOCAL_MONGO_URI, MONGO_URI and MISSING_ORDERS_NATIVE_MONGO_URI, so this
 # job cannot reach production, preview, or any other database. No secret.
 #
-# No actions/cache step for the mongod archive. The repository caches
-# node_modules only, inside setup-node-monorepo. The runner keeps its own
-# copy under .cache/mongodb on the runner disk, which does not survive the
-# job.
+# No actions/cache step for the mongod archive, by choice: it is one download
+# a night, and the runner checks its SHA-256. The repository does cache other
+# things (setup-node-monorepo caches node_modules, ~/.npm and .turbo,
+# e2e-preview.yml the Playwright browsers, devsecops.yml the Trivy DB), and a
+# cache would also take fastdl.mongodb.org out of the nightly's path. The
+# runner keeps its own copy under .cache/mongodb on the runner disk, which
+# does not survive the job.
 #
 # Timeout is the local full run of this command, plus headroom for a cold
-# mongod download on this 8-vCPU runner. The runner forces maxWorkers=2.
-# cancel-in-progress lets a manual rerun replace a stuck nightly run.
+# mongod download on this 8-vCPU runner. Jest runs two workers: apps/api's
+# own test script sets --maxWorkers=2 for the src specs, and the runner adds
+# --maxWorkers=2 only for the e2e specs under test.
+#
+# The concurrency group is per ref, so a hand run on another branch cannot
+# cancel main's night. cancel-in-progress lets a hand rerun on main replace a
+# stuck night.
 
 on:
   schedule:
@@ -27,7 +40,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mongo-recorded-nightly
+  group: mongo-recorded-nightly-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -49,9 +62,11 @@ jobs:
           {
             echo "## Real-MongoDB recorded specs failed"
             echo
+            echo '```'
             if [ -f "$RUNNER_TEMP/mongo-recorded.log" ]; then
-              grep -E '^(FAIL |\[mongo-test\] FAIL: )' "$RUNNER_TEMP/mongo-recorded.log" || echo "(the log named no suite)"
+              grep -E '^(FAIL (src|test)/|\[mongo-test\] FAIL: )' "$RUNNER_TEMP/mongo-recorded.log" || echo "(the log named no suite)"
             else
               echo "(the log named no suite)"
             fi
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

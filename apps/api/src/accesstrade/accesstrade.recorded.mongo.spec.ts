@@ -16,6 +16,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
 
 /**
@@ -244,8 +245,11 @@ describeLocalMongo(
       const wired = input.wired ?? true;
       const feeModel = 'feeModel' in input ? input.feeModel : feeRates;
       return new AccesstradeService(
-        offers as never,
-        deeplinks as never,
+        new MongoAccesstradeAdapter(
+          offers as never,
+          deeplinks as never,
+          feeModel as never,
+        ),
         wired
           ? ({
               append: (entry: unknown) => {
@@ -256,7 +260,6 @@ describeLocalMongo(
               },
             } as never)
           : undefined,
-        feeModel as never,
         wired
           ? ({
               dispatch: (input2: unknown) => {

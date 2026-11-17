@@ -46,6 +46,7 @@ function portOf(mocks: Partial<Record<keyof TrackingTapPort, jest.Mock>> = {}) {
     holdTap: unexpected('holdTap'),
     listForMember: unexpected('listForMember'),
     deleteAllForMember: unexpected('deleteAllForMember'),
+    readOfferCountries: unexpected('readOfferCountries'),
     ...mocks,
   } as unknown as TrackingTapPort;
 }
@@ -66,22 +67,18 @@ function build(
   // `create` is the port's `recordTap`: it receives the row the model's
   // `create` received before the move.
   const create = opts.create ?? jest.fn().mockResolvedValue(undefined);
-  const lean = jest
-    .fn()
-    .mockResolvedValue(
-      opts.countries === null
-        ? null
-        : { countries_iso: opts.countries ?? ['TH'] },
-    );
+  // `offerLookup` is the port's `readOfferCountries`: it answers the offer's
+  // `countries_iso` as stored, or null when no offer matches.
   const offerLookup =
     opts.offerLookup ??
-    jest.fn(() => ({
-      select: () => ({ maxTimeMS: () => ({ lean }) }),
-    }));
+    jest
+      .fn()
+      .mockResolvedValue(
+        opts.countries === null ? null : (opts.countries ?? ['TH']),
+      );
   const service = new TrackingTapService(
-    portOf({ recordTap: create }),
+    portOf({ recordTap: create, readOfferCountries: offerLookup }),
     dropPortOf(),
-    { findOne: offerLookup } as never,
   );
   return { service, create, offerLookup };
 }
@@ -507,9 +504,7 @@ describe('TrackingTapSchema indexes', () => {
 
 describe('TrackingTapService.hasRecentFailure (#2880)', () => {
   function buildWith(latestTapResult: jest.Mock) {
-    return new TrackingTapService(portOf({ latestTapResult }), dropPortOf(), {
-      findOne: jest.fn(),
-    } as never);
+    return new TrackingTapService(portOf({ latestTapResult }), dropPortOf());
   }
 
   it("reads the member's latest primary tap on that offer inside the window", async () => {
@@ -600,7 +595,6 @@ function tapService(mocks: Partial<Record<keyof TrackingTapPort, jest.Mock>>) {
   return new TrackingTapService(
     portOf({ recordTap: jest.fn().mockResolvedValue(undefined), ...mocks }),
     dropPortOf(),
-    { findOne: jest.fn() } as never,
   );
 }
 
@@ -1002,7 +996,6 @@ describe('TrackingTapService dropped-tap count (#3109)', () => {
       const service = new TrackingTapService(
         portOf({ recordTap: jest.fn(() => gate) }),
         dropPortOf(addToDay),
-        { findOne: jest.fn() } as never,
       );
       for (let i = 0; i < TRACKING_TAP_MAX_IN_FLIGHT + 25; i += 1) {
         service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });
@@ -1032,7 +1025,6 @@ describe('TrackingTapService dropped-tap count (#3109)', () => {
     const service = new TrackingTapService(
       portOf({ recordTap: jest.fn(() => gate) }),
       dropPortOf(addToDay),
-      { findOne: jest.fn() } as never,
     );
     for (let i = 0; i < TRACKING_TAP_MAX_IN_FLIGHT + 3; i += 1) {
       service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });

@@ -121,13 +121,12 @@ describeLocalMongo(
 
     const buildService = (tapModel: unknown = taps) =>
       new TrackingTapService(
-        new MongoTrackingTapAdapter(tapModel as never),
+        new MongoTrackingTapAdapter(tapModel as never, offers as never),
         new MongoTrackingTapDropCountAdapter(tapModel as never),
-        offers as never,
       );
     const buildMemberData = (tapModel: unknown = taps) =>
       new TrackingTapMemberDataService(
-        new MongoTrackingTapAdapter(tapModel as never),
+        new MongoTrackingTapAdapter(tapModel as never, offers as never),
       );
 
     async function tap(
