@@ -7,6 +7,7 @@ import { InvolveModule } from 'src/involve/involve.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import { ACCESSTRADE_PORT_PROVIDER } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
 import { AccesstradeController } from './accesstrade.controller';
 
@@ -14,7 +15,8 @@ import { AccesstradeController } from './accesstrade.controller';
   imports: [
     InvolveModule,
     // #4969: the Manual fee flag's activity log. @Optional() in
-    // AccesstradeService, so accesstrade.module.spec asserts it.
+    // AccesstradeService, so accesstrade.module.spec asserts it. The three
+    // models are injected by the port adapter, not by the service.
     AdminActivityModule,
     // #5438: the held-currency alert. @Optional() in AccesstradeService, so
     // accesstrade.module.spec asserts it.
@@ -22,12 +24,13 @@ import { AccesstradeController } from './accesstrade.controller';
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
-      // #4969: Fee Structure's fee for the Manual fee flag.
+      // #4969: Fee Structure's fee for the Manual fee flag, injected
+      // @Optional() by the port adapter.
       { name: FeeRate.name, schema: FeeRateSchema },
     ]),
   ],
   controllers: [AccesstradeController],
-  providers: [AccesstradeService, RateLimitGuard],
+  providers: [ACCESSTRADE_PORT_PROVIDER, AccesstradeService, RateLimitGuard],
   exports: [AccesstradeService],
 })
 export class AccesstradeModule {}
