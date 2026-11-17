@@ -98,6 +98,17 @@
  * empty in Part 1; each module is added in the Part that moves it, so the
  * check only ever holds what has moved.
  *
+ * An entry is a folder under apps/api/src, or one source file (#6402). A
+ * folder covers that folder only, including the folders inside it, so
+ * `admin/scope` does not cover the rest of `admin` (`admin/discover` is
+ * already one such entry). A single file is scanned on its own; `readdir`
+ * on a file is not how a file entry is read. Listing a folder together with
+ * an entry inside it (`admin` and `admin/scope`, or `admin` and
+ * `admin/admin.service.ts`) is a finding: the folder already covers the
+ * nested entry, and listing `admin` would also cover modules that have not
+ * moved. A listed file that is not on disk is a finding, as a missing
+ * folder is.
+ *
  * Usage:
  *   node scripts/lint-model-injection.mjs              # apps/api/src, the list below
  *   node scripts/lint-model-injection.mjs --root <dir> --module <name> ...  # tests
@@ -111,7 +122,10 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ts = createRequire(import.meta.url)('typescript');
 
-/** Modules (folders under apps/api/src) that are behind the layer. */
+/**
+ * What is behind the layer: a folder under apps/api/src, or one source file.
+ * A nested folder such as `admin/discover` is only that folder.
+ */
 export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6395 Part 3
   'countries',
@@ -431,6 +445,24 @@ function listFiles(dir) {
     else if (entry.isFile() && SOURCE.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(full);
   }
   return out;
+}
+
+/** A listed entry that names one source file, such as `admin/admin.service.ts`. */
+function isListedFile(mod) {
+  const name = mod.split('/').pop();
+  return SOURCE.test(name) && !name.endsWith('.d.ts');
+}
+
+/** One listed entry is inside another (`admin` covers `admin/scope`). */
+function covers(parent, child) {
+  return child.startsWith(`${parent}/`);
+}
+
+function filesOf(full) {
+  const stat = fs.statSync(full);
+  if (stat.isDirectory()) return listFiles(full);
+  if (stat.isFile() && SOURCE.test(full) && !full.endsWith('.d.ts')) return [full];
+  return [];
 }
 
 function scriptKind(file) {
@@ -863,18 +895,44 @@ export function parseError(file, source) {
 export function findViolations({ srcRoot, modules, exceptions = [] }) {
   const findings = [];
   const used = new Set();
+  const overlapped = new Set();
+  const seenOverlap = new Set();
+  for (const parent of modules) {
+    const parentPath = path.join(srcRoot, parent);
+    const parentIsFolder = fs.existsSync(parentPath) && fs.statSync(parentPath).isDirectory();
+    for (const child of modules) {
+      if (!covers(parent, child)) continue;
+      const key = `${parent}\0${child}`;
+      if (seenOverlap.has(key)) continue;
+      seenOverlap.add(key);
+      findings.push({
+        file: parent,
+        line: 0,
+        token: `overlaps ${child}`,
+        message: `lists ${parent} together with ${child}, and a folder entry already covers that nested entry`,
+      });
+      // The parent scan already reads the child. Skip the child only when
+      // that scan will run, so a missing child is still a finding.
+      if (parentIsFolder) overlapped.add(child);
+    }
+  }
   for (const mod of modules) {
-    const dir = path.join(srcRoot, mod);
-    if (!fs.existsSync(dir)) {
-      findings.push({ file: mod, line: 0, token: 'missing module folder' });
+    const full = path.join(srcRoot, mod);
+    if (!fs.existsSync(full)) {
+      findings.push({
+        file: mod,
+        line: 0,
+        token: isListedFile(mod) ? 'missing module file' : 'missing module folder',
+      });
       continue;
     }
+    if (overlapped.has(mod)) continue;
     // Name order (code units), not the file system's: an exception's first
     // match must not depend on it.
-    for (const full of listFiles(dir).sort()) {
-      const rel = path.relative(srcRoot, full).split(path.sep).join('/');
+    for (const file of filesOf(full).sort()) {
+      const rel = path.relative(srcRoot, file).split(path.sep).join('/');
       if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
-      const source = fs.readFileSync(full, 'utf8');
+      const source = fs.readFileSync(file, 'utf8');
       const broken = parseError(rel, source);
       if (broken) {
         findings.push({

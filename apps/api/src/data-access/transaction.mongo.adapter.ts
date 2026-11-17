@@ -23,6 +23,31 @@ const SESSIONS = new WeakMap<TransactionToken, ClientSession>();
  */
 const POISONED = new WeakMap<TransactionToken, DuplicateKeyError>();
 
+/**
+ * The transaction attempt a bridged token was made for (#6402). The driver
+ * replaces `session.transaction` on every startTransaction, and that object
+ * is not on the public session type. A token from `run` is not entered here:
+ * `run` drops it from `SESSIONS` when `fn` settles.
+ */
+const ATTEMPTS = new WeakMap<TransactionToken, object>();
+
+/**
+ * The open transaction on `session`, or nothing when it has ended or never
+ * started. The driver replaces this object on every startTransaction.
+ * `isActive` is read off that object. Calling the session method of the
+ * same meaning would be seen by the GET-writer scan as opening a
+ * transaction, and a read that uses this token would be flagged.
+ */
+function openTransaction(session: ClientSession): object | undefined {
+  const attempt = (
+    session as ClientSession & { transaction?: { isActive?: boolean } }
+  ).transaction;
+  if (!attempt || typeof attempt !== 'object' || attempt.isActive !== true) {
+    return undefined;
+  }
+  return attempt;
+}
+
 /** The MongoDB token: opaque, its session kept in `SESSIONS`. */
 class MongoTransactionToken implements TransactionToken {
   readonly kind = 'transaction-token' as const;
@@ -37,7 +62,9 @@ class MongoTransactionToken implements TransactionToken {
  * session of its own) and on one whose run of `fn` has settled, so a mixed-up
  * wiring or a write after the transaction fails loud instead of writing
  * outside it. Throws the duplicate on a token a duplicate poisoned
- * (`duplicateIn`), at once, without reaching the database.
+ * (`duplicateIn`), at once, without reaching the database. A token from
+ * `mongoTokenFor` dies when the caller's transaction ends, and a later
+ * transaction on the same session does not revive it.
  */
 export function mongoSessionOf(tx: TransactionToken): ClientSession {
   const poisoned = POISONED.get(tx);
@@ -46,7 +73,28 @@ export function mongoSessionOf(tx: TransactionToken): ClientSession {
   if (!session) {
     throw new TypeError('not a MongoDB transaction token');
   }
+  const attempt = ATTEMPTS.get(tx);
+  if (attempt !== undefined && openTransaction(session) !== attempt) {
+    throw new TypeError('not a MongoDB transaction token');
+  }
   return session;
+}
+
+/**
+ * A token for a transaction the caller already opened on `session` (#6402).
+ * The caller commits and aborts; this does not start, commit, abort or end
+ * the session. A write through `mongoSessionOf` uses that session, so it
+ * commits and aborts with the caller. `duplicateIn` poisons the token the
+ * same way as a token from `run`.
+ */
+export function mongoTokenFor(session: ClientSession): TransactionToken {
+  const attempt = openTransaction(session);
+  if (!attempt) {
+    throw new TypeError('not a MongoDB transaction token');
+  }
+  const tx = new MongoTransactionToken(session);
+  ATTEMPTS.set(tx, attempt);
+  return tx;
 }
 
 /** A MongoDB duplicate-key code: 11000, or 11001 from older servers. */

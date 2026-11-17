@@ -39,9 +39,15 @@ import path from 'node:path';
 const API_SRC = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(API_SRC, '../../..');
 
-export const MONGO_FEATURE_INVENTORY_JSON_PATH = path.join(
+/** One row per source file with at least one entry (#6667); see `mongo-feature-rows.ts`. */
+export const MONGO_FEATURE_ROWS_PATH = path.join(
   REPO_ROOT,
-  'docs/migration/mongo-feature-inventory.json',
+  'docs/migration/mongo-feature-inventory.rows.jsonl',
+);
+/** The whole-API numbers (`definitions` and `counts`), written only with `--totals`. */
+export const MONGO_FEATURE_TOTALS_JSON_PATH = path.join(
+  REPO_ROOT,
+  'docs/migration/mongo-feature-inventory.totals.json',
 );
 export const MONGO_FEATURE_INVENTORY_MARKDOWN_PATH = path.join(
   REPO_ROOT,
@@ -161,7 +167,7 @@ export type MongoFeatureInventory = {
   countedUses: CountedUse[];
 };
 
-const DEFINITIONS: MongoFeatureInventory['definitions'] = {
+export const DEFINITIONS: MongoFeatureInventory['definitions'] = {
   aggregation:
     'A call whose callee ends in `.aggregate`. `stages` lists the first `$` key of each element of the pipeline. A pipeline that is not written in the call is followed to where it is built: a variable of the same function or file (with what is pushed onto it), a function or method that returns it (in the same file, or an exported function with a name no other file uses), and arrays spread into it. A function that runs a pipeline it receives as a parameter has one row itself (`passed in`), and each call to it in the same file has a row of its own with `through`.',
   'aggregation with $lookup':
@@ -1769,48 +1775,63 @@ export function scanMongoFeatures(
       byCodeUnit(a.file, b.file) ||
       byCodeUnit(a.enclosing, b.enclosing),
   );
-  const total = (kind: CountedKind) =>
-    countedUses
-      .filter((use) => use.kind === kind)
-      .reduce((sum, use) => sum + use.count, 0);
-
   return {
     definitions: DEFINITIONS,
-    counts: {
-      aggregation: aggregations.length,
-      'aggregation with $lookup': aggregations.filter((site) =>
-        [...site.stages, ...site.nestedStages].includes('$lookup'),
-      ).length,
-      'aggregation with $facet': aggregations.filter((site) =>
-        [...site.stages, ...site.nestedStages].includes('$facet'),
-      ).length,
-      'aggregation with $unionWith': aggregations.filter((site) =>
-        [...site.stages, ...site.nestedStages].includes('$unionWith'),
-      ).length,
-      'aggregation built outside the call': aggregations.filter(
-        (site) => site.pipeline !== 'in call',
-      ).length,
-      'aggregation the scan could not follow': aggregations.filter(
-        (site) => site.pipeline === 'not followed',
-      ).length,
-      'raw-driver': rawDriverCalls.length,
-      'expiry-index': expiryIndexes.length,
-      'pattern-match': total('pattern-match'),
-      collation: total('collation'),
-      'free-form-field': total('free-form-field'),
-      populate: total('populate'),
-      increment: total('increment'),
-      'find-and-update': total('find-and-update'),
-      upsert: total('upsert'),
-      'bulk-write': total('bulk-write'),
-      distinct: total('distinct'),
-      'array-match': total('array-match'),
-      'expression-filter': total('expression-filter'),
-    },
+    counts: countMongoFeatures({
+      aggregations,
+      rawDriverCalls,
+      expiryIndexes,
+      countedUses,
+    }),
     aggregations,
     rawDriverCalls,
     expiryIndexes,
     countedUses,
+  };
+}
+
+/** The whole-API counts, computed from the four lists and nothing else, so the rows can rebuild them. */
+export function countMongoFeatures(
+  lists: Pick<
+    MongoFeatureInventory,
+    'aggregations' | 'rawDriverCalls' | 'expiryIndexes' | 'countedUses'
+  >,
+): MongoFeatureInventory['counts'] {
+  const { aggregations, rawDriverCalls, expiryIndexes, countedUses } = lists;
+  const total = (kind: CountedKind) =>
+    countedUses
+      .filter((use) => use.kind === kind)
+      .reduce((sum, use) => sum + use.count, 0);
+  return {
+    aggregation: aggregations.length,
+    'aggregation with $lookup': aggregations.filter((site) =>
+      [...site.stages, ...site.nestedStages].includes('$lookup'),
+    ).length,
+    'aggregation with $facet': aggregations.filter((site) =>
+      [...site.stages, ...site.nestedStages].includes('$facet'),
+    ).length,
+    'aggregation with $unionWith': aggregations.filter((site) =>
+      [...site.stages, ...site.nestedStages].includes('$unionWith'),
+    ).length,
+    'aggregation built outside the call': aggregations.filter(
+      (site) => site.pipeline !== 'in call',
+    ).length,
+    'aggregation the scan could not follow': aggregations.filter(
+      (site) => site.pipeline === 'not followed',
+    ).length,
+    'raw-driver': rawDriverCalls.length,
+    'expiry-index': expiryIndexes.length,
+    'pattern-match': total('pattern-match'),
+    collation: total('collation'),
+    'free-form-field': total('free-form-field'),
+    populate: total('populate'),
+    increment: total('increment'),
+    'find-and-update': total('find-and-update'),
+    upsert: total('upsert'),
+    'bulk-write': total('bulk-write'),
+    distinct: total('distinct'),
+    'array-match': total('array-match'),
+    'expression-filter': total('expression-filter'),
   };
 }
 
@@ -1867,12 +1888,6 @@ const PIPELINE_STAGES = new Set([
   '$unwind',
 ]);
 
-export function serializeMongoFeatureInventory(
-  inventory: MongoFeatureInventory,
-): string {
-  return `${JSON.stringify(inventory, null, 2)}\n`;
-}
-
 /** The short page a person reads: counts, where the work is, every expiry time. */
 export function renderMongoFeatureInventoryMarkdown(
   inventory: MongoFeatureInventory,
@@ -1893,7 +1908,7 @@ export function renderMongoFeatureInventoryMarkdown(
   const lines = [
     '# MongoDB-only features in the API',
     '',
-    'Generated by `npm run audit:mongo-feature-inventory -w gogocash-api` (#6362). Do not edit by hand: a test compares this page with a fresh scan. Every row is in `mongo-feature-inventory.json`. The rule for each kind is in [mongo-feature-rules.md](mongo-feature-rules.md).',
+    'Generated by `npm run audit:mongo-feature-inventory -w gogocash-api` (#6362). Do not edit by hand. The page is written only with `-- --totals` (by whoever ends a merge batch), and no test compares it with a fresh scan, so it can be behind the code. Every row is in `mongo-feature-inventory.rows.jsonl`, one row per source file, and that file is checked by a test. The rule for each kind is in [mongo-feature-rules.md](mongo-feature-rules.md).',
     '',
     '## Counts',
     '',
