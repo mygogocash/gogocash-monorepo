@@ -173,13 +173,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'common/scheduler-lock',
   // #6401 Part 3. The calls still in this folder are exceptions below.
   'ops-alert',
-  // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
+  // #6398 Part 1.
   'tracking-tap',
   // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
   // injected only inside the adapter.
   'impact',
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
   'admin/member-lookup',
+  // #6398 Part 4
+  'accesstrade',
 ]);
 
 /**
@@ -325,12 +327,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(CampaignInboxCursor.name)',
     ticket: '#6400',
     why: 'Retention still deletes old campaign inbox cursors. CampaignInboxCursor stays until #6400.',
-  },
-  {
-    file: 'support-inbox/support-wake-push.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'The wake push still reads the thread it is about. A later part of #6468 moves the thread model behind the layer.',
   },
   {
     file: 'support-inbox/support-wake-push.ts',
@@ -498,12 +494,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Offer.name)',
     ticket: '#6463',
     why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
-  },
-  {
-    file: 'tracking-tap/tracking-tap.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'A tap records the countries of its offer, read from the offers collection, and the offer module moves behind the layer in #6463.',
   },
   ...[
     'User.name',

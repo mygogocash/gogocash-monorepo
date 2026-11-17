@@ -143,6 +143,38 @@ describe('in_app staff reply (router + SupportInboxService.sendReply)', () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(fake.wakePush.notifyStaffReply).not.toHaveBeenCalled();
   });
+
+  // #6468 Part 2: the wake push stays the last step of a send. It runs after
+  // the delivery, after the row is marked sent, and after the thread moved.
+  it('wakes the member only after the reply is stored as sent and the thread waits for the member', async () => {
+    process.env.SUPPORT_CHAT_ENABLED = '1';
+    const fake = makeFakes();
+    const member = oid();
+    const thread = fake.seedThread({
+      channel: 'in_app',
+      channel_user_id: String(member),
+      gogocash_user_id: member,
+      status: 'open',
+    });
+    const seen: Array<{ delivery_state: unknown; thread_status: unknown }> = [];
+    fake.wakePush.notifyStaffReply.mockImplementationOnce(async () => {
+      seen.push({
+        delivery_state: fake.messages.find(
+          (row) => row.direction === 'outbound',
+        )?.delivery_state,
+        thread_status: fake.threads[0].status,
+      });
+      return 'sent' as const;
+    });
+
+    await fake.inbox.sendReply(String(thread._id), 'We found your order.', {
+      id: 'admin-1',
+    });
+
+    expect(seen).toEqual([
+      { delivery_state: 'sent', thread_status: 'waiting_customer' },
+    ]);
+  });
 });
 
 const HOURS = JSON.stringify({

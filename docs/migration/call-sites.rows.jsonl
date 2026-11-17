@@ -1,4 +1,4 @@
-{"module":"accesstrade","calls":8,"inTransaction":0}
+{"module":"accesstrade","calls":7,"inTransaction":0}
 
 {"module":"admin","calls":149,"inTransaction":31}
 
@@ -182,7 +182,7 @@
 
 {"module":"spend","calls":45,"inTransaction":1}
 
-{"module":"sponsor","calls":38,"inTransaction":0}
+{"module":"sponsor","calls":37,"inTransaction":0}
 
 {"module":"support-inbox","calls":105,"inTransaction":0}
 

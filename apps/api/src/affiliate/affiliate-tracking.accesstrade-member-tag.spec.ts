@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { AccesstradeAffiliateProvider } from '../accesstrade/accesstrade.provider';
+import { MongoAccesstradeAdapter } from '../accesstrade/accesstrade.mongo.adapter';
 import { AccesstradeService } from '../accesstrade/accesstrade.service';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { BACKUP_PARTNER_ENABLED_ENV } from './backup-partner';
@@ -92,7 +93,13 @@ describe('AccessTrade member tag through the mint funnel (#3111)', () => {
       updateOne: jest.fn().mockResolvedValue({}),
     };
     const accesstrade = new AccesstradeAffiliateProvider(
-      new AccesstradeService({} as never, deeplinkModel as never),
+      new AccesstradeService(
+        new MongoAccesstradeAdapter(
+          {} as never,
+          deeplinkModel as never,
+          undefined,
+        ),
+      ),
     );
     const involve = primary && {
       isEnabled: () => true,

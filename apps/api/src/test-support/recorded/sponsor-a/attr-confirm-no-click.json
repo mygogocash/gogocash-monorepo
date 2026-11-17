@@ -1,0 +1,37 @@
+{
+  "call": {
+    "call": "observeConversion",
+    "case": "no-click"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "events": [],
+    "logs": [
+      [
+        "debug",
+        "sponsor confirm skipped (no click join) conversion_id=conv-noclick"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": "click",
+          "user_id_internal": "user-nobody",
+          "billable_reason": "click",
+          "occurred_at": {
+            "$lte": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

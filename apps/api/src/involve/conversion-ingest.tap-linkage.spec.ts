@@ -114,9 +114,8 @@ function build(
       : opts.taps && opts.taps !== 'real'
         ? opts.taps
         : new TrackingTapService(
-            new MongoTrackingTapAdapter(tapModel as never),
+            new MongoTrackingTapAdapter(tapModel as never, offerModel as never),
             new MongoTrackingTapDropCountAdapter(tapModel as never),
-            offerModel as never,
           );
   const service = new ConversionIngestService(
     conversionModel as never,

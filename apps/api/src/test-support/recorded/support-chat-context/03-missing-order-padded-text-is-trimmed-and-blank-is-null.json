@@ -1,0 +1,47 @@
+{
+  "call": {
+    "userId": "64b0000000000000000000a1",
+    "type": "missing_order",
+    "ref_id": "64b0000000000000000000d3"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "refId": "64b0000000000000000000d3",
+      "snapshot": {
+        "shop_name": "Padded Shop",
+        "source_status": "rejected",
+        "amount_minor": null,
+        "currency": null,
+        "occurred_at": "2026-11-09T12:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "orders": [],
+    "withdraws": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000d3"
+          },
+          "user_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "missionorders",
+        "limit": 1,
+        "projection": {
+          "createdAt": 1,
+          "currency": 1,
+          "offer_snapshot.name": 1,
+          "purchase_date": 1,
+          "status": 1
+        },
+        "singleBatch": true
+      }
+    ]
+  }
+}
