@@ -1,7 +1,9 @@
 import { Types } from 'mongoose';
 
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
 
+import { MongoPolicyMediaCleanupAdapter } from './policy-media-cleanup.mongo.adapter';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 
 const OWNER_ID = new Types.ObjectId('507f1f77bcf86cd799439011');
@@ -56,6 +58,8 @@ function makeHarness() {
   const session = {
     withTransaction: jest.fn(async (writer: () => Promise<void>) => writer()),
     endSession: jest.fn().mockResolvedValue(undefined),
+    // An open transaction, so the fence stand-in can hand out a token for it.
+    transaction: { isActive: true },
   };
   const cleanupModel: any = {
     find: jest.fn((filter: Record<string, any>) =>
@@ -106,7 +110,15 @@ function makeHarness() {
   const integrityFence = {
     assertReady: jest.fn().mockResolvedValue(undefined),
     withIntegrityMutation: jest.fn(async (writer) => writer(session)),
+    withIntegrityMutationWithTx: jest.fn(async (writer) =>
+      writer(mongoTokenFor(session as never)),
+    ),
   };
+  const adapter = new MongoPolicyMediaCleanupAdapter(
+    cleanupModel,
+    lifecycleCommandModel,
+    writeCommandModel,
+  );
   const service = new PolicyMediaCleanupService(
     cleanupModel,
     lifecycleCommandModel,
@@ -114,6 +126,8 @@ function makeHarness() {
     media as never,
     registry as never,
     integrityFence as never,
+    adapter,
+    adapter,
   );
   return {
     service,

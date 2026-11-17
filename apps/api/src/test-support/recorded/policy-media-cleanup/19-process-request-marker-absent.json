@@ -1,0 +1,41 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "processRequest",
+    "marker": "absent"
+  },
+  "output": {
+    "ok": false,
+    "name": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "statusCode": 503,
+      "code": "POLICY_CATEGORY_INTEGRITY_NOT_READY",
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "reason": "Durable migration marker is absent or stale"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

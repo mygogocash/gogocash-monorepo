@@ -9,7 +9,6 @@ import {
   type SupportChatMessagesPage,
   type SupportChatSendResult,
   type SupportContextType,
-  type SupportDeliveryState,
   type SupportSelfServeOutcome,
   type SupportTopic,
   type UserLocale,
@@ -46,17 +45,21 @@ import {
   type SupportAutoReplyDraft,
 } from './support-auto-reply';
 import { SupportChatContextService } from './support-chat-context.service';
+import { VISIBLE_TO_MEMBER, newerThanCursor } from './support-chat-filters';
 import {
   serializeMemberMessage,
   serializeMemberThread,
-  type MemberMessageRow,
 } from './support-chat-serializer';
+import {
+  SupportChatPort,
+  type SupportChatCursor,
+  type SupportChatMessage,
+} from './support-chat.port';
 import { readSupportHours, supportHoursSummary } from './support-hours';
 import { SupportInboxService } from './support-inbox.service';
 import {
   decodeSupportCursor,
   encodeSupportCursor,
-  olderThanCursor,
   parseSupportPageLimit,
   type SupportCursor,
 } from './support-paging';
@@ -87,10 +90,6 @@ const UNREAD_CAP = 99;
  * skew between API instances); the app merges repeats by id.
  */
 const AFTER_POLL_OVERLAP_MS = 2_000;
-
-/** Staff claims the member must never see: in flight or not delivered. */
-const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
-const VISIBLE_TO_MEMBER = { delivery_state: { $nin: UNDELIVERED_STATES } };
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -128,12 +127,6 @@ type MemberThreadLean = {
   support_blocked_until?: Date | null;
   /** #4273: present while staff block the chat; only its presence is read. */
   support_block?: unknown;
-};
-
-type MessageLean = MemberMessageRow & {
-  thread_id: Types.ObjectId;
-  provider_message_id?: string;
-  createdAt?: Date;
 };
 
 type NormalizedSend =
@@ -311,7 +304,7 @@ function fingerprintOfSend(input: NormalizedSend): string {
   });
 }
 
-function fingerprintOfRow(row: MessageLean): string {
+function fingerprintOfRow(row: SupportChatMessage): string {
   const kind = row.kind ?? 'text';
   return fingerprint({
     kind,
@@ -355,16 +348,16 @@ function cursorOf(row: { _id: unknown; createdAt?: Date }): string | null {
     : null;
 }
 
-/** Keyset predicate for an ascending `(createdAt, _id)` scan newer than the cursor. */
-function newerThanCursor(cursor: SupportCursor): Record<string, unknown> {
-  return {
-    $or: [
-      { createdAt: { $gt: cursor.at } },
-      { createdAt: cursor.at, _id: { $gt: cursor.id } },
-    ],
-  };
+/** A cursor as the port takes it: the id as hex. */
+function portCursor(cursor: SupportCursor): SupportChatCursor {
+  return { at: cursor.at, id: String(cursor.id) };
 }
 
+/**
+ * Only the auto-reply insert reads it now (`insertAutoReply`): the member's own
+ * send reads a duplicate through the chat port (#6468 Part 4). Part 5 moves
+ * this one too and the helper goes.
+ */
 function isDuplicateKey(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -390,6 +383,8 @@ export class SupportChatService {
     private readonly users: Model<User>,
     private readonly inbox: SupportInboxService,
     private readonly contexts: SupportChatContextService,
+    // #6468 Part 4: the member's messages and read position go through it.
+    private readonly chatPort: SupportChatPort,
   ) {}
 
   /** `GET /support/chat`. Never creates a thread. */
@@ -436,32 +431,24 @@ export class SupportChatService {
     const thread = await this.findMemberThread(userId);
     if (!thread) return { items: [], next_before: null, latest: null };
     const locale = await this.resolveLocale(userId, query.locale);
-    const base: Record<string, unknown> = {
-      thread_id: thread._id,
-      ...VISIBLE_TO_MEMBER,
-    };
+    const threadId = String(thread._id);
     const view = { staffLastReadAt: thread.staff_last_read_at, locale };
 
     if (after) {
       // Two reads, each with its own limit: the overlap can never crowd the
       // newer rows out of the page, so every poll still makes progress.
       const [newer, overlap] = await Promise.all([
-        this.messages
-          .find({ ...base, ...newerThanCursor(after) })
-          .sort({ createdAt: 1, _id: 1 })
-          .limit(limit)
-          .lean() as Promise<MessageLean[]>,
-        this.messages
-          .find({
-            ...base,
-            createdAt: {
-              $gte: new Date(after.at.getTime() - AFTER_POLL_OVERLAP_MS),
-            },
-            ...olderThanCursor('createdAt', after),
-          })
-          .sort({ createdAt: -1, _id: -1 })
-          .limit(limit)
-          .lean() as Promise<MessageLean[]>,
+        this.chatPort.listNewerMessages({
+          threadId,
+          after: portCursor(after),
+          limit,
+        }),
+        this.chatPort.listOverlapMessages({
+          threadId,
+          before: portCursor(after),
+          notBefore: new Date(after.at.getTime() - AFTER_POLL_OVERLAP_MS),
+          limit,
+        }),
       ]);
       const rows = [...overlap.reverse(), ...newer];
       const newest = newer[newer.length - 1];
@@ -472,14 +459,11 @@ export class SupportChatService {
       };
     }
 
-    const rows = (await this.messages
-      .find({
-        ...base,
-        ...(before ? olderThanCursor('createdAt', before) : {}),
-      })
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(limit + 1)
-      .lean()) as MessageLean[];
+    const rows = await this.chatPort.listMessagePage({
+      threadId,
+      before: before ? portCursor(before) : null,
+      limit: limit + 1,
+    });
     const page = rows.slice(0, limit).reverse();
     const oldest = page[0];
     const newest = page[page.length - 1];
@@ -511,9 +495,8 @@ export class SupportChatService {
     const payload = fingerprintOfSend(input);
     const locale = await this.resolveLocale(userId);
 
-    const existing = (await this.messages
-      .findOne({ channel: 'in_app', provider_message_id: providerMessageId })
-      .lean()) as MessageLean | null;
+    const existing =
+      await this.chatPort.findMessageByProviderId(providerMessageId);
     if (existing) return this.replay(userId, existing, payload, locale);
 
     const current = await this.findMemberThread(userId);
@@ -527,44 +510,32 @@ export class SupportChatService {
         : null;
 
     const thread = await this.inbox.getOrCreateMemberThread(userId, now);
-    let row: MessageLean;
-    try {
-      const created = await this.messages.create({
-        thread_id: thread._id,
-        channel: 'in_app',
-        provider_message_id: providerMessageId,
-        direction: 'inbound',
-        body: storedBody(input),
-        sent_by_admin_id: null,
-        kind: input.kind,
-        topic: input.kind === 'topic' ? input.topic : null,
-        context:
-          input.kind === 'context' && context
-            ? {
-                type: input.context.type,
-                ref_id: context.refId,
-                snapshot: context.snapshot,
-              }
-            : null,
-        outcome: input.kind === 'self_serve_outcome' ? input.outcome : null,
-      });
-      row = (
-        typeof created.toObject === 'function' ? created.toObject() : created
-      ) as MessageLean;
-    } catch (error) {
-      if (!isDuplicateKey(error)) throw error;
-      // A concurrent request with the same key won the insert.
-      const winner = (await this.messages
-        .findOne({ channel: 'in_app', provider_message_id: providerMessageId })
-        .lean()) as MessageLean | null;
-      if (!winner) throw error;
-      return this.replay(userId, winner, payload, locale);
+    const inserted = await this.chatPort.insertMemberMessage({
+      threadId: String(thread._id),
+      providerMessageId,
+      body: storedBody(input),
+      kind: input.kind,
+      topic: input.kind === 'topic' ? input.topic : null,
+      context:
+        input.kind === 'context' && context
+          ? {
+              type: input.context.type,
+              refId: String(context.refId),
+              snapshot: context.snapshot,
+            }
+          : null,
+      outcome: input.kind === 'self_serve_outcome' ? input.outcome : null,
+    });
+    // A concurrent request with the same key won the insert.
+    if (inserted.outcome === 'duplicate') {
+      return this.replay(userId, inserted.winner, payload, locale);
     }
+    const row = inserted.message;
 
     const updated = await this.applyMemberStatus(thread._id, input, now);
     if (!updated) {
       // Nothing may outlive the erasure: no thread points at this row.
-      await this.messages.deleteOne({ _id: row._id });
+      await this.chatPort.deleteMessage(row._id);
       throw supportThreadGone();
     }
     await this.insertAutoReplies(updated, row, input, context, now);
@@ -605,35 +576,13 @@ export class SupportChatService {
     const clamped = cursor.at.getTime() > now.getTime();
     const at = clamped ? now : cursor.at;
     const id = clamped ? null : cursor.id;
-    const owner = {
-      _id: thread._id,
-      channel: 'in_app',
-      channel_user_id: userId,
-    };
     // Two compare-and-set steps, each only ever moving the position forward,
     // so concurrent marks settle on the furthest one: a later millisecond
     // first, then a later id within the same millisecond.
-    const laterMillisecond: Record<string, unknown> = {
-      ...owner,
-      $or: [
-        { member_last_read_at: null },
-        { member_last_read_at: { $lt: at } },
-      ],
-    };
-    const moved = await this.threads.updateOne(laterMillisecond, {
-      $set: { member_last_read_at: at, member_last_read_id: id },
-    });
-    if (moved.matchedCount) return;
-    const laterIdSameMillisecond: Record<string, unknown> = {
-      ...owner,
-      member_last_read_at: at,
-      // `$lt` never matches a null id: that already covers the whole
-      // millisecond.
-      member_last_read_id: id ? { $lt: id } : { $ne: null },
-    };
-    await this.threads.updateOne(laterIdSameMillisecond, {
-      $set: { member_last_read_id: id },
-    });
+    await this.chatPort.advanceReadPosition(
+      { id: String(thread._id), memberId: userId },
+      { at, id: id ? String(id) : null },
+    );
   }
 
   /* ------------------------------------------------------------------------ */
@@ -742,7 +691,7 @@ export class SupportChatService {
 
   private async replay(
     userId: string,
-    existing: MessageLean,
+    existing: SupportChatMessage,
     payload: string,
     locale: UserLocale,
   ): Promise<{ created: boolean; result: SupportChatSendResult }> {
@@ -838,7 +787,7 @@ export class SupportChatService {
    */
   private async insertAutoReplies(
     thread: MemberThreadLean,
-    inbound: MessageLean,
+    inbound: SupportChatMessage,
     input: NormalizedSend,
     context: { refId: Types.ObjectId; snapshot: SupportContextSnapshot } | null,
     now: Date,

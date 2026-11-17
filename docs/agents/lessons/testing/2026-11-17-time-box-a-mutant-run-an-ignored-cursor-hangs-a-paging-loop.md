@@ -1,0 +1,5 @@
+# Time-box a mutant run: an ignored paging cursor hangs an unbounded loop in an old spec
+
+- Lesson: Give every mutant run a wall-clock limit of a few times a normal run, kill with SIGKILL, and when a run is cut off, run again without the spec that loops, so the kill is still named by the other suites. A mutant that ignores a cursor makes `listMessages` return the same page forever, and an old spec that pages `while (next_before)` with no bound never ends: the worker spins at 100% CPU, `spawnSync` blocks for its whole timeout, and the orphaned worker outlives the runner. A runner stuck in `spawnSync` also cannot act on SIGTERM, because its handler needs the event loop: to stop a sweep, kill the node runner after its current mutant, then check the clone's sources against the worktree with `cmp`. Classify suites by exact name, not by a substring: `mongo.adapter` (a plain unit spec) matched "mongo" and four mutants looked like replica-set-only kills.
+- Why: In #6468 Part 4 the first sweep spent ten minutes on one mutant and mislabelled four. After the fix 86 of 86 mutants are killed, each by a named test of a spec CI runs.
+- Source: #6468 Part 4

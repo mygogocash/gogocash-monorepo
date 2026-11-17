@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "00000000-0000-4000-8000-000000000024",
+      "kind": "context",
+      "context": {
+        "type": "missing_order",
+        "ref_id": "64b300000000000000000003"
+      }
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-untzFU2HL/cT5aRRULlqCyGOj44\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That item was not found.",
+      "code": "CONTEXT_NOT_FOUND",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/messages → 404: That item was not found."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64b000000000000000000001\"}},\"projection\":{\"locale\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"in_app:64b000000000000000000001:00000000-0000-4000-8000-000000000024\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"support_messages\",\"pipeline\":[{\"$match\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"direction\":\"inbound\",\"createdAt\":{\"$gte\":{\"$date\":\"2026-11-14T05:00:00.000Z\"}}}},{\"$limit\":200},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"missionorders\",\"filter\":{\"_id\":{\"$oid\":\"64b300000000000000000003\"},\"user_id\":{\"$oid\":\"64b000000000000000000001\"}},\"projection\":{\"status\":1,\"currency\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

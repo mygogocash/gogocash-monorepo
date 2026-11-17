@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/involve"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "109",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6d-BbeGUJwBUMU1uPUp0ICqFimyzdg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:37:00.000Z",
+      "path": "/involve"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "console",
+        "level": "error",
+        "message": "Error get offers: We couldn't complete your request right now. Please try again in a moment or contact support if it keeps happening."
+      },
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "GET /involve <U+2192> 500: We couldn't complete your request right now. Please try again in a moment or contact support if it keeps happening."
+      }
+    ],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      }
+    ],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/involve/checkOfferDuplicate"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "47",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2f-GR/nUEJ4ooepfpZmgWTlHC1It5g\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": 5116,
+        "count": 3
+      },
+      {
+        "_id": 6000,
+        "count": 2
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": "$offer_id",
+              "count": {
+                "$sum": 1
+              }
+            }
+          },
+          {
+            "$match": {
+              "count": {
+                "$gt": 1
+              }
+            }
+          },
+          {
+            "$sort": {
+              "count": -1
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {}
+  }
+}

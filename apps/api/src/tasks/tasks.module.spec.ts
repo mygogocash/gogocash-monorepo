@@ -6,6 +6,10 @@ import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.sche
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { TasksModule } from './tasks.module';
+import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
+import { TasksService } from './tasks.service';
 
 function collectDynamicProviderTokens(mod: unknown): unknown[] {
   const imports =
@@ -43,6 +47,25 @@ describe('TasksModule', () => {
         getModelToken(WithdrawFeeCoupon.name),
         getModelToken(WithdrawFeeCouponRedemption.name),
         getModelToken(WalletAdjustment.name),
+      ]),
+    );
+  });
+
+  // #6401 Part 10a: TasksService reads and writes conversions and the
+  // transition journal through TasksPort, which this module provides on
+  // MongoDB with the two models the adapter injects.
+  it('provides the tasks port on MongoDB beside TasksService, with the models its adapter injects', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, TasksModule) as
+        unknown[] | undefined) ?? [];
+
+    expect(providers).toEqual(
+      expect.arrayContaining([TasksService, TASKS_PORT_PROVIDER]),
+    );
+    expect(collectDynamicProviderTokens(TasksModule)).toEqual(
+      expect.arrayContaining([
+        getModelToken(Conversion.name),
+        getModelToken(QuestConversionTransition.name),
       ]),
     );
   });

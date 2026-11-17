@@ -1,0 +1,26 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "processRequest",
+    "request_key": "blank"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "The cleanup request key you provided is not valid.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": []
+  }
+}

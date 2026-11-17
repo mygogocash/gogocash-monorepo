@@ -2,7 +2,8 @@
  * The offer reads behind the extra-store list, the extra-point list, the
  * claim-brand options and the category summary counts (#6463 Part 9):
  * `GET /offer/extra`, `GET /offer/extra-point`, `GET /offer/claim-brands` and
- * `GET /offer/admin/category/list/summary`. `MongoOfferCatalogueReadAdapter`
+ * `GET /offer/admin/category/list/summary`, and the names of a member's links
+ * (#6463 Part 11): `POST /offer/my-offers`. `MongoOfferCatalogueReadAdapter`
  * is the MongoDB side. Every adapter runs `offer-catalogue-read.port.contract.ts`.
  *
  * "Live" is the catalogue's one rule (`ACTIVE_OFFER_FILTER`): not disabled,
@@ -83,4 +84,17 @@ export abstract class OfferCatalogueReadPort {
   abstract countTermsBrandsOfCategory(
     category: OfferCategoryRef,
   ): Promise<number>;
+
+  /**
+   * The shown names of the offers a member's links point at
+   * (`POST /offer/my-offers`, #6463 Part 11): every offer, live or not, whose
+   * provider `offer_id` is one of these numbers. `_id`, `offer_id`,
+   * `offer_name` and `source` only. Two offers of different networks can share an `offer_id`,
+   * so the answer holds each of them and the caller matches on `source` too.
+   * An id that names no offer is absent, and nothing is left out for being
+   * disabled or not live. No order promised. An empty list answers `[]`.
+   */
+  abstract findNamesByProviderOfferIds(
+    offerIds: readonly number[],
+  ): Promise<OfferCatalogueRow[]>;
 }

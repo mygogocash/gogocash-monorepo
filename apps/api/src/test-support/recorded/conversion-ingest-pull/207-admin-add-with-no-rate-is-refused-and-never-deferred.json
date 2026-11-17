@@ -1,0 +1,176 @@
+{
+  "call": {
+    "method": "upsertConversion",
+    "note": "no quote: the admin lane never saves a waiting order, the route answers 503",
+    "caller": {
+      "adapter": "admin",
+      "authoritative": true,
+      "hook": "admin-activity"
+    },
+    "kind": "v2",
+    "env": {},
+    "payload": {
+      "conversion_id": -4049487102632973,
+      "provider_conversion_id": "admin-order:sha256-of-the-synthetic-order",
+      "provider_account": "default",
+      "source": "involve",
+      "offer_id": 10,
+      "offer_name": "Synthetic Shop",
+      "merchant_id": 77,
+      "aff_sub1": "user_id:0fa100000000000000000001",
+      "adv_sub2": "ORDER-ADMIN-1",
+      "sale_amount": 412.75,
+      "payout": 12.345,
+      "base_payout": 12.345,
+      "bonus_payout": 0,
+      "currency": "SGD",
+      "conversion_status": "pending",
+      "datetime_conversion": "2026-11-17T05:10:00.000Z",
+      "affiliate_remarks": "Synthetic remark",
+      "raw": {
+        "source": "admin_manual",
+        "admin_actor_id": "admin-synthetic-1",
+        "admin_actor_label": "Synthetic Admin",
+        "remark": "Synthetic remark"
+      },
+      "admin_manual_effect_hash": "sha256-of-the-synthetic-order"
+    }
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "Refusing conversion -4049487102632973 at ingest: no USD rate for SGD. Row left for retry."
+      }
+    ],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [
+        [
+          null,
+          {
+            "conversion_id": -4049487102632973,
+            "provider_conversion_id": "admin-order:generated-idgenerated-ided59c6f58d450217",
+            "provider_account": "default",
+            "source": "involve",
+            "offer_id": 10,
+            "offer_name": "Synthetic Shop",
+            "merchant_id": 77,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-ADMIN-1",
+            "sale_amount": 412.75,
+            "payout": 12.345,
+            "base_payout": 12.345,
+            "bonus_payout": 0,
+            "currency": "SGD",
+            "conversion_status": "pending",
+            "datetime_conversion": "2026-11-17T05:10:00.000Z",
+            "affiliate_remarks": "Synthetic remark",
+            "raw": {
+              "source": "admin_manual",
+              "admin_actor_id": "admin-synthetic-1",
+              "admin_actor_label": "Synthetic Admin",
+              "remark": "Synthetic remark"
+            },
+            "admin_manual_effect_hash": "generated-idgenerated-id829a5972bbee3860",
+            "user_id": "0fa100000000000000000001",
+            "market": "TH"
+          }
+        ]
+      ],
+      "partnerNotices": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
+      "fx": [
+        {
+          "currency": "SGD",
+          "amount": 1
+        }
+      ],
+      "writeFence": [],
+      "adminActivity": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": -4049487102632973
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "ingest_fx_rate": 1,
+          "original_currency": 1,
+          "ingest_fx_pending": 1,
+          "flagged": 1,
+          "flag_reason": 1,
+          "payout": 1,
+          "sale_amount": 1,
+          "base_payout": 1,
+          "bonus_payout": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

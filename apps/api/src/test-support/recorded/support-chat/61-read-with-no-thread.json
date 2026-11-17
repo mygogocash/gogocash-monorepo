@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/read",
+    "body": {
+      "through": "MTc5NDcxODc5OTAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMGU"
+    }
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000005\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

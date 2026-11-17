@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/favorite/6556fe4a0000000000000000",
+    "body": {}
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": {
+            "$oid": "6556fe4a0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "delete",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": {
+            "$oid": "6556fe4a0000000000000000"
+          }
+        },
+        "limit": 1
+      }
+    ],
+    "exact": [
+      "{\"find\":\"favoriteoffers\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"},\"offer_id\":{\"$oid\":\"6556fe4a0000000000000000\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"delete\":\"favoriteoffers\",\"deletes\":[{\"q\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"},\"offer_id\":{\"$oid\":\"6556fe4a0000000000000000\"}},\"limit\":1}],\"ordered\":true}"
+    ],
+    "favoriteoffers": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6556fe6a0000000000000000"
+          },
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": {
+            "$oid": "6556fe4a0000000000000000"
+          },
+          "createdAt": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}
