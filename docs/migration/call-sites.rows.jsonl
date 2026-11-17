@@ -152,7 +152,7 @@
 
 {"module":"ops-alert","calls":42,"inTransaction":0}
 
-{"module":"optimise","calls":6,"inTransaction":0}
+{"module":"optimise","calls":5,"inTransaction":0}
 
 {"module":"partner","calls":22,"inTransaction":0}
 
@@ -186,7 +186,7 @@
 
 {"module":"sponsor","calls":38,"inTransaction":0}
 
-{"module":"support-inbox","calls":106,"inTransaction":0}
+{"module":"support-inbox","calls":105,"inTransaction":0}
 
 {"module":"tasks","calls":18,"inTransaction":0}
 

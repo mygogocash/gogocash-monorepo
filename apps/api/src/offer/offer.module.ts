@@ -73,6 +73,7 @@ import {
 import { CouponInsightsController } from './coupon-insights.controller';
 import { CouponInsightsService } from './coupon-insights.service';
 import { HomeFeedController } from './home-feed.controller';
+import { HOME_FEED_PORT_PROVIDER } from './home-feed.mongo.adapter';
 import { HomeFeedService } from './home-feed.service';
 import {
   InvolveCampaign,
@@ -156,6 +157,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     RateLimitGuard,
     JwtService,
     TasksService,
+    HOME_FEED_PORT_PROVIDER,
     HomeFeedService,
   ],
   // ShareModule's shop cards read through findOne, so a smart link is gated

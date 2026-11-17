@@ -1,3 +1,4 @@
+import { MongoOptimiseAdapter } from './optimise.mongo.adapter';
 import { OptimiseService } from './optimise.service';
 
 /**
@@ -51,12 +52,14 @@ function makeService(stored: Record<string, unknown> | null) {
     })),
   };
   const service = new OptimiseService(
-    offerModel as never,
-    {} as never,
-    undefined,
+    new MongoOptimiseAdapter(
+      offerModel as never,
+      {} as never,
+      undefined,
+      feeRateModel as never,
+    ),
     adminActivity as never,
     undefined,
-    feeRateModel as never,
   );
   jest
     .spyOn(service, 'fetchCampaignFeed')

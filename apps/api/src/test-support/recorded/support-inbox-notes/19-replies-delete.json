@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/customer-inbox/saved-replies/6af93c500102030405000006"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-Ai2R8hgEarLmHKwesT1qcY913ys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_saved_replies",
+        "deletes": [
+          {
+            "limit": 1,
+            "q": {
+              "_id": {
+                "$oid": "6af93c500102030405000006"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "__v": 0,
+            "_id": {
+              "$oid": "6af93c500102030405000009"
+            },
+            "action": "support_inbox.saved_reply_deleted",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "actor_type": "admin",
+            "entity_id": "6af93c500102030405000006",
+            "entity_type": "support_saved_reply",
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "summary": "Deleted a customer inbox saved reply"
+          }
+        ],
+        "insert": "admin_activity_events",
+        "ordered": true
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000006"
+          },
+          "title": "Desk greeting",
+          "body": "Updated desk line.",
+          "updated_by_admin_id": "recorder-admin",
+          "updated_by_label": "recorder@gogocash.co",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000009"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.saved_reply_deleted",
+          "entity_type": "support_saved_reply",
+          "entity_id": "6af93c500102030405000006",
+          "summary": "Deleted a customer inbox saved reply"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "call": {
+    "userId": "64b0000000000000000000a1",
+    "text": "Desk note."
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace recorded_db.support_member_notes_failing is a view, not a collection"
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "notes": [],
+    "replies": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000a1"
+          },
+          "anonymized_at": null
+        },
+        "find": "users",
+        "limit": 1,
+        "projection": {
+          "_id": 1,
+          "merged_account_ids": 1
+        },
+        "singleBatch": true
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "__v": 0,
+            "_id": {
+              "$oid": "6af93c500102030405000002"
+            },
+            "author_id": "recorder-admin",
+            "author_label": "recorder@gogocash.co",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "text": "Desk note.",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          }
+        ],
+        "insert": "support_member_notes_failing",
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      }
+    ]
+  }
+}
