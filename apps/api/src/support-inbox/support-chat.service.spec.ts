@@ -1,8 +1,10 @@
 import { Types } from 'mongoose';
 
 import { SupportChatContextService } from './support-chat-context.service';
+import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { SupportInboxService } from './support-inbox.service';
+import { encodeSupportCursor } from './support-paging';
 
 /**
  * S10 (plan 2026-09-27 §5.3, §5.5, §7, §13): in-app support chat core.
@@ -1119,6 +1121,572 @@ describe('member support chat (SupportChatService)', () => {
   });
 });
 
+/**
+ * #6468 Part 4: the member's list, send and read mark go through
+ * `SupportChatPort`. The real service runs over the real adapter and the
+ * stand-in models; each test watches the port, so a call that goes round it, a
+ * wrong id, a wrong order or a swallowed error fails by name here in CI. The
+ * contract proves what the adapter answers, and the recordings pin the
+ * commands on a real replica set.
+ */
+describe('member chat on the chat port (#6468 Part 4)', () => {
+  beforeEach(() => {
+    process.env.SUPPORT_CHAT_ENABLED = '1';
+  });
+  afterEach(() => {
+    for (const name of ENV_KEYS) delete process.env[name];
+    jest.restoreAllMocks();
+  });
+
+  /** A member with an in-app thread. */
+  function member(fake: ReturnType<typeof makeFakes>, over: Row = {}) {
+    const id = oid();
+    const thread = fake.seedThread({
+      channel: 'in_app',
+      channel_user_id: String(id),
+      gogocash_user_id: id,
+      status: 'open',
+      ...over,
+    });
+    return { id: String(id), thread, threadHex: String(thread._id) };
+  }
+
+  const seedInbound = (
+    fake: ReturnType<typeof makeFakes>,
+    who: { id: string; thread: Row },
+    clientId: string,
+    body: string,
+    over: Row = {},
+  ) =>
+    fake.seedMessage({
+      thread_id: who.thread._id,
+      channel: 'in_app',
+      provider_message_id: `in_app:${who.id}:${clientId}`,
+      direction: 'inbound',
+      body,
+      kind: 'text',
+      ...over,
+    });
+
+  describe('send', () => {
+    it('asks the port for the key first, then stores through it with the thread as hex and the fields of the message', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const order: string[] = [];
+      const original = fake.chatPort.insertMemberMessage.bind(fake.chatPort);
+      const find = jest.spyOn(fake.chatPort, 'findMessageByProviderId');
+      const insert = jest.spyOn(fake.chatPort, 'insertMemberMessage');
+      find.mockImplementationOnce(async () => {
+        order.push('find');
+        return null;
+      });
+      insert.mockImplementationOnce(async (message) => {
+        order.push('insert');
+        return original(message);
+      });
+      const id = key();
+
+      const { created } = await fake.chat.send(
+        who.id,
+        textMsg('Where is my cashback?', id.toUpperCase()),
+      );
+
+      expect(created).toBe(true);
+      expect(order).toEqual(['find', 'insert']);
+      expect(find).toHaveBeenCalledWith(`in_app:${who.id}:${id}`);
+      expect(insert).toHaveBeenCalledTimes(1);
+      expect(insert.mock.calls[0][0]).toStrictEqual({
+        threadId: who.threadHex,
+        providerMessageId: `in_app:${who.id}:${id}`,
+        body: 'Where is my cashback?',
+        kind: 'text',
+        topic: null,
+        context: null,
+        outcome: null,
+      });
+    });
+
+    it('stores a topic with its topic, a context with its id as hex and its snapshot, and an outcome with its outcome', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const order = fake.seedMissingOrder({
+        user_id: new Types.ObjectId(who.id),
+        status: 'pending',
+        currency: 'THB',
+        offer_snapshot: { name: 'A shop' },
+      });
+      const insert = jest.spyOn(fake.chatPort, 'insertMemberMessage');
+
+      await fake.chat.send(who.id, {
+        client_message_id: key(),
+        kind: 'topic',
+        topic: 'coupon',
+      } as never);
+      await fake.chat.send(who.id, {
+        client_message_id: key(),
+        kind: 'context',
+        context: { type: 'missing_order', ref_id: String(order._id) },
+      } as never);
+      await fake.chat.send(who.id, {
+        client_message_id: key(),
+        kind: 'self_serve_outcome',
+        outcome: 'need_help',
+      } as never);
+
+      const [topic, context, outcome] = insert.mock.calls.map(
+        (call) => call[0],
+      );
+      expect(topic).toMatchObject({
+        kind: 'topic',
+        topic: 'coupon',
+        context: null,
+        outcome: null,
+        body: 'Topic: Coupon',
+      });
+      expect(context).toMatchObject({
+        kind: 'context',
+        topic: null,
+        outcome: null,
+        context: {
+          type: 'missing_order',
+          refId: String(order._id),
+          snapshot: expect.objectContaining({
+            shop_name: 'A shop',
+            source_status: 'pending',
+            currency: 'THB',
+          }),
+        },
+      });
+      expect(typeof context.context?.refId).toBe('string');
+      expect(outcome).toMatchObject({
+        kind: 'self_serve_outcome',
+        topic: null,
+        context: null,
+        outcome: 'need_help',
+      });
+    });
+
+    it('replays an earlier request from the first read, and never stores', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const id = key();
+      seedInbound(fake, who, id, 'Replay me');
+      const insert = jest.spyOn(fake.chatPort, 'insertMemberMessage');
+
+      const { created, result } = await fake.chat.send(
+        who.id,
+        textMsg('Replay me', id),
+      );
+
+      expect(created).toBe(false);
+      expect(result.message).toMatchObject({ author: 'me', body: 'Replay me' });
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    describe('when another request won the insert', () => {
+      /** The first read finds nothing and the insert is answered `duplicate`. */
+      async function lostRace(
+        fake: ReturnType<typeof makeFakes>,
+        winnerOf: (key: string) => Row,
+        id: string,
+        who: { id: string },
+      ) {
+        const winner = winnerOf(`in_app:${who.id}:${id}`);
+        jest
+          .spyOn(fake.chatPort, 'findMessageByProviderId')
+          .mockResolvedValueOnce(null);
+        const insert = jest
+          .spyOn(fake.chatPort, 'insertMemberMessage')
+          .mockResolvedValue({
+            outcome: 'duplicate',
+            winner: {
+              _id: String(winner._id),
+              thread_id: String(winner.thread_id),
+              direction: String(winner.direction),
+              body: String(winner.body),
+              kind: winner.kind as string,
+              topic: null,
+              context: null,
+              outcome: null,
+              createdAt: winner.createdAt as Date,
+            },
+          });
+        return insert;
+      }
+
+      it('replays the winner as the answer, with the code of a replay, and moves nothing', async () => {
+        const fake = makeFakes();
+        const who = member(fake);
+        const id = key();
+        const before = fake.messages.length;
+        const status = fake.threads[0].status;
+        const insert = await lostRace(
+          fake,
+          (providerId) =>
+            seedInbound(fake, who, id, 'Same words', {
+              provider_message_id: providerId,
+            }),
+          id,
+          who,
+        );
+        const stored = fake.messages.length;
+
+        const { created, result } = await fake.chat.send(
+          who.id,
+          textMsg('Same words', id),
+        );
+
+        expect(created).toBe(false);
+        expect(result.message).toMatchObject({
+          author: 'me',
+          body: 'Same words',
+        });
+        expect(insert).toHaveBeenCalledTimes(1);
+        // No status change, no auto-reply, no second message.
+        expect(fake.messages).toHaveLength(stored);
+        expect(stored).toBe(before + 1);
+        expect(fake.threads[0].status).toBe(status);
+      });
+
+      it('refuses with 409 when the winner holds other words, another kind, another thread, or a staff direction', async () => {
+        const cases: Array<
+          [
+            string,
+            (
+              providerId: string,
+              who: { id: string },
+              fake: ReturnType<typeof makeFakes>,
+            ) => Row,
+          ]
+        > = [
+          [
+            'other words',
+            (providerId, who, fake) =>
+              seedInbound(fake, who as never, 'x', 'The other words', {
+                provider_message_id: providerId,
+              }),
+          ],
+          [
+            'another kind',
+            (providerId, who, fake) =>
+              seedInbound(fake, who as never, 'x', 'Same words', {
+                provider_message_id: providerId,
+                kind: 'topic',
+                topic: 'coupon',
+              }),
+          ],
+          [
+            'another thread',
+            (providerId, _who, fake) =>
+              fake.seedMessage({
+                thread_id: new Types.ObjectId(),
+                channel: 'in_app',
+                provider_message_id: providerId,
+                direction: 'inbound',
+                body: 'Same words',
+                kind: 'text',
+              }),
+          ],
+          [
+            'a staff direction',
+            (providerId, who, fake) =>
+              seedInbound(fake, who as never, 'x', 'Same words', {
+                provider_message_id: providerId,
+                direction: 'outbound',
+              }),
+          ],
+        ];
+        for (const [, winnerFor] of cases) {
+          const fake = makeFakes();
+          const who = member(fake);
+          const id = key();
+          await lostRace(
+            fake,
+            (providerId) => winnerFor(providerId, who, fake),
+            id,
+            who,
+          );
+
+          await expect(
+            fake.chat.send(who.id, textMsg('Same words', id)),
+          ).rejects.toMatchObject({
+            status: 409,
+            response: { code: 'IDEMPOTENCY_KEY_REUSED' },
+          });
+        }
+      });
+
+      it('lets the store s refusal escape as it is when the port throws it, with nothing else written and no 4xx', async () => {
+        const fake = makeFakes();
+        const who = member(fake);
+        const refusal = Object.assign(new Error('E11000 duplicate key'), {
+          code: 11000,
+        });
+        jest
+          .spyOn(fake.chatPort, 'insertMemberMessage')
+          .mockRejectedValue(refusal);
+        const messages = fake.messages.length;
+        const status = fake.threads[0].status;
+
+        const outcome = await fake.chat
+          .send(who.id, textMsg('Lost'))
+          .catch((e) => e);
+
+        expect(outcome).toBe(refusal);
+        expect(outcome).not.toHaveProperty('status');
+        expect(fake.messages).toHaveLength(messages);
+        expect(fake.threads[0].status).toBe(status);
+      });
+
+      it('lets any other failure of the store escape as the same error', async () => {
+        const fake = makeFakes();
+        const who = member(fake);
+        const down = new Error('the message store is down');
+        jest
+          .spyOn(fake.chatPort, 'insertMemberMessage')
+          .mockRejectedValue(down);
+
+        await expect(fake.chat.send(who.id, textMsg('Lost'))).rejects.toBe(
+          down,
+        );
+      });
+    });
+
+    it('writes nothing when the first read fails', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const down = new Error('the message store is down');
+      jest
+        .spyOn(fake.chatPort, 'findMessageByProviderId')
+        .mockRejectedValue(down);
+      const insert = jest.spyOn(fake.chatPort, 'insertMemberMessage');
+
+      await expect(fake.chat.send(who.id, textMsg('Hi'))).rejects.toBe(down);
+
+      expect(insert).not.toHaveBeenCalled();
+      expect(fake.messages).toHaveLength(0);
+    });
+
+    it('deletes the stored message through the port by its id as hex, and answers 409 SUPPORT_THREAD_GONE, when the thread went under the insert', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const original = fake.chatPort.insertMemberMessage.bind(fake.chatPort);
+      jest
+        .spyOn(fake.chatPort, 'insertMemberMessage')
+        .mockImplementationOnce(async (message) => {
+          const result = await original(message);
+          fake.threads.splice(0); // the account was erased just now
+          return result;
+        });
+      const remove = jest.spyOn(fake.chatPort, 'deleteMessage');
+
+      await expect(
+        fake.chat.send(who.id, textMsg('Erased')),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'SUPPORT_THREAD_GONE' },
+      });
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(remove.mock.calls[0][0]).toMatch(/^[0-9a-f]{24}$/);
+      expect(fake.messages).toHaveLength(0);
+    });
+
+    it('lets a failed delete escape as the same error, not the 409, and leaves the message', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const original = fake.chatPort.insertMemberMessage.bind(fake.chatPort);
+      jest
+        .spyOn(fake.chatPort, 'insertMemberMessage')
+        .mockImplementationOnce(async (message) => {
+          const result = await original(message);
+          fake.threads.splice(0);
+          return result;
+        });
+      const down = new Error('the message store is down');
+      jest.spyOn(fake.chatPort, 'deleteMessage').mockRejectedValue(down);
+
+      await expect(fake.chat.send(who.id, textMsg('Stuck'))).rejects.toBe(down);
+
+      expect(fake.messages).toHaveLength(1);
+    });
+  });
+
+  describe('listMessages', () => {
+    it('reads one more than the page from the port, with the thread as hex and no cursor, and a cursor as a time and a hex id', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const page = jest.spyOn(fake.chatPort, 'listMessagePage');
+      const row = seedInbound(fake, who, key(), 'one');
+      const at = row.createdAt as Date;
+      const cursor = encodeSupportCursor(at, String(row._id));
+
+      await fake.chat.listMessages(who.id, {});
+      await fake.chat.listMessages(who.id, { limit: '5', before: cursor });
+
+      expect(page.mock.calls[0][0]).toStrictEqual({
+        threadId: who.threadHex,
+        before: null,
+        limit: 31,
+      });
+      expect(page.mock.calls[1][0]).toStrictEqual({
+        threadId: who.threadHex,
+        before: { at, id: String(row._id) },
+        limit: 6,
+      });
+    });
+
+    it('reads the newer rows and the overlap together, each with the page limit, the overlap from two seconds behind the cursor', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const newer = jest.spyOn(fake.chatPort, 'listNewerMessages');
+      const overlap = jest.spyOn(fake.chatPort, 'listOverlapMessages');
+      const at = new Date('2026-11-15T05:00:00.000Z');
+      const id = '64b200000000000000000032';
+
+      await fake.chat.listMessages(who.id, {
+        after: encodeSupportCursor(at, id),
+        limit: '7',
+      });
+
+      expect(newer).toHaveBeenCalledTimes(1);
+      expect(newer.mock.calls[0][0]).toStrictEqual({
+        threadId: who.threadHex,
+        after: { at, id },
+        limit: 7,
+      });
+      expect(overlap).toHaveBeenCalledTimes(1);
+      expect(overlap.mock.calls[0][0]).toStrictEqual({
+        threadId: who.threadHex,
+        before: { at, id },
+        notBefore: new Date(at.getTime() - 2_000),
+        limit: 7,
+      });
+    });
+
+    it('starts both reads before either answers, so a failed first read does not stop the second from being sent', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const down = new Error('the message store is down');
+      jest.spyOn(fake.chatPort, 'listNewerMessages').mockRejectedValue(down);
+      const overlap = jest.spyOn(fake.chatPort, 'listOverlapMessages');
+
+      await expect(
+        fake.chat.listMessages(who.id, {
+          after: encodeSupportCursor(new Date(), '64b200000000000000000032'),
+        }),
+      ).rejects.toBe(down);
+
+      expect(overlap).toHaveBeenCalledTimes(1);
+    });
+
+    it('lists the overlap oldest first before the newer rows, and echoes the cursor when nothing is newer', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const base = Date.parse('2026-11-15T05:00:00.000Z');
+      const rows = [-1500, -900, -300].map((offset, index) =>
+        seedInbound(fake, who, key(), `row ${index}`, {
+          createdAt: new Date(base + offset),
+        }),
+      );
+      const cursorRow = seedInbound(fake, who, key(), 'cursor', {
+        createdAt: new Date(base),
+      });
+      const after = encodeSupportCursor(new Date(base), String(cursorRow._id));
+
+      const page = await fake.chat.listMessages(who.id, { after });
+
+      expect(page.items.map((item) => item.body)).toEqual([
+        'row 0',
+        'row 1',
+        'row 2',
+      ]);
+      expect(page.latest).toBe(after);
+      expect(rows).toHaveLength(3);
+    });
+
+    it('makes no read through the port for a member with no thread', async () => {
+      const fake = makeFakes();
+      const page = jest.spyOn(fake.chatPort, 'listMessagePage');
+
+      await expect(fake.chat.listMessages(String(oid()), {})).resolves.toEqual({
+        items: [],
+        next_before: null,
+        latest: null,
+      });
+
+      expect(page).not.toHaveBeenCalled();
+    });
+
+    it('lets a failed page read escape as the same error', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const down = new Error('the message store is down');
+      jest.spyOn(fake.chatPort, 'listMessagePage').mockRejectedValue(down);
+
+      await expect(fake.chat.listMessages(who.id, {})).rejects.toBe(down);
+    });
+  });
+
+  describe('markRead', () => {
+    const at = new Date('2026-11-15T05:00:00.000Z');
+    const id = '64b200000000000000000032';
+
+    it('moves the position through the port with the thread as hex, the member, and the cursor as a time and a hex id', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const advance = jest.spyOn(fake.chatPort, 'advanceReadPosition');
+
+      await fake.chat.markRead(who.id, encodeSupportCursor(at, id), {
+        now: new Date(at.getTime() + 60_000),
+      });
+
+      expect(advance).toHaveBeenCalledTimes(1);
+      expect(advance.mock.calls[0]).toStrictEqual([
+        { id: who.threadHex, memberId: who.id },
+        { at, id },
+      ]);
+    });
+
+    it('clamps a cursor in the future to now and to no id', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const advance = jest.spyOn(fake.chatPort, 'advanceReadPosition');
+      const now = new Date(at.getTime() - 3_600_000);
+
+      await fake.chat.markRead(who.id, encodeSupportCursor(at, id), { now });
+
+      expect(advance.mock.calls[0][1]).toStrictEqual({ at: now, id: null });
+    });
+
+    it('makes no write for a member with no thread, or for a bad cursor', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const advance = jest.spyOn(fake.chatPort, 'advanceReadPosition');
+
+      await fake.chat.markRead(String(oid()), encodeSupportCursor(at, id));
+      await expect(fake.chat.markRead(who.id, 'nope')).rejects.toMatchObject({
+        status: 400,
+      });
+
+      expect(advance).not.toHaveBeenCalled();
+    });
+
+    it('lets a failed write escape as the same error', async () => {
+      const fake = makeFakes();
+      const who = member(fake);
+      const down = new Error('the thread store is down');
+      jest.spyOn(fake.chatPort, 'advanceReadPosition').mockRejectedValue(down);
+
+      await expect(
+        fake.chat.markRead(who.id, encodeSupportCursor(at, id), {
+          now: new Date(at.getTime() + 1_000),
+        }),
+      ).rejects.toBe(down);
+    });
+  });
+});
+
 describe('admin close / read (SupportInboxService)', () => {
   afterEach(() => {
     for (const name of ENV_KEYS) delete process.env[name];
@@ -1492,12 +2060,17 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
     missingOrderModel as never,
     withdrawModel as never,
   );
+  const chatPort = new MongoSupportChatAdapter(
+    threadModel as never,
+    messageModel as never,
+  );
   const chat = new SupportChatService(
     threadModel as never,
     messageModel as never,
     userModel as never,
     inbox,
     contexts,
+    chatPort,
   );
 
   const seedMissingOrder = (over: Row) => {
@@ -1542,6 +2115,7 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
   return {
     inbox,
     chat,
+    chatPort,
     wakePush,
     seedMissingOrder,
     seedWithdraw,

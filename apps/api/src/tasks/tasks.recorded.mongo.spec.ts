@@ -61,6 +61,7 @@ import {
   LegacyRewardManifestSchema,
 } from './schemas/legacy-reward-manifest.schema';
 import { TasksController } from './tasks.controller';
+import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
 import { TasksService } from './tasks.service';
 
 jest.mock('src/utils/helper', () => {
@@ -155,6 +156,7 @@ let journalRequired = true;
     // models only; the activity log is optional and this path never writes it.
     ReferralProgrammeService,
     TasksService,
+    TASKS_PORT_PROVIDER,
     {
       provide: PointService,
       useValue: {

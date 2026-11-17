@@ -69,6 +69,8 @@ import {
   QuestTaskActivitySchema,
 } from './schemas/quest-task-activity.schema';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
+import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
+import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 // #1060 Phase 8 — the preflight service consults PartnerRegistryService to
@@ -144,6 +146,11 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     QuestRevisionPreflightService,
     QuestRevisionService,
     QuestTaskInsightsService,
+    // #6403 Part 2a: the catalogue's brand ranking and the insights roll-up
+    // read through these ports. The ranking port is injected @Optional(), so
+    // quest-task-aggregations.wiring.spec pins that it is listed here.
+    QUEST_BRAND_POPULARITY_PORT_PROVIDER,
+    QUEST_TASK_ACTIVITY_PORT_PROVIDER,
     // The referral card's words, editable by a superadmin. Registered here
     // rather than in AdminModule because it reads the same referral rules the
     // payout engine does, and those live in this module.

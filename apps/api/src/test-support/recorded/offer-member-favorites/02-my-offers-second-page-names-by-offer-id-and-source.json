@@ -1,0 +1,109 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/my-offers",
+    "body": {
+      "page": 2,
+      "limit": 3
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "719",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2cf-VmGWRpzPzfOM75HZyTcVLN+tkI8\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "6556fe610000000000000000",
+        "offer_id": 502,
+        "merchant_id": 602,
+        "user_id": "6556fe410000000000000000",
+        "source": "involve",
+        "deeplink": "https://example.com/bravo",
+        "offer_name": "Bravo Store",
+        "share_restricted": false
+      },
+      {
+        "_id": "6556fe600000000000000000",
+        "offer_id": 501,
+        "merchant_id": 601,
+        "user_id": "6556fe410000000000000000",
+        "source": "accesstrade",
+        "deeplink": "https://example.com/alpha-accesstrade-creative",
+        "destination_url": "https://shop.example/alpha",
+        "offer_name": "Alpha Shop AT",
+        "share_restricted": false
+      },
+      {
+        "_id": "6556fe5f0000000000000000",
+        "offer_id": 501,
+        "merchant_id": 601,
+        "user_id": "6556fe410000000000000000",
+        "source": "involve",
+        "deeplink": "https://example.com/alpha",
+        "offer_name": "Alpha Shop",
+        "share_restricted": false
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 3,
+        "sort": {},
+        "projection": null,
+        "skip": 3
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              502,
+              501
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1,
+          "source": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6556fe410000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"}},\"sort\":{\"_id\":-1},\"skip\":3,\"limit\":3}",
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[502,501]}},\"projection\":{\"offer_id\":1,\"offer_name\":1,\"source\":1}}"
+    ],
+    "favoriteoffers": []
+  }
+}

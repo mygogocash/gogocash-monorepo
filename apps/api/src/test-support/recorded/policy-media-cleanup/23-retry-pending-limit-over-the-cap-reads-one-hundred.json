@@ -1,0 +1,363 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "retryPendingLegacyReplacements",
+    "limit": 500
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "deleted": 0,
+      "pending": 3
+    }
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000211"
+          },
+          "asset": {
+            "object_key": "legacy-reference/620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+            "original_name": "legacy-reference-620150e6714988fc",
+            "ownership": "legacy-unverified",
+            "provider": "legacy-unverified",
+            "sha256": "620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+            "url": "https://legacy.example/logo.png"
+          },
+          "attempt_token": "cleanup-attempt-r",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+          "owner_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "owner_type": "category",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "reason": "offer-replaced",
+          "reconciliation_required": true,
+          "request_key": "cleanup-request-r",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000213"
+          },
+          "asset": {
+            "object_key": "legacy-reference/620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+            "original_name": "legacy-reference-620150e6714988fc",
+            "ownership": "legacy-unverified",
+            "provider": "legacy-unverified",
+            "sha256": "620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+            "url": "https://legacy.example/logo.png"
+          },
+          "attempt_token": "cleanup-attempt-r",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+          "owner_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "owner_type": "category",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "reason": "legacy-category-replaced",
+          "reconciliation_required": true,
+          "request_key": "cleanup-request-s",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000216"
+          },
+          "asset": {
+            "object_key": "legacy-reference/620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+            "original_name": "legacy-reference-620150e6714988fc",
+            "ownership": "legacy-unverified",
+            "provider": "legacy-unverified",
+            "sha256": "620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+            "url": "https://legacy.example/logo.png"
+          },
+          "attempt_token": "cleanup-attempt-r",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+          "owner_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "owner_type": "category",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "reason": "category-purge",
+          "reconciliation_required": true,
+          "request_key": "cleanup-request-t",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 3,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": 100,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "646240000000000000000211"
+          },
+          "request_key": "cleanup-request-r",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "attempt_token": "cleanup-attempt-r",
+          "reason": "offer-replaced",
+          "status": "pending",
+          "asset.object_key": "legacy-reference/620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+          "asset.url": "https://legacy.example/logo.png",
+          "asset.sha256": "620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7"
+        },
+        "update": {
+          "$unset": {
+            "worker_token": 1,
+            "lease_expires_at": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "reconciliation_required": true,
+            "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "646240000000000000000213"
+          },
+          "request_key": "cleanup-request-s",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "attempt_token": "cleanup-attempt-r",
+          "reason": "legacy-category-replaced",
+          "status": "pending",
+          "asset.object_key": "legacy-reference/620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+          "asset.url": "https://legacy.example/logo.png",
+          "asset.sha256": "620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7"
+        },
+        "update": {
+          "$unset": {
+            "worker_token": 1,
+            "lease_expires_at": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "reconciliation_required": true,
+            "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "646240000000000000000216"
+          },
+          "request_key": "cleanup-request-t",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "attempt_token": "cleanup-attempt-r",
+          "reason": "category-purge",
+          "status": "pending",
+          "asset.object_key": "legacy-reference/620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7",
+          "asset.url": "https://legacy.example/logo.png",
+          "asset.sha256": "620150e6714988fc04efed506fda210718633788aa4e77fca3939e04b04d93d7"
+        },
+        "update": {
+          "$unset": {
+            "worker_token": 1,
+            "lease_expires_at": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "reconciliation_required": true,
+            "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

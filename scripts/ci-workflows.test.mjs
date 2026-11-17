@@ -3621,8 +3621,22 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
+ *
+ * 2026-11-18: CVE-2026-112366 (picomatch 2.3.2 and 4.0.7, GHSA-fc5q-39xc-vjpf)
+ * was added, expiring 2026-11-25. GitHub reviewed the advisory on 2026-11-17 and
+ * the Trivy DB built at 2026-11-17T19:04Z reports it HIGH on every release
+ * through 4.0.7 with no fixed version, which failed trivy-fs on every head from
+ * about 02:55 ICT. The attack needs an attacker-chosen glob pattern and no served
+ * process is given one (the reachability evidence is in the .trivyignore.yaml
+ * comment block), so the waiver stands until picomatch publishes a fix that
+ * clears min-release-age=7 and a root overrides pin replaces it.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  {
+    id: 'CVE-2026-112366',
+    purls: ['pkg:npm/picomatch@2.3.2', 'pkg:npm/picomatch@4.0.7'],
+  },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');

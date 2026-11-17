@@ -10,6 +10,7 @@ import { Types } from 'mongoose';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 
 import { SupportChatContextService } from './support-chat-context.service';
+import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -2539,6 +2540,7 @@ function makeFakes() {
       missingOrderModel as never,
       withdrawModel as never,
     ),
+    new MongoSupportChatAdapter(threadModel as never, messageModel as never),
   );
 
   const seedUser = (over: Row = {}) => {

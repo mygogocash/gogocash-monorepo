@@ -1,0 +1,382 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/import-offer",
+    "body": {
+      "offer_id": 5200
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "outcome": "imported",
+      "offer": {
+        "_id": "generated-id-1",
+        "offer_id": 5200,
+        "status": "pending_review",
+        "name": "Programme 5200"
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      },
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/offers/all",
+        "body": {
+          "page": 1,
+          "limit": 100,
+          "filters": {
+            "application_status": "Approved",
+            "offer_status": "Active",
+            "offer_type": "cps"
+          }
+        },
+        "authorization": "recorded-token",
+        "timeout": 20000
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      },
+      {
+        "op": "set",
+        "key": "access_token_involve",
+        "value": "recorded-token",
+        "ttl": 6600000
+      },
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": "recorded-token"
+      }
+    ],
+    "email": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 5200
+            },
+            {
+              "provider_offer_id": 5200
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "status": 1,
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "partner_display_name": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_category_sources"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policies"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_lifecycle_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5200
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "offer_id": 5200,
+            "merchant_id": 5200,
+            "provider_external_id": "5200",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://shop.example.test/track/5200",
+            "preview_url": "https://shop.example.test/preview/5200",
+            "partner_display_name": "Programme 5200",
+            "partner_description": "Recorded programme",
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "currency": "THB",
+            "validation_terms": 30,
+            "payment_terms": 60,
+            "source": "involve",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 5200
+            },
+            {
+              "provider_offer_id": 5200
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "status": 1,
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "partner_display_name": 1
+        }
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-1"
+            },
+            "affiliate_network_id": null,
+            "cashback_allowed": null,
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "competitor_rates": [],
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            },
+            "currency": "THB",
+            "deeplink_store_id": null,
+            "disabled": true,
+            "extra_point": 1,
+            "flow_type": "three_step",
+            "is_global": false,
+            "is_platform": false,
+            "is_require_approval": 0,
+            "marketplace_store_offer": false,
+            "merchant_domains": [],
+            "merchant_id": 5200,
+            "offer_id": 5200,
+            "partner_availability": "available",
+            "partner_description": "Recorded programme",
+            "partner_display_name": "Programme 5200",
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            },
+            "payment_terms": 60,
+            "preview_url": "https://shop.example.test/preview/5200",
+            "product_type": [],
+            "provider_external_id": "5200",
+            "source": "involve",
+            "special_commissions": [],
+            "status": "pending_review",
+            "sync_mode": "managed",
+            "tracking_link": "https://shop.example.test/track/5200",
+            "tracking_period_mode": "auto",
+            "updatedAt": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            },
+            "upsize_end_date": null,
+            "upsize_end_time": null,
+            "upsize_max_cap": null,
+            "upsize_special_commission": null,
+            "upsize_start_date": null,
+            "upsize_start_time": null,
+            "validation_terms": 30
+          }
+        }
+      ],
+      "policy_integrity_states": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "0fe100000000000000000001"
+            },
+            "applied_at": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "key": "category-integrity",
+            "migration_version": 2,
+            "status": "ready",
+            "updatedAt": {
+              "$date": "2026-11-15T05:21:00.000Z"
+            },
+            "write_epoch": 1
+          }
+        }
+      ]
+    }
+  }
+}

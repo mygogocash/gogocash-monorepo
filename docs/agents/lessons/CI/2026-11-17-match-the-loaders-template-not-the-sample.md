@@ -1,0 +1,5 @@
+# A scanner rule written from one sample goes stale: match the loader's own template, and pair the weak signals
+
+- Lesson: Write an indicator rule from the parts of the loader that its generator emits unchanged (the decoder's name shape, its DEL separator, how it plants a marker on `global`) and loosen every field the operator picks per wave (the campaign id, the sender, the hosts). Guard a weak signal by pairing it in one file (a raw chain read and dynamic code), keep every probe line-local, and prove zero hits on main with a second method (`git grep` on the object store, or a census script) before it ships.
+- Why: The 17 Nov carrier slipped past the `8-\d{3,}` marker rule because its id was `8-hhn12098`, and its sender and hosts had changed too. A census over every tracked file showed that a whole-text sink match would have paired the period ending a comment with a class `constructor(` on the next line. A scanner's own source and test file must not match its rules, so build each indicator from fragments and keep a test that scans both files as if they were build configs.
+- Source: #6758

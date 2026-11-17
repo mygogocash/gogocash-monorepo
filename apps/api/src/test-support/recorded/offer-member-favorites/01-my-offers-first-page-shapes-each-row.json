@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/my-offers",
+    "body": {
+      "page": 1,
+      "limit": 3
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "589",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24d-RIW2w16qHSUPgiRIwCFdRCGMGZ4\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "6556fe640000000000000000",
+        "offer_id": 503,
+        "merchant_id": 603,
+        "user_id": "6556fe410000000000000000",
+        "source": "accesstrade",
+        "offer_name": "Charlie Mart",
+        "share_restricted": false
+      },
+      {
+        "_id": "6556fe630000000000000000",
+        "offer_id": 777,
+        "merchant_id": 677,
+        "user_id": "6556fe410000000000000000",
+        "source": "involve_xtra_click",
+        "deeplink": "https://invl.me/xtra-shop?shop=2422275&aff_sub=user_id%3A6556fe410000000000000000",
+        "share_restricted": false
+      },
+      {
+        "_id": "6556fe620000000000000000",
+        "offer_id": 5031,
+        "merchant_id": 103877,
+        "user_id": "6556fe410000000000000000",
+        "source": "involve",
+        "share_restricted": true
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 3,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              503,
+              777,
+              5031
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1,
+          "source": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6556fe410000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"}},\"sort\":{\"_id\":-1},\"skip\":0,\"limit\":3}",
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[503,777,5031]}},\"projection\":{\"offer_id\":1,\"offer_name\":1,\"source\":1}}"
+    ],
+    "favoriteoffers": []
+  }
+}
