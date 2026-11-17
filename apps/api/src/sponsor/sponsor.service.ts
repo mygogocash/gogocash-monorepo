@@ -8,8 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -52,31 +51,19 @@ import {
   type MonthCloseCampaignTerms,
   type MonthCloseEventRow,
 } from './sponsor-month-close';
+import type { SponsorCampaignAffiliateSource } from './schemas/sponsor-campaign.schema';
 import {
-  AttributionEvent,
-  type AttributionEventDocument,
-} from './schemas/attribution-event.schema';
-import {
-  SponsorAccount,
-  type SponsorAccountDocument,
-} from './schemas/sponsor-account.schema';
-import {
-  SponsorCampaign,
-  type SponsorCampaignAffiliateSource,
-  type SponsorCampaignDocument,
-} from './schemas/sponsor-campaign.schema';
-import {
-  SponsorInvoice,
-  type SponsorInvoiceDocument,
-} from './schemas/sponsor-invoice.schema';
-import {
-  SponsorLink,
-  type SponsorLinkDocument,
-} from './schemas/sponsor-link.schema';
-import {
-  SponsoredMission,
-  type SponsoredMissionDocument,
-} from './schemas/sponsored-mission.schema';
+  SponsorAdminPort,
+  type SponsorAccountPatch,
+  type SponsorAccountRow,
+  type SponsorCampaignRow,
+  type SponsorInvoicePatch,
+  type SponsorInvoiceRow,
+  type SponsorLinkPatch,
+  type SponsorLinkRow,
+  type SponsoredMissionRow,
+  type SponsorWrite,
+} from './sponsor-admin.port';
 
 export type CreateSponsorAccountInput = {
   legal_name: string;
@@ -154,11 +141,31 @@ export type CreateCpaInvoiceInput = {
   prepared_by: string;
 };
 
-function asObjectId(id: string, label: string): Types.ObjectId {
+/** The id as given, once it has the shape of an id. The port reads by it. */
+function assertObjectId(id: string, label: string): string {
   if (!Types.ObjectId.isValid(id)) {
     throw new BadRequestException(`Invalid ${label}`);
   }
-  return new Types.ObjectId(id);
+  return id;
+}
+
+/**
+ * The row a save would have answered: the row as read, the fields that were
+ * written, and the stamp the write put on `updatedAt`. A write that stored
+ * nothing answers the row as read.
+ */
+function written<Row extends { updatedAt: Date }>(
+  row: Row,
+  patch: object,
+  write: SponsorWrite,
+): Row {
+  if (write.updatedAt === null) return row;
+  return { ...row, ...patch, updatedAt: write.updatedAt };
+}
+
+/** Whether two dates are the same instant, as a document compares them. */
+function sameInstant(left: unknown, right: Date): boolean {
+  return left instanceof Date && left.getTime() === right.getTime();
 }
 
 function generateLinkCode(): string {
@@ -169,33 +176,26 @@ function generateLinkCode(): string {
  * Admin CRUD for sponsor objects (#2464). Money is satang integers.
  * Live gate uses assertMissionLiveGate from sponsor.contract.
  *
- * Callers: sponsor.admin.controller.ts, sponsor.service.spec.ts,
- * sponsor.module.ts providers.
+ * The six sponsor collections are read and written through SponsorAdminPort
+ * (#6397 Part 5). A write sets only the fields that changed, as the save it
+ * replaces did, and a change that leaves a field as it was writes nothing.
+ *
+ * Callers: sponsor.admin.controller.ts, sponsor-missions.controller.ts,
+ * sponsor.service.spec.ts, sponsor.module.ts providers.
  */
 @Injectable()
 export class SponsorService {
   private readonly logger = new Logger(SponsorService.name);
 
   constructor(
-    @InjectModel(SponsorAccount.name)
-    private readonly accountModel: Model<SponsorAccountDocument>,
-    @InjectModel(SponsorCampaign.name)
-    private readonly campaignModel: Model<SponsorCampaignDocument>,
-    @InjectModel(SponsoredMission.name)
-    private readonly missionModel: Model<SponsoredMissionDocument>,
-    @InjectModel(SponsorLink.name)
-    private readonly linkModel: Model<SponsorLinkDocument>,
-    @InjectModel(AttributionEvent.name)
-    private readonly eventModel: Model<AttributionEventDocument>,
-    @InjectModel(SponsorInvoice.name)
-    private readonly invoiceModel: Model<SponsorInvoiceDocument>,
+    private readonly port: SponsorAdminPort,
     @Optional() private readonly adminActivity?: AdminActivityService,
   ) {}
 
   async createAccount(
     input: CreateSponsorAccountInput,
-  ): Promise<SponsorAccountDocument> {
-    return this.accountModel.create({
+  ): Promise<SponsorAccountRow> {
+    return this.port.insertAccount({
       legal_name: input.legal_name.trim(),
       legal_name_th: input.legal_name_th?.trim(),
       tax_id: input.tax_id.trim(),
@@ -208,19 +208,20 @@ export class SponsorService {
     });
   }
 
-  async listAccounts(): Promise<SponsorAccountDocument[]> {
-    return this.accountModel.find().sort({ createdAt: -1 }).exec();
+  async listAccounts(): Promise<SponsorAccountRow[]> {
+    return this.port.listAccounts();
   }
 
   async updateAccount(
     id: string,
     input: UpdateSponsorAccountInput,
-  ): Promise<SponsorAccountDocument> {
-    const account = await this.accountModel.findById(
-      asObjectId(id, 'account_id'),
+  ): Promise<SponsorAccountRow> {
+    const account = await this.port.findAccount(
+      assertObjectId(id, 'account_id'),
     );
     if (!account) throw new NotFoundException('Sponsor account not found');
 
+    const patch: SponsorAccountPatch = {};
     if (input.status !== undefined && input.status !== account.status) {
       if (
         !canTransition(
@@ -234,36 +235,51 @@ export class SponsorService {
           message: `Cannot transition account ${account.status} → ${input.status}`,
         });
       }
-      account.status = input.status;
+      patch.status = input.status;
     }
     if (input.legal_name !== undefined) {
-      account.legal_name = input.legal_name.trim();
+      const legalName = input.legal_name.trim();
+      if (legalName !== account.legal_name) patch.legal_name = legalName;
     }
     if (input.legal_name_th !== undefined) {
-      account.legal_name_th = input.legal_name_th.trim();
+      const legalNameTh = input.legal_name_th.trim();
+      if (legalNameTh !== account.legal_name_th) {
+        patch.legal_name_th = legalNameTh;
+      }
     }
     if (input.billing_email !== undefined) {
-      account.billing_email = input.billing_email.trim().toLowerCase();
+      const billingEmail = input.billing_email.trim().toLowerCase();
+      if (billingEmail !== account.billing_email) {
+        patch.billing_email = billingEmail;
+      }
     }
     if (input.billing_phone !== undefined) {
-      account.billing_phone = input.billing_phone.trim();
+      const billingPhone = input.billing_phone.trim();
+      if (billingPhone !== account.billing_phone) {
+        patch.billing_phone = billingPhone;
+      }
     }
     if (input.merchant_catalog_id !== undefined) {
-      account.merchant_catalog_id = input.merchant_catalog_id.trim();
+      const merchantCatalogId = input.merchant_catalog_id.trim();
+      if (merchantCatalogId !== account.merchant_catalog_id) {
+        patch.merchant_catalog_id = merchantCatalogId;
+      }
     }
     if (input.saas_app_id !== undefined) {
-      account.saas_app_id = input.saas_app_id.trim();
+      const saasAppId = input.saas_app_id.trim();
+      if (saasAppId !== account.saas_app_id) patch.saas_app_id = saasAppId;
     }
-    await account.save();
-    return account;
+    const write = await this.port.updateAccount(account._id, patch);
+    return written(account, patch, write);
   }
 
   async createCampaign(
     input: CreateSponsorCampaignInput,
-  ): Promise<SponsorCampaignDocument> {
-    const accountId = asObjectId(input.account_id, 'account_id');
-    const account = await this.accountModel.findById(accountId).lean();
-    if (!account) throw new NotFoundException('Sponsor account not found');
+  ): Promise<SponsorCampaignRow> {
+    const accountId = assertObjectId(input.account_id, 'account_id');
+    if (!(await this.port.accountExists(accountId))) {
+      throw new NotFoundException('Sponsor account not found');
+    }
     if (!/^\d{4}-\d{2}$/.test(input.month)) {
       throw new BadRequestException('month must be YYYY-MM');
     }
@@ -293,7 +309,7 @@ export class SponsorService {
       }
     }
 
-    return this.campaignModel.create({
+    return this.port.insertCampaign({
       account_id: accountId,
       quest_id: input.quest_id.trim(),
       month: input.month,
@@ -316,12 +332,12 @@ export class SponsorService {
     });
   }
 
-  async listCampaigns(): Promise<SponsorCampaignDocument[]> {
-    return this.campaignModel.find().sort({ createdAt: -1 }).exec();
+  async listCampaigns(): Promise<SponsorCampaignRow[]> {
+    return this.port.listCampaigns();
   }
 
   /** Kong approve: draft → pending_payment. Requires margin_worksheet_url. */
-  async approveCampaign(id: string): Promise<SponsorCampaignDocument> {
+  async approveCampaign(id: string): Promise<SponsorCampaignRow> {
     const campaign = await this.requireCampaign(id);
     if (!campaign.margin_worksheet_url?.trim()) {
       throw new BadRequestException(
@@ -338,23 +354,23 @@ export class SponsorService {
   async markSlotPaid(
     id: string,
     opts?: { promptpay_ref?: string },
-  ): Promise<SponsorCampaignDocument> {
+  ): Promise<SponsorCampaignRow> {
     const campaign = await this.requireCampaign(id);
     const updated = await this.transitionCampaign(campaign, 'paid');
 
-    const slotInvoice = await this.invoiceModel
-      .findOne({ campaign_id: campaign._id, kind: 'slot' })
-      .sort({ createdAt: -1 })
-      .exec();
+    const slotInvoice = await this.port.findNewestSlotInvoice(campaign._id);
     if (slotInvoice && slotInvoice.status !== 'paid') {
       if (
         canTransition(SPONSOR_INVOICE_TRANSITIONS, slotInvoice.status, 'paid')
       ) {
-        slotInvoice.status = 'paid';
+        const patch: SponsorInvoicePatch = { status: 'paid' };
         if (opts?.promptpay_ref) {
-          slotInvoice.promptpay_ref = opts.promptpay_ref.trim();
+          const promptpayRef = opts.promptpay_ref.trim();
+          if (promptpayRef !== slotInvoice.promptpay_ref) {
+            patch.promptpay_ref = promptpayRef;
+          }
         }
-        await slotInvoice.save();
+        await this.port.updateInvoice(slotInvoice._id, patch);
       }
     }
     return updated;
@@ -362,7 +378,7 @@ export class SponsorService {
 
   async createMission(
     input: CreateSponsoredMissionInput,
-  ): Promise<SponsoredMissionDocument> {
+  ): Promise<SponsoredMissionRow> {
     // #4938 (founder decision D12): members open this link through GET /go/:code
     // for a SaaS (`saas_redirect`) link, so a partner tracking link here would
     // bypass our own minting. It is refused when the mission is created, before
@@ -381,7 +397,7 @@ export class SponsorService {
         `multiplier ${input.multiplier} exceeds campaign.multiplier_cap ${campaign.multiplier_cap}`,
       );
     }
-    return this.missionModel.create({
+    return this.port.insertMission({
       campaign_id: campaign._id,
       merchant_id: input.merchant_id?.trim(),
       saas_app_id: input.saas_app_id?.trim(),
@@ -398,8 +414,8 @@ export class SponsorService {
     });
   }
 
-  async listMissions(): Promise<SponsoredMissionDocument[]> {
-    return this.missionModel.find().sort({ createdAt: -1 }).exec();
+  async listMissions(): Promise<SponsoredMissionRow[]> {
+    return this.port.listMissions();
   }
 
   /**
@@ -423,24 +439,11 @@ export class SponsorService {
       return [];
     }
 
-    const missions = await this.missionModel
-      .find({
-        status: 'live',
-        placement: 'quest_board',
-        sponsored_badge_required: true,
-      })
-      .sort({ updatedAt: -1 })
-      .exec();
+    const missions = await this.port.listLiveBoardMissions();
 
     if (missions.length === 0) return [];
 
-    const missionIds = missions.map((m) => m._id);
-    const links = await this.linkModel
-      .find({
-        mission_id: { $in: missionIds },
-        is_active: true,
-      })
-      .exec();
+    const links = await this.port.listActiveLinks(missions.map((m) => m._id));
 
     const linkByMission = new Map<string, string>();
     for (const link of links) {
@@ -492,7 +495,7 @@ export class SponsorService {
       exception?: boolean;
       actor?: AdminActor;
     },
-  ): Promise<SponsoredMissionDocument> {
+  ): Promise<SponsoredMissionRow> {
     const mission = await this.requireMission(id);
     if (!canTransition(SPONSORED_MISSION_TRANSITIONS, mission.status, to)) {
       throw new ConflictException({
@@ -536,20 +539,19 @@ export class SponsorService {
       }
 
       if (opts?.exception === true && !campaign.slot_exception_unpaid_live) {
-        campaign.slot_exception_unpaid_live = true;
-        await campaign.save();
+        await this.port.updateCampaign(campaign._id, {
+          slot_exception_unpaid_live: true,
+        });
         await this.auditLiveException(opts.actor, mission, campaign);
       }
     }
 
-    mission.status = to;
-    await mission.save();
-    return mission;
+    const patch = { status: to };
+    const write = await this.port.updateMission(mission._id, patch);
+    return written(mission, patch, write);
   }
 
-  async createLink(
-    input: CreateSponsorLinkInput,
-  ): Promise<SponsorLinkDocument> {
+  async createLink(input: CreateSponsorLinkInput): Promise<SponsorLinkRow> {
     const mission = await this.requireMission(input.mission_id);
     const campaign = await this.requireCampaign(String(mission.campaign_id));
 
@@ -565,7 +567,7 @@ export class SponsorService {
     }
 
     const code = generateLinkCode();
-    return this.linkModel.create({
+    return this.port.insertLink({
       mission_id: mission._id,
       code,
       destination_kind: input.destination_kind,
@@ -582,24 +584,25 @@ export class SponsorService {
     });
   }
 
-  async revokeLink(id: string): Promise<SponsorLinkDocument> {
-    const link = await this.linkModel.findById(asObjectId(id, 'link_id'));
+  async revokeLink(id: string): Promise<SponsorLinkRow> {
+    const link = await this.port.findLink(assertObjectId(id, 'link_id'));
     if (!link) throw new NotFoundException('Sponsor link not found');
-    link.is_active = false;
-    await link.save();
-    return link;
+    const patch: SponsorLinkPatch = {};
+    if (link.is_active !== false) patch.is_active = false;
+    const write = await this.port.updateLink(link._id, patch);
+    return written(link, patch, write);
   }
 
   async createSlotInvoice(
     input: CreateSlotInvoiceInput,
-  ): Promise<SponsorInvoiceDocument> {
+  ): Promise<SponsorInvoiceRow> {
     const campaign = await this.requireCampaign(input.campaign_id);
     if (!Number.isInteger(input.amount_satang) || input.amount_satang < 0) {
       throw new BadRequestException(
         'amount_satang must be a non-negative integer',
       );
     }
-    return this.invoiceModel.create({
+    return this.port.insertInvoice({
       campaign_id: campaign._id,
       kind: 'slot' satisfies SponsorInvoiceKind,
       amount_satang: input.amount_satang,
@@ -613,16 +616,16 @@ export class SponsorService {
     });
   }
 
-  async listInvoices(): Promise<SponsorInvoiceDocument[]> {
-    return this.invoiceModel.find().sort({ createdAt: -1 }).exec();
+  async listInvoices(): Promise<SponsorInvoiceRow[]> {
+    return this.port.listInvoices();
   }
 
   /**
    * Mark invoice paid — slot only. CPA issued/paid → 409 locked until #2466.
    */
-  async markInvoicePaid(id: string): Promise<SponsorInvoiceDocument> {
-    const invoice = await this.invoiceModel.findById(
-      asObjectId(id, 'invoice_id'),
+  async markInvoicePaid(id: string): Promise<SponsorInvoiceRow> {
+    const invoice = await this.port.findInvoice(
+      assertObjectId(id, 'invoice_id'),
     );
     if (!invoice) throw new NotFoundException('Sponsor invoice not found');
 
@@ -641,19 +644,19 @@ export class SponsorService {
         message: `Cannot mark invoice ${invoice.status} → paid`,
       });
     }
-    invoice.status = 'paid';
-    await invoice.save();
+    const patch: SponsorInvoicePatch = { status: 'paid' };
+    const write = await this.port.updateInvoice(invoice._id, patch);
+    const paid = written(invoice, patch, write);
 
-    const campaign = await this.campaignModel.findById(invoice.campaign_id);
+    const campaign = await this.port.findCampaign(invoice.campaign_id);
     if (
       campaign &&
       campaign.status === 'pending_payment' &&
       canTransition(SPONSOR_CAMPAIGN_TRANSITIONS, campaign.status, 'paid')
     ) {
-      campaign.status = 'paid';
-      await campaign.save();
+      await this.port.updateCampaign(campaign._id, { status: 'paid' });
     }
-    return invoice;
+    return paid;
   }
 
   /**
@@ -696,20 +699,21 @@ export class SponsorService {
 
   async createCpaInvoice(
     input: CreateCpaInvoiceInput,
-  ): Promise<SponsorInvoiceDocument> {
+  ): Promise<SponsorInvoiceRow> {
     const campaign = await this.requireCampaign(input.campaign_id);
     if (!Number.isInteger(input.amount_satang) || input.amount_satang < 0) {
       throw new BadRequestException(
         'amount_satang must be a non-negative integer',
       );
     }
-    return this.invoiceModel.create({
+    return this.port.insertInvoice({
       campaign_id: campaign._id,
       kind: 'cpa' satisfies SponsorInvoiceKind,
       amount_satang: input.amount_satang,
       vat_satang: input.vat_satang,
       currency: 'THB',
       status: 'draft',
+      promptpay_ref: undefined,
       prepared_by: input.prepared_by.trim(),
       entity_legal_name: SPONSOR_ENTITY_LEGAL_NAME,
       entity_reg: SPONSOR_ENTITY_REG,
@@ -719,9 +723,9 @@ export class SponsorService {
   /**
    * Kong submits CPA draft → pending_signoff and attaches month-close CSV paths.
    */
-  async submitInvoiceForSignoff(id: string): Promise<SponsorInvoiceDocument> {
-    const invoice = await this.invoiceModel.findById(
-      asObjectId(id, 'invoice_id'),
+  async submitInvoiceForSignoff(id: string): Promise<SponsorInvoiceRow> {
+    const invoice = await this.port.findInvoice(
+      assertObjectId(id, 'invoice_id'),
     );
     if (!invoice) throw new NotFoundException('Sponsor invoice not found');
     if (invoice.kind !== 'cpa') {
@@ -743,11 +747,16 @@ export class SponsorService {
     const campaignId = String(invoice.campaign_id);
     await this.buildBrandMonthCloseCsv(campaignId);
     await this.buildInternalMonthCloseCsv(campaignId);
-    invoice.csv_brand_path = `sponsor/month-close/${campaignId}/brand.csv`;
-    invoice.csv_internal_path = `sponsor/month-close/${campaignId}/internal.csv`;
-    invoice.status = 'pending_signoff';
-    await invoice.save();
-    return invoice;
+    const patch: SponsorInvoicePatch = {};
+    const brandPath = `sponsor/month-close/${campaignId}/brand.csv`;
+    if (brandPath !== invoice.csv_brand_path) patch.csv_brand_path = brandPath;
+    const internalPath = `sponsor/month-close/${campaignId}/internal.csv`;
+    if (internalPath !== invoice.csv_internal_path) {
+      patch.csv_internal_path = internalPath;
+    }
+    patch.status = 'pending_signoff';
+    const write = await this.port.updateInvoice(invoice._id, patch);
+    return written(invoice, patch, write);
   }
 
   /**
@@ -756,9 +765,9 @@ export class SponsorService {
   async signOffInvoice(
     id: string,
     actor: AdminActor,
-  ): Promise<SponsorInvoiceDocument> {
-    const invoice = await this.invoiceModel.findById(
-      asObjectId(id, 'invoice_id'),
+  ): Promise<SponsorInvoiceRow> {
+    const invoice = await this.port.findInvoice(
+      assertObjectId(id, 'invoice_id'),
     );
     if (!invoice) throw new NotFoundException('Sponsor invoice not found');
     if (invoice.kind !== 'cpa') {
@@ -777,11 +786,14 @@ export class SponsorService {
       });
     }
 
-    invoice.status = 'issued';
-    invoice.signed_off_by = actor.id;
-    invoice.signed_off_at = new Date();
-    await invoice.save();
-    return invoice;
+    const patch: SponsorInvoicePatch = { status: 'issued' };
+    if (actor.id !== invoice.signed_off_by) patch.signed_off_by = actor.id;
+    const signedOffAt = new Date();
+    if (!sameInstant(invoice.signed_off_at, signedOffAt)) {
+      patch.signed_off_at = signedOffAt;
+    }
+    const write = await this.port.updateInvoice(invoice._id, patch);
+    return written(invoice, patch, write);
   }
 
   private async loadMonthCloseSource(campaignId: string): Promise<{
@@ -801,10 +813,7 @@ export class SponsorService {
       slot_fee_satang: campaign.slot_fee_satang,
     };
 
-    const raw = await this.eventModel
-      .find({ sponsor_campaign_id: campaign._id })
-      .lean()
-      .exec();
+    const raw = await this.port.listCampaignEvents(campaign._id);
 
     const events: MonthCloseEventRow[] = raw.map((row) => ({
       type: String(row.type),
@@ -825,15 +834,8 @@ export class SponsorService {
    */
   async listEvents(limit = 100): Promise<Record<string, unknown>[]> {
     const capped = Math.min(Math.max(1, limit), 500);
-    const rows = await this.eventModel
-      .find()
-      .sort({ occurred_at: -1 })
-      .limit(capped)
-      .lean()
-      .exec();
-    return rows.map((row) =>
-      this.stripEventPii(row as unknown as Record<string, unknown>),
-    );
+    const rows = await this.port.listRecentEvents(capped);
+    return rows.map((row) => this.stripEventPii(row));
   }
 
   stripEventPii(row: Record<string, unknown>): Record<string, unknown> {
@@ -841,41 +843,41 @@ export class SponsorService {
     return safe;
   }
 
-  private async requireCampaign(id: string): Promise<SponsorCampaignDocument> {
-    const campaign = await this.campaignModel.findById(
-      asObjectId(id, 'campaign_id'),
+  private async requireCampaign(id: string): Promise<SponsorCampaignRow> {
+    const campaign = await this.port.findCampaign(
+      assertObjectId(id, 'campaign_id'),
     );
     if (!campaign) throw new NotFoundException('Sponsor campaign not found');
     return campaign;
   }
 
-  private async requireMission(id: string): Promise<SponsoredMissionDocument> {
-    const mission = await this.missionModel.findById(
-      asObjectId(id, 'mission_id'),
+  private async requireMission(id: string): Promise<SponsoredMissionRow> {
+    const mission = await this.port.findMission(
+      assertObjectId(id, 'mission_id'),
     );
     if (!mission) throw new NotFoundException('Sponsored mission not found');
     return mission;
   }
 
   private async transitionCampaign(
-    campaign: SponsorCampaignDocument,
+    campaign: SponsorCampaignRow,
     to: SponsorCampaignStatus,
-  ): Promise<SponsorCampaignDocument> {
+  ): Promise<SponsorCampaignRow> {
     if (!canTransition(SPONSOR_CAMPAIGN_TRANSITIONS, campaign.status, to)) {
       throw new ConflictException({
         code: 'INVALID_CAMPAIGN_TRANSITION',
         message: `Cannot transition campaign ${campaign.status} → ${to}`,
       });
     }
-    campaign.status = to;
-    await campaign.save();
-    return campaign;
+    const patch = { status: to };
+    const write = await this.port.updateCampaign(campaign._id, patch);
+    return written(campaign, patch, write);
   }
 
   private async auditLiveException(
     actor: AdminActor | undefined,
-    mission: SponsoredMissionDocument,
-    campaign: SponsorCampaignDocument,
+    mission: SponsoredMissionRow,
+    campaign: SponsorCampaignRow,
   ): Promise<void> {
     const summary = `sponsor_live_unpaid_exception actor=${actor?.id ?? 'unknown'} mission=${String(mission._id)} campaign=${String(campaign._id)}`;
     this.logger.warn(summary);

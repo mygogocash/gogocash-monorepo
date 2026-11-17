@@ -1,0 +1,30 @@
+{
+  "call": {
+    "route": "PATCH /admin/sponsors/accounts/:id",
+    "legal_name": 5
+  },
+  "output": {
+    "ok": false,
+    "name": "TypeError",
+    "message": "input.legal_name.trim is not a function"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

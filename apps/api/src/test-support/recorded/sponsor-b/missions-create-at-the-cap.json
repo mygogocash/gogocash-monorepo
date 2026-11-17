@@ -1,0 +1,92 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions",
+    "multiplier": 3
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "campaign_id": "6397d10000000000000000c1",
+      "title_th": "Title TH",
+      "cta_label_th": "Shop now",
+      "creative_url": "https://cdn.example/c.webp",
+      "destination_url": "https://saas.example/signup",
+      "multiplier": 3,
+      "sponsored_badge_required": true,
+      "placement": "quest_board",
+      "status": "draft",
+      "_id": "generated",
+      "createdAt": "2026-11-17T08:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "rows": {
+      "missions": [
+        {
+          "op": "inserted",
+          "row": {
+            "campaign_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "title_th": "Title TH",
+            "cta_label_th": "Shop now",
+            "creative_url": "https://cdn.example/c.webp",
+            "destination_url": "https://saas.example/signup",
+            "multiplier": 3,
+            "sponsored_badge_required": true,
+            "placement": "quest_board",
+            "status": "draft",
+            "createdAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "sponsored_missions",
+        "document": {
+          "campaign_id": {
+            "$oid": "6397d10000000000000000c1"
+          },
+          "title_th": "Title TH",
+          "cta_label_th": "Shop now",
+          "creative_url": "https://cdn.example/c.webp",
+          "destination_url": "https://saas.example/signup",
+          "multiplier": 3,
+          "sponsored_badge_required": true,
+          "placement": "quest_board",
+          "status": "draft",
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

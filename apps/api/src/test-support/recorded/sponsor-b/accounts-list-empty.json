@@ -1,0 +1,25 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/accounts",
+    "rows": 0
+  },
+  "output": {
+    "ok": true,
+    "body": []
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

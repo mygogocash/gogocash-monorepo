@@ -1,0 +1,26 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/events",
+    "store": "down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events_down",
+        "filter": {},
+        "limit": 100,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
