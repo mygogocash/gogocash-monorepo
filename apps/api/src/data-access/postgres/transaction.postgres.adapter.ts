@@ -67,10 +67,30 @@ const RESET_SKIPPED =
  */
 const STRING_READING = /(?<![\w.])standard_conforming_strings(?!\w)/i;
 
-const CLIENT_FILE = path.join(
-  __dirname,
-  '../../../node_modules/.generated/prisma/client.ts',
-);
+/**
+ * The generated client's entry file (the `output` of prisma/schema.prisma), for
+ * the code that loads it from `loadedFrom`, its own `__filename`. This file
+ * sits in `src/data-access/postgres` and, once built, in
+ * `dist/data-access/postgres` (swc strips the leading `src`), so the same
+ * three steps up reach `apps/api` from both.
+ *
+ * The extension follows the loader's. Built code is `.js`, and Node refuses to
+ * load a `.ts` file from `node_modules`, so it loads the client that
+ * `npm run prisma:compile` compiled next to the `.ts`. Source run through a
+ * TypeScript loader (Jest, `npm start`) loads the `.ts` that `prisma generate`
+ * writes. There is no probe for whichever file exists: a build without the
+ * compile step must fail to load, not fall back to a file Node refuses.
+ */
+export function generatedClientFile(loadedFrom: string): string {
+  return path.join(
+    __dirname,
+    '../../../node_modules/.generated/prisma',
+    `client${path.extname(loadedFrom)}`,
+  );
+}
+
+/** Only a path here: `handleFor` loads it, so a Mongo boot loads no client. */
+const CLIENT_FILE = generatedClientFile(__filename);
 
 /**
  * The Prisma client members this adapter uses. Structural on purpose: nothing
@@ -792,8 +812,14 @@ function hidePrinted(target: object): void {
 function handleFor(pool: Pool): Promise<PostgresTransactionClient> {
   const existing = HANDLES.get(pool);
   if (existing) return existing;
-  const created = import(CLIENT_FILE).then((mod) => {
-    const generated = mod as {
+  // `require`, not `import()`. `.swcrc` keeps `import()` native in the built
+  // code, and Node's import of the compiled CommonJS client does not see its
+  // named exports: `PrismaClient` would be undefined there, while Jest, which
+  // turns `import()` into `require`, passed. `require` is the same call in
+  // both.
+  const created = (async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const generated = require(CLIENT_FILE) as {
       PrismaClient: new (options: {
         adapter: unknown;
       }) => PostgresTransactionClient;
@@ -801,7 +827,7 @@ function handleFor(pool: Pool): Promise<PostgresTransactionClient> {
     return new generated.PrismaClient({
       adapter: prismaPgFor(pool),
     });
-  });
+  })();
   HANDLES.set(pool, created);
   return created;
 }

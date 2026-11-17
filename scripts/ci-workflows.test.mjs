@@ -421,6 +421,52 @@ test('api image is built without braces (#3872)', () => {
   );
 });
 
+test('api image generates and compiles the Prisma client in the build stage (#6408 PR B)', () => {
+  /*
+   * DATA_STORE=postgres loads the generated Prisma client when the app boots.
+   * `prisma generate` writes it as TypeScript, and Node refuses to load a `.ts`
+   * file from node_modules (ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING), so the
+   * image compiles it to `.js` next to the `.ts`. `npm ci --ignore-scripts`
+   * generates nothing and the root postinstall stays admin-only, so the step is
+   * its own RUN. It belongs in the BUILD stage for the reason the braces test
+   * gives: a runtime-stage step is lost on Railway, while the runtime's
+   * `COPY --from=build` of apps/api/node_modules is purely additive.
+   */
+  const instructions = (text) =>
+    text
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n')
+      .replace(/\\\n/g, ' ');
+  const scripts = JSON.parse(read('apps/api/package.json')).scripts;
+  assert.match(
+    scripts['prisma:compile'],
+    /^npm run prisma:generate && swc node_modules\/\.generated\/prisma -d node_modules /,
+    'prisma:compile must generate the client, then compile that folder with swc next to the .ts files',
+  );
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM ');
+  assert.ok(runtimeStart > 0, 'the Dockerfile must have a runtime stage');
+  const build = instructions(source.slice(0, runtimeStart));
+  const runtime = instructions(source.slice(runtimeStart));
+  const scanAt = build.indexOf('RUN node scripts/check-hidden-code.mjs');
+  const compileAt = build.search(/^RUN npm run prisma:compile -w gogocash-api$/m);
+  const bracesAt = build.search(/RUN rm -rf[^\n]*\/app\/node_modules\/braces/);
+  assert.ok(scanAt >= 0, 'the build stage must run the hidden-code scan');
+  assert.ok(compileAt > scanAt, 'the build stage must compile the Prisma client, after the hidden-code scan');
+  assert.ok(bracesAt > compileAt, 'the compile step must run before the braces and Stryker deletes');
+  assert.match(
+    runtime,
+    /^COPY --from=build \/app\/apps\/api\/node_modules \.\/apps\/api\/node_modules$/m,
+    'the runtime must copy the build stage apps/api/node_modules, which holds the compiled client',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /prisma:compile|prisma generate/,
+    'a runtime-stage step is lost on Railway: compile in the build stage',
+  );
+});
+
 test('the iOS lane lets a new dispatch supersede a stuck one', () => {
   /*
    * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
