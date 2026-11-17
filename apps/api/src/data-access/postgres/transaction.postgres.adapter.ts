@@ -54,6 +54,18 @@ const UNIQUE_VIOLATION = '23505';
 const PRISMA_UNIQUE = 'P2002';
 const ENDED = 'the Postgres transaction has ended';
 const NOT_OURS = 'not a PostgreSQL transaction token';
+const ROLLED_BACK_AT_COMMIT =
+  'the Postgres transaction was not committed (the server answered COMMIT with ROLLBACK)';
+const RESET_SKIPPED =
+  'the Postgres transaction was not committed: RESET ALL did not run, because a statement the transaction function left running failed';
+/**
+ * The name of the setting that decides whether PostgreSQL reads a backslash
+ * in a plain string as an escape. The text guard reads strings as it does
+ * when the setting is on. A whole name in any case, as PostgreSQL matches
+ * setting names: `app.standard_conforming_strings` and
+ * `standard_conforming_strings_seen` are other settings.
+ */
+const STRING_READING = /(?<![\w.])standard_conforming_strings(?!\w)/i;
 
 const CLIENT_FILE = path.join(
   __dirname,
@@ -84,7 +96,10 @@ export interface PostgresTransactionClient {
 
 interface AttemptStore {
   reject(error: unknown): void;
-  /** Set when `fn` settles. COMMIT and ROLLBACK happen after that. */
+  /**
+   * Set when the callback Prisma runs (`fn`, then the reset) settles. Prisma
+   * sends its COMMIT after that.
+   */
   fnSettled: boolean;
   /**
    * True while what the server reports is `fn`'s: from just before `fn` runs
@@ -386,8 +401,8 @@ function stripComments(sql: string): string {
   return out;
 }
 
-/** `set_config(name, value, false)` keeps the setting on the session. */
-function setConfigThirdIsFalse(sql: string, openParen: number): boolean {
+/** The text of the first three arguments of the call whose `(` is at `openParen`. */
+function firstThreeArguments(sql: string, openParen: number): string[] {
   let i = openParen + 1;
   const args: string[] = [];
   while (args.length < 3 && i < sql.length) {
@@ -400,13 +415,41 @@ function setConfigThirdIsFalse(sql: string, openParen: number): boolean {
     if (sql[i] !== ',') break;
     i += 1;
   }
-  if (args.length < 3) return false;
-  return /^false$/i.test(stripComments(args[2] ?? '').trim());
+  return args;
 }
 
+/**
+ * Whether `text`, comments aside, holds the name `standard_conforming_strings`
+ * (`STRING_READING`). With that setting off, a backslash in a plain string is
+ * an escape, so a string this scanner reads as closed stays open on the
+ * server and can hide a statement.
+ */
+function namesStringReading(text: string): boolean {
+  return STRING_READING.test(stripComments(text));
+}
+
+/**
+ * `set_config(name, value, false)` keeps the setting on the session, and a
+ * `set_config` of `standard_conforming_strings` changes how the server reads
+ * the strings this scanner reads, whatever its third argument.
+ */
 function forbiddenSetConfig(sql: string, index: number): boolean {
   const after = skipWhitespaceAndComments(sql, index);
-  return sql[after] === '(' && setConfigThirdIsFalse(sql, after);
+  if (sql[after] !== '(') return false;
+  const [name, , isLocal] = firstThreeArguments(sql, after);
+  if (name !== undefined && namesStringReading(name)) return true;
+  return (
+    isLocal !== undefined && /^false$/i.test(stripComments(isLocal).trim())
+  );
+}
+
+/** The setting name at `index`: a word, or a quoted name without its quotes. */
+function settingNameAt(sql: string, index: number): string {
+  if (sql[index] === '"') {
+    const end = skipQuoted(sql, index, '"');
+    return sql.slice(index + 1, end - 1).replace(/""/g, '"');
+  }
+  return readWord(sql, index)?.word ?? '';
 }
 
 function forbiddenAtStart(
@@ -418,8 +461,10 @@ function forbiddenAtStart(
   if (upper === 'SET') {
     const next = readWord(sql, after);
     if (!next || next.word.toUpperCase() !== 'LOCAL') return true;
+    const name = skipWhitespaceAndComments(sql, next.next);
     // `SET local.name` sets the setting named `local.name` for the session.
-    return sql[skipWhitespaceAndComments(sql, next.next)] === '.';
+    if (sql[name] === '.') return true;
+    return namesStringReading(settingNameAt(sql, name));
   }
   if (upper === 'RESET') return true;
   if (upper === 'PREPARE') {
@@ -432,8 +477,9 @@ function forbiddenAtStart(
 
 /**
  * A transaction-control word at the start of any statement, a session `SET`
- * or `RESET`, or `set_config(..., false)`. Words inside strings, identifiers
- * and comments are not statements.
+ * or `RESET`, `set_config(..., false)`, or a `SET LOCAL` or `set_config` of
+ * `standard_conforming_strings`. Words inside strings, identifiers and
+ * comments are not statements.
  */
 function statementIsForbidden(sql: string): boolean {
   let i = 0;
@@ -517,11 +563,12 @@ function refusesControl(args: readonly unknown[]): boolean {
 }
 
 /**
- * A proxy around Prisma's transaction client. After the run settles, a method
- * call throws before it can reach the connection: the client `fn` kept must
- * not write in autocommit, and must not write inside a later run. While the
- * run is open, the proxy also refuses the statements `postgresClientOf`
- * lists, and it refuses `$transaction`.
+ * A proxy around Prisma's transaction client. Once `fn` settles, a method
+ * call throws before it can reach the connection: a call `fn` scheduled to
+ * run after it returned must not land after `RESET ALL`, and the client `fn`
+ * kept must not write in autocommit or inside a later run. While `fn` runs,
+ * the proxy also refuses the statements `postgresClientOf` lists, and it
+ * refuses `$transaction`.
  */
 function guardClient(
   tx: PostgresTransactionClient,
@@ -592,8 +639,22 @@ function watchReports(
   WATCHES.set(connection, watch);
 }
 
+/**
+ * PostgreSQL answers COMMIT on a failed transaction with the command tag
+ * ROLLBACK and no error, and Prisma would report that COMMIT as a success.
+ */
+function refuseRolledBackCommit(result: unknown): unknown {
+  const command = (result as { command?: unknown } | null | undefined)?.command;
+  if (command === 'ROLLBACK') throw new Error(ROLLED_BACK_AT_COMMIT);
+  return result;
+}
+
 function arm(client: PoolClient): void {
-  const store = attemptStore.getStore();
+  // Prisma checks out the transaction's connection before the watch opens.
+  // A checkout made while fn runs is fn's own, on another connection: what
+  // that connection reports, and how it is released, are not the attempt's.
+  const attempt = attemptStore.getStore();
+  const store = attempt?.watching ? undefined : attempt;
   watchReports(client, store);
   const previous = LISTENER.get(client);
   if (previous) client.removeListener('error', previous);
@@ -631,16 +692,21 @@ function arm(client: PoolClient): void {
     const query = client.query.bind(client);
     client.query = ((...args: unknown[]) => {
       const statement = statementOf(args[0]);
-      if (statement === 'ROLLBACK') {
+      const attempt = CHECKOUT.get(client)?.store;
+      if (statement === 'ROLLBACK' && attempt) {
         // Prisma ends a transaction with a bare ROLLBACK, also on its own
         // timeout while fn still runs. The text guard refuses that text from
         // fn, so what the server reports from here on is not fn's.
-        const attempt = CHECKOUT.get(client)?.store;
-        if (attempt) attempt.watching = false;
+        attempt.watching = false;
       }
       const pending = Promise.resolve().then(() =>
         (query as (...a: unknown[]) => unknown)(...args),
       );
+      // Once the callback settled, a COMMIT on the attempt's connection is
+      // Prisma's. One the server rolled back must not resolve as a commit.
+      if (statement === 'COMMIT' && attempt?.fnSettled) {
+        return pending.then(refuseRolledBackCommit);
+      }
       if (statement !== 'ROLLBACK') return pending;
       let timer: NodeJS.Timeout | undefined;
       const hung = new Promise<never>((_resolve, reject) => {
@@ -756,21 +822,35 @@ export const postgresTransactionClient = {
  * Before a statement is sent, this client refuses:
  * - `BEGIN`, `START`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`,
  *   `RELEASE` or `PREPARE TRANSACTION` at the start of any statement. The text
- *   is read as PostgreSQL reads it: after whitespace (vertical tab included),
- *   `--` comments (ended by a newline or a carriage return), nested block
- *   comments and semicolons, and not inside strings, quoted names or dollar
- *   bodies;
+ *   is read as PostgreSQL reads it while `standard_conforming_strings` is on,
+ *   its default: after whitespace (vertical tab included), `--` comments
+ *   (ended by a newline or a carriage return), nested block comments and
+ *   semicolons, and not inside strings, quoted names or dollar bodies;
  * - `SET` without `LOCAL` (and `SET local.name`, a session setting), `RESET`,
  *   and `set_config` whose third argument is the literal `false`;
- * - `$transaction`.
+ * - `SET LOCAL standard_conforming_strings` (the name plain or in double
+ *   quotes), and `set_config` whose first argument holds that name, as a
+ *   whole name in any case, with any value. With that setting off, a
+ *   backslash in a plain string is an escape, so a string read here as
+ *   closed stays open on the server and can hide a statement;
+ * - `$transaction`;
+ * - every call once `fn` has settled, including a call `fn` scheduled to run
+ *   after it returned.
  *
  * A tagged template is read with its values composed as Prisma composes them,
  * so a `raw()` value is read as SQL. Other spellings pass this check: a
  * quoted `"set_config"`, a bound or cast `false`, a `DO` block, a function
- * that sets a value. For those, `PostgresTransactionAdapter` rejects the run
- * or resets the setting. Insert-if-absent uses `ON CONFLICT`, as the
- * contract's `insertIfAbsent` does. `SET LOCAL` and `set_config(..., true)`
- * are allowed.
+ * that sets a value, and a `standard_conforming_strings` change whose name
+ * the text does not hold (bound, built from parts, escaped, or set inside a
+ * block or a function). `PostgresTransactionAdapter` resets a session
+ * setting changed that way, except a role or session authorization: `RESET
+ * ALL` does not reset those, and nothing reports them. After a
+ * `standard_conforming_strings` change, a plain string can hide a statement
+ * from this check; only the server's reports then catch a hidden COMMIT, and
+ * writes sent before it may already be committed when the run rejects.
+ * Insert-if-absent uses `ON CONFLICT`, as the contract's `insertIfAbsent`
+ * does. `SET LOCAL` and `set_config(..., true)` are allowed for every other
+ * setting.
  */
 export function postgresClientOf(
   tx: TransactionToken,
@@ -886,21 +966,47 @@ function asDuplicate(error: unknown): unknown {
  * - The guarded client refuses, before they are sent, the statements
  *   `postgresClientOf` lists. It is the only layer that prevents a partial
  *   commit, and no text check sees every spelling.
- * - While `fn` runs, what the server reports is read (`watchReports`). When
- *   it shows that `fn` ended, started or nested a transaction, `run` rejects
- *   whether `fn` returned or threw, never runs `fn` again, and closes the
- *   connection instead of pooling it. Writes sent before that statement may
- *   already be committed: this layer reports a bypass, it does not undo it.
+ * - From just before `fn` runs until `RESET ALL` answers, what the server
+ *   reports on the transaction's connection is read (`watchReports`), until
+ *   `fn` throws or Prisma sends its own ROLLBACK. A statement `fn` left
+ *   running is read too when it arrives first. A connection `fn` checks out
+ *   of the pool itself while the watch is open is not the transaction's: it
+ *   is not read, and its errors and release are its own. When the
+ *   reports show that `fn` ended, started or nested a transaction, `run`
+ *   rejects whether `fn` returned or threw, never runs `fn` again, and
+ *   closes the connection instead of pooling it. Writes sent before that
+ *   statement may already be committed: this layer reports a bypass, it does
+ *   not undo it.
  * - After `fn` returns, `RESET ALL` runs before COMMIT, inside the
  *   transaction, so a transaction-mode pooler sends it to the same server
- *   connection. Every setting changed in the session, in any spelling, goes
- *   back to the connection's reset value. Startup parameters and server,
- *   database and role settings stay, and COMMIT itself runs with them. A run
- *   that rolls back needs no reset: PostgreSQL undoes a setting changed in
- *   an aborted transaction. `RESET ALL` does not reset a role or session
+ *   connection. A setting changed in the session before it, in any
+ *   spelling, goes back to the connection's reset value. Startup parameters
+ *   and server, database and role settings stay. COMMIT runs with the reset
+ *   values, so a deferred trigger reads none of `fn`'s `SET LOCAL` values. A
+ *   run that rolls back needs no reset: PostgreSQL undoes a setting changed
+ *   in an aborted transaction. `RESET ALL` does not reset a role or session
  *   authorization that `set_config` changed, and it does not release
  *   advisory locks, prepared statements, temporary tables or `LISTEN`. It is
  *   one statement per committed run.
+ *
+ * Two checks, with no extra round trip, make sure the reset ran and the
+ * transaction committed:
+ * - Prisma 7.10.1 sends the statements one transaction starts in the same
+ *   tick as one batch, stops at the first that fails, and resolves the rest
+ *   with `undefined`, unsent. A statement `fn` left running when it returned
+ *   can share that batch with `RESET ALL`. So `run` rejects, and Prisma rolls
+ *   back, when `RESET ALL` returns anything but a row count.
+ * - PostgreSQL answers COMMIT on a failed transaction with the tag ROLLBACK
+ *   and no error. `run` reads that tag on Prisma's COMMIT and rejects,
+ *   instead of returning the value of a transaction that was rolled back.
+ *
+ * What still passes: the client refuses calls once `fn` settles, but not a
+ * query `fn` built before it returned and started only after (Prisma starts
+ * a query when it is first awaited). One started before Prisma sends COMMIT
+ * runs after `RESET ALL`: if it fails, the COMMIT check rejects the run; if
+ * it changes a setting, the setting stays on the connection. One started
+ * later never runs: Prisma refuses it as the transaction is closed, and the
+ * run's result does not include it.
  *
  * `fn` runs again, up to `MAX_ATTEMPTS`, after 40001 or 40P01, whether `fn`
  * or COMMIT raised it, in any of Prisma's three error shapes. A connection
@@ -960,16 +1066,25 @@ export class PostgresTransactionAdapter extends TransactionPort {
             await tx.$executeRawUnsafe(SET_LOCK_TIMEOUT, LOCK_TIMEOUT);
             store.watching = true;
             const value = await fn(token);
+            // A call fn makes from here on throws, also one it scheduled to
+            // run after it returned: it would land after RESET ALL.
+            state.closed = true;
             const poisoned = POISONED.get(token);
             if (poisoned) throw poisoned;
             // Settings fn changed, in any spelling, end before COMMIT.
-            await tx.$executeRawUnsafe('RESET ALL');
+            const reset: unknown = await tx.$executeRawUnsafe('RESET ALL');
             store.watching = false;
             if (store.control !== undefined) {
               throw new TransactionEndedInsideError(store.control);
             }
+            // Prisma sends the statements a transaction starts in one tick as
+            // one batch, stops at the first that fails, and resolves the rest
+            // with undefined, unsent. A failing statement fn left running can
+            // take RESET ALL with it, and COMMIT would then report ROLLBACK.
+            if (typeof reset !== 'number') throw new Error(RESET_SKIPPED);
             return value;
           } catch (error) {
+            state.closed = true;
             store.watching = false;
             if (error instanceof TransactionEndedInsideError) throw error;
             // A hidden COMMIT and then a throw: fn's error must not decide,
