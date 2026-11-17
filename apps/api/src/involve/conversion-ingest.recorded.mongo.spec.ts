@@ -47,6 +47,8 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { lineEffectHash } from 'src/withdraw/partner-reversal-line';
+
 import { ConversionIngestService } from './conversion-ingest.service';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
@@ -109,6 +111,18 @@ jest.mock('src/utils/helper', () => ({
  * word: the effect hash of a take-back line (it hashes a generated id) and the
  * ambiguity key of a quarantine (see `normalizeIds`). Any other hash longer
  * than an id keeps its last 16 hex digits.
+ *
+ * Guard configuration: production's value of CONVERSION_UPDATE_GUARD_ENABLED
+ * is not known here (default off, knowledge/delivery/kill-switches.md). Both
+ * settings are recorded: Involve with it off (01 to 11) and on (01a, 12a);
+ * AccessTrade, Optimise and Impact with it on (every network step) and off
+ * (70, 81a, 85a: the first save fails; 72a: the approval of a stored order).
+ *
+ * Not reachable from a postback, so not recorded: the merchant-order claim for
+ * a network order (the AccessTrade, Optimise and Impact mappers do not carry
+ * `adv_sub2`, the only field the claim reads for those shops), and the
+ * take-back self-heal's merged-owner read (the notice's member is forwarded to
+ * the kept account before it is compared with the stored row's member).
  *
  * A step's clock is 12:00 on 17 Nov 2026 in Bangkok plus its own number in
  * minutes (a letter suffix shares its number's clock). Every id is synthetic,
@@ -861,6 +875,50 @@ describeLocalMongo(
         { stage: stageInvolve(q()), env: BRAKE },
       );
       await involve(
+        '01a-update-guard-on-first-save-of-a-pending-order',
+        'guard on, Involve, nothing stored yet',
+        q(),
+        { env: GUARD },
+      );
+      const claimed = q({ adv_sub2: 'ORDER-90001' });
+      await involve(
+        '10a-brake-off-approval-claims-the-merchant-order',
+        'adv_sub2 names the order: claim written, then the order',
+        q({ status: 'approved', adv_sub2: 'ORDER-90001' }),
+        { stage: stageInvolve(claimed), env: BRAKE },
+      );
+      await involve(
+        '10b-brake-off-approval-of-an-order-another-row-holds-is-quarantined',
+        'stored row of another member has the same merchant order: merchant order conflict',
+        q({ status: 'approved', adv_sub2: 'ORDER-90001' }),
+        {
+          world: plus({
+            conversions: [
+              {
+                // Fixed, so the seeded row sorts before the row the step saves.
+                _id: oid('e1', 1),
+                conversion_id: 6999,
+                source: 'involve',
+                offer_id: 10,
+                merchant_id: 77,
+                user_id: OTHER,
+                aff_sub1: tag(OTHER),
+                conversion_status: 'approved',
+                adv_sub2: 'ORDER-90001',
+                currency: 'THB',
+                payout: 12,
+                sale_amount: 400,
+                datetime_conversion: PURCHASE,
+                createdAt: PURCHASE,
+                updatedAt: PURCHASE,
+              },
+            ],
+          }),
+          stage: stageInvolve(claimed),
+          env: BRAKE,
+        },
+      );
+      await involve(
         '12a-update-guard-on-repeat-of-a-pending-order',
         'guard on, Involve',
         q(),
@@ -904,6 +962,92 @@ describeLocalMongo(
         'line on',
         q({ status: 'rejected' }),
         { stage: approved, env: REVERSAL },
+      );
+      const cutOrder = q({ payout: '37.58' });
+      await involve(
+        '12b-lock-cuts-the-cashback-to-two-decimals',
+        'payout 37.58, fee 30%: 26.306 is cut to 26.30, not rounded to 26.31',
+        q({ status: 'approved', payout: '37.58' }),
+        { stage: stageInvolve(cutOrder), env: { ...BRAKE, ...LOCK } },
+      );
+      await involve(
+        '15a-take-back-cuts-the-amount-to-two-decimals',
+        'payout 37.58, fee 30%: 26.306 is cut to 26.30, not rounded to 26.31',
+        q({ status: 'rejected', payout: '37.58' }),
+        {
+          stage: stages(stageInvolve(cutOrder), APPROVED(7001)),
+          env: REVERSAL,
+        },
+      );
+      // No saved terms (the order was first stored before any fee existed), so
+      // the take-back prices the order from the fee read now, and its own cut
+      // is the one that applies.
+      await involve(
+        '15d-take-back-of-an-order-saved-without-terms-cuts-the-amount-to-two-decimals',
+        'payout 37.58, fee 30% read at the notice: 26.306 is cut to 26.30',
+        q({ status: 'rejected', payout: '37.58' }),
+        {
+          world: { ...plus({}), fee: null },
+          stage: stages(stageInvolve(cutOrder), APPROVED(7001), async () => {
+            await models.feerates.collection.insertOne({
+              system: 30,
+              max_cap: 100000,
+            } as never);
+          }),
+          env: REVERSAL,
+        },
+      );
+      // A crash between the take-back line and its marker: the line is stored,
+      // the order is not marked. The merged-owner read of this self-heal (the
+      // line looked up on the kept and the closed account) cannot be reached
+      // from a postback: the notice's member is forwarded to the kept account
+      // before the judge compares it with the stored row's member, so a row
+      // that still names the closed account is `other_order` (see isNoticeOrder
+      // in withdraw/partner-reversal-line.ts).
+      const lineWithoutMarker = (owner: Types.ObjectId) => async () => {
+        const row = (await models.conversions.collection.findOne({
+          conversion_id: 7001,
+        })) as Row;
+        const key = `partner-reversal:${String(row._id)}:1:take_back`;
+        await models.walletadjustments.collection.insertOne({
+          user_id: owner,
+          type: 'debit',
+          amount: 26.28,
+          currency: 'THB',
+          reason: 'Synthetic Shop notice: The store did not confirm this order',
+          partner_reversal: {
+            kind: 'take_back',
+            conversion_object_id: row._id,
+            conversion_id: '7001',
+            source: 'involve',
+            episode: 1,
+            partner_status: 'rejected',
+            reason_type: 'other',
+            brand: 'Synthetic Shop',
+          },
+          admin_id: 'system:partner-reversal',
+          admin_name: 'Partner notice (automatic)',
+          idempotency_key: key,
+          idempotency_effect_hash: lineEffectHash({
+            amount: 26.28,
+            currency: 'THB',
+            episode: 1,
+            kind: 'take_back',
+            conversion: String(row._id),
+          }),
+          createdAt: new Date('2026-11-17T04:00:00.000Z'),
+          updatedAt: new Date('2026-11-17T04:00:00.000Z'),
+          __v: 0,
+        } as never);
+      };
+      await involve(
+        '15b-take-back-line-without-its-marker-is-finished-by-the-next-rejection',
+        'finishSplitPair: the stored line stands, the marker is written, the notice is answered as the take-back',
+        q({ status: 'rejected' }),
+        {
+          stage: stages(approved, lineWithoutMarker(USER)),
+          env: REVERSAL,
+        },
       );
       await involve(
         '16-second-rejection-while-the-take-back-is-open-is-refused',
@@ -1181,6 +1325,40 @@ describeLocalMongo(
           ),
         },
       );
+    });
+
+    // ------------------------------------- Involve: a changed identity
+
+    it('records a repeat notice that names another member or offer', async () => {
+      const world = plus({
+        offers: [
+          {
+            source: 'involve',
+            offer_id: 20,
+            merchant_id: 88,
+            currency: 'THB',
+          },
+        ],
+        mints: [mint(USER2, 10, 77), mint(USER, 20, 88)],
+      });
+      for (const [name, kind, number] of [
+        ['legacy', 'legacy', '62'],
+        ['task-v2', 'v2', '106'],
+      ] as const) {
+        const stage = stageInvolve(q(), {}, kind);
+        await involve(
+          `${number}-${name}-repeat-notice-of-another-member-is-quarantined`,
+          'same conversion_id, aff_sub of another member: immutable_attribution_conflict',
+          q({ aff_sub: tag(USER2) }),
+          { kind, world, stage },
+        );
+        await involve(
+          `${number}a-${name}-repeat-notice-of-another-offer-is-quarantined`,
+          'same conversion_id, offer 20 instead of 10: immutable_attribution_conflict',
+          q({ offer_id: '20' }),
+          { kind, world, stage },
+        );
+      }
     });
 
     // -------------------------------------------------- Involve: members
@@ -1544,6 +1722,16 @@ describeLocalMongo(
         at(),
       );
       await network(
+        '72a-accesstrade-approval-of-a-stored-order-with-the-update-guard-off',
+        'order stored with the guard on; the guard is unset for the approval',
+        'accesstrade',
+        at({ status: 'success' }),
+        {
+          stage: stageNetwork('accesstrade', at()),
+          env: { CONVERSION_UPDATE_GUARD_ENABLED: null },
+        },
+      );
+      await network(
         '71-accesstrade-same-order-again',
         'duplicate',
         'accesstrade',
@@ -1662,6 +1850,13 @@ describeLocalMongo(
         op(),
       );
       await network(
+        '81a-optimise-first-order-with-the-update-guard-off',
+        'legacy writer, guard unset: the first save of a provider-identity order',
+        'optimise',
+        op(),
+        { env: { CONVERSION_UPDATE_GUARD_ENABLED: null } },
+      );
+      await network(
         '82-optimise-validated-order-is-stored-and-stamped',
         'validated',
         'optimise',
@@ -1703,6 +1898,13 @@ describeLocalMongo(
         'matched',
         'impact',
         im(),
+      );
+      await network(
+        '85a-impact-first-notice-with-the-update-guard-off',
+        'legacy writer, guard unset: the first save of a provider-identity order',
+        'impact',
+        im(),
+        { env: { CONVERSION_UPDATE_GUARD_ENABLED: null } },
       );
       await network(
         '86-impact-approved-notice-is-stored-as-pending',
@@ -1833,7 +2035,13 @@ describeLocalMongo(
       );
       await involve(
         '103-v2-rejection-of-a-stored-pending-order',
-        'status change in a transaction',
+        'order stored by the legacy writer (no task-v2 version yet): the status change is applied, in a transaction',
+        q({ status: 'rejected' }),
+        { kind: 'v2', stage: stageInvolve(q()) },
+      );
+      await involve(
+        '103a-v2-postback-on-an-order-task-v2-stored-is-quarantined-as-ambiguous',
+        'order stored by task-v2, a postback carries no update time: provider_order_ambiguous',
         q({ status: 'rejected' }),
         { kind: 'v2', stage: stageInvolve(q(), {}, 'v2') },
       );
