@@ -6,6 +6,7 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { DataAccessModule } from '../data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from '../data-access/transaction.mongo.adapter';
 import { AdminAuthProviderAvailabilityController } from './admin-auth-provider-availability.controller';
 import { AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER } from './auth-provider-availability.mongo.adapter';
@@ -24,6 +25,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
     MongooseModule.forFeature([
       {

@@ -1,0 +1,49 @@
+{
+  "call": {
+    "route": "PATCH /admin/sponsors/accounts/:id",
+    "store": "readonly"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.sponsor_accounts_ro is a view, not a collection"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts_ro",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsor_accounts_ro",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "active",
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "call": {
+    "route": "PATCH /admin/sponsors/accounts/:id",
+    "store": "down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts_down",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

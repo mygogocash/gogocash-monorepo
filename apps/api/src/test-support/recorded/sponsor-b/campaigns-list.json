@@ -1,0 +1,83 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/campaigns"
+  },
+  "output": {
+    "ok": true,
+    "body": [
+      {
+        "_id": "6397d10000000000000000c3",
+        "account_id": "6397d10000000000000000a1",
+        "quest_id": "quest-a",
+        "month": "2026-11",
+        "sku": "spark",
+        "slot_fee_satang": 500000,
+        "cpa_type": "percent_gmv",
+        "attr_window_days": 7,
+        "multiplier_cap": 3,
+        "margin_worksheet_url": "https://example.test/margin",
+        "status": "paid",
+        "slot_exception_unpaid_live": false,
+        "createdAt": "2026-10-08T00:00:00.000Z",
+        "updatedAt": "2026-10-09T00:00:00.000Z",
+        "__v": 0,
+        "cpa_percent_bps": 1500,
+        "source": "involve",
+        "offer_id": 101,
+        "merchant_id": 202,
+        "deeplink": "https://merchant.example/item"
+      },
+      {
+        "_id": "6397d10000000000000000c1",
+        "account_id": "6397d10000000000000000a1",
+        "quest_id": "quest-a",
+        "month": "2026-11",
+        "sku": "spark",
+        "slot_fee_satang": 500000,
+        "cpa_type": "fixed_thb",
+        "cpa_value_satang": 2500,
+        "attr_window_days": 7,
+        "multiplier_cap": 3,
+        "margin_worksheet_url": "https://example.test/margin",
+        "status": "pending_payment",
+        "slot_exception_unpaid_live": false,
+        "createdAt": "2026-10-04T00:00:00.000Z",
+        "updatedAt": "2026-10-04T00:00:00.000Z",
+        "__v": 0
+      },
+      {
+        "sku": "spark",
+        "attr_window_days": 7,
+        "status": "draft",
+        "slot_exception_unpaid_live": false,
+        "_id": "6397d10000000000000000c2",
+        "account_id": "6397d10000000000000000a1",
+        "quest_id": "quest-a",
+        "month": "2026-11",
+        "slot_fee_satang": 500000,
+        "cpa_type": "fixed_thb",
+        "cpa_value_satang": 2500,
+        "multiplier_cap": 3,
+        "margin_worksheet_url": "https://example.test/margin",
+        "createdAt": "2026-10-02T00:00:00.000Z",
+        "updatedAt": "2026-10-02T00:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

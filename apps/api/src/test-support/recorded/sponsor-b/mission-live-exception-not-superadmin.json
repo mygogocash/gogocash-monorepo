@@ -1,0 +1,23 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions/:id/live",
+    "exception": true,
+    "role": "approver"
+  },
+  "output": {
+    "ok": false,
+    "name": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "message": "Unpaid-slot live exception requires superadmin",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}

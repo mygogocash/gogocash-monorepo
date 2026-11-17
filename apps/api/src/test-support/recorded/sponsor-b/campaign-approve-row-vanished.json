@@ -1,0 +1,80 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/campaigns/:id/approve",
+    "race": "deleted"
+  },
+  "output": {
+    "ok": false,
+    "name": "DocumentNotFoundError",
+    "message": "No document found for query \"{ _id: new ObjectId('6397d10000000000000000c2') }\" on model \"SponsorCampaign\""
+  },
+  "effects": {
+    "rows": {
+      "campaigns": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000c2"
+            },
+            "account_id": {
+              "$oid": "6397d10000000000000000a1"
+            },
+            "quest_id": "quest-a",
+            "month": "2026-11",
+            "sku": "spark",
+            "slot_fee_satang": 500000,
+            "cpa_type": "fixed_thb",
+            "cpa_value_satang": 2500,
+            "attr_window_days": 7,
+            "multiplier_cap": 3,
+            "margin_worksheet_url": "https://example.test/margin",
+            "status": "draft",
+            "slot_exception_unpaid_live": false,
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c2"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "pending_payment",
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

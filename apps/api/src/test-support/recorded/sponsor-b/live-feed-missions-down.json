@@ -1,0 +1,30 @@
+{
+  "call": {
+    "route": "GET /sponsor/missions/live",
+    "store": "missions down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions_down",
+        "filter": {
+          "status": "live",
+          "placement": "quest_board",
+          "sponsored_badge_required": true
+        },
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

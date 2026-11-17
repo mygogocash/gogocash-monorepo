@@ -1,0 +1,22 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/accounts",
+    "legal_name": "blank"
+  },
+  "output": {
+    "ok": false,
+    "name": "ValidationError",
+    "paths": {
+      "legal_name": {
+        "kind": "required",
+        "message": "Path `legal_name` is required."
+      }
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}

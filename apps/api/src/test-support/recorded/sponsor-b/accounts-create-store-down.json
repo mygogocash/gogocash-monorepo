@@ -1,0 +1,40 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/accounts",
+    "store": "readonly"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.sponsor_accounts_ro is a view, not a collection"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "sponsor_accounts_ro",
+        "document": {
+          "legal_name": "Gamma Co",
+          "legal_name_th": "Gamma TH",
+          "tax_id": "0105500000099",
+          "billing_email": "billing@gamma.test",
+          "billing_phone": "0811111111",
+          "partner_type": "saas",
+          "status": "prospect",
+          "merchant_catalog_id": "mc-7",
+          "saas_app_id": "app-7",
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

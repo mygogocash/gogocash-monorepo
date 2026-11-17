@@ -1,0 +1,35 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/invoices",
+    "campaign_id": "6397d10000000000000000ff"
+  },
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "Sponsor campaign not found",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000ff"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

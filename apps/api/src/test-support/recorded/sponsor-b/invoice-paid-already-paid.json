@@ -1,0 +1,43 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/invoices/:id/mark-paid",
+    "status": "paid"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "_id": "6397d10000000000000000e1",
+      "campaign_id": "6397d10000000000000000c1",
+      "kind": "slot",
+      "amount_satang": 500000,
+      "vat_satang": 35000,
+      "currency": "THB",
+      "status": "paid",
+      "prepared_by": "kong",
+      "entity_legal_name": "GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP",
+      "entity_reg": "0323568000161",
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-10-01T00:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_invoices",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000e1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}
