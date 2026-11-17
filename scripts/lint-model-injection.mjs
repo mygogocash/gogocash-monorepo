@@ -180,6 +180,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'impact',
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
   'admin/member-lookup',
+  // #6398 Part 4
+  'accesstrade',
 ]);
 
 /**
