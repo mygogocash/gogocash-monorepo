@@ -18,6 +18,7 @@ import {
   storedMediaAsset,
 } from '../test-support/stored-media-asset';
 import type { HomeFeedQueryDto } from './dto/home-feed-query.dto';
+import { MongoHomeFeedAdapter } from './home-feed.mongo.adapter';
 import {
   HOME_FEED_ENABLED_ENV,
   HomeFeedService,
@@ -26,10 +27,10 @@ import {
 } from './home-feed.service';
 
 /**
- * S13 — `GET /offer/home-feed` (plan D9). The models are chain mocks, so each
- * pool test asserts two things: the Mongo filter the service sends (the
- * efficient path) and that rows a sloppy or stale query returns anyway are
- * dropped in memory (the correctness path).
+ * S13 - `GET /offer/home-feed` (plan D9). The models are chain mocks behind
+ * `MongoHomeFeedAdapter`, so each pool test asserts two things: the Mongo
+ * filter the adapter sends (the efficient path) and that rows a sloppy or
+ * stale query returns anyway are dropped in memory (the correctness path).
  */
 
 const ON = { [HOME_FEED_ENABLED_ENV]: '1' };
@@ -282,10 +283,12 @@ function setup(
   const coupons = chainModel(rows.coupons ?? couponRows());
   const deals = chainModel(rows.deals ?? dealRows());
   const service = new HomeFeedService(
-    offers as never,
-    brands as never,
-    coupons as never,
-    deals as never,
+    new MongoHomeFeedAdapter(
+      offers as never,
+      brands as never,
+      coupons as never,
+      deals as never,
+    ),
   );
   return { service, offers, brands, coupons, deals };
 }

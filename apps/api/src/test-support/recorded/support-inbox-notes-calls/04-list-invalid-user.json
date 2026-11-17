@@ -1,0 +1,35 @@
+{
+  "call": {
+    "userId": "not-an-id"
+  },
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "User not found.",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "notes": [],
+    "replies": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      }
+    ]
+  }
+}

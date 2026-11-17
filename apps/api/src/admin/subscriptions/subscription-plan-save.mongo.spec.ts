@@ -5,6 +5,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
@@ -77,7 +78,9 @@ suite('Plan saves on a real replica set (#3960)', () => {
     await planModel.createCollection();
     await activityModel.createCollection();
     service = new SubscriptionsService(
-      connection.model<User>(User.name, UserSchema),
+      new MongoUserReadAdapter(
+        connection.model<User>(User.name, UserSchema) as never,
+      ),
       planModel,
       connection.model<Subscription>(Subscription.name, SubscriptionSchema),
       new AdminActivityService(activityModel),

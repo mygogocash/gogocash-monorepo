@@ -1,9 +1,9 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
-import { Kysely, PostgresDialect, sql } from 'kysely';
 
 import type { AppChromeFeatureBadge } from '@gogocash/contracts';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -26,6 +26,10 @@ import {
   AppChromeEntrySchema,
   type AppChromeEntryDocument,
 } from './schemas/app-chrome.schema';
+import {
+  prismaOnPool,
+  type SpecPrismaClient,
+} from 'src/test-support/prisma-on-pool';
 
 /*
  * Collation. The throwaway PostgreSQL is initialised with the C locale. A
@@ -572,7 +576,8 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
   let entries: Model<AppChromeEntryDocument>;
   let server: TestPostgres;
   let schema: string;
-  let db: Kysely<any>;
+  let pool: ReturnType<TestPostgres['newPool']>;
+  let prisma: SpecPrismaClient;
   let mongoPort: AppChromePort;
   let postgresPort: AppChromePort;
 
@@ -593,14 +598,14 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
 
     server = await startTestPostgres();
     schema = await server.createSchema('parity');
-    db = new Kysely<any>({
-      dialect: new PostgresDialect({ pool: server.newPool(8) }),
-    });
-    await applyMigrationFile(db, '0001_market_app_chrome.sql', schema);
-    postgresPort = new PostgresAppChromeAdapter(db.withSchema(schema));
+    pool = server.newPool(8);
+    prisma = await prismaOnPool(pool);
+    await applyMigrationFile(pool, '0001_market_app_chrome.sql', schema);
+    postgresPort = new PostgresAppChromeAdapter(prisma, schema);
   });
 
   afterAll(async () => {
+    await prisma?.$disconnect().catch(() => undefined);
     await connection?.dropDatabase().catch(() => undefined);
     await connection?.close();
     await server?.stop();
@@ -608,7 +613,7 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
 
   beforeEach(async () => {
     await entries.deleteMany({});
-    await sql`TRUNCATE ${sql.table(`${schema}.${TABLE}`)}`.execute(db);
+    await pool.query(`TRUNCATE "${schema}".${TABLE}`);
   });
 
   /** Both stores, the same calls, then both answers. */
@@ -763,7 +768,7 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
       ]);
       expect(first.postgres[1].destination).toBe('low-again');
       await entries.deleteMany({});
-      await sql`TRUNCATE ${sql.table(`${schema}.${TABLE}`)}`.execute(db);
+      await pool.query(`TRUNCATE "${schema}".${TABLE}`);
       const second = await both(slots.run);
       expect(
         withoutMongoStoreFields(second.mongo).map((row) => row.slot),
@@ -863,7 +868,8 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
       );
       expect(failure).toBeInstanceOf(Error);
       // 22021: character_not_in_repertoire, PostgreSQL's code for a NUL.
-      expect((failure as { code?: string }).code).toBe('22021');
+      // Prisma reports the SQLSTATE inside its own error (`P2010`).
+      expect(sqlStateOf(failure)).toBe('22021');
       expect(await postgresPort.listCells()).toEqual([]);
     });
   });

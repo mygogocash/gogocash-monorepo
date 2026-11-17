@@ -1,0 +1,146 @@
+{
+  "call": {
+    "method": "recordSuccess",
+    "tapId": "65f000000000000000000a04"
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "tracking_taps",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T04:59:59.999Z"
+          },
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "user_id": {
+            "$oid": "64b000000000000000000001"
+          },
+          "result": "success",
+          "latency_ms": 1,
+          "expires_at": {
+            "$date": "2027-02-13T04:59:59.999Z"
+          }
+        }
+      }
+    ],
+    "stubDropCalls": [],
+    "rows": [
+      {
+        "_id": "fixed:65f000000000000000000a01",
+        "occurred_at": "2026-11-15T04:59:59.975Z",
+        "flow": "affiliate_tracking_link",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 4242,
+        "merchant_id": 7,
+        "shop_id": "shop-1",
+        "countries": [
+          "TH",
+          "SG"
+        ],
+        "result": "success",
+        "latency_ms": 25,
+        "client_platform": "android",
+        "client_version": "1.0.10",
+        "expires_at": "2027-02-13T04:59:59.975Z"
+      },
+      {
+        "_id": "fixed:65f000000000000000000a02",
+        "occurred_at": "2026-11-15T04:59:59.990Z",
+        "flow": "affiliate_tracking_link",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 4242,
+        "countries": [
+          "TH",
+          "SG"
+        ],
+        "result": "failure",
+        "failure_code": "OFFER_NOT_AVAILABLE",
+        "http_status": 502,
+        "upstream_status": 503,
+        "latency_ms": 10,
+        "client_platform": "ios",
+        "client_version": "1.0.9",
+        "expires_at": "2027-02-13T04:59:59.990Z"
+      },
+      {
+        "_id": "fixed:65f000000000000000000a03",
+        "occurred_at": "2026-11-15T04:59:59.999Z",
+        "flow": "involve_create_affiliate",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "result": "success",
+        "latency_ms": 1,
+        "expires_at": "2027-02-13T04:59:59.999Z"
+      },
+      {
+        "_id": "fixed:65f000000000000000000a04",
+        "occurred_at": "2026-11-15T04:59:59.999Z",
+        "flow": "involve_create_affiliate",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "result": "success",
+        "latency_ms": 1,
+        "expires_at": "2027-02-13T04:59:59.999Z"
+      },
+      {
+        "occurred_at": "2026-11-15T04:59:59.995Z",
+        "flow": "involve_manual_click",
+        "partner": "involve",
+        "user_id": "64b000000000000000000002",
+        "offer_id": 4343,
+        "countries": [
+          "VN"
+        ],
+        "result": "success",
+        "latency_ms": 5,
+        "expires_at": "2027-02-13T04:59:59.995Z"
+      },
+      {
+        "occurred_at": "2026-11-15T04:59:59.997Z",
+        "flow": "gototrack_activate",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "result": "failure",
+        "failure_code": "UNEXPECTED_ERROR",
+        "http_status": 500,
+        "latency_ms": 3,
+        "expires_at": "2027-02-13T04:59:59.997Z"
+      },
+      {
+        "occurred_at": "2026-11-15T04:59:59.998Z",
+        "flow": "sponsor_go",
+        "partner": "accesstrade",
+        "user_id": "64b000000000000000000001",
+        "result": "success",
+        "latency_ms": 2,
+        "expires_at": "2027-02-13T04:59:59.998Z"
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "flow": "involve_xtra_click",
+        "partner": "accesstrade",
+        "offer_id": 99,
+        "shop_id": "123",
+        "result": "success",
+        "expires_at": "2027-02-13T05:00:00.000Z"
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "flow": "sponsor_go",
+        "partner": "unknown",
+        "result": "success",
+        "expires_at": "2027-02-13T05:00:00.000Z"
+      }
+    ],
+    "dropRows": []
+  }
+}
