@@ -1,0 +1,830 @@
+{
+  "call": {
+    "first": {
+      "dryRun": false,
+      "now": "2026-11-15T05:00:00.000Z",
+      "maxThreads": 2
+    },
+    "rest": {
+      "dryRun": false,
+      "now": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "output": {
+    "first": {
+      "ok": true,
+      "value": {
+        "mode": "apply",
+        "threads_due": 2,
+        "threads_paused_open_dispute": 0,
+        "threads_deleted": 2,
+        "threads_kept_new_activity": 0,
+        "threads_unscheduled": 0,
+        "messages_deleted": 2,
+        "campaign_inbox_items_deleted": 0,
+        "campaign_inbox_cursors_deleted": 0,
+        "truncated": true
+      }
+    },
+    "rest": {
+      "ok": true,
+      "value": {
+        "mode": "apply",
+        "threads_due": 3,
+        "threads_paused_open_dispute": 0,
+        "threads_deleted": 3,
+        "threads_kept_new_activity": 0,
+        "threads_unscheduled": 0,
+        "messages_deleted": 3,
+        "campaign_inbox_items_deleted": 0,
+        "campaign_inbox_cursors_deleted": 0,
+        "truncated": false
+      }
+    }
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "synthetic-line-user-1",
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "status": "closed",
+          "last_inbound_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2026-11-06T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2024-05-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000002"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "synthetic-line-user-2",
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "status": "closed",
+          "last_inbound_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2026-11-07T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2024-05-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000003"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "synthetic-line-user-3",
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "status": "closed",
+          "last_inbound_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2024-05-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000004"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "synthetic-line-user-4",
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "status": "closed",
+          "last_inbound_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2026-11-09T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2024-05-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000005"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "synthetic-line-user-5",
+          "gogocash_user_id": null,
+          "linked_how": null,
+          "status": "closed",
+          "last_inbound_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "retain_until": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2024-05-29T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b200000000000000000001"
+          },
+          "thread_id": {
+            "$oid": "64b100000000000000000001"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "synthetic-provider-message-1",
+          "direction": "inbound",
+          "body": "synthetic member text 1",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b200000000000000000002"
+          },
+          "thread_id": {
+            "$oid": "64b100000000000000000002"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "synthetic-provider-message-2",
+          "direction": "inbound",
+          "body": "synthetic member text 2",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b200000000000000000003"
+          },
+          "thread_id": {
+            "$oid": "64b100000000000000000003"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "synthetic-provider-message-3",
+          "direction": "inbound",
+          "body": "synthetic member text 3",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b200000000000000000004"
+          },
+          "thread_id": {
+            "$oid": "64b100000000000000000004"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "synthetic-provider-message-4",
+          "direction": "inbound",
+          "body": "synthetic member text 4",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b200000000000000000005"
+          },
+          "thread_id": {
+            "$oid": "64b100000000000000000005"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "synthetic-provider-message-5",
+          "direction": "inbound",
+          "body": "synthetic member text 5",
+          "kind": "text",
+          "createdAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2024-09-06T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "missingOrders": [],
+    "campaignItems": [],
+    "campaignCursors": [],
+    "trace": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "$or": [
+                {
+                  "createdAt": {
+                    "$lte": {
+                      "$date": "2026-11-06T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "createdAt": {
+                    "$exists": false
+                  }
+                }
+              ],
+              "thread_id": {
+                "$oid": "64b100000000000000000001"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_threads",
+        "deletes": [
+          {
+            "limit": 1,
+            "q": {
+              "_id": {
+                "$oid": "64b100000000000000000001"
+              },
+              "retain_until": {
+                "$date": "2026-11-06T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "thread_id": {
+                "$oid": "64b100000000000000000001"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "$or": [
+                {
+                  "createdAt": {
+                    "$lte": {
+                      "$date": "2026-11-07T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "createdAt": {
+                    "$exists": false
+                  }
+                }
+              ],
+              "thread_id": {
+                "$oid": "64b100000000000000000002"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_threads",
+        "deletes": [
+          {
+            "limit": 1,
+            "q": {
+              "_id": {
+                "$oid": "64b100000000000000000002"
+              },
+              "retain_until": {
+                "$date": "2026-11-07T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "thread_id": {
+                "$oid": "64b100000000000000000002"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "$or": [
+                {
+                  "createdAt": {
+                    "$lte": {
+                      "$date": "2026-11-08T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "createdAt": {
+                    "$exists": false
+                  }
+                }
+              ],
+              "thread_id": {
+                "$oid": "64b100000000000000000003"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_threads",
+        "deletes": [
+          {
+            "limit": 1,
+            "q": {
+              "_id": {
+                "$oid": "64b100000000000000000003"
+              },
+              "retain_until": {
+                "$date": "2026-11-08T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "thread_id": {
+                "$oid": "64b100000000000000000003"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "$or": [
+                {
+                  "createdAt": {
+                    "$lte": {
+                      "$date": "2026-11-09T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "createdAt": {
+                    "$exists": false
+                  }
+                }
+              ],
+              "thread_id": {
+                "$oid": "64b100000000000000000004"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_threads",
+        "deletes": [
+          {
+            "limit": 1,
+            "q": {
+              "_id": {
+                "$oid": "64b100000000000000000004"
+              },
+              "retain_until": {
+                "$date": "2026-11-09T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "thread_id": {
+                "$oid": "64b100000000000000000004"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "$or": [
+                {
+                  "createdAt": {
+                    "$lte": {
+                      "$date": "2026-11-10T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "createdAt": {
+                    "$exists": false
+                  }
+                }
+              ],
+              "thread_id": {
+                "$oid": "64b100000000000000000005"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_threads",
+        "deletes": [
+          {
+            "limit": 1,
+            "q": {
+              "_id": {
+                "$oid": "64b100000000000000000005"
+              },
+              "retain_until": {
+                "$date": "2026-11-10T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "thread_id": {
+                "$oid": "64b100000000000000000005"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

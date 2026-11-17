@@ -1,0 +1,258 @@
+{
+  "call": {
+    "dryRun": false,
+    "now": "2026-11-15T05:00:00.000Z",
+    "maxThreads": 0
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "apply",
+      "threads_due": 0,
+      "threads_paused_open_dispute": 0,
+      "threads_deleted": 0,
+      "threads_kept_new_activity": 0,
+      "threads_unscheduled": 1,
+      "messages_deleted": 0,
+      "campaign_inbox_items_deleted": 1,
+      "campaign_inbox_cursors_deleted": 1,
+      "truncated": true
+    }
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [],
+    "messages": [],
+    "missingOrders": [],
+    "campaignItems": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "68e9e4500000000000000001"
+          },
+          "user_id": {
+            "$oid": "64b30000000000000000000b"
+          },
+          "campaign_id": {
+            "$oid": "64b600000000000000000015"
+          },
+          "created_at": {
+            "$date": "2025-10-11T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "campaignCursors": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64b500000000000000000001"
+          },
+          "user_id": {
+            "$oid": "64b30000000000000000000b"
+          },
+          "read_through_at": {
+            "$date": "2025-10-11T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2025-07-03T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2025-10-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "trace": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "status": {
+            "$in": [
+              "pending",
+              "under_review",
+              "investigating"
+            ]
+          },
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "64b300000000000000000002"
+              },
+              {
+                "$oid": "64b300000000000000000001"
+              }
+            ]
+          }
+        },
+        "find": "missionorders",
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_items",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "68e9e4500000000000000001"
+                  }
+                ]
+              },
+              "created_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "campaign_inbox_cursors",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "64b500000000000000000001"
+                  }
+                ]
+              },
+              "read_through_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              },
+              "updatedAt": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

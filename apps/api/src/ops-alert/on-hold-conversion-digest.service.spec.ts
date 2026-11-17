@@ -1,3 +1,6 @@
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+
+import { MongoAlertDigestsAdapter } from './alert-digests.mongo.adapter';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
 
 /**
@@ -24,7 +27,12 @@ describe('OnHoldConversionDigestService', () => {
     const countDocuments = jest.fn().mockResolvedValue(total);
     const dispatch = jest.fn().mockResolvedValue({ status: dispatchStatus });
     const service = new OnHoldConversionDigestService(
-      { find, countDocuments } as never,
+      new MongoAlertDigestsAdapter(
+        { find, countDocuments } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       { dispatch } as never,
     );
     return { service, find, limit, countDocuments, dispatch };
@@ -154,5 +162,107 @@ describe('OnHoldConversionDigestService', () => {
       listed: 0,
       status: 'failed',
     });
+  });
+
+  describe('what it logs (#6401 Part 9)', () => {
+    const MEMBER = '69562dc8e1e210338c1d2bdd';
+
+    /** A service whose conversion model answers like the real one, then fails where told. */
+    function failing(
+      read: () => Promise<unknown>,
+      count: () => Promise<number>,
+    ) {
+      return new OnHoldConversionDigestService(
+        new MongoAlertDigestsAdapter(
+          {
+            find: () => ({
+              sort: () => ({ limit: () => ({ lean: read }) }),
+            }),
+            countDocuments: count,
+          } as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
+        { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
+      );
+    }
+
+    it('logs nothing on any channel when it sends, and never the member id', async () => {
+      const { service } = build([row()]);
+      const capture = captureEveryLog();
+      try {
+        await expect(service.sweepAndAlert(now)).resolves.toEqual({
+          listed: 1,
+          status: 'sent',
+        });
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+        expect(capture.dump()).not.toContain(MEMBER);
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it('logs one warning when the email is not sent, and nothing else on any channel', async () => {
+      const { service } = build([row()], 'skipped_not_configured');
+      const capture = captureEveryLog();
+      try {
+        await service.sweepAndAlert(now);
+
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.warn',
+            args: [
+              'On-hold conversion digest not sent (skipped_not_configured); 1 conversion(s) remain frozen.',
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it.each<[string, () => Promise<unknown>, () => Promise<number>]>([
+      [
+        'the read fails',
+        async () => {
+          throw new Error('mongo down');
+        },
+        async () => 1,
+      ],
+      [
+        'the count fails after the read',
+        async () => [row()],
+        async () => {
+          throw new Error('mongo down');
+        },
+      ],
+    ])(
+      'logs one error line with the stack when %s, and nothing else on any channel',
+      async (_label, read, count) => {
+        const capture = captureEveryLog();
+        try {
+          await expect(
+            failing(read, count).sweepAndAlert(now),
+          ).resolves.toEqual({ listed: 0, status: 'failed' });
+
+          expect(capture.calls).toEqual([
+            {
+              via: 'Logger.prototype.error',
+              args: [
+                'On-hold conversion digest failed.',
+                expect.stringContaining('mongo down'),
+              ],
+            },
+          ]);
+          expect(capture.writes).toEqual([]);
+        } finally {
+          capture.restore();
+        }
+      },
+    );
   });
 });

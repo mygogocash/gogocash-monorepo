@@ -1,0 +1,424 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer?category=Dedupe&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "4226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1082-wTI4ZPNGpb19CABU+ZdpUbsN3+c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 20,
+      "total": 11,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "64c000000000000000000601",
+          "offer_id": 601,
+          "merchant_id": 1601,
+          "source": "involve",
+          "offer_name": "Zalora TH - CPS",
+          "offer_name_display": "Zalora",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000602",
+          "offer_id": 602,
+          "merchant_id": 1602,
+          "source": "involve",
+          "offer_name": "Zalora TH (KOL) - CPS",
+          "offer_name_display": "Zalora",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000603",
+          "offer_id": 603,
+          "merchant_id": 1603,
+          "source": "involve",
+          "offer_name": "Hermes TH",
+          "offer_name_display": "Hermes",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000604",
+          "offer_id": 604,
+          "merchant_id": 1604,
+          "source": "involve",
+          "offer_name": "Hermes SG - CPS",
+          "offer_name_display": "Hermes",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000605",
+          "offer_id": 605,
+          "merchant_id": 1605,
+          "source": "involve",
+          "offer_name": "Lotus TH - CPS",
+          "offer_name_display": "Lotus",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000606",
+          "offer_id": 606,
+          "merchant_id": 1606,
+          "source": "involve",
+          "offer_name": "Lotus TH (KOL) - CPS",
+          "offer_name_display": "Lotus",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000607",
+          "offer_id": 607,
+          "merchant_id": 1607,
+          "source": "involve",
+          "offer_name": "Orchid TH - CPS",
+          "offer_name_display": "Orchid",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000608",
+          "offer_id": 608,
+          "merchant_id": 1608,
+          "source": "involve",
+          "offer_name": "Orchid TH (KOL) - CPS",
+          "offer_name_display": "Orchid",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000609",
+          "offer_id": 609,
+          "merchant_id": 1609,
+          "source": "involve",
+          "offer_name": "Solo Mall",
+          "offer_name_display": "Solo Mall",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000610",
+          "offer_id": 610,
+          "merchant_id": 1610,
+          "source": "manual",
+          "offer_name": "Moss TH",
+          "offer_name_display": "Moss",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000611",
+          "offer_id": 611,
+          "merchant_id": 1611,
+          "source": "involve",
+          "offer_name": "Moss TH - CPS",
+          "offer_name_display": "Moss",
+          "categories": "Dedupe",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "categories": {
+                    "$regex": "Dedupe",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_display_tags.brand_category_enabled": true,
+                  "offer_display_tags.brand_category_label": {
+                    "$regex": "Dedupe",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 20,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "lookup_value": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "is_platform": 1,
+          "offer_display_tags": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "extra_store": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000009101"
+              },
+              {
+                "$oid": "64c000000000000000009102"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Dedupe",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Dedupe",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Dedupe\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Dedupe\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"sort\":{\"_id\":1},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1,\"source\":1,\"offer_name\":1,\"offer_name_display\":1,\"lookup_value\":1,\"categories\":1,\"countries\":1,\"is_global\":1,\"is_platform\":1,\"offer_display_tags\":1,\"commission_store\":1,\"product_type\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"logo_asset\":1,\"banner_asset\":1,\"extra_store\":1,\"disabled\":1,\"status\":1,\"brand_id\":1,\"upsize_start_date\":1,\"upsize_end_date\":1,\"upsize_start_time\":1,\"upsize_end_time\":1,\"upsize_special_commission\":1,\"upsize_max_cap\":1,\"upsize_all_product_types\":1,\"upsize_product_types\":1},\"skip\":0,\"limit\":20}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000009101\"},{\"$oid\":\"64c000000000000000009102\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Dedupe\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Dedupe\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

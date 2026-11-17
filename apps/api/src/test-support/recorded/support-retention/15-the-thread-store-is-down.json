@@ -1,0 +1,44 @@
+{
+  "call": {
+    "dryRun": true,
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [],
+    "messages": [],
+    "missingOrders": [],
+    "campaignItems": [],
+    "campaignCursors": [],
+    "trace": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads_failing",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

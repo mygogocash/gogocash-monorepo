@@ -1,3 +1,6 @@
+import { inspect } from 'node:util';
+
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
@@ -67,6 +70,82 @@ describe('MongoOfferCategoryReadAdapter on the fake store (CI)', () => {
           maxTimeMS: 5_000,
         },
       ]);
+    });
+
+    it('sends the by-name read with the lifecycle rule, the whole trimmed name, four fields and a two second bound', async () => {
+      const port = new MongoOfferCategoryReadAdapter(store.model as never);
+
+      await port.findActiveByName('  Health+Beauty ');
+
+      expect(store.calls).toEqual([
+        {
+          method: 'find',
+          filter: {
+            $or: ACTIVE,
+            name: { $regex: '^\\s*Health\\+Beauty\\s*$', $options: 'i' },
+          },
+          select: '_id name sort_order createdAt',
+          maxTimeMS: 2_000,
+        },
+      ]);
+    });
+
+    it('logs nothing on any level when the by-name read answers or fails (#6463 Part 10)', async () => {
+      const levels = [
+        'log',
+        'error',
+        'warn',
+        'debug',
+        'verbose',
+        'fatal',
+      ] as const;
+      const consoles = [
+        'log',
+        'info',
+        'warn',
+        'error',
+        'debug',
+        'trace',
+      ] as const;
+      const spies = [
+        ...levels.map((level) =>
+          jest.spyOn(Logger.prototype, level).mockImplementation(),
+        ),
+        ...levels.map((level) =>
+          jest.spyOn(Logger, level).mockImplementation(),
+        ),
+        ...consoles.map((method) =>
+          jest.spyOn(console, method).mockImplementation(),
+        ),
+      ];
+      try {
+        store.insert([
+          storedWithObjectIds(
+            { _id: '64c000000000000000000001', name: 'Food' },
+            [],
+          ),
+        ]);
+        for (const adapter of [
+          new MongoOfferCategoryReadAdapter(store.model as never),
+          new MongoOfferCategoryReadAdapter(brokenOfferStore() as never),
+        ]) {
+          await Promise.allSettled([adapter.findActiveByName('food')]);
+        }
+
+        expect(
+          inspect(
+            spies.map((spy) => spy.mock.calls),
+            { depth: 10 },
+          ),
+        ).toBe(
+          inspect(
+            spies.map(() => []),
+            { depth: 10 },
+          ),
+        );
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
     });
 
     it('keeps an ObjectId out of the rows it hands out', async () => {

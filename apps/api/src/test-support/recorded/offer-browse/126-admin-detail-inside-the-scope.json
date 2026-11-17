@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/64c000000000000000000801"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "447",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1bf-rMf58b2n9v6cbOqkPVvT0xbBmGA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64c000000000000000000801",
+      "offer_id": 801,
+      "merchant_id": 1801,
+      "offer_name": "Ledger Old",
+      "offer_name_display": "Ledger Old",
+      "source": "involve",
+      "status": "approved",
+      "disabled": false,
+      "partner_availability": "available",
+      "cashback_allowed": true,
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "categories": "General",
+      "datetime_created": "2026-10-02T00:00:00.000Z",
+      "mintability": {
+        "can_mint": true,
+        "reason": "ok",
+        "product_authority": "preview_url_fallback"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64c000000000000000000801"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000000801"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000801\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000801\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1}}"
+    ]
+  }
+}

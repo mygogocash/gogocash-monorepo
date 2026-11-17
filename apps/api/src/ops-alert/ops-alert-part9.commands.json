@@ -1,0 +1,608 @@
+{
+  "onHoldQuiet": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "quarantined",
+        "flag_reason": "unmatched_attribution"
+      },
+      "sort": {
+        "datetime_conversion": -1
+      },
+      "limit": 50
+    }
+  ],
+  "onHoldSent": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "quarantined",
+        "flag_reason": "unmatched_attribution"
+      },
+      "sort": {
+        "datetime_conversion": -1
+      },
+      "limit": 50
+    },
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "conversion_status": "quarantined",
+            "flag_reason": "unmatched_attribution"
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    }
+  ],
+  "onHoldFailed": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "quarantined",
+        "flag_reason": "unmatched_attribution"
+      },
+      "sort": {
+        "datetime_conversion": -1
+      },
+      "limit": 50
+    },
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "conversion_status": "quarantined",
+            "flag_reason": "unmatched_attribution"
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    }
+  ],
+  "overdueDisabled": [],
+  "overdueQuiet": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "pending",
+        "offer_name": {
+          "$ne": "referral_bonus_conversion"
+        },
+        "datetime_conversion": {
+          "$type": "date",
+          "$lte": {
+            "$date": "2026-11-15T23:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "conversion_id": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "source": 1,
+        "datetime_conversion": 1
+      }
+    }
+  ],
+  "overdueSent": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "pending",
+        "offer_name": {
+          "$ne": "referral_bonus_conversion"
+        },
+        "datetime_conversion": {
+          "$type": "date",
+          "$lte": {
+            "$date": "2026-11-15T23:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "conversion_id": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "source": 1,
+        "datetime_conversion": 1
+      }
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            10,
+            20,
+            99,
+            30
+          ]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1,
+        "tracking_period_mode": 1,
+        "tracking_mode": 1,
+        "confirm_mode": 1,
+        "tracking_days": 1,
+        "confirm_days": 1,
+        "validation_terms": 1,
+        "payment_terms": 1,
+        "flow_type": 1
+      }
+    }
+  ],
+  "overdueInWindow": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "pending",
+        "offer_name": {
+          "$ne": "referral_bonus_conversion"
+        },
+        "datetime_conversion": {
+          "$type": "date",
+          "$lte": {
+            "$date": "2026-11-15T23:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "conversion_id": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "source": 1,
+        "datetime_conversion": 1
+      }
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            10,
+            20
+          ]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1,
+        "tracking_period_mode": 1,
+        "tracking_mode": 1,
+        "confirm_mode": 1,
+        "tracking_days": 1,
+        "confirm_days": 1,
+        "validation_terms": 1,
+        "payment_terms": 1,
+        "flow_type": 1
+      }
+    }
+  ],
+  "paymentDisabled": [],
+  "paymentQuiet": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "conversion_status": "approved",
+            "source": {
+              "$in": [
+                "involve",
+                null
+              ]
+            },
+            "conversion_id": {
+              "$gt": 0
+            },
+            "partner_paid_at": null,
+            "partner_status": {
+              "$ne": "paid"
+            },
+            "partner_reversal_open_at": {
+              "$not": {
+                "$type": "date"
+              }
+            },
+            "quest_synthetic_reward": {
+              "$ne": true
+            },
+            "offer_name": {
+              "$nin": [
+                "reward_conversion_quest",
+                "referral_bonus_conversion"
+              ]
+            },
+            "partner_approved_at": {
+              "$type": "date",
+              "$lte": {
+                "$date": "2026-09-02T23:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    }
+  ],
+  "paymentSent": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "conversion_status": "approved",
+            "source": {
+              "$in": [
+                "involve",
+                null
+              ]
+            },
+            "conversion_id": {
+              "$gt": 0
+            },
+            "partner_paid_at": null,
+            "partner_status": {
+              "$ne": "paid"
+            },
+            "partner_reversal_open_at": {
+              "$not": {
+                "$type": "date"
+              }
+            },
+            "quest_synthetic_reward": {
+              "$ne": true
+            },
+            "offer_name": {
+              "$nin": [
+                "reward_conversion_quest",
+                "referral_bonus_conversion"
+              ]
+            },
+            "partner_approved_at": {
+              "$type": "date",
+              "$lte": {
+                "$date": "2026-09-02T23:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "approved",
+        "source": {
+          "$in": [
+            "involve",
+            null
+          ]
+        },
+        "conversion_id": {
+          "$gt": 0
+        },
+        "partner_paid_at": null,
+        "partner_status": {
+          "$ne": "paid"
+        },
+        "partner_reversal_open_at": {
+          "$not": {
+            "$type": "date"
+          }
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        },
+        "partner_approved_at": {
+          "$type": "date",
+          "$lte": {
+            "$date": "2026-09-02T23:00:00.000Z"
+          }
+        }
+      },
+      "sort": {
+        "partner_approved_at": 1
+      },
+      "projection": {
+        "conversion_id": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "partner_approved_at": 1
+      },
+      "limit": 50
+    }
+  ],
+  "paymentFailed": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "conversion_status": "approved",
+            "source": {
+              "$in": [
+                "involve",
+                null
+              ]
+            },
+            "conversion_id": {
+              "$gt": 0
+            },
+            "partner_paid_at": null,
+            "partner_status": {
+              "$ne": "paid"
+            },
+            "partner_reversal_open_at": {
+              "$not": {
+                "$type": "date"
+              }
+            },
+            "quest_synthetic_reward": {
+              "$ne": true
+            },
+            "offer_name": {
+              "$nin": [
+                "reward_conversion_quest",
+                "referral_bonus_conversion"
+              ]
+            },
+            "partner_approved_at": {
+              "$type": "date",
+              "$lte": {
+                "$date": "2026-09-02T23:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "approved",
+        "source": {
+          "$in": [
+            "involve",
+            null
+          ]
+        },
+        "conversion_id": {
+          "$gt": 0
+        },
+        "partner_paid_at": null,
+        "partner_status": {
+          "$ne": "paid"
+        },
+        "partner_reversal_open_at": {
+          "$not": {
+            "$type": "date"
+          }
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        },
+        "partner_approved_at": {
+          "$type": "date",
+          "$lte": {
+            "$date": "2026-09-02T23:00:00.000Z"
+          }
+        }
+      },
+      "sort": {
+        "partner_approved_at": 1
+      },
+      "projection": {
+        "conversion_id": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "partner_approved_at": 1
+      },
+      "limit": 50
+    }
+  ],
+  "slaQuiet": [
+    {
+      "find": "withdraws",
+      "filter": {
+        "$or": [
+          {
+            "parent_withdraw_id": {
+              "$exists": false
+            }
+          },
+          {
+            "parent_withdraw_id": null
+          }
+        ],
+        "status": "pending",
+        "method": "bank_transfer",
+        "mycashback_voided_at": null
+      },
+      "sort": {
+        "createdAt": 1
+      },
+      "projection": {
+        "return_reason": 0,
+        "return_evidence_file": 0
+      },
+      "limit": 50
+    }
+  ],
+  "slaNotDue": [
+    {
+      "find": "withdraws",
+      "filter": {
+        "$or": [
+          {
+            "parent_withdraw_id": {
+              "$exists": false
+            }
+          },
+          {
+            "parent_withdraw_id": null
+          }
+        ],
+        "status": "pending",
+        "method": "bank_transfer",
+        "mycashback_voided_at": null
+      },
+      "sort": {
+        "createdAt": 1
+      },
+      "projection": {
+        "return_reason": 0,
+        "return_evidence_file": 0
+      },
+      "limit": 50
+    }
+  ],
+  "slaSent": [
+    {
+      "find": "withdraws",
+      "filter": {
+        "$or": [
+          {
+            "parent_withdraw_id": {
+              "$exists": false
+            }
+          },
+          {
+            "parent_withdraw_id": null
+          }
+        ],
+        "status": "pending",
+        "method": "bank_transfer",
+        "mycashback_voided_at": null
+      },
+      "sort": {
+        "createdAt": 1
+      },
+      "projection": {
+        "return_reason": 0,
+        "return_evidence_file": 0
+      },
+      "limit": 50
+    },
+    {
+      "find": "withdraws",
+      "filter": {
+        "parent_withdraw_id": {
+          "$in": [
+            {
+              "$oid": "6551d0000000000000000001"
+            },
+            {
+              "$oid": "6551d0000000000000000002"
+            }
+          ]
+        },
+        "mycashback_voided_at": null
+      },
+      "projection": {
+        "return_reason": 0,
+        "return_evidence_file": 0
+      }
+    }
+  ],
+  "recipientsSuperAdmins": [
+    {
+      "find": "useradmins",
+      "filter": {
+        "role": {
+          "$in": [
+            "superadmin",
+            "super_admin"
+          ]
+        }
+      },
+      "projection": {
+        "_id": 0,
+        "email": 1,
+        "role": 1
+      }
+    }
+  ],
+  "recipientsApprovers": [
+    {
+      "find": "useradmins",
+      "filter": {
+        "role": {
+          "$in": [
+            "superadmin",
+            "super_admin",
+            "approver",
+            "admin",
+            "accountant"
+          ]
+        }
+      },
+      "projection": {
+        "_id": 0,
+        "email": 1,
+        "role": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/xtra-click",
+    "body": {
+      "offer_id": 1001,
+      "shop_id": 3001
+    },
+    "headers": {
+      "x-gogocash-client": "android/1.0.10"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-PvcgsvebR4f0M8ZhTyG6UdrNHi8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Xtra shop not found",
+      "timestamp": "2026-11-15T18:40:00.000Z",
+      "path": "/involve/xtra-click"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_xtra_click",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 1001,
+          "shopId": 3001,
+          "client": {
+            "platform": "android",
+            "version": "1.0.10"
+          },
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "status": 404,
+          "response": {
+            "message": "Xtra shop not found",
+            "error": "Not Found",
+            "statusCode": 404
+          }
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/xtra-click U+2192 404: Xtra shop not found NotFoundException: Xtra shop not found"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 1001,
+          "source": "involve",
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T18:40:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "shopId": 3001,
+          "offerId": {
+            "$oid": "6556fea40000000000000000"
+          },
+          "active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "trackingLink": 1,
+          "shopName": 1
+        }
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

@@ -4,11 +4,19 @@ import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { captureEveryLog } from '../test-support/capture-every-log';
+
 import {
   parseSupportRetentionSweepOptions,
   supportRetentionSweepRunOptions,
 } from '../../scripts/support-retention-sweep';
 import { SupportRetentionCron } from './support-retention.cron';
+import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
+import {
+  SupportRetentionPort,
+  type SupportRetentionDuePage,
+  type SupportRetentionDueThread,
+} from './support-retention.port';
 import {
   isSupportRetentionSweepEnabled,
   SupportRetentionService,
@@ -441,6 +449,441 @@ describe('SupportRetentionService', () => {
   });
 });
 
+/**
+ * #6468 Part 3. What the sweep reads, what it logs, and how it drives the
+ * port. A member's words are in the stored rows on purpose: the sweep must
+ * not read them, and must not log them at any level or to a stream.
+ */
+const MEMBER_TEXT = 'violet ledger pigeon asks about order 7731';
+const MEMBER_NAME = 'Synthetic Somchai Contactable';
+const MEMBER_CONTACT = 'synthetic.member@example.invalid';
+
+type PortStep =
+  | 'countUnscheduledThreads'
+  | 'listDueThreads'
+  | 'countMessagesOf'
+  | 'deleteMessagesUpTo'
+  | 'deleteThreadIfUnmoved'
+  | 'deleteMessagesOf';
+
+/** A port that answers from a script and writes every call to one list. */
+class ScriptedPort extends SupportRetentionPort {
+  readonly calls: Array<{ step: PortStep; args: unknown[] }> = [];
+
+  constructor(
+    private readonly script: {
+      pages?: SupportRetentionDueThread[][];
+      failOn?: PortStep;
+      /** The thread's retain-until time moved: the conditional delete misses. */
+      moved?: boolean;
+    } = {},
+  ) {
+    super();
+  }
+
+  private async answer<T>(
+    step: PortStep,
+    args: unknown[],
+    value: () => T,
+  ): Promise<T> {
+    this.calls.push({ step, args });
+    if (this.script.failOn === step) {
+      throw new Error(`stand-in: ${step} failed`);
+    }
+    return value();
+  }
+
+  countUnscheduledThreads() {
+    return this.answer('countUnscheduledThreads', [], () => 2);
+  }
+
+  listDueThreads(page: SupportRetentionDuePage) {
+    return this.answer(
+      'listDueThreads',
+      [page],
+      () => this.script.pages?.shift() ?? [],
+    );
+  }
+
+  countMessagesOf(threadId: string) {
+    return this.answer('countMessagesOf', [threadId], () => 3);
+  }
+
+  deleteMessagesUpTo(threadId: string, retainUntil: Date) {
+    return this.answer('deleteMessagesUpTo', [threadId, retainUntil], () => 4);
+  }
+
+  deleteThreadIfUnmoved(threadId: string, retainUntil: Date) {
+    return this.answer(
+      'deleteThreadIfUnmoved',
+      [threadId, retainUntil],
+      () => !this.script.moved,
+    );
+  }
+
+  deleteMessagesOf(threadId: string) {
+    return this.answer('deleteMessagesOf', [threadId], () => 5);
+  }
+}
+
+describe('SupportRetentionService on the retention port (#6468 Part 3)', () => {
+  const previous = process.env.SUPPORT_RETENTION_SWEEP_ENABLED;
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (previous === undefined) {
+      delete process.env.SUPPORT_RETENTION_SWEEP_ENABLED;
+    } else {
+      process.env.SUPPORT_RETENTION_SWEEP_ENABLED = previous;
+    }
+  });
+
+  const due = (n: number, over: Partial<SupportRetentionDueThread> = {}) => ({
+    id: String(new Types.ObjectId(`64b1${n.toString(16).padStart(20, '0')}`)),
+    memberId: null,
+    retainUntil: daysAgo(n),
+    ...over,
+  });
+
+  /** The service over a scripted port, with stand-in models for the rest. */
+  function build(script: ConstructorParameters<typeof ScriptedPort>[0] = {}) {
+    const port = new ScriptedPort(script);
+    const writes: Write[] = [];
+    const reads: Read[] = [];
+    const hooks: FakeHooks = {};
+    const missingOrders: Row[] = [];
+    const service = new SupportRetentionService(
+      port,
+      fakeModel('missingOrders', missingOrders, writes, hooks, reads) as never,
+      fakeModel('items', [], writes, hooks, reads) as never,
+      fakeModel('cursors', [], writes, hooks, reads) as never,
+    );
+    return { service, port, writes, reads, missingOrders };
+  }
+
+  it('drives one due thread through the port in order: the unscheduled count, a page, the bounded message delete, the conditional thread delete, the straggler delete', async () => {
+    process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
+    const thread = due(3);
+    const { service, port } = build({ pages: [[thread]] });
+
+    const report = await service.sweep({ dryRun: false, now: NOW });
+
+    expect(port.calls).toEqual([
+      { step: 'countUnscheduledThreads', args: [] },
+      {
+        step: 'listDueThreads',
+        args: [{ now: NOW, after: null, limit: 200 }],
+      },
+      {
+        step: 'deleteMessagesUpTo',
+        args: [thread.id, thread.retainUntil],
+      },
+      {
+        step: 'deleteThreadIfUnmoved',
+        args: [thread.id, thread.retainUntil],
+      },
+      { step: 'deleteMessagesOf', args: [thread.id] },
+    ]);
+    expect(report).toMatchObject({
+      mode: 'apply',
+      threads_unscheduled: 2,
+      threads_due: 1,
+      threads_deleted: 1,
+      messages_deleted: 9,
+      truncated: false,
+    });
+  });
+
+  it('counts the thread messages in a dry run and deletes nothing', async () => {
+    const thread = due(3);
+    const { service, port } = build({ pages: [[thread]] });
+
+    const report = await service.sweep({ dryRun: true, now: NOW });
+
+    expect(port.calls.map((call) => call.step)).toEqual([
+      'countUnscheduledThreads',
+      'listDueThreads',
+      'countMessagesOf',
+    ]);
+    expect(port.calls[2].args).toEqual([thread.id]);
+    expect(report).toMatchObject({
+      mode: 'dry_run',
+      threads_deleted: 1,
+      messages_deleted: 3,
+    });
+  });
+
+  it('starts the next page after the last thread of the page before, with the same limit', async () => {
+    const [a, b, c] = [due(5), due(4), due(3)];
+    const { service, port } = build({ pages: [[a, b], [c]] });
+
+    await service.sweep({ dryRun: true, now: NOW, pageSize: 2 });
+
+    const pages = port.calls
+      .filter((call) => call.step === 'listDueThreads')
+      .map((call) => call.args[0]);
+    expect(pages).toEqual([
+      { now: NOW, after: null, limit: 2 },
+      { now: NOW, after: b, limit: 2 },
+    ]);
+  });
+
+  it('reads the clock when the caller leaves now out: the page is asked for the instant the clock shows', async () => {
+    // Every other test passes `now`, so without this nothing in CI reads the
+    // clock default. Only Date is faked: the timers and the microtask queue
+    // run as they do in production.
+    const clock = new Date('2026-11-17T03:00:00.000Z');
+    jest.useFakeTimers({
+      now: clock,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    try {
+      const { service, port } = build({ pages: [[due(3)]] });
+
+      await service.sweep({ dryRun: true });
+
+      const pages = port.calls
+        .filter((call) => call.step === 'listDueThreads')
+        .map((call) => call.args[0]);
+      expect(pages).toEqual([{ now: clock, after: null, limit: 200 }]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps a thread whose time moved, counts it, and leaves its messages after the first delete', async () => {
+    process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
+    const { service, port } = build({ pages: [[due(3)]], moved: true });
+
+    const report = await service.sweep({ dryRun: false, now: NOW });
+
+    expect(port.calls.map((call) => call.step)).toEqual([
+      'countUnscheduledThreads',
+      'listDueThreads',
+      'deleteMessagesUpTo',
+      'deleteThreadIfUnmoved',
+    ]);
+    expect(report).toMatchObject({
+      threads_deleted: 0,
+      threads_kept_new_activity: 1,
+      messages_deleted: 4,
+    });
+  });
+
+  it('looks up open disputes once per page for each distinct member, in first-seen order, as ids, and keeps the paused thread untouched', async () => {
+    process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
+    const m1 = String(oid());
+    const m2 = String(oid());
+    const [a, b, c, d] = [
+      due(6, { memberId: m1 }),
+      due(5, { memberId: m2 }),
+      due(4, { memberId: m1 }),
+      due(3),
+    ];
+    const { service, port, reads, missingOrders } = build({
+      pages: [[a, b, c, d]],
+    });
+    missingOrders.push({
+      _id: oid(),
+      user_id: new Types.ObjectId(m2),
+      status: 'pending',
+    });
+
+    const report = await service.sweep({ dryRun: false, now: NOW });
+
+    const lookups = reads.filter((read) => read.model === 'missingOrders');
+    expect(lookups).toHaveLength(1);
+    const members = (lookups[0].filter.user_id as { $in: unknown[] }).$in;
+    expect(members.every((id) => id instanceof Types.ObjectId)).toBe(true);
+    expect(members.map(String)).toEqual([m1, m2]);
+    expect(lookups[0].filter.status).toEqual({
+      $in: ['pending', 'under_review', 'investigating'],
+    });
+    // The thread of the member with an open claim is not touched at all.
+    const touched = port.calls
+      .filter((call) => call.step === 'deleteMessagesUpTo')
+      .map((call) => call.args[0]);
+    expect(touched).toEqual([a.id, c.id, d.id]);
+    expect(report).toMatchObject({
+      threads_due: 4,
+      threads_paused_open_dispute: 1,
+      threads_deleted: 3,
+    });
+  });
+
+  it('reads no missing orders for a page where no thread has a member', async () => {
+    const { service, reads } = build({ pages: [[due(3), due(2)]] });
+    await service.sweep({ dryRun: true, now: NOW });
+    expect(reads.filter((read) => read.model === 'missingOrders')).toEqual([]);
+  });
+
+  it('refuses to delete while the flag is off before any call reaches the port or a model', async () => {
+    delete process.env.SUPPORT_RETENTION_SWEEP_ENABLED;
+    const { service, port, reads, writes } = build({ pages: [[due(3)]] });
+
+    await expect(
+      service.sweep({ dryRun: false, now: NOW }),
+    ).rejects.toMatchObject({ code: 'SUPPORT_RETENTION_SWEEP_DISABLED' });
+
+    expect(port.calls).toEqual([]);
+    expect(reads).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  it.each<[PortStep, boolean, PortStep[]]>([
+    ['countUnscheduledThreads', false, []],
+    ['listDueThreads', false, ['countUnscheduledThreads']],
+    ['countMessagesOf', true, ['countUnscheduledThreads', 'listDueThreads']],
+    [
+      'deleteMessagesUpTo',
+      false,
+      ['countUnscheduledThreads', 'listDueThreads'],
+    ],
+    [
+      'deleteThreadIfUnmoved',
+      false,
+      ['countUnscheduledThreads', 'listDueThreads', 'deleteMessagesUpTo'],
+    ],
+    [
+      'deleteMessagesOf',
+      false,
+      [
+        'countUnscheduledThreads',
+        'listDueThreads',
+        'deleteMessagesUpTo',
+        'deleteThreadIfUnmoved',
+      ],
+    ],
+  ])(
+    'ends the sweep with the error of %s, runs no later call, and reaches no campaign row',
+    async (step, dryRun, before) => {
+      process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
+      const { service, port, reads, writes } = build({
+        pages: [[due(3)]],
+        failOn: step,
+      });
+
+      await expect(service.sweep({ dryRun, now: NOW })).rejects.toThrow(
+        new Error(`stand-in: ${step} failed`),
+      );
+
+      expect(port.calls.map((call) => call.step)).toEqual([...before, step]);
+      expect(reads).toEqual([]);
+      expect(writes).toEqual([]);
+    },
+  );
+
+  /** A world whose rows hold what a member wrote, in every field that could. */
+  function seedMemberTextWorld() {
+    const fake = makeFakes();
+    const member = oid();
+    const open = oid();
+    fake.missingOrders.push({ _id: oid(), user_id: open, status: 'pending' });
+    const gone = fake.seedThread({
+      channel_user_id: MEMBER_CONTACT,
+      gogocash_user_id: member,
+      retain_until: daysAgo(2),
+    });
+    const paused = fake.seedThread({
+      channel_user_id: 'synthetic-paused-contact',
+      gogocash_user_id: open,
+      retain_until: daysAgo(3),
+    });
+    const live = fake.seedThread({ retain_until: daysAhead(5) });
+    for (const thread of [gone, paused, live]) {
+      fake.seedMessage({
+        thread_id: thread._id,
+        createdAt: daysAgo(800),
+        body: MEMBER_TEXT,
+        sender_display_name: MEMBER_NAME,
+      });
+      fake.seedMessage({
+        thread_id: thread._id,
+        createdAt: NOW,
+        body: MEMBER_TEXT,
+      });
+    }
+    return fake;
+  }
+
+  it('reads no field a member wrote: the thread page selects three fields, the message model is never read, only counted and deleted', async () => {
+    process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
+    const fake = seedMemberTextWorld();
+
+    await fake.service.sweep({ dryRun: true, now: NOW });
+    await fake.service.sweep({ dryRun: false, now: NOW });
+
+    const threadReads = fake.reads.filter((read) => read.model === 'threads');
+    expect(threadReads.length).toBeGreaterThan(0);
+    for (const read of threadReads) {
+      expect(read.select).toEqual({
+        _id: 1,
+        gogocash_user_id: 1,
+        retain_until: 1,
+      });
+    }
+    expect(fake.reads.filter((read) => read.model === 'messages')).toEqual([]);
+    const missing = fake.reads.filter((read) => read.model === 'missingOrders');
+    expect(missing.length).toBeGreaterThan(0);
+    for (const read of missing) expect(read.select).toEqual({ user_id: 1 });
+  });
+
+  it('logs nothing at any level and writes nothing to a stream, with a member text in the store, in a dry run, a deleting run, a refused run and a failing run', async () => {
+    const fake = seedMemberTextWorld();
+    const failing = new ScriptedPort({
+      pages: [[due(3)]],
+      failOn: 'deleteMessagesUpTo',
+    });
+    const failingService = new SupportRetentionService(
+      Object.assign(failing, {
+        // The failing store's own error carries the member's words.
+        deleteMessagesUpTo: async () => {
+          throw Object.assign(new Error(`duplicate ${MEMBER_TEXT}`), {
+            cause: new Error(`${MEMBER_NAME} ${MEMBER_CONTACT}`),
+          });
+        },
+      }),
+      fakeModel('missingOrders', [], [], {}) as never,
+      fakeModel('items', [], [], {}) as never,
+      fakeModel('cursors', [], [], {}) as never,
+    );
+    const logs = captureEveryLog();
+    try {
+      delete process.env.SUPPORT_RETENTION_SWEEP_ENABLED;
+      await fake.service.sweep({ dryRun: true, now: NOW });
+      await fake.service
+        .sweep({ dryRun: false, now: NOW })
+        .catch(() => undefined);
+      process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
+      await fake.service.sweep({ dryRun: false, now: NOW });
+      process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
+      await failingService
+        .sweep({ dryRun: false, now: NOW })
+        .catch(() => undefined);
+
+      expect(logs.calls).toEqual([]);
+      expect(logs.writes).toEqual([]);
+      const dump = logs.dump();
+      for (const text of [MEMBER_TEXT, MEMBER_NAME, MEMBER_CONTACT]) {
+        expect(dump).not.toContain(text);
+      }
+    } finally {
+      logs.restore();
+    }
+  });
+});
+
 describe('SupportRetentionCron', () => {
   const previous = Object.fromEntries(
     ENV_KEYS.map((key) => [key, process.env[key]]),
@@ -656,6 +1099,13 @@ function sortRows(rows: Row[], sort: Record<string, 1 | -1>): Row[] {
 
 type Write = { op: string; ref: string; filter: Row };
 
+/** One `find` the sweep sent: which model, its filter, and what it selected. */
+type Read = {
+  model: string;
+  filter: Row;
+  select: Record<string, unknown> | undefined;
+};
+
 type FakeHooks = {
   afterMessageDelete?: () => void;
   /** Runs once, after the next cursor page read. */
@@ -667,11 +1117,14 @@ function fakeModel(
   store: Row[],
   writes: Write[],
   hooks: FakeHooks,
+  reads: Read[] = [],
 ) {
   const query = (filter: Row) => {
     let sortSpec: Record<string, 1 | -1> | undefined;
     let limitN: number | undefined;
+    let selected: Record<string, unknown> | undefined;
     const run = async () => {
+      reads.push({ model: name, filter, select: selected });
       let rows = store.filter((row) => matches(row, filter));
       if (sortSpec) rows = sortRows(rows, sortSpec);
       if (limitN !== undefined) rows = rows.slice(0, limitN);
@@ -692,7 +1145,8 @@ function fakeModel(
         limitN = n;
         return chain;
       },
-      select() {
+      select(spec?: Record<string, unknown>) {
+        selected = spec;
         return chain;
       },
       lean: run,
@@ -747,14 +1201,17 @@ function makeFakes() {
   const items: Row[] = [];
   const cursors: Row[] = [];
   const writes: Write[] = [];
+  const reads: Read[] = [];
   const hooks: FakeHooks = {};
 
   const service = new SupportRetentionService(
-    fakeModel('threads', threads, writes, hooks) as never,
-    fakeModel('messages', messages, writes, hooks) as never,
-    fakeModel('missingOrders', missingOrders, writes, hooks) as never,
-    fakeModel('items', items, writes, hooks) as never,
-    fakeModel('cursors', cursors, writes, hooks) as never,
+    new MongoSupportRetentionAdapter(
+      fakeModel('threads', threads, writes, hooks, reads) as never,
+      fakeModel('messages', messages, writes, hooks, reads) as never,
+    ),
+    fakeModel('missingOrders', missingOrders, writes, hooks, reads) as never,
+    fakeModel('items', items, writes, hooks, reads) as never,
+    fakeModel('cursors', cursors, writes, hooks, reads) as never,
   );
 
   const seedThread = (over: Row = {}) => {
@@ -805,6 +1262,7 @@ function makeFakes() {
     items,
     cursors,
     writes,
+    reads,
     hooks,
     seedThread,
     seedMessage,

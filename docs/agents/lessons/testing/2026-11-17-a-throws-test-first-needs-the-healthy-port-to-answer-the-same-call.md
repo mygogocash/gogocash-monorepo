@@ -1,0 +1,5 @@
+# A throws test first needs the healthy port to answer the same call
+
+- Lesson: In a store-neutral contract, a "throws for a bad id" or "throws when the database fails" test also passes against a stub whose methods all throw. Before the throw, assert that the healthy port answers the same call with a valid input (an id that is not stored answers 0 or `false`, a page with a real cursor answers its rows), and take the row snapshot after any delete that call made. Then the RED run has no passing test, and the contract still names no store's error class ([keep contracts store-neutral](./2026-11-16-keep-port-contracts-store-neutral-and-copy-fake-rows.md), [read what passes against the stub](./2026-11-13-run-a-new-spec-against-a-throwing-stub-and-read-what-passes.md)).
+- Why: The first RED run of the retention contract (#6468 Part 3) had 11 of 33 tests pass against the throwing stub: the five bad-id tests and the six database-failure tests, one for each method. A contract cannot assert MongoDB's `BSONError` or `MongoServerError` without breaking a Postgres adapter. With the healthy call first, the same run failed 33 of 33.
+- Source: #6468 Part 3

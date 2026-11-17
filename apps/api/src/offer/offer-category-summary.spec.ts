@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoOfferBrowseReadAdapter } from './offer-browse-read.mongo.adapter';
 import { MongoOfferCatalogueReadAdapter } from './offer-catalogue-read.mongo.adapter';
 import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
 import { OfferService } from './offer.service';
@@ -247,6 +248,7 @@ function makeService(categories: Row[] = CATEGORIES, offers: Row[] = OFFERS) {
     offerModel,
     categoryRead: new MongoOfferCategoryReadAdapter(categoryModel as never),
     catalogueRead: new MongoOfferCatalogueReadAdapter(offerModel as never),
+    browseRead: new MongoOfferBrowseReadAdapter(offerModel as never),
   });
   return { service, categoryModel, offerModel };
 }

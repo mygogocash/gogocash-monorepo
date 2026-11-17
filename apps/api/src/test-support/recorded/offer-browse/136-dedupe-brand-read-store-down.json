@@ -1,0 +1,132 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer?category=Dedupe&country=TH&search=lotus"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-UIR/YJBGqxwUt14Etakq+h3qOoU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer?category=[redacted]&country=[redacted]&search=[redacted]"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "categories": {
+                    "$regex": "Dedupe",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_display_tags.brand_category_enabled": true,
+                  "offer_display_tags.brand_category_label": {
+                    "$regex": "Dedupe",
+                    "$options": "i"
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "TH",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "offer_name": {
+                "$regex": "lotus",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_name_display": {
+                "$regex": "lotus",
+                "$options": "i"
+              }
+            },
+            {
+              "categories": {
+                "$regex": "lotus",
+                "$options": "i"
+              }
+            },
+            {
+              "lookup_value": {
+                "$regex": "lotus",
+                "$options": "i"
+              }
+            },
+            {
+              "countries": {
+                "$regex": "lotus",
+                "$options": "i"
+              }
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "commission_store": 1,
+          "cashback_allowed": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Dedupe\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Dedupe\",\"$options\":\"i\"}}]},{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"TH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"$or\":[{\"offer_name\":{\"$regex\":\"lotus\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"lotus\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"lotus\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"lotus\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"lotus\",\"$options\":\"i\"}}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1,\"source\":1,\"brand_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"commission_store\":1,\"cashback_allowed\":1,\"consecutive_mint_failures\":1,\"mint_circuit_last_failure_at\":1}}"
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# A collMod validator stands in for a store failure in a route recording
+
+- Lesson: To record what a route does when one write fails, set a validator on that collection with `collMod` (`validationLevel: 'strict'`, `validationAction: 'error'`, for example `{ status: { $ne: 'provider_succeeded' } }`), run the step, and clear it in `finally` with `{ validator: {}, validationLevel: 'off' }`. The server then refuses exactly that write with code 121, which is not a duplicate-key error, and every other call of the step runs as usual.
+- Why: The test replica set has no fail points, and a `jest.spyOn(model, 'findOne')` only fails the call shape that exists today, so it stops firing once a move sends the same query through an adapter or the raw driver. A validator fails at the store, whatever sent the write. It let #6465 Part 2 record a refused reservation insert, three refused result writes that end in a 503, a commit mark that fails after the answer is decided, and a refused Xtra upsert.
+- Source: #6465 Part 2 (`apps/api/src/involve/involve-mint.recorded.mongo.spec.ts`, `refuseWrites`)

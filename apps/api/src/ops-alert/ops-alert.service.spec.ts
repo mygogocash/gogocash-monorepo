@@ -7,6 +7,7 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { OPS_ALERT_EVENT_KEYS } from './ops-alert-event.catalog';
 import { EmailService } from 'src/email/email.service';
+import { MongoAlertDigestsAdapter } from './alert-digests.mongo.adapter';
 import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
 import { AlertLedgerPort } from './alert-ledger.port';
 import { OpsAlertService } from './ops-alert.service';
@@ -54,9 +55,16 @@ async function buildHarness(opts?: {
         // assertion still describes "shared mailbox only" — the behaviour these
         // tests were written against.
         provide: OpsAlertRecipientsService,
-        useValue: new OpsAlertRecipientsService({
-          find: () => ({ select: () => ({ lean: async () => [] }) }),
-        } as never),
+        useValue: new OpsAlertRecipientsService(
+          new MongoAlertDigestsAdapter(
+            {} as never,
+            {} as never,
+            {} as never,
+            {
+              find: () => ({ select: () => ({ lean: async () => [] }) }),
+            } as never,
+          ),
+        ),
       },
       {
         provide: ConfigService,
@@ -417,7 +425,14 @@ describe('OpsAlertService role routing', () => {
         },
         {
           provide: OpsAlertRecipientsService,
-          useValue: new OpsAlertRecipientsService(adminModel as never),
+          useValue: new OpsAlertRecipientsService(
+            new MongoAlertDigestsAdapter(
+              {} as never,
+              {} as never,
+              {} as never,
+              adminModel as never,
+            ),
+          ),
         },
         {
           provide: ConfigService,

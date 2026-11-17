@@ -308,18 +308,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'Retention still deletes old SupportThread rows. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
-    call: '@InjectModel(SupportMessage.name)',
-    ticket: '#6468',
-    why: 'Retention still deletes old SupportMessage rows. A later part of #6468 moves the message model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-retention.service.ts',
     call: '@InjectModel(MissionOrder.name)',
     ticket: '#6403',
     why: 'Retention still deletes old missing-order rows. MissionOrder moves behind the layer in #6403.',
@@ -341,37 +329,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
-  },
-  // #6401 Part 9
-  {
-    file: 'ops-alert/overdue-confirmation.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The overdue confirmation digest still reads conversions. Part 9 moves that digest onto the alert-digests port.',
-  },
-  {
-    file: 'ops-alert/overdue-confirmation.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The overdue confirmation digest still reads offers. Part 9 moves that digest onto the alert-digests port.',
-  },
-  {
-    file: 'ops-alert/on-hold-conversion-digest.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The on-hold digest still reads conversions. Part 9 moves that digest onto the alert-digests port.',
-  },
-  {
-    file: 'ops-alert/withdraw-sla-reminder.service.ts',
-    call: '@InjectModel(Withdraw.name)',
-    ticket: '#6401',
-    why: 'The withdrawal SLA reminder still reads withdrawals. Part 9 moves that reminder onto the alert-digests port.',
-  },
-  {
-    file: 'ops-alert/ops-alert-recipients.service.ts',
-    call: '@InjectModel(UserAdmin.name)',
-    ticket: '#6401',
-    why: 'Recipient lookup still reads every admin with the event roles. Part 9 moves that read onto the alert-digests port.',
   },
   // #6401 Part 11. These files are founder-locked and this Part does not edit them.
   {

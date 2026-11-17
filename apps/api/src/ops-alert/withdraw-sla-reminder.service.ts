@@ -1,19 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
 import { sumMoneyLines } from 'src/withdraw/cut-money';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import {
-  bankTransferPayoutAmount,
-  liveCompanionMongoFilter,
-  notSelfVoidedMongoFilter,
-} from 'src/withdraw/withdraw-dual-payout';
+import { bankTransferPayoutAmount } from 'src/withdraw/withdraw-dual-payout';
 import { withdrawSlaPausedBankDays } from 'src/withdraw/withdraw-sla-clock';
 import {
   canonicalWithdrawStatus,
   isUnsentReservedWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
+import {
+  AlertDigestsPort,
+  type PendingBankWithdrawal,
+} from './alert-digests.port';
 import { OpsAlertService } from './ops-alert.service';
 import {
   THAI_BANK_WITHDRAW_SLA_WORKING_DAYS,
@@ -49,20 +46,6 @@ function transferAmount(ggc: unknown, mcb: unknown, fee: unknown): number {
   return bankTransferPayoutAmount(ggc, mcb, fee);
 }
 
-interface PendingBankRow {
-  _id: Types.ObjectId | string;
-  user_id?: Types.ObjectId | string;
-  method?: string;
-  currency?: string;
-  amount_total?: number;
-  withdraw_fee_final?: number;
-  createdAt?: Date;
-  status?: string;
-  sla_paused_bank_days?: number | null;
-  payout_correction_requested_at?: Date | null;
-  payout_correction_corrected_at?: Date | null;
-}
-
 /**
  * The one status whose clock runs. A row in `awaiting_payout_details` is
  * waiting for the member's bank details, and that time does not count
@@ -76,7 +59,7 @@ function workingDaysLabel(days: number): string {
 }
 
 interface SlaEmail {
-  readonly row: PendingBankRow;
+  readonly row: PendingBankWithdrawal;
   readonly event: 'ops.withdrawal.sla_due' | 'ops.withdrawal.sla_overdue';
   readonly createdAt: Date;
   readonly paused: number;
@@ -102,7 +85,7 @@ export class WithdrawSlaReminderService {
   private readonly logger = new Logger(WithdrawSlaReminderService.name);
 
   constructor(
-    @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
+    private readonly digests: AlertDigestsPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -125,21 +108,10 @@ export class WithdrawSlaReminderService {
     alerted: number;
     status: 'sent' | 'skipped' | 'noop' | 'failed';
   }> {
-    const rows = (await this.withdrawModel
-      .find({
-        status: PENDING,
-        method: 'bank_transfer',
-        $or: [
-          { parent_withdraw_id: { $exists: false } },
-          { parent_withdraw_id: null },
-        ],
-        // #4809: a row whose own MyCashback void stamp is set (#810) is never
-        // paged. Left out in the read, so voided rows cannot fill the batch.
-        ...notSelfVoidedMongoFilter(),
-      })
-      .sort({ createdAt: 1 })
-      .limit(MAX_BATCH)
-      .lean()) as unknown as PendingBankRow[];
+    // Pending bank transfers that are not MyCashback halves, oldest first. #4809:
+    // a row whose own MyCashback void stamp is set (#810) is never paged. The
+    // port leaves it out in the read, so voided rows cannot fill the batch.
+    const rows = await this.digests.pendingBankWithdrawals(MAX_BATCH);
 
     const emails: SlaEmail[] = [];
     for (const row of rows) {
@@ -172,16 +144,10 @@ export class WithdrawSlaReminderService {
     // #4809: only the halves that still settle. A voided MyCashback half no
     // longer settles (#810), so it is not part of the amount ops wire.
     const parentIds = emails.map((email) => email.row._id);
-    const companions = (await this.withdrawModel
-      .find(liveCompanionMongoFilter({ $in: parentIds }))
-      .lean()) as unknown as Array<{
-      parent_withdraw_id?: Types.ObjectId | string;
-      amount_total?: number;
-      status?: string;
-    }>;
+    const companions = await this.digests.liveCompanionWithdrawals(parentIds);
     const mcbByParent = new Map<string, number>();
     for (const companion of companions) {
-      const parent = String(companion.parent_withdraw_id ?? '');
+      const parent = companion.parent_withdraw_id;
       if (!parent) continue;
       // #4809, with the rule #4965 set for page 7: every request read here is
       // pending, so a half adds only while its own money is still to be sent
