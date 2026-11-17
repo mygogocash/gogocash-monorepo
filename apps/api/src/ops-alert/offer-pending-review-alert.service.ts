@@ -1,8 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { AlertSweepsPort } from './alert-sweeps.port';
 import { digestOf } from './occurrence-digest';
 import { OpsAlertService } from './ops-alert.service';
 
@@ -10,12 +8,6 @@ import { OpsAlertService } from './ops-alert.service';
 const MAX_BATCH = 200;
 /** Offer names listed inline before the alert switches to "…and N more". */
 const MAX_NAMED = 25;
-
-interface PendingOfferRow {
-  _id: Types.ObjectId;
-  offer_name?: string;
-  offer_name_display?: string;
-}
 
 /**
  * Announces offers that a catalogue sync left in `pending_review`, one batched
@@ -39,7 +31,7 @@ export class OfferPendingReviewAlertService {
   private readonly logger = new Logger(OfferPendingReviewAlertService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly sweeps: AlertSweepsPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -52,12 +44,7 @@ export class OfferPendingReviewAlertService {
     status: 'sent' | 'skipped' | 'noop' | 'failed';
   }> {
     try {
-      const rows = (await this.offerModel
-        .find({ status: 'pending_review', ops_alerted_at: { $exists: false } })
-        .select({ _id: 1, offer_name: 1, offer_name_display: 1 })
-        .sort({ createdAt: -1 })
-        .limit(MAX_BATCH)
-        .lean()) as unknown as PendingOfferRow[];
+      const rows = await this.sweeps.pendingReviewOffers(MAX_BATCH);
 
       if (rows.length === 0) {
         // No email and no ledger row: an empty sweep is the normal case on most
@@ -107,9 +94,9 @@ export class OfferPendingReviewAlertService {
         return { alerted: 0, status: 'failed' };
       }
 
-      await this.offerModel.updateMany(
-        { _id: { $in: rows.map((row) => row._id) } },
-        { $set: { ops_alerted_at: new Date() } },
+      await this.sweeps.stampOffersAlerted(
+        rows.map((row) => row._id),
+        new Date(),
       );
 
       if (rows.length === MAX_BATCH) {

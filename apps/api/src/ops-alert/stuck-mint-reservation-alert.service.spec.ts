@@ -1,3 +1,6 @@
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+
+import { MongoAlertSweepsAdapter } from './alert-sweeps.mongo.adapter';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 
 describe('StuckMintReservationAlertService', () => {
@@ -27,8 +30,11 @@ describe('StuckMintReservationAlertService', () => {
     const offerSelect = jest.fn().mockReturnValue({ lean: offerLean });
     const offerFind = jest.fn().mockReturnValue({ select: offerSelect });
     const service = new StuckMintReservationAlertService(
-      { db: { collection: () => collection } } as never,
-      { find: offerFind } as never,
+      new MongoAlertSweepsAdapter(
+        { find: offerFind } as never,
+        { db: { collection: () => collection } } as never,
+        {} as never,
+      ),
       { dispatch } as never,
     );
     return { service, find, updateMany, dispatch, offerFind };
@@ -187,6 +193,85 @@ describe('StuckMintReservationAlertService', () => {
     await service.sweepAndAlert();
 
     expect(offerFind).toHaveBeenCalledWith({ offer_id: { $in: [5005, 5043] } });
+  });
+
+  /**
+   * #6401 Part 7: the sweep reads the member id of a stuck reservation through
+   * the port, to count people. It must reach no log, and each failure must
+   * still log the one line it always did.
+   */
+  describe('what it logs', () => {
+    const MEMBER = '69562dc8e1e210338c1d2bdd';
+
+    it('logs one error line when the alert cannot be sent, and never names a member', async () => {
+      const { service } = build([row({ user_id: MEMBER })], 'failed');
+      const capture = captureEveryLog();
+      try {
+        await service.sweepAndAlert();
+
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.error',
+            args: [
+              'Ops alert for 1 stuck reservation(s) failed; leaving them unstamped for retry.',
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+        expect(capture.dump()).not.toContain(MEMBER);
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it('logs one warning when the ops mailbox is not configured, and never names a member', async () => {
+      const { service } = build(
+        [row({ user_id: MEMBER })],
+        'skipped_not_configured',
+      );
+      const capture = captureEveryLog();
+      try {
+        await service.sweepAndAlert();
+
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.warn',
+            args: [
+              'Ops alert for 1 stuck reservation(s) skipped: OPS_ALERT_EMAIL is not configured. Leaving them unstamped for retry.',
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+        expect(capture.dump()).not.toContain(MEMBER);
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it('logs one error line with the stack when the store fails, and never names a member', async () => {
+      const { service, find } = build([row({ user_id: MEMBER })]);
+      find.mockImplementationOnce(() => {
+        throw new Error('mongo down');
+      });
+      const capture = captureEveryLog();
+      try {
+        await service.sweepAndAlert();
+
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.error',
+            args: [
+              'Stuck-reservation ops alert sweep failed.',
+              expect.stringContaining('mongo down'),
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+        expect(capture.dump()).not.toContain(MEMBER);
+      } finally {
+        capture.restore();
+      }
+    });
   });
 
   it('uses a content-addressed occurrenceId so an identical set dedupes', async () => {

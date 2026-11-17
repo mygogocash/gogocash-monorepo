@@ -46,6 +46,7 @@ import {
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
 import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
+import { ALERT_SWEEPS_PORT_PROVIDER } from './alert-sweeps.mongo.adapter';
 import { PARTNER_ORDER_NOTICE_PORT_PROVIDER } from './partner-order-notice.mongo.adapter';
 import { SCHEDULER_HEALTH_PORT_PROVIDER } from './scheduler-health.mongo.adapter';
 import { SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER } from './shop-orders-watch-runs.mongo.adapter';
@@ -211,6 +212,10 @@ import {
     // report and the shop-orders watch. The adapter takes the Offer and
     // Conversion models registered above.
     TAP_REPORTS_PORT_PROVIDER,
+    // #6401 Part 7: the pending-offer and stuck-reservation sweeps and the
+    // untagged-order report. The adapter takes the Offer, Deeplink and
+    // Conversion models registered above.
+    ALERT_SWEEPS_PORT_PROVIDER,
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.

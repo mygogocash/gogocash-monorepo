@@ -1,8 +1,10 @@
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+
+import { MongoAlertSweepsAdapter } from './alert-sweeps.mongo.adapter';
+import { AlertSweepsPort } from './alert-sweeps.port';
 import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
 import { OpsAlertService } from './ops-alert.service';
 
@@ -40,7 +42,14 @@ async function buildHarness(rows: unknown[]): Promise<Harness> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       OfferPendingReviewAlertService,
-      { provide: getModelToken(Offer.name), useValue: offerModel },
+      {
+        provide: AlertSweepsPort,
+        useValue: new MongoAlertSweepsAdapter(
+          offerModel as never,
+          {} as never,
+          {} as never,
+        ),
+      },
       { provide: OpsAlertService, useValue: opsAlerts },
     ],
   }).compile();
@@ -223,6 +232,51 @@ describe('OfferPendingReviewAlertService', () => {
 
     expect(result).toEqual({ alerted: 0, status: 'failed' });
     expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+
+  describe('what it logs (#6401 Part 7)', () => {
+    it('logs one error line when the alert cannot be sent, and nothing else on any channel', async () => {
+      const { service, opsAlerts } = await buildHarness([row('Banana IT')]);
+      opsAlerts.dispatch.mockResolvedValue({ status: 'failed' });
+      const capture = captureEveryLog();
+      try {
+        await service.sweepAndAlert();
+
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.error',
+            args: [
+              'Ops alert for 1 pending-review offer(s) failed; leaving them unstamped for retry.',
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it('logs one error line with the stack when the store fails, and nothing else on any channel', async () => {
+      const { service, findQuery } = await buildHarness([]);
+      findQuery.lean.mockRejectedValue(new Error('mongo down'));
+      const capture = captureEveryLog();
+      try {
+        await service.sweepAndAlert();
+
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.error',
+            args: [
+              'Pending-review ops alert sweep failed.',
+              expect.stringContaining('mongo down'),
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+      } finally {
+        capture.restore();
+      }
+    });
   });
 
   it('never throws when the stamping write fails', async () => {

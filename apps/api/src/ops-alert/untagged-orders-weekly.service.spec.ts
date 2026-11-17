@@ -1,5 +1,8 @@
 import { MEMBER_CLAIM_ATTRIBUTION_SOURCE } from 'src/involve/claim-attach-unattributed';
 
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+
+import { MongoAlertSweepsAdapter } from './alert-sweeps.mongo.adapter';
 import { MEMBER_TAG_PATTERN } from './untagged-orders';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
 
@@ -78,9 +81,12 @@ describe('UntaggedOrdersWeeklyService', () => {
       }),
     });
     const service = new UntaggedOrdersWeeklyService(
-      { aggregate } as never,
+      new MongoAlertSweepsAdapter(
+        { find: offerFind } as never,
+        {} as never,
+        { aggregate } as never,
+      ),
       { dispatch } as never,
-      { find: offerFind } as never,
     );
     return { service, aggregate, dispatch, offerFind };
   }
@@ -469,6 +475,51 @@ describe('UntaggedOrdersWeeklyService', () => {
         status: 'failed',
       });
       expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    // #6401 Part 7: the read moved behind the port, and each failure must
+    // still log the one line it always did.
+    describe('what it logs', () => {
+      it('logs one error line with the stack when the read fails, and nothing else on any channel', async () => {
+        const { service } = build(new Error('mongo down'));
+        const capture = captureEveryLog();
+        try {
+          await service.sweepAndAlert(now);
+
+          expect(capture.calls).toEqual([
+            {
+              via: 'Logger.prototype.error',
+              args: [
+                'Untagged-order alert failed.',
+                expect.stringContaining('mongo down'),
+              ],
+            },
+          ]);
+          expect(capture.writes).toEqual([]);
+        } finally {
+          capture.restore();
+        }
+      });
+
+      it('logs one warning for an alert that was not sent, naming the week and the shop', async () => {
+        const { service } = build(burst, 'failed');
+        const capture = captureEveryLog();
+        try {
+          await service.sweepAndAlert(now);
+
+          expect(capture.calls).toEqual([
+            {
+              via: 'Logger.prototype.warn',
+              args: [
+                'Untagged-order alert not sent (failed) week=2026-W40 offer=5030',
+              ],
+            },
+          ]);
+          expect(capture.writes).toEqual([]);
+        } finally {
+          capture.restore();
+        }
+      });
     });
   });
 });

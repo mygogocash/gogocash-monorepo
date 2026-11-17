@@ -354,6 +354,8 @@
 
 {"file":"apps/api/src/offer/top-brand-membership.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoTopBrandMembershipAdapter.replaceLists","count":1}]}
 
+{"file":"apps/api/src/ops-alert/alert-sweeps.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAlertSweepsAdapter.untaggedOrderDayCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"MongoAlertSweepsAdapter.reservations","ordinal":1,"via":"collection()","target":"AFFILIATE_MINT_RESERVATION_COLLECTION"}]}
+
 {"file":"apps/api/src/ops-alert/ops-alert-delivery.mongo.adapter.ts","aggregations":[{"enclosing":"MongoOpsAlertDeliveryAdapter.outcomeCountsByAlert","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"MongoOpsAlertDeliveryAdapter.countIndexReady","ordinal":1,"via":"collection kept","target":""}]}
 
 {"file":"apps/api/src/ops-alert/ops-daily-report.service.ts","aggregations":[{"enclosing":"OpsDailyReportService.readUnsentClaims","ordinal":1,"stages":["$match","$group","$lookup","$project","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"OpsDailyReportService.readClaimsDue","ordinal":1,"stages":["$match","$group","$lookup","$project","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"OpsDailyReportService.readClaimsNoAnswer","ordinal":1,"stages":["$match","$group","$lookup","$project","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"OpsDailyReportService.readUnsentClaims","ordinal":1,"via":"collection()","target":"MISSION_ORDER_COLLECTION"},{"enclosing":"OpsDailyReportService.readClaimsDue","ordinal":1,"via":"collection()","target":"MISSION_ORDER_COLLECTION"},{"enclosing":"OpsDailyReportService.readClaimsNoAnswer","ordinal":1,"via":"collection()","target":"MISSION_ORDER_COLLECTION"},{"enclosing":"OpsDailyReportService.readPointsOwed","ordinal":1,"via":"collection()","target":"'conversions'"},{"enclosing":"OpsDailyReportService.countConfirmedSincePostback","ordinal":1,"via":"collection()","target":"'conversions'"}]}
@@ -368,13 +370,9 @@
 
 {"file":"apps/api/src/ops-alert/shop-orders-watch-runs.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoShopOrdersWatchRunsAdapter.replaceDay","count":1}]}
 
-{"file":"apps/api/src/ops-alert/stuck-mint-reservation-alert.service.ts","rawDriverCalls":[{"enclosing":"StuckMintReservationAlertService.reservations","ordinal":1,"via":"collection()","target":"AFFILIATE_MINT_RESERVATION_COLLECTION"}]}
-
 {"file":"apps/api/src/ops-alert/tap-reports.mongo.adapter.ts","aggregations":[{"enclosing":"MongoTapReportsAdapter.failedTapBuckets","ordinal":1,"stages":["$match","$group","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.successTapCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.conversionCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.successTapWindowCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.conversionWindowCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"MongoTapReportsAdapter.taps","ordinal":1,"via":"collection()","target":"TRACKING_TAP_COLLECTION"},{"enclosing":"MongoTapReportsAdapter.droppedTapCount","ordinal":1,"via":"collection()","target":"TRACKING_TAP_DROP_COUNTS_COLLECTION"}]}
 
 {"file":"apps/api/src/ops-alert/untagged-order-alert-settings.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoUntaggedOrderAlertSettingsAdapter.update","count":1},{"kind":"upsert","enclosing":"MongoUntaggedOrderAlertSettingsAdapter.update","count":2}]}
-
-{"file":"apps/api/src/ops-alert/untagged-orders-weekly.service.ts","aggregations":[{"enclosing":"UntaggedOrdersWeeklyService.readWeeks","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}]}
 
 {"file":"apps/api/src/optimise/optimise.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoOptimiseAdapter.upsertCampaign","count":1}]}
 

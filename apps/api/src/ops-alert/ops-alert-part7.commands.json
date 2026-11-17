@@ -1,0 +1,462 @@
+{
+  "pendingQuiet": [
+    {
+      "find": "offers",
+      "filter": {
+        "status": "pending_review",
+        "ops_alerted_at": {
+          "$exists": false
+        }
+      },
+      "sort": {
+        "createdAt": -1
+      },
+      "projection": {
+        "_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      },
+      "limit": 200
+    }
+  ],
+  "pendingSent": [
+    {
+      "find": "offers",
+      "filter": {
+        "status": "pending_review",
+        "ops_alerted_at": {
+          "$exists": false
+        }
+      },
+      "sort": {
+        "createdAt": -1
+      },
+      "projection": {
+        "_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      },
+      "limit": 200
+    },
+    {
+      "update": "offers",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "6551d0000000000000000005"
+                },
+                {
+                  "$oid": "6551d0000000000000000002"
+                },
+                {
+                  "$oid": "6551d0000000000000000001"
+                }
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "ops_alerted_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "multi": true
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "pendingFailed": [
+    {
+      "find": "offers",
+      "filter": {
+        "status": "pending_review",
+        "ops_alerted_at": {
+          "$exists": false
+        }
+      },
+      "sort": {
+        "createdAt": -1
+      },
+      "projection": {
+        "_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      },
+      "limit": 200
+    }
+  ],
+  "pendingDuplicate": [
+    {
+      "find": "offers",
+      "filter": {
+        "status": "pending_review",
+        "ops_alerted_at": {
+          "$exists": false
+        }
+      },
+      "sort": {
+        "createdAt": -1
+      },
+      "projection": {
+        "_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      },
+      "limit": 200
+    },
+    {
+      "update": "offers",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "6551d0000000000000000006"
+                }
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "ops_alerted_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "multi": true
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "stuckQuiet": [
+    {
+      "find": "affiliate_mint_reservations",
+      "filter": {
+        "status": "provider_started",
+        "lease_expires_at": {
+          "$lte": {
+            "$date": "2026-11-15T04:45:00.000Z"
+          }
+        },
+        "ops_alerted_at": {
+          "$exists": false
+        }
+      },
+      "sort": {
+        "lease_expires_at": 1
+      },
+      "projection": {
+        "_id": 1,
+        "offer_id": 1,
+        "user_id": 1,
+        "lease_expires_at": 1
+      },
+      "limit": 200
+    }
+  ],
+  "stuckSent": [
+    {
+      "find": "affiliate_mint_reservations",
+      "filter": {
+        "status": "provider_started",
+        "lease_expires_at": {
+          "$lte": {
+            "$date": "2026-11-15T04:45:00.000Z"
+          }
+        },
+        "ops_alerted_at": {
+          "$exists": false
+        }
+      },
+      "sort": {
+        "lease_expires_at": 1
+      },
+      "projection": {
+        "_id": 1,
+        "offer_id": 1,
+        "user_id": 1,
+        "lease_expires_at": 1
+      },
+      "limit": 200
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            1001,
+            1002
+          ]
+        }
+      },
+      "projection": {
+        "_id": 0,
+        "offer_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      }
+    },
+    {
+      "update": "affiliate_mint_reservations",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$in": [
+                "res-b",
+                "res-a",
+                "res-c"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "ops_alerted_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "multi": true
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "stuckFailed": [
+    {
+      "find": "affiliate_mint_reservations",
+      "filter": {
+        "status": "provider_started",
+        "lease_expires_at": {
+          "$lte": {
+            "$date": "2026-11-15T04:45:00.000Z"
+          }
+        },
+        "ops_alerted_at": {
+          "$exists": false
+        }
+      },
+      "sort": {
+        "lease_expires_at": 1
+      },
+      "projection": {
+        "_id": 1,
+        "offer_id": 1,
+        "user_id": 1,
+        "lease_expires_at": 1
+      },
+      "limit": 200
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            1001
+          ]
+        }
+      },
+      "projection": {
+        "_id": 0,
+        "offer_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      }
+    }
+  ],
+  "untaggedReportEmpty": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "aff_sub1": {
+              "$not": {
+                "$regex": "^\\s*user_id:[0-9a-fA-F]{24}\\s*$",
+                "$flags": ""
+              }
+            },
+            "$or": [
+              {
+                "user_id": null
+              },
+              {
+                "attribution_source": "member_claim"
+              }
+            ],
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-08-16T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-15T17:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$source",
+              "offer_id": "$offer_id",
+              "day": {
+                "$dateToString": {
+                  "format": "%Y-%m-%d",
+                  "date": "$datetime_conversion",
+                  "timezone": "Asia/Bangkok"
+                }
+              }
+            },
+            "count": {
+              "$sum": 1
+            },
+            "offer_name": {
+              "$max": "$offer_name"
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    }
+  ],
+  "untaggedReport": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "aff_sub1": {
+              "$not": {
+                "$regex": "^\\s*user_id:[0-9a-fA-F]{24}\\s*$",
+                "$flags": ""
+              }
+            },
+            "$or": [
+              {
+                "user_id": null
+              },
+              {
+                "attribution_source": "member_claim"
+              }
+            ],
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-08-16T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-15T17:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$source",
+              "offer_id": "$offer_id",
+              "day": {
+                "$dateToString": {
+                  "format": "%Y-%m-%d",
+                  "date": "$datetime_conversion",
+                  "timezone": "Asia/Bangkok"
+                }
+              }
+            },
+            "count": {
+              "$sum": 1
+            },
+            "offer_name": {
+              "$max": "$offer_name"
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            7,
+            5030
+          ]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "brand_id": 1
+      }
+    }
+  ],
+  "untaggedAlertSent": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "aff_sub1": {
+              "$not": {
+                "$regex": "^\\s*user_id:[0-9a-fA-F]{24}\\s*$",
+                "$flags": ""
+              }
+            },
+            "$or": [
+              {
+                "user_id": null
+              },
+              {
+                "attribution_source": "member_claim"
+              }
+            ],
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-10-25T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-15T17:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$source",
+              "offer_id": "$offer_id",
+              "day": {
+                "$dateToString": {
+                  "format": "%Y-%m-%d",
+                  "date": "$datetime_conversion",
+                  "timezone": "Asia/Bangkok"
+                }
+              }
+            },
+            "count": {
+              "$sum": 1
+            },
+            "offer_name": {
+              "$max": "$offer_name"
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    }
+  ],
+  "untaggedAlertDisabled": []
+}
