@@ -40,6 +40,7 @@ import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
 import { assertMaxCapNotNegative } from './negative-max-cap';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import {
   hasMergePointer,
   mergedAccountRefusal,
@@ -85,6 +86,11 @@ import type {
 } from './offer-browse-read.port';
 import { OfferCatalogueReadPort } from './offer-catalogue-read.port';
 import { OfferCategoryReadPort } from './offer-category-read.port';
+import { OfferFavoritePort } from './offer-favorite.port';
+import type {
+  FavoriteOfferRow,
+  FavoriteWithOfferRow,
+} from './offer-favorite.port';
 import { OfferStoragePort } from './offer-storage.port';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
@@ -949,6 +955,23 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @Inject(OfferBrowseReadPort)
   private readonly browseRead!: OfferBrowseReadPort;
+
+  /**
+   * The member's favorites: the toggle's read and its two writes, the list
+   * and its count (#6463 Part 11). Property-injected like `categoryRead`.
+   * OfferModule provides the port, so a missing one fails boot.
+   */
+  @Inject(OfferFavoritePort)
+  private readonly favorites!: OfferFavoritePort;
+
+  /**
+   * The member check of `POST /offer/my-offers` (#6463 Part 11): whether the
+   * member exists, and nothing else of the member. UserDataModule provides
+   * the port (#6399 Part 0). Property-injected for the constructor-arity
+   * reason given on `affiliateProviders`.
+   */
+  @Inject(UserReadPort)
+  private readonly userRead!: UserReadPort;
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
@@ -2146,10 +2169,9 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async findMyOffer(user_id: string, payload: GetMyOfferDto) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(user_id),
-    });
-    if (!user) {
+    // Built before any read, so a subject that is not an id sends nothing.
+    const memberId = new Types.ObjectId(user_id);
+    if (!(await this.userRead.existsById(user_id))) {
       throw new Error('User not found');
     }
     // Clamped here as well as in GetMyOfferDto: `.limit(0)` means "no limit"
@@ -2162,7 +2184,7 @@ export class OfferService implements OnApplicationBootstrap {
     // `_id` desc gives newest-first paging a stable order; without a sort,
     // skip/limit pages over natural order and can repeat or drop rows.
     const list = await this.deeplinkModel
-      .find({ user_id: user._id })
+      .find({ user_id: memberId })
       .sort({ _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -2173,11 +2195,9 @@ export class OfferService implements OnApplicationBootstrap {
     // offer_id is only unique within a network (OfferSchema's
     // { source, offer_id } index), so names are matched on both.
     const offerIds = [...new Set(list.map((item) => item.offer_id))];
-    const offers = await this.offerModel
-      .find({ offer_id: { $in: offerIds } })
-      .select('offer_id offer_name source')
-      .lean();
-    const offerKey = (source: string | undefined, offerId: unknown) =>
+    const offers =
+      await this.catalogueRead.findNamesByProviderOfferIds(offerIds);
+    const offerKey = (source: unknown, offerId: unknown) =>
       `${source ?? 'involve'}:${String(offerId)}`;
     const offerNames = new Map(
       offers.map((offer) => [
@@ -2186,7 +2206,7 @@ export class OfferService implements OnApplicationBootstrap {
       ]),
     );
     return list.map((item) => {
-      const row = withMemberTaggedXtraClickLink(item, user._id);
+      const row = withMemberTaggedXtraClickLink(item, memberId);
       // #4938 (founder decision D12): Shopee TH's terms forbid sharing its
       // links in chat apps. A Shopee TH row is marked so the app hides Copy,
       // and its link is left out so no app version, old or new, can copy it.
@@ -2200,27 +2220,22 @@ export class OfferService implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * Toggles the member's favorite of an offer: a favorite that exists is
+   * removed and answers `null`, and one that does not is stored and answers
+   * its row. The read and the write are two calls, so two toggles at once can
+   * both read "no favorite" and both store one: the favorites index is not
+   * unique, and the move adds no guard (#6463 Part 11).
+   */
   async favoriteOfferByUser(
     idUser: string,
     idOffer: string,
-  ): Promise<FavoriteOffer | null> {
-    const existing = await this.favoriteOfferModel.findOne({
-      user_id: new Types.ObjectId(idUser),
-      offer_id: new Types.ObjectId(idOffer),
-    });
-    if (existing) {
-      await this.favoriteOfferModel.deleteOne({
-        user_id: new Types.ObjectId(idUser),
-        offer_id: new Types.ObjectId(idOffer),
-      });
+  ): Promise<FavoriteOfferRow | null> {
+    if (await this.favorites.isFavorite(idUser, idOffer)) {
+      await this.favorites.removeFavoriteOffer(idUser, idOffer);
       return null;
     }
-    const favoriteOffer = new this.favoriteOfferModel({
-      user_id: new Types.ObjectId(idUser),
-      offer_id: new Types.ObjectId(idOffer),
-    });
-    const data = await favoriteOffer.save();
-    return data;
+    return this.favorites.addFavoriteOffer(idUser, idOffer);
   }
 
   async getFavoriteOfferByUser(
@@ -2232,7 +2247,7 @@ export class OfferService implements OnApplicationBootstrap {
     limit: number;
     total: number;
     totalPages: number;
-    data: FavoriteOffer[];
+    data: FavoriteWithOfferRow[];
   }> {
     // Route params arrive as strings; an unparsed or huge limit either NaNs
     // the query or pulls a member's entire favorites list in one call.
@@ -2241,52 +2256,32 @@ export class OfferService implements OnApplicationBootstrap {
       FAVORITES_MAX_PAGE_SIZE,
       Math.max(1, Math.trunc(Number(limit)) || FAVORITES_MAX_PAGE_SIZE),
     );
-    const filter = { user_id: new Types.ObjectId(idUser) };
+    /*
+     * #1414 follow-up - the offer fields each favorite carries
+     * (`FAVORITE_OFFER_CARD_FIELDS` in offer-favorite.port.ts) are a contract
+     * with the client's shared brand card, not a private optimisation.
+     *
+     * Since #1447 the app renders favorites through `mapOffersToCatalogBrands`,
+     * the same mapper the catalog uses. That mapper gates on
+     * `isCustomerVisibleOffer({ disabled, status })`, and with neither field
+     * selected the gate cannot fail, so a brand that has since been disabled or
+     * rejected still renders as a live card on the one screen a member curated
+     * by hand. `categories` and `offer_display_tags` are the same story in a
+     * quieter key: without them every favorite reads "Others" and never shows
+     * the Grab Coupon pill, so the same brand looks different here than
+     * anywhere else in the app.
+     *
+     * #3129: the card's rate is the member rate (`commission_store`,
+     * `product_type`), as on every other shop card. The partner's
+     * `commissions` used to be the only rate field here, so a favorite showed
+     * the partner's raw rate; they are not a member rate and are not sent.
+     */
+    const data = await this.favorites.findFavoritesWithOffers(idUser, {
+      skip: (page - 1) * limit,
+      limit,
+    });
 
-    const data = await this.favoriteOfferModel
-      .find(filter)
-      /*
-       * #1414 follow-up — this projection is a contract with the client's shared
-       * brand card, not a private optimisation.
-       *
-       * Since #1447 the app renders favorites through `mapOffersToCatalogBrands`,
-       * the same mapper the catalog uses. That mapper gates on
-       * `isCustomerVisibleOffer({ disabled, status })` — and with neither field
-       * selected the gate cannot fail, so a brand that has since been disabled or
-       * rejected still renders as a live card on the one screen a member curated
-       * by hand. `categories` and `offer_display_tags` are the same story in a
-       * quieter key: without them every favorite reads "Others" and never shows
-       * the Grab Coupon pill, so the same brand looks different here than
-       * anywhere else in the app.
-       *
-       * Keep this list aligned with what CatalogBrand reads.
-       *
-       * #3129: the card's rate is the member rate (`commission_store`,
-       * `product_type`), as on every other shop card. The partner's
-       * `commissions` used to be the only rate field here, so a favorite showed
-       * the partner's raw rate; they are not a member rate and are not sent.
-       */
-      .populate('offer_id', [
-        'offer_name',
-        'offer_id',
-        'logo_desktop',
-        'logo',
-        'logo_mobile',
-        'commission_store',
-        'product_type',
-        'offer_name_display',
-        'offer_display_tags',
-        'categories',
-        'countries',
-        'is_global',
-        'status',
-        'disabled',
-      ])
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean();
-
-    const total = await this.favoriteOfferModel.countDocuments(filter);
+    const total = await this.favorites.countFavorites(idUser);
     const totalPages = Math.ceil(total / limit);
 
     const populatedOffers = data
@@ -2324,8 +2319,11 @@ export class OfferService implements OnApplicationBootstrap {
       const presented =
         offerId === undefined ? undefined : presentedById.get(String(offerId));
       return presented
-        ? ({ ...favoriteRow, offer_id: presented } as unknown as FavoriteOffer)
-        : (favorite as unknown as FavoriteOffer);
+        ? ({
+            ...favoriteRow,
+            offer_id: presented,
+          } as unknown as FavoriteWithOfferRow)
+        : favorite;
     });
 
     return { page, limit, total, totalPages, data: presentedData };

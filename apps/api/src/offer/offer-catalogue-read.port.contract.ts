@@ -1,4 +1,7 @@
-import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+import {
+  expectExactPortRow,
+  expectPlainRow,
+} from 'src/test-support/mongo-port-contract';
 
 import type {
   OfferCatalogueReadPort,
@@ -621,6 +624,96 @@ export function describeOfferCatalogueReadPortContract(
         await h.insertOffers([offer(1, { policy_category_id: h.idAt(501) })]);
 
         expect(await h.port().countTermsBrandsOfCategory(food())).toBe(0);
+      });
+    });
+
+    describe('findNamesByProviderOfferIds', () => {
+      const NAME_KEYS = ['_id', 'offer_id', 'offer_name', 'source'] as const;
+
+      it('names the offers with these provider ids through each id of the list, with the name fields only', async () => {
+        await h.insertOffers([
+          // Each offer matches through its own id alone.
+          offer(1, {
+            merchant_id: 9,
+            tracking_link: 'https://track.example/x',
+          }),
+          offer(2, { categories: 'Food', commission_store: 5 }),
+          offer(3, { offer_name_display: 'Three' }),
+          // A decoy: an id that is not on the list.
+          offer(4),
+        ]);
+
+        const rows = await h.port().findNamesByProviderOfferIds([1, 2, 3]);
+
+        assertPlainPortRows(rows);
+        for (const row of rows) expectExactPortRow(row, NAME_KEYS);
+        expect(sorted(ids(rows))).toEqual([h.idAt(1), h.idAt(2), h.idAt(3)]);
+        expect(
+          [...rows]
+            .sort((a, b) => Number(a.offer_id) - Number(b.offer_id))
+            .map((row) => [row.offer_id, row.offer_name, row.source]),
+        ).toEqual([
+          [1, 'Shop 001', 'involve'],
+          [2, 'Shop 002', 'involve'],
+          [3, 'Shop 003', 'involve'],
+        ]);
+      });
+
+      it('answers each offer that shares a provider id, the same id on two networks', async () => {
+        await h.insertOffers([
+          offer(5, { _id: h.idAt(51), source: 'involve', offer_name: 'Alpha' }),
+          offer(5, {
+            _id: h.idAt(52),
+            source: 'accesstrade',
+            offer_name: 'Alpha AT',
+          }),
+          offer(6, { _id: h.idAt(61), source: 'accesstrade' }),
+        ]);
+
+        const rows = await h.port().findNamesByProviderOfferIds([5]);
+
+        expect(
+          [...rows]
+            .map((row) => [row.source, row.offer_name])
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+        ).toEqual([
+          ['accesstrade', 'Alpha AT'],
+          ['involve', 'Alpha'],
+        ]);
+      });
+
+      it('names an offer the live rule refuses too, one condition at a time', async () => {
+        const refused = notLive(20);
+        await h.insertOffers(Object.values(refused));
+
+        const rows = await h
+          .port()
+          .findNamesByProviderOfferIds([20, 21, 22, 23, 24]);
+
+        expect(sorted(ids(rows))).toEqual(
+          [20, 21, 22, 23, 24].map((n) => h.idAt(n)),
+        );
+      });
+
+      it('answers an empty list for no ids, and for ids no offer has', async () => {
+        await h.insertOffers([offer(1)]);
+
+        await expect(h.port().findNamesByProviderOfferIds([])).resolves.toEqual(
+          [],
+        );
+        await expect(
+          h.port().findNamesByProviderOfferIds([2, 3]),
+        ).resolves.toEqual([]);
+      });
+
+      it('throws the store failure, where the healthy port answers the same call', async () => {
+        await h.insertOffers([offer(1)]);
+        const healthy = await h.port().findNamesByProviderOfferIds([1]);
+        expect(healthy).toHaveLength(1);
+
+        await expect(
+          h.brokenPort().findNamesByProviderOfferIds([1]),
+        ).rejects.toThrow();
       });
     });
 
