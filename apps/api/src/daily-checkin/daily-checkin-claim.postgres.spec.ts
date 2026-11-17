@@ -22,7 +22,6 @@ import {
   postgresTestSkipReason,
 } from 'src/test-support/local-postgres';
 
-import { splitPoolWaitRefusals } from './daily-checkin-pool-wait.postgres';
 import {
   DailyCheckinPort,
   type NewDailyCheckin,
@@ -45,6 +44,7 @@ import {
   type EnvSnapshot,
   type Harness,
 } from './testing/daily-checkin-mongo-harness';
+import { splitPoolWaitRefusals } from './testing/daily-checkin-pool-wait';
 import {
   Barrier,
   BarrierCheckins,
@@ -562,6 +562,9 @@ suite('Daily Rewards claim on PostgreSQL (#6602 Part 5)', () => {
         const { poolWait, other } = splitPoolWaitRefusals(rejected);
         expect(other).toEqual([]);
         expect(fulfilled.length + poolWait.length).toBe(PARALLEL);
+        // A run in which every claim was refused would satisfy every count
+        // below with zeros and prove nothing.
+        expect(fulfilled.length).toBeGreaterThan(0);
         expect(found.rows).toEqual([
           { checkins: fulfilled.length, points: fulfilled.length },
         ]);

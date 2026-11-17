@@ -38,9 +38,10 @@ CREATE TABLE points (
   -- Mongoose refuses (its Number cast), so a CHECK refuses it here too.
   -- The column keeps -0, but PointPostgresAdapter binds a number as its JS
   -- text, which is '0' for -0, so a Point written through it is stored as 0.
-  -- Reads must receive the shortest text that reads back as the same double,
-  -- which is the server default from PostgreSQL 12: a session must not lower
-  -- extra_float_digits, or amounts are rounded on the way out.
+  -- Reads must receive the shortest text that reads back as the same double.
+  -- That is what the server sends with extra_float_digits at its default of 1
+  -- (seen on the PostgreSQL 18 the specs run on): a session must not lower
+  -- it, or amounts are rounded on the way out.
   -- SUM over +Infinity and -Infinity is NaN in SQL, and the table refuses
   -- NaN on write. The application's own sum skips values that are not finite,
   -- so a later sum in SQL must skip them too.

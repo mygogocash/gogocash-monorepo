@@ -50,8 +50,10 @@ export type NewDailyCheckin = {
 
 export abstract class DailyCheckinPort {
   /**
-   * The member's newest rows, newest day first, at most `limit` of them. With
-   * `throughDay`, only rows up to and including that day. With `tx`, the read
+   * The member's newest rows, newest day first, at most `limit` of them. A
+   * `limit` of 0, or one that is not a finite number, means no limit, as
+   * `.limit(0)` does in MongoDB. With `throughDay`, only rows up to and
+   * including that day. With `tx`, the read
    * runs in that transaction and sees its writes; without it, it sees
    * committed rows only.
    */

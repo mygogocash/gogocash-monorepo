@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 
-import { splitPoolWaitRefusals } from './daily-checkin-pool-wait.postgres';
+import { splitPoolWaitRefusals } from './daily-checkin-pool-wait';
 
 /**
  * The helper the 200-member load case of the claim spec uses on a named
