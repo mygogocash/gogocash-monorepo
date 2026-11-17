@@ -1,15 +1,10 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   isUntaggedOrderAlertEnabled,
   resolveUntaggedOrderWeeklyThreshold,
 } from './untagged-orders';
-import {
-  UntaggedOrderAlertSettings,
-  UNTAGGED_ORDER_ALERT_SETTINGS_ID,
-} from './schemas/untagged-order-alert-settings.schema';
+import { UntaggedOrderAlertSettingsPort } from './untagged-order-alert-settings.port';
 
 const MIN_THRESHOLD = 1;
 const MAX_THRESHOLD = 1000;
@@ -35,16 +30,10 @@ export type UntaggedAlertSettingsPatch = {
 export class UntaggedOrderAlertSettingsService {
   private readonly logger = new Logger(UntaggedOrderAlertSettingsService.name);
 
-  constructor(
-    @InjectModel(UntaggedOrderAlertSettings.name)
-    private readonly settingsModel: Model<UntaggedOrderAlertSettings>,
-  ) {}
+  constructor(private readonly settings: UntaggedOrderAlertSettingsPort) {}
 
   async read(): Promise<UntaggedAlertSettingsView> {
-    const stored = await this.settingsModel
-      .findById(UNTAGGED_ORDER_ALERT_SETTINGS_ID)
-      .lean()
-      .exec();
+    const stored = await this.settings.read();
     if (stored && Number.isFinite(stored.weekly_threshold)) {
       return {
         weekly_threshold: clampThreshold(Number(stored.weekly_threshold)),
@@ -87,21 +76,11 @@ export class UntaggedOrderAlertSettingsService {
         ? patch.alert_enabled === true
         : current.alert_enabled;
 
-    await this.settingsModel
-      .findByIdAndUpdate(
-        UNTAGGED_ORDER_ALERT_SETTINGS_ID,
-        {
-          $set: {
-            weekly_threshold,
-            alert_enabled,
-            updated_by: actorId,
-          },
-          $setOnInsert: { _id: UNTAGGED_ORDER_ALERT_SETTINGS_ID },
-        },
-        { upsert: true, returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    await this.settings.update({
+      weekly_threshold,
+      alert_enabled,
+      updated_by: actorId,
+    });
 
     return {
       weekly_threshold,
