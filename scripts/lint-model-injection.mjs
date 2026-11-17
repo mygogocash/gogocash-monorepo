@@ -190,6 +190,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
   'sponsor',
+  // #6767 (stage-1 codemod)
+  'admin/tracking-test-orders',
 ]);
 
 /**
