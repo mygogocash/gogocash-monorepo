@@ -361,7 +361,7 @@ function labelObject(target: object, label: string): void {
  * because their errors reach listeners the helper cannot wrap. A server
  * notice is dropped: it can name an object. The pool of the helper builds
  * its clients from this class, so a client from `pool.connect()` and the one
- * Kysely uses are both covered.
+ * Prisma's `@prisma/adapter-pg` uses are both covered.
  */
 class GuardedClient extends pg.Client {
   constructor(config?: string | pg.ClientConfig) {
