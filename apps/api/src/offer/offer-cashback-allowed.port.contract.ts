@@ -14,6 +14,13 @@ import type { OfferCashbackAllowedPort } from './offer-cashback-allowed.port';
  *
  * The unique `{ source, offer_id }` index allows one Involve row and one
  * legacy row (no source) per offer id. Those two are the limit pin.
+ *
+ * A filter that lists two sources (`source: { $in: ['involve', null] }`) or
+ * two fields (a `$or` over `offer_id` and `provider_offer_id`) is pinned
+ * branch by branch. Each branch has a flagged row that only that branch
+ * matches, and the test reads the stored rows to prove no other branch could
+ * answer for it. An id with a row for each branch (offer 1001) hides both
+ * branches, so it pins the limit of one and nothing else.
  */
 export interface OfferCashbackAllowedContractHarness {
   port(): OfferCashbackAllowedPort;
@@ -78,6 +85,7 @@ async function seed(h: OfferCashbackAllowedContractHarness): Promise<void> {
       cashback_allowed: false,
     },
     { offer_id: 3337, cashback_allowed: false },
+    { offer_id: 3340, provider_offer_id: 3341, cashback_allowed: false },
     { offer_id: 777, source: 'accesstrade', cashback_allowed: false },
     { offer_id: 4648, source: INVOLVE, cashback_allowed: true },
     {
@@ -89,6 +97,83 @@ async function seed(h: OfferCashbackAllowedContractHarness): Promise<void> {
   ];
   for (const row of rows) await h.insertOffer(row);
 }
+
+type OfferIdField = 'offer_id' | 'provider_offer_id';
+
+/**
+ * The source of every stored row that says no and holds `id` in `field`
+ * (`null` for a legacy row with no source). A probe matches through one
+ * branch alone when its own field answers exactly that branch's source and
+ * the other field answers nothing.
+ */
+async function flaggedSources(
+  h: OfferCashbackAllowedContractHarness,
+  field: OfferIdField,
+  id: number,
+): Promise<Array<string | null>> {
+  const stored = await h.storedOffers();
+  return stored
+    .filter((row) => row.cashback_allowed === false && row[field] === id)
+    .map((row) => (typeof row.source === 'string' ? row.source : null));
+}
+
+/**
+ * The two entries of `source: { $in: ['involve', null] }`. Each offer id has
+ * one stored row, flagged, so only its own entry can match it.
+ */
+const SOURCE_BRANCHES: Array<{
+  label: string;
+  offerId: number;
+  source: string | null;
+}> = [
+  {
+    label: 'a flagged row stored as Involve alone',
+    offerId: 5555,
+    source: INVOLVE,
+  },
+  {
+    label: 'a flagged legacy row with no source',
+    offerId: 3337,
+    source: null,
+  },
+];
+
+/**
+ * The four ways a programme id reaches a flagged row in
+ * `existsInvolveProgrammeForbidden`: each source entry, through each field of
+ * the `$or`. Each programme id appears in exactly one flagged row.
+ */
+const FORBIDDEN_BRANCHES: Array<{
+  label: string;
+  programmeId: number;
+  source: string | null;
+  field: OfferIdField;
+}> = [
+  {
+    label: 'an Involve row by its offer id',
+    programmeId: 9999,
+    source: INVOLVE,
+    field: 'offer_id',
+  },
+  {
+    label: 'an Involve row by the numeric id it wraps',
+    programmeId: 9100,
+    source: INVOLVE,
+    field: 'provider_offer_id',
+  },
+  {
+    label: 'a legacy row with no source by its offer id',
+    programmeId: 3337,
+    source: null,
+    field: 'offer_id',
+  },
+  {
+    label: 'a legacy row with no source by the numeric id it wraps',
+    programmeId: 3341,
+    source: null,
+    field: 'provider_offer_id',
+  },
+];
 
 export function describeOfferCashbackAllowedPortContract(
   name: string,
@@ -139,6 +224,16 @@ export function describeOfferCashbackAllowedPortContract(
       );
     });
 
+    it.each(SOURCE_BRANCHES)(
+      'existsFlaggedInvolveProgramme answers true for $label',
+      async ({ offerId, source }) => {
+        expect(await flaggedSources(h, 'offer_id', offerId)).toEqual([source]);
+        await expect(
+          h.port().existsFlaggedInvolveProgramme(offerId),
+        ).resolves.toBe(true);
+      },
+    );
+
     it('returns every wrapped id, including the card id, and drops other networks', async () => {
       const values = await h.port().distinctInvolveProviderOfferIds(2001);
       expect(typedMembers(values)).toEqual(typedMembers([1001, 2001]));
@@ -179,6 +274,19 @@ export function describeOfferCashbackAllowedPortContract(
       );
     });
 
+    it.each(FORBIDDEN_BRANCHES)(
+      'existsInvolveProgrammeForbidden answers true for $label',
+      async ({ programmeId, source, field }) => {
+        const other: OfferIdField =
+          field === 'offer_id' ? 'provider_offer_id' : 'offer_id';
+        expect(await flaggedSources(h, field, programmeId)).toEqual([source]);
+        expect(await flaggedSources(h, other, programmeId)).toEqual([]);
+        await expect(
+          h.port().existsInvolveProgrammeForbidden(programmeId),
+        ).resolves.toBe(true);
+      },
+    );
+
     it("counts only the programme's own rows, on the network asked for", async () => {
       const port = h.port();
       const cases: Array<[OfferSource, number, boolean]> = [
@@ -198,6 +306,16 @@ export function describeOfferCashbackAllowedPortContract(
         ).resolves.toBe(forbidden);
       }
     });
+
+    it.each(SOURCE_BRANCHES)(
+      'existsProgrammeForbiddenForSource counts $label for the Involve network',
+      async ({ offerId, source }) => {
+        expect(await flaggedSources(h, 'offer_id', offerId)).toEqual([source]);
+        await expect(
+          h.port().existsProgrammeForbiddenForSource(INVOLVE, offerId),
+        ).resolves.toBe(true);
+      },
+    );
 
     it('throws when the store cannot be read, and does not answer false or an empty list', async () => {
       const broken = h.brokenPort();

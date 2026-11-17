@@ -14,6 +14,11 @@ import type {
  * A disabled brand, a brand whose id was not asked for, and a field the
  * select does not name stay absent. A store failure throws, and does not
  * answer an empty list.
+ *
+ * Each id in the list is its own branch of `_id: { $in }`, and each enabled
+ * brand is matched through its own id alone. The id with no brand sits in
+ * the middle of the list, so the first and the last id asked for are both
+ * stored brands: a list cut at either end drops a brand the test names.
  */
 export interface BrandNameLookupContractHarness {
   port(): BrandNameLookupPort;
@@ -70,10 +75,10 @@ export function describeBrandNameLookupPortContract(
           SHOPEE,
           LAZADA,
           HIDDEN,
+          UNKNOWN,
           BLANK,
           WATSONS,
           GUARDIAN,
-          UNKNOWN,
         ]);
       expect(rows).toHaveLength(5);
       for (const row of rows) {
