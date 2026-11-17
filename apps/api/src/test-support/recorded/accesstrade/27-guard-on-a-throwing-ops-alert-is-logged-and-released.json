@@ -1,0 +1,417 @@
+{
+  "call": {
+    "method": "syncOffers",
+    "guard": "1",
+    "note": "ops alert rejects"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "upserted": 1
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [
+      {
+        "level": "warn",
+        "message": "cap_currency_held mode=on source=accesstrade offer=65c000000000000000005401 kept=THB partner=JPY"
+      },
+      {
+        "level": "error",
+        "message": "cap_currency_held_not_saved offer=65c000000000000000005401 reason=Error"
+      },
+      {
+        "level": "warn",
+        "message": "cap currency ops alert failed: alert down"
+      }
+    ],
+    "partnerCalls": [
+      {
+        "method": "get",
+        "path": "/publishers/auth/synthetic"
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/affiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/unaffiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      }
+    ],
+    "activityCalls": [
+      {
+        "actor_type": "system",
+        "actor_id": "catalogue-sync:accesstrade",
+        "actor_label": "AccessTrade catalogue sync",
+        "action": "offer.partner_sync.currency_held",
+        "entity_type": "offer",
+        "entity_id": "65c000000000000000005401",
+        "summary": "AccessTrade sync kept Programme 5401 in THB: the partner now sends JPY, and the program has a cap. To accept it, type the caps again in USD on the program page · Partner sync",
+        "occurred_at": "2026-11-15T05:27:00.000Z",
+        "metadata": {
+          "dry_run": false,
+          "source": "accesstrade",
+          "offer_id": 5401,
+          "currency_kept": "THB",
+          "partner_currency": "JPY",
+          "cap_currency": "THB",
+          "partner_cap_currency": "USD",
+          "max_cap": 500,
+          "upsize_max_cap": null,
+          "brand_id": "65b000000000000000000001",
+          "subject_ids": [
+            "65b000000000000000000001"
+          ]
+        }
+      }
+    ],
+    "alertCalls": [
+      {
+        "event": "ops.affiliate.partner_currency_held",
+        "occurrenceId": "e0f6adad30070732338435c96a97b005",
+        "vars": {
+          "partner": "AccessTrade",
+          "count": "1",
+          "reason": "held",
+          "items": "Programme 5401: caps in THB while the partner sends JPY",
+          "reference": "e0f6adad30070732338435c96a97b005"
+        },
+        "batchSize": 1
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 5401
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "offer_id": 1,
+          "currency": 1,
+          "max_cap": 1,
+          "upsize_max_cap": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 5401
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5401,
+            "merchant_id": 5401,
+            "provider_external_id": "5401",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://track.example.test/c/5401",
+            "partner_display_name": "Programme 5401",
+            "currency": "JPY",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "CPA_SALES": "5%"
+              }
+            ],
+            "commission_tracking": "CPA_SALES",
+            "source": "accesstrade",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65c000000000000000005401"
+          },
+          "max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          },
+          "upsize_max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          }
+        },
+        "update": {
+          "$unset": {
+            "cap_currency": 1,
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "JPY",
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65c000000000000000005401"
+          },
+          "cap_currency": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "cap_currency": "THB",
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65c000000000000000005401"
+          },
+          "currency": "THB",
+          "$nor": [
+            {
+              "partner_currency_held.currency": "JPY",
+              "partner_currency_held.kept": "THB"
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held": {
+              "currency": "JPY",
+              "kept": "THB",
+              "since": {
+                "$date": "2026-11-15T05:27:00.000Z"
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65c000000000000000005401"
+          },
+          "partner_currency_held.currency": "JPY",
+          "partner_currency_held.kept": "THB",
+          "partner_currency_held.entry_at": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held.entry_at": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65c000000000000000005401"
+          },
+          "partner_currency_held.currency": "JPY",
+          "partner_currency_held.kept": "THB",
+          "partner_currency_held.entry_at": {
+            "$date": "2026-11-15T05:27:00.000Z"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          },
+          "$unset": {
+            "partner_currency_held.entry_at": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65c000000000000000005401"
+          },
+          "partner_currency_held.currency": "JPY",
+          "partner_currency_held.kept": "THB",
+          "partner_currency_held.reported_at": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held.reported_at": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65c000000000000000005401"
+          },
+          "partner_currency_held.currency": "JPY",
+          "partner_currency_held.kept": "THB",
+          "partner_currency_held.reported_at": {
+            "$date": "2026-11-15T05:27:00.000Z"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:27:00.000Z"
+            }
+          },
+          "$unset": {
+            "partner_currency_held.reported_at": 1
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "offerRows": [
+      {
+        "_id": "fixed:65c000000000000000005401",
+        "source": "accesstrade",
+        "offer_id": 5401,
+        "merchant_id": 5401,
+        "offer_name": "Programme 5401",
+        "status": "approved",
+        "brand_id": "65b000000000000000000001",
+        "currency": "THB",
+        "max_cap": 500,
+        "commission_tracking": "CPA_SALES",
+        "commissions": [
+          {
+            "CPA_SALES": "5%"
+          }
+        ],
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-15T05:27:00.000Z",
+        "sync_mode": "managed",
+        "updatedAt": "2026-11-15T05:27:00.000Z",
+        "cap_currency": "THB",
+        "partner_currency_held": {
+          "currency": "JPY",
+          "kept": "THB",
+          "since": "2026-11-15T05:27:00.000Z"
+        }
+      }
+    ],
+    "deeplinkRows": []
+  }
+}

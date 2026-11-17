@@ -15,6 +15,7 @@ import { Types } from 'mongoose';
 import request from 'supertest';
 
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from 'src/customer-billing/gogopass-billing-ledger.contract';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
@@ -273,7 +274,7 @@ function makeStores(stored: Stored = {}, failing?: Failing) {
   };
   const service = new MembershipSummaryService(
     membershipModel as never,
-    userModel as never,
+    new MongoUserReadAdapter(userModel as never),
     ledgerModel as never,
   );
   const list = new MembershipService(

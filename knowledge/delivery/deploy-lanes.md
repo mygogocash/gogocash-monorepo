@@ -22,6 +22,7 @@ burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 | `images.yml`                  | push → `preview` / `production`  | Build immutable candidates → scan exact digests → publish GHCR lane tags.                                                  |
 | `pre-deploy-verify.yml`       | push → `preview` / `production`  | Railway acceptance smoke bound to exact deployment identity.                                                               |
 | `mongo-restore-drill.yml`     | weekly + exact-key manual        | Verify Railway archive digest and restore proof; Depot never produces dumps.                                               |
+| `mongo-recorded-nightly.yml`  | nightly 02:00 Asia/Bangkok + manual | Every real-MongoDB recorded spec on a loopback replica set. Not a pull request or push, and not part of the PR gate.    |
 | `posthog-control-plane.yml`   | manual                           | Analytics plan/apply/re-plan, main-only, gated on a plan digest not a reviewer (#2718); personal keys never enter Railway. |
 | `railway-config-drift.yml`    | schedule + manual (main)         | Read-only Railway config/availability drift.                                                                               |
 | `branch-hidden-code-scan.yml` | hourly + manual (main)           | Sweep every branch/tag tip for hidden code; a hit opens an alert issue.                                                    |
