@@ -98,6 +98,17 @@
  * empty in Part 1; each module is added in the Part that moves it, so the
  * check only ever holds what has moved.
  *
+ * An entry is a folder under apps/api/src, or one source file (#6402). A
+ * folder covers that folder only, including the folders inside it, so
+ * `admin/scope` does not cover the rest of `admin` (`admin/discover` is
+ * already one such entry). A single file is scanned on its own; `readdir`
+ * on a file is not how a file entry is read. Listing a folder together with
+ * an entry inside it (`admin` and `admin/scope`, or `admin` and
+ * `admin/admin.service.ts`) is a finding: the folder already covers the
+ * nested entry, and listing `admin` would also cover modules that have not
+ * moved. A listed file that is not on disk is a finding, as a missing
+ * folder is.
+ *
  * Usage:
  *   node scripts/lint-model-injection.mjs              # apps/api/src, the list below
  *   node scripts/lint-model-injection.mjs --root <dir> --module <name> ...  # tests
@@ -111,7 +122,10 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ts = createRequire(import.meta.url)('typescript');
 
-/** Modules (folders under apps/api/src) that are behind the layer. */
+/**
+ * What is behind the layer: a folder under apps/api/src, or one source file.
+ * A nested folder such as `admin/discover` is only that folder.
+ */
 export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6395 Part 3
   'countries',
@@ -145,6 +159,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'golink',
   'compare',
   'shop-links',
+  // #6397 Part 2
+  'saved',
   // #6396 Part 5
   'auth-provider-availability',
   // #6396 Part 4
@@ -182,25 +198,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6403',
     why: 'The reversal writes the Point ledger itself and, outside a session, reads a concurrent writer’s duplicate key back as the row that won. The Point ledger moves behind the layer in #6403, and this read moves into its adapter.',
-  },
-  // #6401 Part 4
-  {
-    file: 'ops-alert/ops-alert.service.ts',
-    call: '@InjectModel(OpsAlertDelivery.name)',
-    ticket: '#6401',
-    why: 'The delivery ledger claim and its sent and failed marks still use the model. Part 4 moves them onto the alert-ledger port.',
-  },
-  {
-    file: 'ops-alert/ops-alert.service.ts',
-    call: 'isDuplicateKeyError(err)',
-    ticket: '#6401',
-    why: 'The claim turns a duplicate ledger insert into skipped_duplicate. Part 4 moves that read into the delivery adapter. The 11000 literal already lives in the scheduler-health adapter.',
-  },
-  {
-    file: 'ops-alert/partner-order-notice.service.ts',
-    call: '@InjectModel(PartnerOrderNotice.name)',
-    ticket: '#6401',
-    why: 'Partner order notices still read and write their own model. Part 4 moves them onto the partner-order-notice port.',
   },
   // #6401 Part 5
   {
@@ -448,6 +445,24 @@ function listFiles(dir) {
     else if (entry.isFile() && SOURCE.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(full);
   }
   return out;
+}
+
+/** A listed entry that names one source file, such as `admin/admin.service.ts`. */
+function isListedFile(mod) {
+  const name = mod.split('/').pop();
+  return SOURCE.test(name) && !name.endsWith('.d.ts');
+}
+
+/** One listed entry is inside another (`admin` covers `admin/scope`). */
+function covers(parent, child) {
+  return child.startsWith(`${parent}/`);
+}
+
+function filesOf(full) {
+  const stat = fs.statSync(full);
+  if (stat.isDirectory()) return listFiles(full);
+  if (stat.isFile() && SOURCE.test(full) && !full.endsWith('.d.ts')) return [full];
+  return [];
 }
 
 function scriptKind(file) {
@@ -880,18 +895,44 @@ export function parseError(file, source) {
 export function findViolations({ srcRoot, modules, exceptions = [] }) {
   const findings = [];
   const used = new Set();
+  const overlapped = new Set();
+  const seenOverlap = new Set();
+  for (const parent of modules) {
+    const parentPath = path.join(srcRoot, parent);
+    const parentIsFolder = fs.existsSync(parentPath) && fs.statSync(parentPath).isDirectory();
+    for (const child of modules) {
+      if (!covers(parent, child)) continue;
+      const key = `${parent}\0${child}`;
+      if (seenOverlap.has(key)) continue;
+      seenOverlap.add(key);
+      findings.push({
+        file: parent,
+        line: 0,
+        token: `overlaps ${child}`,
+        message: `lists ${parent} together with ${child}, and a folder entry already covers that nested entry`,
+      });
+      // The parent scan already reads the child. Skip the child only when
+      // that scan will run, so a missing child is still a finding.
+      if (parentIsFolder) overlapped.add(child);
+    }
+  }
   for (const mod of modules) {
-    const dir = path.join(srcRoot, mod);
-    if (!fs.existsSync(dir)) {
-      findings.push({ file: mod, line: 0, token: 'missing module folder' });
+    const full = path.join(srcRoot, mod);
+    if (!fs.existsSync(full)) {
+      findings.push({
+        file: mod,
+        line: 0,
+        token: isListedFile(mod) ? 'missing module file' : 'missing module folder',
+      });
       continue;
     }
+    if (overlapped.has(mod)) continue;
     // Name order (code units), not the file system's: an exception's first
     // match must not depend on it.
-    for (const full of listFiles(dir).sort()) {
-      const rel = path.relative(srcRoot, full).split(path.sep).join('/');
+    for (const file of filesOf(full).sort()) {
+      const rel = path.relative(srcRoot, file).split(path.sep).join('/');
       if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
-      const source = fs.readFileSync(full, 'utf8');
+      const source = fs.readFileSync(file, 'utf8');
       const broken = parseError(rel, source);
       if (broken) {
         findings.push({

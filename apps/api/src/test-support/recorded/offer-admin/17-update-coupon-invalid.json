@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/update-coupon",
+    "body": {
+      "offer_id": "655884ea0000000000000000"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "265",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"109-xf+oJzkb9UVaK2iz2iDkfJjKafk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "name should not be empty, name must be a string, start_date must be a string, start_date should not be empty, end_date must be a string, end_date should not be empty",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/update-coupon"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "offers": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [],
+    "rate_limit_hits": []
+  }
+}

@@ -8,6 +8,10 @@ import { emailCountsPipeline } from './email-count.pipeline';
 import {
   NotificationDeliveryPort,
   type EmailCountGroup,
+  type NotificationDeliveryActivity,
+  type NotificationDeliveryClaim,
+  type NotificationDeliverySettlement,
+  type NotificationDeliveryUndeliverableSkip,
   type EmailCountQuery,
   type NotificationDeliveryPageWindow,
   type NotificationDeliveryRow,
@@ -25,9 +29,10 @@ type QueryFilter = Record<string, unknown>;
 /**
  * `NotificationDeliveryPort` on MongoDB, the `notificationdeliveries`
  * collection. The two reads are the ones `NotificationActivityService` sent
- * itself before the move, and the slot claim and release are the ones
- * `CampaignOutboxConsumerService` sent (#6400 Part 18), argument for argument.
- * None is awaited through `.exec()`: a Mongoose query is awaited as it was. The
+ * itself before the move, the slot claim and release are the ones
+ * `CampaignOutboxConsumerService` sent (#6400 Part 18), and the four ledger
+ * writes are the ones `NotificationService` sent (#6400 Part 20), argument for
+ * argument. None is awaited through `.exec()`: a Mongoose query is awaited as it was. The
  * clock is never read here: the slot's time comes in as an argument.
  */
 @Injectable()
@@ -103,6 +108,97 @@ export class MongoNotificationDeliveryAdapter extends NotificationDeliveryPort {
     });
     return result?.deletedCount === 1;
   }
+
+  async claimOccurrence(
+    claim: NotificationDeliveryClaim,
+  ): Promise<'claimed' | 'duplicate'> {
+    try {
+      await this.model.create({
+        user_id: claim.userId,
+        event_key: claim.eventKey,
+        channel: claim.channel,
+        idempotency_key: claim.idempotencyKey,
+        status: 'claimed',
+      });
+      return 'claimed';
+    } catch (error) {
+      if (isDuplicateKey(error)) return 'duplicate';
+      throw error;
+    }
+  }
+
+  async recordActivity(
+    row: NotificationDeliveryActivity,
+  ): Promise<'written' | 'duplicate'> {
+    try {
+      await this.model.create({
+        user_id: row.userId,
+        event_key: row.eventKey,
+        channel: row.channel,
+        idempotency_key: row.idempotencyKey,
+        status: 'sent',
+        sent_at: row.sentAt,
+        // The schema's subdocument drops any key it does not declare.
+        vars: row.vars,
+      });
+      return 'written';
+    } catch (error) {
+      if (isDuplicateKey(error)) return 'duplicate';
+      throw error;
+    }
+  }
+
+  async recordUndeliverableSkip(
+    row: NotificationDeliveryUndeliverableSkip,
+  ): Promise<'written' | 'duplicate'> {
+    try {
+      await this.model.create({
+        user_id: row.userId,
+        event_key: row.eventKey,
+        channel: row.channel,
+        idempotency_key: row.idempotencyKey,
+        status: 'skipped',
+        skip_reason: 'undeliverable',
+        undeliverable_reason: row.undeliverableReason,
+      });
+      return 'written';
+    } catch (error) {
+      if (isDuplicateKey(error)) return 'duplicate';
+      throw error;
+    }
+  }
+
+  async settleAfterSend(
+    idempotencyKey: string,
+    settlement: NotificationDeliverySettlement,
+  ): Promise<'applied' | 'lost'> {
+    const set =
+      settlement.status === 'sent'
+        ? {
+            status: 'sent',
+            ...(settlement.providerMessageId === undefined
+              ? {}
+              : { provider_message_id: settlement.providerMessageId }),
+            sent_at: settlement.sentAt,
+          }
+        : {
+            status: 'failed',
+            ...(settlement.providerErrorKind === undefined
+              ? {}
+              : { provider_error_kind: settlement.providerErrorKind }),
+          };
+    // A plain update by key, never an upsert: a key with no row creates none.
+    const result = await this.model.updateOne(
+      { idempotency_key: idempotencyKey },
+      { $set: set },
+    );
+    return result?.matchedCount === 1 ? 'applied' : 'lost';
+  }
+}
+
+/** The only error the writes read as "that key is taken": code 11000, the number and nothing else. */
+function isDuplicateKey(error: unknown): boolean {
+  return (error as { code?: number })?.code === DUPLICATE_KEY;
 }
 
 function visibleFilter(userId: Types.ObjectId, channel: string): QueryFilter {

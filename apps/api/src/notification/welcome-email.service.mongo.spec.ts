@@ -8,6 +8,8 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoNotificationDeliveryAdapter } from './notification-delivery.mongo.adapter';
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
 import { NotificationService } from './notification.service';
 import {
   NotificationDelivery,
@@ -87,8 +89,8 @@ describeLocalMongo(
       sendEmail = jest.fn().mockResolvedValue({ providerMessageId: 'msg-1' });
       const notifications = new NotificationService(
         userModel,
-        preferenceModel,
-        deliveryModel,
+        new MongoNotificationPreferenceAdapter(preferenceModel),
+        new MongoNotificationDeliveryAdapter(deliveryModel),
         { sendEmail } as never,
         new BrandedEmailRenderer({
           get: () => 'https://logo.test/gogocash-logo.png',

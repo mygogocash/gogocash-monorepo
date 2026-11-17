@@ -182,6 +182,7 @@ const ERROR_CLASSES: readonly PosthogDeletionErrorClass[] = [
   'http_5xx',
   'http_429',
   'timeout',
+  'redirect',
   'unexpected_answer',
   'deletion_errors',
   'store',

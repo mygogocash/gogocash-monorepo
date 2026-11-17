@@ -95,6 +95,51 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     await expect(adapterOver(model).isSuppressed('m-3')).resolves.toBe(false);
   });
 
+  it('isErased: a lean findOne on the distinct id alone, any status, covered by the unique index', async () => {
+    const lean = jest.fn(async () => ({ distinct_id: 'm-4' }));
+    const model = { findOne: jest.fn(() => ({ lean })) };
+
+    await expect(adapterOver(model).isErased('m-4')).resolves.toBe(true);
+    expect(model.findOne).toHaveBeenCalledWith(
+      { distinct_id: 'm-4' },
+      { distinct_id: 1, _id: 0 },
+    );
+    lean.mockResolvedValueOnce(null as never);
+    await expect(adapterOver(model).isErased('m-4')).resolves.toBe(false);
+  });
+
+  describe('listErasedDistinctIds', () => {
+    const queryOver = (rows: unknown[]) => {
+      const lean = jest.fn(async () => rows);
+      const limit = jest.fn(() => ({ lean }));
+      const sort = jest.fn(() => ({ limit }));
+      const model = { find: jest.fn(() => ({ sort, limit })) };
+      return { model, sort, limit, lean };
+    };
+
+    it('finds every row, projects distinct_id only, sorts by distinct_id (the unique index) and asks for one more than the limit', async () => {
+      const { model, sort, limit } = queryOver([]);
+      await adapterOver(model).listErasedDistinctIds(50);
+      expect(model.find).toHaveBeenCalledWith({}, { distinct_id: 1, _id: 0 });
+      expect(sort).toHaveBeenCalledWith({ distinct_id: 1 });
+      expect(limit).toHaveBeenCalledWith(51);
+    });
+
+    it('answers the ids cut to the limit, and truncated only when the extra row came back', async () => {
+      const rows = [
+        { distinct_id: 'a' },
+        { distinct_id: 'b' },
+        { distinct_id: 'c' },
+      ];
+      await expect(
+        adapterOver(queryOver(rows).model).listErasedDistinctIds(2),
+      ).resolves.toEqual({ ids: ['a', 'b'], truncated: true });
+      await expect(
+        adapterOver(queryOver(rows).model).listErasedDistinctIds(3),
+      ).resolves.toEqual({ ids: ['a', 'b', 'c'], truncated: false });
+    });
+  });
+
   it('countQueued: countDocuments on pending and leased', async () => {
     const model = { countDocuments: jest.fn(async () => 4) };
     await expect(adapterOver(model).countQueued()).resolves.toBe(4);
@@ -584,6 +629,7 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
       updateMany: boom,
       aggregate: boom,
       findOne: () => ({ lean: boom }),
+      find: () => ({ sort: () => ({ limit: () => ({ lean: boom }) }) }),
     };
     const adapter = adapterOver(model);
     await expect(adapter.enqueue({ distinctId: 'm', now: NOW })).rejects.toBe(
@@ -591,6 +637,8 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     );
     await expect(adapter.suppress('m', NOW)).rejects.toBe(failure);
     await expect(adapter.isSuppressed('m')).rejects.toBe(failure);
+    await expect(adapter.isErased('m')).rejects.toBe(failure);
+    await expect(adapter.listErasedDistinctIds(5)).rejects.toBe(failure);
     await expect(adapter.countQueued()).rejects.toBe(failure);
     await expect(adapter.summarize(NOW)).rejects.toBe(failure);
     await expect(adapter.rearmUnchecked(NOW)).rejects.toBe(failure);

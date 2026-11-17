@@ -119,6 +119,17 @@ export class MongoAnalyticsOutboxAdapter extends AnalyticsOutboxPort {
     return applied(result);
   }
 
+  async discard(
+    id: Types.ObjectId,
+    leaseToken: string,
+  ): Promise<AnalyticsOutboxWrite> {
+    const result = await this.model.deleteOne({
+      _id: id,
+      lease_token: leaseToken,
+    });
+    return result.deletedCount === 1 ? 'applied' : 'lost';
+  }
+
   async markQuarantined(
     id: Types.ObjectId,
     leaseToken: string,
@@ -132,6 +143,32 @@ export class MongoAnalyticsOutboxAdapter extends AnalyticsOutboxPort {
           last_error: failure.message,
           error_class: failure.errorClass,
         },
+        $unset: { lease_token: 1, lease_expires_at: 1 },
+      },
+    );
+    return applied(result);
+  }
+
+  async parkUntil(
+    id: Types.ObjectId,
+    leaseToken: string,
+    park: {
+      readonly availableAt: Date;
+      readonly message: string;
+      readonly errorClass: string;
+    },
+  ): Promise<AnalyticsOutboxWrite> {
+    const result = await this.model.updateOne(
+      { _id: id, lease_token: leaseToken },
+      {
+        $set: {
+          status: 'retryable',
+          available_at: park.availableAt,
+          last_error: park.message,
+          error_class: park.errorClass,
+        },
+        // The claim added 1; this is not a delivery attempt.
+        $inc: { attempts: -1 },
         $unset: { lease_token: 1, lease_expires_at: 1 },
       },
     );

@@ -346,6 +346,90 @@ export function describePosthogPersonDeletionPortContract(
       });
     });
 
+    describe('isErased', () => {
+      it.each([
+        ['pending', true],
+        ['leased', true],
+        ['completed', true],
+        ['suppressed', true],
+        ['failed', true],
+      ])(
+        'a %s row answers %s: a row means the member asked',
+        async (status, expected) => {
+          await h.seed([row({ distinct_id: 'member-e', status })]);
+          await expect(h.port().isErased('member-e')).resolves.toBe(expected);
+        },
+      );
+
+      it('answers false for a member with no row, and looks at that member only', async () => {
+        await h.seed([row({ distinct_id: 'other', status: 'pending' })]);
+        await expect(h.port().isErased('member-none')).resolves.toBe(false);
+      });
+    });
+
+    describe('listErasedDistinctIds', () => {
+      it('answers the distinct id of every row whatever its status, and says the limit was not hit', async () => {
+        await h.seed(
+          ['pending', 'leased', 'completed', 'suppressed', 'failed'].map(
+            (status) => row({ distinct_id: `erased-${status}`, status }),
+          ),
+        );
+        const answer = await h.port().listErasedDistinctIds(100);
+        expect([...answer.ids].sort()).toEqual(
+          [
+            'erased-completed',
+            'erased-failed',
+            'erased-leased',
+            'erased-pending',
+            'erased-suppressed',
+          ].sort(),
+        );
+        expect(answer.truncated).toBe(false);
+      });
+
+      it('answers ids only: plain strings, nothing else from the row', async () => {
+        await h.seed([
+          row({
+            distinct_id: 'erased-x',
+            user_id_hash: 'hash-x',
+            last_error: 'boom',
+          }),
+        ]);
+        const answer = await h.port().listErasedDistinctIds(10);
+        expect(Object.keys(answer).sort()).toEqual(['ids', 'truncated']);
+        expect(answer.ids).toEqual(['erased-x']);
+      });
+
+      it('answers an empty list and not truncated on an empty collection', async () => {
+        await expect(h.port().listErasedDistinctIds(10)).resolves.toEqual({
+          ids: [],
+          truncated: false,
+        });
+      });
+
+      it('is not truncated when the rows are exactly the limit', async () => {
+        await h.seed([row(), row(), row()]);
+        const answer = await h.port().listErasedDistinctIds(3);
+        expect(answer.ids).toHaveLength(3);
+        expect(answer.truncated).toBe(false);
+      });
+
+      it('stops at the limit and says so when there are more rows', async () => {
+        await h.seed([row(), row(), row(), row()]);
+        const answer = await h.port().listErasedDistinctIds(3);
+        expect(answer.ids).toHaveLength(3);
+        expect(new Set(answer.ids).size).toBe(3);
+        expect(answer.truncated).toBe(true);
+      });
+
+      it.each([0, -1, 1.5, Number.NaN])(
+        'refuses the limit %p',
+        async (limit) => {
+          await expect(h.port().listErasedDistinctIds(limit)).rejects.toThrow();
+        },
+      );
+    });
+
     describe('countQueued', () => {
       it('counts pending and leased rows, due or not, and nothing else', async () => {
         await h.seed([
@@ -1946,6 +2030,8 @@ export function describePosthogPersonDeletionPortContract(
         ).rejects.toThrow();
         await expect(broken.suppress('m', NOW)).rejects.toThrow();
         await expect(broken.isSuppressed('m')).rejects.toThrow();
+        await expect(broken.isErased('m')).rejects.toThrow();
+        await expect(broken.listErasedDistinctIds(10)).rejects.toThrow();
         await expect(broken.countQueued()).rejects.toThrow();
         await expect(broken.summarize(NOW)).rejects.toThrow();
         await expect(broken.claimNext(claimAt(NOW))).rejects.toThrow();

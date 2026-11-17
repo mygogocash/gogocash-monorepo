@@ -11,7 +11,7 @@ bottom for the commands.
 | Check | Where | Stop condition |
 |---|---|---|
 | [Ingestion / schema warning](#ingestion-schema-warning) | PostHog → Data Management → Ingestion Warnings | Any new warning class |
-| [D14 deletion queue SLA](#d14-queue-sla) | Mongo `PosthogPersonDeletion` collection age/depth | Any row older than 14 days |
+| [D14 deletion queue SLA](#d14-queue-sla) | Daily ops report, "privacy deletions" section (where `OPS_DAILY_REPORT_ENABLED=1`); the numbers on request | Any row older than 14 days |
 | [Activation without deeplink](#activation-without-deeplink) | Review backing insight daily | Difference exceeds 50/day |
 | Error and Release Quality dashboard | `$exception` volume, `api_request_failed` | Visible spike vs. prior day |
 | Data Quality & Compliance dashboard | consent paging/residual signals, consent grants, DSAR inflow | Paging signal elevated or DSAR backlog growing |
@@ -200,8 +200,12 @@ posthog-react-native 4.55–4.60 emit the SDK's automatic `Application Opened` /
 builds are out of the field — check the `$lib_version` split before doing so.
 
 ### D14 queue SLA
-**Owner:** pdpa · **Sync target:** operational (queue lives in Mongo, not PostHog)
-`PosthogPersonDeletion` queue depth/age (`apps/api/src/analytics/posthog-person-deletion.service.ts`). Any row older than 14 days is a PDPA SLA breach — checked manually as part of the daily checklist.
+**Owner:** pdpa · **Sync target:** operational (queue lives in Mongo, collection `posthog_person_deletions`, not PostHog)
+The queue of erased members whose person and events are to be deleted at PostHog (`apps/api/src/analytics/posthog-person-deletion.service.ts`). Any row older than 14 days is a PDPA SLA breach.
+
+It is not a manual daily check. The daily ops report carries a "privacy deletions" section (rows waiting, the oldest, how many are past 14 days, errors, rows never asked of the provider, and how the closed rows were closed), and it is sent only where `OPS_DAILY_REPORT_ENABLED=1`; where that switch is off there is no report. The same numbers are available on request from the drain command's `status` mode and from `scripts/ops/posthog-deletion-queue-state.mjs` (run by a person with a read-only user, see `docs/runbooks/posthog-deletion-queue-state.md`).
+
+Nothing drains the queue by itself in production: the provider's key is never stored on the hosting platform, so an operator runs the drain by hand with the key typed for that run (`docs/runbooks/posthog-deletion-drain.md`). A report that shows waiting rows is the signal to run it. The drain has not yet been run against the live provider.
 
 ## Running plan/apply
 

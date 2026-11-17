@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { SavedItem, type SavedItemDocument } from './schemas/saved-item.schema';
+import { SavedItemsMemberDataPort } from './saved-items-member-data.port';
 
 export type SavedItemsMemberExport = {
   savedItems: Record<string, unknown>[];
@@ -23,18 +22,11 @@ type Row = Record<string, unknown>;
  */
 @Injectable()
 export class SavedItemsMemberDataService {
-  constructor(
-    @InjectModel(SavedItem.name)
-    private readonly savedModel: Model<SavedItemDocument>,
-  ) {}
+  constructor(private readonly port: SavedItemsMemberDataPort) {}
 
   async gatherForUser(userId: string): Promise<SavedItemsMemberExport> {
     if (!Types.ObjectId.isValid(userId)) return { savedItems: [] };
-    const oid = new Types.ObjectId(userId);
-    const rows = await this.savedModel
-      .find({ user_id: oid })
-      .sort({ createdAt: 1 })
-      .lean();
+    const rows = await this.port.listForExport(userId);
     return {
       savedItems: (rows as unknown as Row[]).map((row) => ({
         kind: row.kind,
@@ -50,7 +42,7 @@ export class SavedItemsMemberDataService {
    * than marking it erased while these rows survive.
    */
   async purgeForUser(userId: Types.ObjectId): Promise<{ items: number }> {
-    const result = await this.savedModel.deleteMany({ user_id: userId });
-    return { items: result.deletedCount ?? 0 };
+    const items = await this.port.purge(userId.toHexString());
+    return { items };
   }
 }

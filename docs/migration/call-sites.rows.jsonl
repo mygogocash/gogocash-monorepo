@@ -88,7 +88,7 @@
 
 {"module":"affiliate","calls":21,"inTransaction":0}
 
-{"module":"analytics","calls":23,"inTransaction":0}
+{"module":"analytics","calls":27,"inTransaction":0}
 
 {"module":"app-chrome","calls":3,"inTransaction":0}
 
@@ -144,7 +144,7 @@
 
 {"module":"member-sign-in","calls":5,"inTransaction":0}
 
-{"module":"notification","calls":48,"inTransaction":0}
+{"module":"notification","calls":40,"inTransaction":0}
 
 {"module":"notification-campaign","calls":47,"inTransaction":0}
 
@@ -194,7 +194,7 @@
 
 {"module":"tracking-tap","calls":11,"inTransaction":0}
 
-{"module":"user","calls":131,"inTransaction":6}
+{"module":"user","calls":130,"inTransaction":6}
 
 {"module":"withdraw","calls":199,"inTransaction":66}
 

@@ -35,7 +35,7 @@ function harness(
     reachableCount?: number;
     claimWins?: boolean;
     indexError?: Error;
-    /** The outbox port's index setup fails (the campaign model's is `indexError`). */
+    /** The outbox port's index setup fails (the campaign port's is `indexError`). */
     outboxIndexError?: Error;
     /** The recipient port's index setup fails. */
     recipientIndexError?: Error;
@@ -59,15 +59,6 @@ function harness(
   let dueLeaseClaimed = false;
 
   const campaignModel = {
-    find: jest.fn(() => ({
-      sort: () => ({
-        limit: () => ({ lean: () => Promise.resolve([stored]) }),
-      }),
-    })),
-    findOne: jest.fn(() => ({
-      lean: () =>
-        Promise.resolve(options.campaign === null ? null : { ...stored }),
-    })),
     findOneAndUpdate: jest.fn(
       (filter: Record<string, unknown>, update: Record<string, unknown>) => ({
         lean: () => {
@@ -86,16 +77,119 @@ function harness(
         },
       }),
     ),
-    create: jest.fn((doc: Record<string, unknown>) =>
-      Promise.resolve({ toObject: () => ({ _id: CAMPAIGN_ID, ...doc }) }),
-    ),
-    createIndexes: jest.fn(() =>
-      options.indexError
-        ? Promise.reject(options.indexError)
-        : Promise.resolve([]),
-    ),
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     ...(options.auditDb ? { db: { db: options.auditDb } } : {}),
+  };
+
+  // The six compare-and-set writes of the admin's state changes (#6400 Part
+  // 22). Like the stored campaign, each answers the row after the write, or
+  // `null` when the claim is lost (`claimWins: false`) or the campaign is not in
+  // one of the statuses the call names, as the adapter's filter would. What the
+  // adapter sends for each (the filter, the `$set`, the `$unset`, the options)
+  // is pinned in `notification-campaign.mongo.adapter.spec.ts` and the shared
+  // contract.
+  const answer = (
+    statuses: readonly string[] | undefined,
+    set: Record<string, unknown>,
+  ) =>
+    Promise.resolve(
+      options.claimWins === false ||
+        (statuses && !statuses.includes(String(stored.status)))
+        ? null
+        : { ...stored, ...set },
+    );
+  const adminWrites = () => ({
+    saveEdits: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _market: string,
+        statuses: readonly string[],
+        edit: Record<string, unknown>,
+      ) => answer(statuses, { ...edit, approval_required: true }),
+    ),
+    cancelUnsent: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _market: string,
+        statuses: readonly string[],
+        at: Date,
+      ) =>
+        answer(statuses, {
+          status: 'cancelled',
+          cancelled_at: at,
+          approval_required: true,
+        }),
+    ),
+    cancelInFlight: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _market: string,
+        statuses: readonly string[],
+        at: Date,
+      ) => answer(statuses, { status: 'cancelled', cancelled_at: at }),
+    ),
+    approve: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _market: string,
+        statuses: readonly string[],
+        _expectedUpdatedAt: Date | undefined,
+        approval: { by: string; at: Date; contentHash: string },
+      ) =>
+        answer(statuses, {
+          approved_by: approval.by,
+          approved_at: approval.at,
+          approved_content_hash: approval.contentHash,
+        }),
+    ),
+    sendBack: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _market: string,
+        statuses: readonly string[],
+        _expectedUpdatedAt: Date | undefined,
+        note: { note: string; by: string; at: Date },
+      ) =>
+        answer(statuses, {
+          status: 'draft',
+          scheduled_at: null,
+          schedule_attempts: 0,
+          send_back: note,
+        }),
+    ),
+    retract: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _market: string,
+        retraction: { at: Date; by: string; reason: string },
+      ) =>
+        answer(undefined, {
+          retracted_at: retraction.at,
+          retracted_by: retraction.by,
+          retract_reason: retraction.reason,
+        }),
+    ),
+  });
+
+  // The campaign port's four calls this service makes (#6400 Part 21): the
+  // index build, the list, the creation and the read by id and market. What the
+  // adapter sends for each (the filter, sort, limit, `lean`, the document, the
+  // `toObject()`) is pinned in `notification-campaign.mongo.adapter.spec.ts` and
+  // the shared contract.
+  const campaigns = {
+    ...adminWrites(),
+    ensureIndexes: jest.fn(() =>
+      options.indexError
+        ? Promise.reject(options.indexError)
+        : Promise.resolve(),
+    ),
+    listNewestInMarket: jest.fn(() => Promise.resolve([stored])),
+    createCampaign: jest.fn((doc: Record<string, unknown>) =>
+      Promise.resolve({ _id: CAMPAIGN_ID, ...doc }),
+    ),
+    findInMarket: jest.fn(() =>
+      Promise.resolve(options.campaign === null ? null : { ...stored }),
+    ),
   };
 
   // The campaign outbox port (#6400 Part 16). What the adapter sends for each
@@ -156,6 +250,7 @@ function harness(
     recipients as never,
     userModel as never,
     countries as never,
+    campaigns as never,
     updates as never,
   );
 
@@ -163,6 +258,7 @@ function harness(
     service,
     updates,
     campaignModel,
+    campaigns,
     outbox,
     recipients,
     userModel,
@@ -236,7 +332,7 @@ describe('previewAudience', () => {
       undefined,
       'TH',
     );
-    expect(h.campaignModel.create).toHaveBeenCalledWith(
+    expect(h.campaigns.createCampaign).toHaveBeenCalledWith(
       expect.objectContaining({ channels: ['email'] }),
     );
   });
@@ -430,13 +526,13 @@ describe('admin geo scope on reads', () => {
     await expect(h.service.list('VN', TH_ONLY)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(h.campaignModel.find).not.toHaveBeenCalled();
+    expect(h.campaigns.listNewestInMarket).not.toHaveBeenCalled();
   });
 
   it('lists the admin market when no market is given', async () => {
     const h = harness();
     await h.service.list(undefined, VN_ONLY);
-    expect(h.campaignModel.find).toHaveBeenCalledWith({ market: 'VN' });
+    expect(h.campaigns.listNewestInMarket).toHaveBeenCalledWith('VN', 200);
   });
 
   it('lists nothing for an empty country assignment', async () => {
@@ -444,7 +540,7 @@ describe('admin geo scope on reads', () => {
     await expect(h.service.list(undefined, EMPTY)).resolves.toMatchObject({
       campaigns: [],
     });
-    expect(h.campaignModel.find).not.toHaveBeenCalled();
+    expect(h.campaigns.listNewestInMarket).not.toHaveBeenCalled();
   });
 
   it('refuses one campaign from a market outside the admin scope before any read', async () => {
@@ -452,13 +548,28 @@ describe('admin geo scope on reads', () => {
     await expect(
       h.service.get(String(CAMPAIGN_ID), 'VN', TH_ONLY),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
   });
 
   it('leaves HQ reading any market', async () => {
     const h = harness();
     await h.service.list('VN', HQ_ACCESS);
-    expect(h.campaignModel.find).toHaveBeenCalledWith({ market: 'VN' });
+    expect(h.campaigns.listNewestInMarket).toHaveBeenCalledWith('VN', 200);
+  });
+
+  // #6400 Part 21 review, L1: nothing pinned which campaign was read, or in
+  // which market.
+  it('reads one campaign by its id, in the market asked for', async () => {
+    const h = harness();
+    await h.service.get(String(CAMPAIGN_ID), 'VN', HQ_ACCESS);
+    expect(h.campaigns.findInMarket).toHaveBeenCalledTimes(1);
+    const [id, market] = h.campaigns.findInMarket.mock.calls[0] as unknown as [
+      Types.ObjectId,
+      string,
+    ];
+    expect(id).toBeInstanceOf(Types.ObjectId);
+    expect(String(id)).toBe(String(CAMPAIGN_ID));
+    expect(market).toBe('VN');
   });
 });
 
@@ -483,7 +594,7 @@ describe('admin geo scope on writes', () => {
     await expect(
       h.service.send(String(CAMPAIGN_ID), dto, REGION_TH_LA, 'VN', 'sender-1'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   });
@@ -493,7 +604,8 @@ describe('admin geo scope on writes', () => {
     await expect(
       h.service.cancel(String(CAMPAIGN_ID), REGION_TH_LA, 'VN'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.cancelUnsent).not.toHaveBeenCalled();
+    expect(h.campaigns.cancelInFlight).not.toHaveBeenCalled();
     expect(h.outbox.completeForCampaign).not.toHaveBeenCalled();
   });
 
@@ -502,8 +614,8 @@ describe('admin geo scope on writes', () => {
     await expect(
       h.service.approve(String(CAMPAIGN_ID), 'approver-1', REGION_TH_LA, 'VN'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
+    expect(h.campaigns.approve).not.toHaveBeenCalled();
   });
 
   it('refuses a retraction of a campaign in a market outside the region', async () => {
@@ -517,8 +629,8 @@ describe('admin geo scope on writes', () => {
         'VN',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
+    expect(h.campaigns.retract).not.toHaveBeenCalled();
   });
 
   it('still lets the region cancel a campaign in its own market', async () => {
@@ -544,7 +656,7 @@ describe('admin geo scope on writes', () => {
         'creator-1',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.create).not.toHaveBeenCalled();
+    expect(h.campaigns.createCampaign).not.toHaveBeenCalled();
   });
 
   it('refuses an update of a campaign in a market outside the region', async () => {
@@ -564,7 +676,7 @@ describe('admin geo scope on writes', () => {
         'editor-1',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.saveEdits).not.toHaveBeenCalled();
   });
 });
 
@@ -594,7 +706,7 @@ describe('send', () => {
           'Campaign sending is switched off on this environment, so this send did not start.',
       },
     });
-    expect(h.campaignModel.createIndexes).not.toHaveBeenCalled();
+    expect(h.campaigns.ensureIndexes).not.toHaveBeenCalled();
     expect(h.userModel.countDocuments).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
@@ -755,6 +867,47 @@ describe('scheduled send', () => {
     delete process.env.PUSH_ENABLED;
   });
 
+  // #6400 Part 21 review, L2: the status a new campaign is stored with was
+  // not pinned on either side.
+  it('stores a new schedule as scheduled with its approved count, and a save without a time as a draft', async () => {
+    const h = harness();
+    await h.service.create(
+      {
+        name: 'Scheduled',
+        copy: { en: { title: 'a', body: 'b' } },
+        audience: {},
+        scheduled_at: '2026-08-30T10:00:00.000Z',
+        expected_recipient_count: 3,
+      } as never,
+      undefined,
+      'TH',
+    );
+    expect(h.campaigns.createCampaign).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        status: 'scheduled',
+        scheduled_at: new Date('2026-08-30T10:00:00.000Z'),
+        scheduled_recipient_count: 3,
+      }),
+    );
+
+    await h.service.create(
+      {
+        name: 'Draft',
+        copy: { en: { title: 'a', body: 'b' } },
+        audience: {},
+      } as never,
+      undefined,
+      'TH',
+    );
+    expect(h.campaigns.createCampaign).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'draft', scheduled_at: null }),
+    );
+    const creates = h.campaigns.createCampaign.mock.calls;
+    expect(creates[creates.length - 1][0]).not.toHaveProperty(
+      'scheduled_recipient_count',
+    );
+  });
+
   it('requires an approved preview count when saving a schedule', async () => {
     const h = harness();
 
@@ -770,7 +923,7 @@ describe('scheduled send', () => {
         'TH',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(h.campaignModel.create).not.toHaveBeenCalled();
+    expect(h.campaigns.createCampaign).not.toHaveBeenCalled();
   });
 
   it('starts a due schedule even when push is off so email-only campaigns can fire', async () => {
@@ -1013,7 +1166,7 @@ describe('ensureIndexes', () => {
     const h = harness();
     await h.service.ensureIndexes();
     await h.service.ensureIndexes();
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
   });
@@ -1025,7 +1178,9 @@ describe('ensureIndexes', () => {
         releases.push(() => resolve([]));
       });
     const h = harness();
-    h.campaignModel.createIndexes.mockImplementation(held);
+    h.campaigns.ensureIndexes.mockImplementation(
+      held as unknown as () => Promise<void>,
+    );
     h.outbox.ensureIndexes.mockImplementation(
       held as unknown as () => Promise<void>,
     );
@@ -1038,7 +1193,7 @@ describe('ensureIndexes', () => {
     // Let every microtask that could start a later build run first.
     for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
 
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(settled).not.toHaveBeenCalled();
@@ -1052,7 +1207,7 @@ describe('ensureIndexes', () => {
     const failure = new Error('recipient index build failed');
     const h = harness({ recipientIndexError: failure });
     await expect(h.service.ensureIndexes()).rejects.toBe(failure);
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
   });
@@ -1061,7 +1216,7 @@ describe('ensureIndexes', () => {
     const failure = new Error('outbox index build failed');
     const h = harness({ outboxIndexError: failure });
     await expect(h.service.ensureIndexes()).rejects.toBe(failure);
-    expect(h.campaignModel.createIndexes).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.outbox.ensureIndexes).toHaveBeenCalledTimes(1);
     expect(h.recipients.ensureIndexes).toHaveBeenCalledTimes(1);
   });
@@ -1148,13 +1303,12 @@ describe('update', () => {
       'TH',
     );
 
-    expect(h.campaignModel.findOneAndUpdate).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        $unset: expect.objectContaining({ scheduled_recipient_count: 1 }),
-      }),
-      expect.anything(),
-    );
+    // The edit names no scheduled_recipient_count, which the port removes from
+    // the stored campaign (the adapter spec pins the `$unset`).
+    expect(h.campaigns.saveEdits).toHaveBeenCalledTimes(1);
+    const [, , , edit] = h.campaigns.saveEdits.mock.calls[0];
+    expect(edit).toMatchObject({ status: 'draft', scheduled_at: null });
+    expect(edit.scheduled_recipient_count).toBeUndefined();
   });
 });
 
@@ -1207,7 +1361,7 @@ describe('create and update — updates fields and authorship', () => {
       'author-1',
     );
 
-    expect(h.campaignModel.create).toHaveBeenCalledWith(
+    expect(h.campaigns.createCampaign).toHaveBeenCalledWith(
       expect.objectContaining({
         channels: ['inbox'],
         category: 'service',
@@ -1238,7 +1392,7 @@ describe('create and update — updates fields and authorship', () => {
       400,
       'CATEGORY_REQUIRED',
     );
-    expect(h.campaignModel.create).not.toHaveBeenCalled();
+    expect(h.campaigns.createCampaign).not.toHaveBeenCalled();
   });
 
   it('refuses an inbox button path outside the allowlist', async () => {
@@ -1281,20 +1435,15 @@ describe('create and update — updates fields and authorship', () => {
       'editor-2',
     );
 
-    const [, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-      unknown,
-      { $set: Record<string, unknown>; $unset: Record<string, unknown> },
-    ];
-    expect(update.$set).toMatchObject({
+    // The approval marks the port removes on every edit (`approved_by`,
+    // `approved_at`, `approved_content_hash`) are pinned in the adapter spec
+    // and the shared contract.
+    const [, , , edit] = h.campaigns.saveEdits.mock.calls[0];
+    expect(edit).toMatchObject({
       updated_by: 'editor-2',
       category: 'service',
     });
-    expect(update.$unset).toMatchObject({
-      approved_by: 1,
-      approved_at: 1,
-      approved_content_hash: 1,
-    });
-    expect(update.$set).not.toHaveProperty('created_by');
+    expect(edit).not.toHaveProperty('created_by');
   });
 });
 
@@ -1588,7 +1737,7 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
         'TH',
         'author-1',
       );
-      expect(h.campaignModel.create).toHaveBeenCalledWith(
+      expect(h.campaigns.createCampaign).toHaveBeenCalledWith(
         expect.objectContaining({ approval_required: true }),
       );
     });
@@ -1607,11 +1756,46 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
         'TH',
         'author-1',
       );
-      const [, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-        unknown,
-        { $set: Record<string, unknown> },
-      ];
-      expect(update.$set).toMatchObject({ approval_required: true });
+      // The stamp is the port method's own (`approval_required: true`, pinned
+      // in the adapter spec and the contract): the edit carries no such field.
+      expect(h.campaigns.saveEdits).toHaveBeenCalledTimes(1);
+      expect(h.campaigns.saveEdits).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        'TH',
+        ['draft', 'scheduled', 'review_required'],
+        expect.objectContaining({ status: 'draft' }),
+      );
+    });
+
+    // #6400 Part 22 review, L1: nothing pinned the status an edit is saved
+    // with when it carries a schedule.
+    it('saves an edit that carries a schedule as scheduled, with its time and its approved count', async () => {
+      const h = harness({ campaign: PUSH_ONLY });
+      await h.service.update(
+        String(CAMPAIGN_ID),
+        {
+          name: 'Push',
+          copy: { en: { title: 'News', body: 'Body' } },
+          audience: {},
+          channels: ['push'],
+          scheduled_at: '2026-08-30T10:00:00.000Z',
+          expected_recipient_count: 3,
+        } as never,
+        undefined,
+        'TH',
+        'author-1',
+      );
+      expect(h.campaigns.saveEdits).toHaveBeenCalledTimes(1);
+      expect(h.campaigns.saveEdits).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        'TH',
+        ['draft', 'scheduled', 'review_required'],
+        expect.objectContaining({
+          status: 'scheduled',
+          scheduled_at: new Date('2026-08-30T10:00:00.000Z'),
+          scheduled_recipient_count: 3,
+        }),
+      );
     });
 
     it('when an explicit send starts, so the sent row keeps reading true', async () => {
@@ -1655,35 +1839,11 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
       expect(transition?.[1].$set).toMatchObject({ approval_required: true });
     });
 
-    /**
-     * A cancel write that honours its status filter and returns the stored
-     * row with the `$set` applied, so the spec sees which write matched.
-     */
-    function cancelAgainst(
-      h: ReturnType<typeof harness>,
-      row: Record<string, unknown>,
-    ) {
-      h.campaignModel.findOneAndUpdate.mockImplementation(((
-        filter: { status?: string | { $in: string[] } },
-        update: { $set: Record<string, unknown> },
-      ) => ({
-        lean: () => {
-          const wanted = filter.status;
-          const matches =
-            typeof wanted === 'string'
-              ? row.status === wanted
-              : Boolean(wanted?.$in.includes(String(row.status)));
-          return Promise.resolve(matches ? { ...row, ...update.$set } : null);
-        },
-      })) as never);
-    }
-
     it.each(['draft', 'scheduled', 'review_required'])(
       'when a %s campaign from before D5 is cancelled before it sends',
       async (status) => {
         const row = { _id: CAMPAIGN_ID, market: 'TH', ...PUSH_ONLY, status };
         const h = harness({ campaign: row });
-        cancelAgainst(h, row);
 
         await expect(
           h.service.cancel(String(CAMPAIGN_ID), undefined, 'TH'),
@@ -1702,7 +1862,6 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
         status: 'sending',
       };
       const h = harness({ campaign: row });
-      cancelAgainst(h, row);
 
       await expect(
         h.service.cancel(String(CAMPAIGN_ID), undefined, 'TH'),
@@ -1710,17 +1869,16 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
         status: 'cancelled',
         approval_required: false,
       });
-      // The stamping write never reaches a campaign that is sending.
-      const writes = h.campaignModel.findOneAndUpdate.mock.calls as unknown as [
-        { status: { $in: string[] } },
-        { $set: Record<string, unknown> },
-      ][];
-      const stamping = writes.filter(
-        ([, update]) => 'approval_required' in update.$set,
-      );
-      expect(stamping.map(([filter]) => filter.status.$in)).toEqual([
-        ['draft', 'scheduled', 'review_required'],
-      ]);
+      // The stamping write never reaches a campaign that is sending: the one
+      // call that stamps names only the statuses before sending, and the
+      // write that does cancel it names `sending`.
+      expect(h.campaigns.cancelUnsent).toHaveBeenCalledTimes(1);
+      expect(
+        h.campaigns.cancelUnsent.mock.calls.map(([, , statuses]) => statuses),
+      ).toEqual([['draft', 'scheduled', 'review_required']]);
+      expect(
+        h.campaigns.cancelInFlight.mock.calls.map(([, , statuses]) => statuses),
+      ).toEqual([['sending']]);
       expect(h.outbox.completeForCampaign).toHaveBeenCalledTimes(1);
     });
   });
@@ -1964,7 +2122,7 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
   /** Nothing counted, set up, written or queued: no member is reached. */
   function expectNothingStarted(h: ReturnType<typeof harness>) {
     expect(h.userModel.countDocuments).not.toHaveBeenCalled();
-    expect(h.campaignModel.createIndexes).not.toHaveBeenCalled();
+    expect(h.campaigns.ensureIndexes).not.toHaveBeenCalled();
     expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
     expect(h.outbox.enqueueBatch).not.toHaveBeenCalled();
@@ -2078,7 +2236,7 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
     await expect(send(h, 'not-a-date')).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
     expectNothingStarted(h);
   });
 
@@ -2145,7 +2303,7 @@ describe('approve', () => {
         403,
         'SELF_APPROVAL_FORBIDDEN',
       );
-      expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(h.campaigns.approve).not.toHaveBeenCalled();
     }
   });
 
@@ -2174,7 +2332,7 @@ describe('approve', () => {
           'This campaign was saved before its writer was recorded. Save it once, then ask another admin to approve it.',
       }),
     });
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.approve).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -2199,25 +2357,24 @@ describe('approve', () => {
 
     expect(result.changed).toBe(true);
     expect(result.campaign.approved_by).toBe('approver-1');
-    const [filter, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-      Record<string, unknown>,
-      { $set: Record<string, unknown> },
-    ];
-    expect(filter).toMatchObject({
-      updatedAt: SERVICE_UPDATE.updatedAt,
-      status: { $in: ['draft', 'scheduled', 'review_required'] },
-    });
-    expect(update.$set).toMatchObject({
-      approved_by: 'approver-1',
-      approved_at: expect.any(Date),
-      // The approval covers exactly the content the approver loaded (the
-      // harness stores market TH and a TH audience alongside it).
-      approved_content_hash: campaignApprovalHash({
-        market: 'TH',
-        audience: { markets: ['TH'] },
-        ...SERVICE_UPDATE,
-      }),
-    });
+    expect(h.campaigns.approve).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.approve).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      'TH',
+      ['draft', 'scheduled', 'review_required'],
+      SERVICE_UPDATE.updatedAt,
+      {
+        by: 'approver-1',
+        at: expect.any(Date),
+        // The approval covers exactly the content the approver loaded (the
+        // harness stores market TH and a TH audience alongside it).
+        contentHash: campaignApprovalHash({
+          market: 'TH',
+          audience: { markets: ['TH'] },
+          ...SERVICE_UPDATE,
+        }),
+      },
+    );
   });
 
   it('409s when the campaign changed under the approver', async () => {
@@ -2260,8 +2417,8 @@ describe('approve — pinned to the version the approver saw', () => {
 
     expect(result.changed).toBe(true);
     expect(result.campaign.approved_by).toBe('approver-1');
-    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
-    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+    const [, , , version] = h.campaigns.approve.mock.calls[0];
+    expect((version as Date).toISOString()).toBe(SHOWN);
   });
 
   it('409s CAMPAIGN_CHANGED for a stale pin and changes nothing', async () => {
@@ -2285,7 +2442,7 @@ describe('approve — pinned to the version the approver saw', () => {
       409,
       'CAMPAIGN_CHANGED',
     );
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.approve).not.toHaveBeenCalled();
     expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
   });
 
@@ -2301,9 +2458,9 @@ describe('approve — pinned to the version the approver saw', () => {
     );
 
     expect(result.changed).toBe(true);
-    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
+    const [, , , version] = h.campaigns.approve.mock.calls[0];
     // Still pinned to the version this request loaded.
-    expect(filter.updatedAt).toBe(SERVICE_UPDATE.updatedAt);
+    expect(version).toBe(SERVICE_UPDATE.updatedAt);
   });
 
   it('409s when an edit lands between the load and the approval write', async () => {
@@ -2314,17 +2471,18 @@ describe('approve — pinned to the version the approver saw', () => {
       ...SERVICE_UPDATE,
       updatedAt: new Date('2026-09-26T00:05:00.000Z'),
     };
-    h.campaignModel.findOneAndUpdate.mockImplementation(((
-      filter: Record<string, unknown>,
-    ) => ({
-      lean: () =>
-        Promise.resolve(
-          filter.updatedAt instanceof Date &&
-            filter.updatedAt.getTime() === live.updatedAt.getTime()
-            ? live
-            : null,
-        ),
-    })) as never);
+    h.campaigns.approve.mockImplementation(((
+      _id: Types.ObjectId,
+      _market: string,
+      _statuses: readonly string[],
+      version: Date | undefined,
+    ) =>
+      Promise.resolve(
+        version instanceof Date &&
+          version.getTime() === live.updatedAt.getTime()
+          ? live
+          : null,
+      )) as never);
 
     await expectCode(
       h.service.approve(
@@ -2337,8 +2495,8 @@ describe('approve — pinned to the version the approver saw', () => {
       409,
       'CAMPAIGN_CHANGED',
     );
-    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
-    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+    const [, , , version] = h.campaigns.approve.mock.calls[0];
+    expect((version as Date).toISOString()).toBe(SHOWN);
   });
 
   it('fails closed when a pin is sent for a row that records no version', async () => {
@@ -2357,7 +2515,7 @@ describe('approve — pinned to the version the approver saw', () => {
       409,
       'CAMPAIGN_CHANGED',
     );
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.approve).not.toHaveBeenCalled();
   });
 
   it('400s a pin that is not a timestamp', async () => {
@@ -2372,7 +2530,7 @@ describe('approve — pinned to the version the approver saw', () => {
         'not-a-date',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.approve).not.toHaveBeenCalled();
   });
 });
 
@@ -2407,11 +2565,9 @@ describe('send back (#4232)', () => {
       expectedUpdatedAt,
     );
 
+  /** The arguments of the first send-back write the service handed the port. */
   const writeOf = (h: ReturnType<typeof harness>) =>
-    h.campaignModel.findOneAndUpdate.mock.calls[0] as unknown as [
-      Record<string, unknown>,
-      { $set: Record<string, unknown>; $unset: Record<string, unknown> },
-    ];
+    h.campaigns.sendBack.mock.calls[0];
 
   it.each(['draft', 'scheduled', 'review_required'])(
     'returns a %s campaign to draft with the note, who and when, and clears its approval and schedule',
@@ -2435,34 +2591,24 @@ describe('send back (#4232)', () => {
         by: 'reviewer@gogocash.co',
         at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
       });
-      const [filter, update] = writeOf(h);
-      expect(filter).toMatchObject({
-        _id: CAMPAIGN_ID,
-        market: 'TH',
-        status: { $in: ['draft', 'scheduled', 'review_required'] },
-        updatedAt: VERSION,
-      });
-      expect(update.$set).toMatchObject({
-        status: 'draft',
-        scheduled_at: null,
-        send_back: {
+      // The draft state, the null schedule and the removed approval and
+      // schedule marks are the port method's own: the adapter spec and the
+      // contract pin them.
+      expect(h.campaigns.sendBack).toHaveBeenCalledTimes(1);
+      expect(writeOf(h)).toEqual([
+        CAMPAIGN_ID,
+        'TH',
+        ['draft', 'scheduled', 'review_required'],
+        VERSION,
+        {
           note: NOTE,
           by: 'reviewer@gogocash.co',
           at: expect.any(Date),
         },
-      });
-      expect(update.$unset).toMatchObject({
-        approved_by: 1,
-        approved_at: 1,
-        approved_content_hash: 1,
-        scheduled_recipient_count: 1,
-        schedule_actual_recipient_count: 1,
-        schedule_review_reason: 1,
-        schedule_lease_token: 1,
-        schedule_lease_expires_at: 1,
-      });
-      // Sending back is not an edit: the writer stays the writer.
-      expect(update.$set).not.toHaveProperty('updated_by');
+      ]);
+      // Sending back is not an edit: the writer stays the writer. The note
+      // carries no editor, and the contract pins that `updated_by` is untouched.
+      expect(writeOf(h)[4]).not.toHaveProperty('updated_by');
     },
   );
 
@@ -2474,7 +2620,7 @@ describe('send back (#4232)', () => {
         status: 409,
         message: 'Only a campaign waiting for approval can be sent back.',
       });
-      expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(h.campaigns.sendBack).not.toHaveBeenCalled();
     },
   );
 
@@ -2484,7 +2630,7 @@ describe('send back (#4232)', () => {
       status: 404,
       message: 'Campaign not found',
     });
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.sendBack).not.toHaveBeenCalled();
   });
 
   it('refuses the writer and the last editor, as Approve does', async () => {
@@ -2495,7 +2641,7 @@ describe('send back (#4232)', () => {
         403,
         'SELF_APPROVAL_FORBIDDEN',
       );
-      expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(h.campaigns.sendBack).not.toHaveBeenCalled();
     }
   });
 
@@ -2508,7 +2654,7 @@ describe('send back (#4232)', () => {
       status: 400,
       message: 'Say why the campaign is sent back.',
     });
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.sendBack).not.toHaveBeenCalled();
   });
 
   it('400s a note over 200 characters, counted after the trim', async () => {
@@ -2521,7 +2667,7 @@ describe('send back (#4232)', () => {
       status: 400,
       message: 'note must be shorter than or equal to 200 characters',
     });
-    expect(tooLong.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(tooLong.campaigns.sendBack).not.toHaveBeenCalled();
   });
 
   it('409s CAMPAIGN_CHANGED when the campaign changed since the reviewer loaded it', async () => {
@@ -2531,13 +2677,13 @@ describe('send back (#4232)', () => {
       409,
       'CAMPAIGN_CHANGED',
     );
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.sendBack).not.toHaveBeenCalled();
   });
 
   it('writes against the version the reviewer saw', async () => {
     const h = harness({ campaign: WAITING });
     await sendBack(h, NOTE, VERSION.toISOString());
-    expect(writeOf(h)[0]).toMatchObject({ updatedAt: VERSION });
+    expect(writeOf(h)[3]).toEqual(VERSION);
   });
 
   it('409s CAMPAIGN_CHANGED when an edit lands between the read and the write', async () => {
@@ -2571,7 +2717,7 @@ describe('send back (#4232)', () => {
         },
       },
     });
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.sendBack).not.toHaveBeenCalled();
   });
 
   /**
@@ -2597,7 +2743,7 @@ describe('send back (#4232)', () => {
     await expect(
       sendBack(h, NOTE, VERSION.toISOString()),
     ).resolves.toMatchObject({ changed: false, campaign: { status: 'draft' } });
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.sendBack).not.toHaveBeenCalled();
   });
 
   it('writes again, with the new reviewer, when another admin sends back the same note', async () => {
@@ -2620,8 +2766,10 @@ describe('send back (#4232)', () => {
 
     expect(result.changed).toBe(true);
     expect(result.campaign.send_back?.by).toBe('second@gogocash.co');
-    expect(writeOf(h)[1].$set).toMatchObject({
-      send_back: { note: NOTE, by: 'second@gogocash.co', at: expect.any(Date) },
+    expect(writeOf(h)[4]).toMatchObject({
+      note: NOTE,
+      by: 'second@gogocash.co',
+      at: expect.any(Date),
     });
   });
 
@@ -2639,8 +2787,8 @@ describe('send back (#4232)', () => {
         'TH',
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(h.campaignModel.findOne).not.toHaveBeenCalled();
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
+    expect(h.campaigns.sendBack).not.toHaveBeenCalled();
   });
 
   it('shows the writer the note on the campaign read', async () => {
@@ -2678,13 +2826,17 @@ describe('send back (#4232)', () => {
       'TH',
       'author-1',
     );
-    expect(writeOf(h)[1].$unset).toMatchObject({ send_back: 1 });
+    // The edit goes through `saveEdits`, which removes `send_back` (pinned in
+    // the adapter spec's `$unset` and in the contract).
+    expect(h.campaigns.saveEdits).toHaveBeenCalledTimes(1);
   });
 
   it('clears the note when a second admin approves the campaign', async () => {
     const h = harness({ campaign: WAITING });
     await h.service.approve(String(CAMPAIGN_ID), 'approver-1', undefined, 'TH');
-    expect(writeOf(h)[1].$unset).toMatchObject({ send_back: 1 });
+    // The approval goes through `approve`, which removes `send_back` (pinned in
+    // the adapter spec's `$unset` and in the contract).
+    expect(h.campaigns.approve).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -2701,15 +2853,13 @@ describe('retract', () => {
     );
 
     expect(result.changed).toBe(true);
-    const [filter, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-      Record<string, unknown>,
-      { $set: Record<string, unknown> },
-    ];
-    expect(filter).toMatchObject({ status: 'sent', retracted_at: null });
-    expect(update.$set).toMatchObject({
-      retracted_at: expect.any(Date),
-      retracted_by: 'admin-9',
-      retract_reason: 'Wrong shop list',
+    // The filter (sent, not yet retracted) is the port method's own: the
+    // adapter spec and the contract pin it.
+    expect(h.campaigns.retract).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.retract).toHaveBeenCalledWith(CAMPAIGN_ID, 'TH', {
+      at: expect.any(Date),
+      by: 'admin-9',
+      reason: 'Wrong shop list',
     });
   });
 
@@ -2733,7 +2883,7 @@ describe('retract', () => {
 
     expect(result.changed).toBe(false);
     expect(result.campaign.retracted_by).toBe('admin-9');
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.retract).not.toHaveBeenCalled();
   });
 
   it('409s for a campaign still sending (cancel hides it) or never sent', async () => {

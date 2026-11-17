@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { MongoGoGoPassAccountLifecycleAdapter } from 'src/user/gogopass-account-lifecycle.mongo.adapter';
 import { GoGoPassAccountLifecycleService } from 'src/user/gogopass-account-lifecycle.service';
 import {
   GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES,
@@ -194,11 +195,15 @@ describe('GoGoPass billing rows of one member (#4069)', () => {
       usersModel([x, y]) as never,
     );
     const lifecycle = new GoGoPassAccountLifecycleService(
-      { updateOne: jest.fn().mockResolvedValue({ modifiedCount: 0 }) } as never,
-      {
-        updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
-      } as never,
-      ledger as never,
+      new MongoGoGoPassAccountLifecycleAdapter(
+        {
+          updateOne: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+        } as never,
+        {
+          updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+        } as never,
+        ledger as never,
+      ),
     );
     const record = (payload: unknown) =>
       writer.recordWebhookEvent(payload, receivedAt, ENABLED);

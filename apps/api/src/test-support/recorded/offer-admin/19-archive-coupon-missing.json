@@ -1,0 +1,112 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/offer/coupons/655885410000000000000000"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-L/3to96wCOK5eaWp0JvZFIpMDWI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Coupon not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655885410000000000000000"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655885410000000000000000"
+          },
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "archived_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "archived_by_admin_id": "recorder-admin",
+            "archived_by_admin_email": "recorder@gogocash.co",
+            "disabled": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655885410000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "offers": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [],
+    "rate_limit_hits": []
+  }
+}

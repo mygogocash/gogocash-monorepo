@@ -1,0 +1,134 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/655884ea0000000000000000"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "476",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1dc-WH9t5WDXFN5Qt6U7yPDvDNYPsHc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "655884ea0000000000000000",
+      "offer_id": 501,
+      "merchant_id": 601,
+      "offer_name": "Thai Shop",
+      "offer_name_display": "Thai Shop",
+      "source": "involve",
+      "status": "approved",
+      "disabled": false,
+      "partner_availability": "available",
+      "cashback_allowed": true,
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "categories": "Fashion",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "mintability": {
+        "can_mint": true,
+        "reason": "ok",
+        "product_authority": "preview_url_fallback"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655884ea0000000000000000"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "offers": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [],
+    "rate_limit_hits": []
+  }
+}

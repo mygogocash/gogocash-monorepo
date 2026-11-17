@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "SavedItemsMemberDataService",
+    "method": "purgeForUser",
+    "userId": "639700000000000000000017"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.saved_items_down is a view, not a collection"
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "saved_items_down",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000017"
+          }
+        },
+        "limit": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "call": {
+    "service": "SavedItemsMemberDataService",
+    "method": "gatherForUser",
+    "userId": "639700000000000000000016"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "savedItems": [
+        {
+          "kind": "product",
+          "ref": "kettle",
+          "savedAt": "2026-11-01T01:00:00.000Z"
+        },
+        {
+          "kind": "shop",
+          "ref": "2422275",
+          "savedAt": "2026-11-02T01:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000016"
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

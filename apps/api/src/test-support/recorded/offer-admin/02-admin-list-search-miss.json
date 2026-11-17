@@ -1,0 +1,175 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin?page=1&limit=10&search=no-such-shop"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-BtAEkRTDlfaKZpfuOt/z/B1nT4o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": {
+                "$regex": "no-such-shop",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_name_display": {
+                "$regex": "no-such-shop",
+                "$options": "i"
+              }
+            },
+            {
+              "partner_display_name": {
+                "$regex": "no-such-shop",
+                "$options": "i"
+              }
+            },
+            {
+              "categories": {
+                "$regex": "no-such-shop",
+                "$options": "i"
+              }
+            },
+            {
+              "lookup_value": {
+                "$regex": "no-such-shop",
+                "$options": "i"
+              }
+            },
+            {
+              "countries": {
+                "$regex": "no-such-shop",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 10,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$regex": "no-such-shop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$regex": "no-such-shop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "partner_display_name": {
+                    "$regex": "no-such-shop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "categories": {
+                    "$regex": "no-such-shop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$regex": "no-such-shop",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "countries": {
+                    "$regex": "no-such-shop",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "offers": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [],
+    "rate_limit_hits": []
+  }
+}

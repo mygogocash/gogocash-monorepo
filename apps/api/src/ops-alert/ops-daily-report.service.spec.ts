@@ -6,6 +6,7 @@ import {
 } from 'src/point/purchase-payout-repair';
 import type { PosthogPersonDeletionSummary } from 'src/analytics/posthog-person-deletion.port';
 import { renderOpsAlertEvent } from './ops-alert-event.catalog';
+import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
 import { OpsAlertService } from './ops-alert.service';
 import { type FailedTapsReader } from './failed-taps.reader';
 import {
@@ -856,7 +857,7 @@ describe('OpsDailyReportService > one email per Bangkok day', () => {
       .fn()
       .mockResolvedValue({ providerMessageId: 'msg-1' });
     const opsAlerts = new OpsAlertService(
-      deliveryModel as never,
+      new MongoAlertLedgerAdapter(deliveryModel as never),
       { sendEmail } as never,
       { renderOpsAlert: jest.fn().mockResolvedValue('<html></html>') } as never,
       {
