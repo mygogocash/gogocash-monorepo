@@ -1,0 +1,113 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?limit=10&locale=th"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "1824",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"720-PDa+vSaXWV9Ljgx6ICle/lBZZQk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "64b200000000000000000006",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:54.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 6"
+        },
+        {
+          "id": "64b200000000000000000008",
+          "author": "support",
+          "kind": "auto_reply",
+          "created_at": "2026-11-15T04:59:56.000Z",
+          "delivery": "sent",
+          "body": "ขอบคุณที่ติดต่อเรา ทีมงานได้รับข้อความของคุณแล้ว",
+          "system_code": "ack"
+        },
+        {
+          "id": "64b200000000000000000009",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:56.999Z",
+          "delivery": "sent",
+          "body": "Seeded message 9"
+        },
+        {
+          "id": "64b20000000000000000000a",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:57.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 10"
+        },
+        {
+          "id": "64b20000000000000000000b",
+          "author": "system",
+          "kind": "system",
+          "created_at": "2026-11-15T04:59:57.500Z",
+          "delivery": "sent",
+          "body": "ปิดการสนทนาแล้ว",
+          "system_code": "closed"
+        },
+        {
+          "id": "64b20000000000000000000c",
+          "author": "me",
+          "kind": "topic",
+          "created_at": "2026-11-15T04:59:58.000Z",
+          "delivery": "sent",
+          "topic": "coupon"
+        },
+        {
+          "id": "64b20000000000000000000d",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:59.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 13"
+        },
+        {
+          "id": "64b20000000000000000000e",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:59.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 14"
+        },
+        {
+          "id": "64b20000000000000000000f",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:59.500Z",
+          "delivery": "sent",
+          "body": "Seeded message 15"
+        },
+        {
+          "id": "64b200000000000000000010",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T05:00:00.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 16"
+        }
+      ],
+      "next_before": "MTc5NDcxODc5NDAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMDY",
+      "latest": "MTc5NDcxODgwMDAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMTA"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"limit\":11}"
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/my-offers",
+    "body": {
+      "page": 1,
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "2",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2-l9Fw4VUO7kr8CvBlt4zaMCqXZ0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": []
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6556fe430000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe430000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6556fe430000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe430000000000000000\"}},\"sort\":{\"_id\":-1},\"skip\":0,\"limit\":10}"
+    ],
+    "favoriteoffers": []
+  }
+}

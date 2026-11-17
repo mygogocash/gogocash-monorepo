@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "00000000-0000-4000-8000-000000000020",
+      "kind": "topic",
+      "topic": "withdrawal"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "246",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f6-4iHC+26I28Fc91Q4HkwLMjtaTtY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": {
+        "id": "6af93c500102030405000001",
+        "author": "me",
+        "kind": "topic",
+        "created_at": "2026-11-15T05:00:00.000Z",
+        "delivery": "sent",
+        "topic": "withdrawal"
+      },
+      "thread": {
+        "state": "with_team",
+        "unread_count": 6,
+        "last_message_at": "2026-11-15T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.inbound channel=in_app kind=topic"
+      ]
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64b000000000000000000001",
+          "gogocash_user_id": {
+            "$oid": "64b000000000000000000001"
+          },
+          "linked_how": "app_session",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "messaging_window_ends_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": {
+            "$date": "2026-11-15T04:59:52.000Z"
+          },
+          "last_auto_ack_at": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "64b100000000000000000001"
+          },
+          "channel": "in_app",
+          "provider_message_id": "in_app:64b000000000000000000001:00000000-0000-4000-8000-000000000020",
+          "direction": "inbound",
+          "body": "Topic: Withdrawal",
+          "sent_by_admin_id": null,
+          "kind": "topic",
+          "system_code": null,
+          "system_vars": null,
+          "topic": "withdrawal",
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64b000000000000000000001\"}},\"projection\":{\"locale\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"in_app:64b000000000000000000001:00000000-0000-4000-8000-000000000020\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"support_messages\",\"pipeline\":[{\"$match\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"direction\":\"inbound\",\"createdAt\":{\"$gte\":{\"$date\":\"2026-11-14T05:00:00.000Z\"}}}},{\"$limit\":200},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}},\"$setOnInsert\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\",\"gogocash_user_id\":{\"$oid\":\"64b000000000000000000001\"},\"linked_how\":\"app_session\",\"status\":\"self_serve\",\"last_inbound_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"messaging_window_ends_at\":null,\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null}}}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"channel\":\"in_app\",\"provider_message_id\":\"in_app:64b000000000000000000001:00000000-0000-4000-8000-000000000020\",\"direction\":\"inbound\",\"body\":\"Topic: Withdrawal\",\"sent_by_admin_id\":null,\"kind\":\"topic\",\"system_code\":null,\"system_vars\":null,\"topic\":\"withdrawal\",\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":null,\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64b100000000000000000001\"},\"status\":\"closed\"},\"u\":{\"$set\":{\"status\":\"self_serve\",\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"_id\":{\"$oid\":\"64b100000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}},\"$set\":{\"last_inbound_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"aggregate\":\"support_messages\",\"pipeline\":[{\"$match\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"direction\":\"outbound\",\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$limit\":99},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

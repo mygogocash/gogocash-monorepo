@@ -1,0 +1,271 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "4620",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"120c-WExBkphxgSp205zEmguOzD+FPqA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "64b200000000000000000003",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:22.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 3"
+        },
+        {
+          "id": "64b200000000000000000004",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:23.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 4"
+        },
+        {
+          "id": "64b200000000000000000005",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:24.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 5"
+        },
+        {
+          "id": "64b200000000000000000006",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:25.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 6"
+        },
+        {
+          "id": "64b200000000000000000007",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:26.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 7"
+        },
+        {
+          "id": "64b200000000000000000008",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:27.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 8"
+        },
+        {
+          "id": "64b200000000000000000009",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:28.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 9"
+        },
+        {
+          "id": "64b20000000000000000000a",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:29.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 10"
+        },
+        {
+          "id": "64b20000000000000000000b",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:30.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 11"
+        },
+        {
+          "id": "64b20000000000000000000c",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:31.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 12"
+        },
+        {
+          "id": "64b20000000000000000000d",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:32.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 13"
+        },
+        {
+          "id": "64b20000000000000000000e",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:33.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 14"
+        },
+        {
+          "id": "64b20000000000000000000f",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:34.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 15"
+        },
+        {
+          "id": "64b200000000000000000010",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:35.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 16"
+        },
+        {
+          "id": "64b200000000000000000011",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:36.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 17"
+        },
+        {
+          "id": "64b200000000000000000012",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:37.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 18"
+        },
+        {
+          "id": "64b200000000000000000013",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:38.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 19"
+        },
+        {
+          "id": "64b200000000000000000014",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:39.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 20"
+        },
+        {
+          "id": "64b200000000000000000015",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:40.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 21"
+        },
+        {
+          "id": "64b200000000000000000016",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:41.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 22"
+        },
+        {
+          "id": "64b200000000000000000017",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:42.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 23"
+        },
+        {
+          "id": "64b200000000000000000018",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:43.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 24"
+        },
+        {
+          "id": "64b200000000000000000019",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:44.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 25"
+        },
+        {
+          "id": "64b20000000000000000001a",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:45.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 26"
+        },
+        {
+          "id": "64b20000000000000000001b",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:46.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 27"
+        },
+        {
+          "id": "64b20000000000000000001c",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:47.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 28"
+        },
+        {
+          "id": "64b20000000000000000001d",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:48.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 29"
+        },
+        {
+          "id": "64b20000000000000000001e",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:49.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 30"
+        },
+        {
+          "id": "64b20000000000000000001f",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:50.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 31"
+        },
+        {
+          "id": "64b200000000000000000020",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:51.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 32"
+        }
+      ],
+      "next_before": "MTc5NDcxODc2MjAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMDM",
+      "latest": "MTc5NDcxODc5MTAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMjA"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"limit\":31}"
+    ]
+  }
+}

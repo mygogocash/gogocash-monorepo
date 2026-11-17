@@ -1,0 +1,209 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/favorite/1/100000"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2021",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e5-KiYI/tbY4zhsZVwZ/9OY3zFCG5k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 100,
+      "total": 3,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "6556fe6a0000000000000000",
+          "user_id": "6556fe410000000000000000",
+          "offer_id": {
+            "_id": "6556fe4a0000000000000000",
+            "offer_id": 501,
+            "offer_name": "Alpha Shop",
+            "offer_name_display": "Alpha Shop",
+            "status": "approved",
+            "disabled": false,
+            "categories": "Fashion",
+            "countries": [
+              "Thailand"
+            ],
+            "is_global": false,
+            "commission_store": 5,
+            "logo": "",
+            "logo_desktop": "",
+            "logo_mobile": "",
+            "offer_display_tags": {
+              "brand_category_enabled": true,
+              "brand_category_label": "Fashion",
+              "extra_cashback_tag": false,
+              "grab_coupon_tag": false
+            },
+            "product_type": [
+              {
+                "commission_info": "14.7",
+                "name": "Phones"
+              }
+            ],
+            "logo_circle": "",
+            "banner": "",
+            "banner_mobile": ""
+          },
+          "createdAt": "2026-11-10T05:00:00.000Z",
+          "updatedAt": "2026-11-10T05:00:00.000Z",
+          "__v": 0
+        },
+        {
+          "_id": "6556fe6b0000000000000000",
+          "user_id": "6556fe410000000000000000",
+          "offer_id": {
+            "_id": "6556fe4b0000000000000000",
+            "offer_id": 502,
+            "offer_name": "Bravo Store",
+            "offer_name_display": "Bravo Store",
+            "status": "approved",
+            "disabled": false,
+            "categories": "Fashion",
+            "countries": [
+              "Thailand"
+            ],
+            "is_global": false,
+            "commission_store": 5,
+            "logo": "",
+            "logo_desktop": "",
+            "logo_mobile": "",
+            "offer_display_tags": {
+              "brand_category_enabled": true,
+              "brand_category_label": "Fashion",
+              "extra_cashback_tag": false,
+              "grab_coupon_tag": false
+            },
+            "logo_circle": "",
+            "banner": "",
+            "banner_mobile": ""
+          },
+          "createdAt": "2026-11-10T05:00:00.000Z",
+          "updatedAt": "2026-11-10T05:00:00.000Z",
+          "__v": 0
+        },
+        {
+          "_id": "6556fe690000000000000000",
+          "user_id": "6556fe410000000000000000",
+          "offer_id": {
+            "_id": "6556fe4c0000000000000000",
+            "offer_id": 503,
+            "offer_name": "Charlie Mart",
+            "offer_name_display": "Charlie Mart",
+            "status": "approved",
+            "disabled": false,
+            "categories": "Fashion",
+            "countries": [
+              "Thailand"
+            ],
+            "is_global": false,
+            "commission_store": 5,
+            "logo": "",
+            "logo_desktop": "",
+            "logo_mobile": "",
+            "offer_display_tags": {
+              "brand_category_enabled": true,
+              "brand_category_label": "Fashion",
+              "extra_cashback_tag": false,
+              "grab_coupon_tag": false
+            },
+            "logo_circle": "",
+            "banner": "",
+            "banner_mobile": ""
+          },
+          "createdAt": "2026-11-10T05:00:00.000Z",
+          "updatedAt": "2026-11-10T05:00:00.000Z",
+          "__v": 0
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 100,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6556fe4a0000000000000000"
+              },
+              {
+                "$oid": "6556fe4b0000000000000000"
+              },
+              {
+                "$oid": "6556fe4c0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_id": 1,
+          "logo_desktop": 1,
+          "logo": 1,
+          "logo_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "offer_name_display": 1,
+          "offer_display_tags": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "favoriteoffers",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "6556fe410000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"favoriteoffers\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"}},\"skip\":0,\"limit\":100}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6556fe4a0000000000000000\"},{\"$oid\":\"6556fe4b0000000000000000\"},{\"$oid\":\"6556fe4c0000000000000000\"}]}},\"projection\":{\"offer_name\":1,\"offer_id\":1,\"logo_desktop\":1,\"logo\":1,\"logo_mobile\":1,\"commission_store\":1,\"product_type\":1,\"offer_name_display\":1,\"offer_display_tags\":1,\"categories\":1,\"countries\":1,\"is_global\":1,\"status\":1,\"disabled\":1}}",
+      "{\"aggregate\":\"favoriteoffers\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "favoriteoffers": []
+  }
+}

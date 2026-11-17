@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?before=MTc5NDcxODc5MjAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMDM&limit=5&locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "341",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"155-Hm61IuIK/L6wTR0mkP5aApgAz6M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "64b200000000000000000001",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:50.000Z",
+          "delivery": "seen",
+          "body": "Seeded message 1"
+        },
+        {
+          "id": "64b200000000000000000002",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:51.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 2"
+        }
+      ],
+      "next_before": null,
+      "latest": null
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"$or\":[{\"createdAt\":{\"$lt\":{\"$date\":\"2026-11-15T04:59:52.000Z\"}}},{\"createdAt\":{\"$date\":\"2026-11-15T04:59:52.000Z\"},\"_id\":{\"$lt\":{\"$oid\":\"64b200000000000000000003\"}}}],\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"limit\":6}"
+    ]
+  }
+}

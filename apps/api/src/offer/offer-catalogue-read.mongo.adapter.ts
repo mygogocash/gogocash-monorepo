@@ -24,8 +24,9 @@ import {
 import { Offer } from './schemas/offer.schema';
 
 /**
- * `OfferCatalogueReadPort` on MongoDB (#6463 Part 9). The six reads are the
- * ones `OfferService` sent before the move: the same filters, selects, sorts,
+ * `OfferCatalogueReadPort` on MongoDB (#6463 Part 9, and Part 11 for the
+ * names of a member's links). The reads are the ones `OfferService` sent
+ * before the move: the same filters, selects, sorts,
  * time bounds and `lean` reads, and the same use of `.exec()` (the counts call
  * it, the lists await the query). A store error is rethrown.
  */
@@ -102,6 +103,18 @@ export class MongoOfferCatalogueReadAdapter extends OfferCatalogueReadPort {
       .countDocuments(termsBrandsOfCategoryFilter(category) as never)
       .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
       .exec();
+  }
+
+  async findNamesByProviderOfferIds(
+    offerIds: readonly number[],
+  ): Promise<OfferCatalogueRow[]> {
+    // The member's links read (#6463 Part 11): every offer with one of these
+    // provider ids, live or not, and three fields of each.
+    const rows = await this.offerModel
+      .find({ offer_id: { $in: [...offerIds] } } as never)
+      .select('offer_id offer_name source')
+      .lean();
+    return plainRows(rows);
   }
 }
 

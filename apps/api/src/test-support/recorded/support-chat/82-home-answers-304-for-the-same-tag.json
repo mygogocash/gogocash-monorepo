@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat?locale=en",
+    "headers": {
+      "If-None-Match": "W/\"5e529e423c7680e9e1e0384cf388de4b\""
+    }
+  },
+  "response": {
+    "status": 304,
+    "headers": {
+      "cache-control": "private, no-cache",
+      "etag": "W/\"5e529e423c7680e9e1e0384cf388de4b\"",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"support_messages\",\"pipeline\":[{\"$match\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"direction\":\"outbound\",\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$limit\":99},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}
