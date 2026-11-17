@@ -1,0 +1,504 @@
+{
+  "readerNotRecorded": [
+    {
+      "find": "tracking_taps",
+      "filter": {
+        "occurred_at": {
+          "$lt": {
+            "$date": "2026-11-15T17:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "readerGroups": [
+    {
+      "find": "tracking_taps",
+      "filter": {
+        "occurred_at": {
+          "$lt": {
+            "$date": "2026-11-15T17:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "aggregate": "tracking_taps",
+      "pipeline": [
+        {
+          "$match": {
+            "result": "failure",
+            "occurred_at": {
+              "$gte": {
+                "$date": "2026-11-14T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-15T17:00:00.000Z"
+              }
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "offer_id": "$offer_id",
+              "partner": "$partner",
+              "shop_id": "$shop_id",
+              "countries": "$countries",
+              "code": "$failure_code"
+            },
+            "n": {
+              "$sum": 1
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "offer_id": "$_id.offer_id",
+              "partner": "$_id.partner",
+              "shop_id": "$_id.shop_id",
+              "countries": "$_id.countries"
+            },
+            "failed": {
+              "$sum": "$n"
+            },
+            "codes": {
+              "$push": {
+                "code": "$_id.code",
+                "n": "$n"
+              }
+            }
+          }
+        },
+        {
+          "$sort": {
+            "failed": -1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [101, 202]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      }
+    }
+  ],
+  "readerDropped": [
+    {
+      "find": "tracking_tap_drop_counts",
+      "filter": {
+        "_id": "2026-11-15"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "tracking_tap_drop_counts",
+      "filter": {
+        "_id": "2026-11-13"
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "weeklyNoCover": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "quest_synthetic_reward": {
+              "$ne": true
+            },
+            "offer_name": {
+              "$nin": ["reward_conversion_quest", "referral_bonus_conversion"]
+            },
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-11-08T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-15T17:00:00.000Z"
+              }
+            },
+            "offer_id": {
+              "$type": "number"
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$source",
+              "offer_id": "$offer_id",
+              "catalog_offer_source": "$catalog_offer_source",
+              "catalog_offer_id": "$catalog_offer_id"
+            },
+            "count": {
+              "$sum": 1
+            },
+            "offer_name": {
+              "$max": "$offer_name"
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "tracking_taps",
+      "filter": {
+        "occurred_at": {
+          "$lt": {
+            "$date": "2026-11-08T17:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "weeklyFull": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "quest_synthetic_reward": {
+              "$ne": true
+            },
+            "offer_name": {
+              "$nin": ["reward_conversion_quest", "referral_bonus_conversion"]
+            },
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-11-08T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-15T17:00:00.000Z"
+              }
+            },
+            "offer_id": {
+              "$type": "number"
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$source",
+              "offer_id": "$offer_id",
+              "catalog_offer_source": "$catalog_offer_source",
+              "catalog_offer_id": "$catalog_offer_id"
+            },
+            "count": {
+              "$sum": 1
+            },
+            "offer_name": {
+              "$max": "$offer_name"
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "aggregate": "tracking_taps",
+      "pipeline": [
+        {
+          "$match": {
+            "result": "success",
+            "occurred_at": {
+              "$gte": {
+                "$date": "2026-11-08T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-15T17:00:00.000Z"
+              }
+            },
+            "offer_id": {
+              "$type": "number"
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$partner",
+              "offer_id": "$offer_id"
+            },
+            "count": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [77, 101, 202]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      }
+    },
+    {
+      "find": "tracking_taps",
+      "filter": {
+        "occurred_at": {
+          "$lt": {
+            "$date": "2026-11-08T17:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "watchNotEnoughHistory": [
+    {
+      "find": "tracking_taps",
+      "filter": {
+        "result": "success",
+        "occurred_at": {
+          "$lt": {
+            "$date": "2026-10-24T17:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "_id": 1
+      },
+      "hint": "tracking_tap_result_time_v1",
+      "limit": 1,
+      "singleBatch": true,
+      "maxTimeMS": 60000
+    }
+  ],
+  "watchRun": [
+    {
+      "find": "tracking_taps",
+      "filter": {
+        "result": "success",
+        "occurred_at": {
+          "$lt": {
+            "$date": "2026-10-24T17:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "_id": 1
+      },
+      "hint": "tracking_tap_result_time_v1",
+      "limit": 1,
+      "singleBatch": true,
+      "maxTimeMS": 60000
+    },
+    {
+      "aggregate": "tracking_taps",
+      "pipeline": [
+        {
+          "$match": {
+            "result": "success",
+            "occurred_at": {
+              "$gte": {
+                "$date": "2026-10-24T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-14T17:00:00.000Z"
+              }
+            },
+            "offer_id": {
+              "$type": "number"
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$partner",
+              "offer_id": "$offer_id"
+            },
+            "baseline": {
+              "$sum": {
+                "$cond": [
+                  {
+                    "$lt": [
+                      "$occurred_at",
+                      {
+                        "$date": "2026-11-07T17:00:00.000Z"
+                      }
+                    ]
+                  },
+                  1,
+                  0
+                ]
+              }
+            },
+            "recent": {
+              "$sum": {
+                "$cond": [
+                  {
+                    "$gte": [
+                      "$occurred_at",
+                      {
+                        "$date": "2026-11-07T17:00:00.000Z"
+                      }
+                    ]
+                  },
+                  1,
+                  0
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "hint": "tracking_tap_result_time_v1",
+      "cursor": {},
+      "maxTimeMS": 60000
+    },
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "quest_synthetic_reward": {
+              "$ne": true
+            },
+            "offer_name": {
+              "$nin": ["reward_conversion_quest", "referral_bonus_conversion"]
+            },
+            "datetime_conversion": {
+              "$gte": {
+                "$date": "2026-10-24T17:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-11-14T17:00:00.000Z"
+              }
+            },
+            "offer_id": {
+              "$type": "number"
+            }
+          }
+        },
+        {
+          "$group": {
+            "_id": {
+              "source": "$source",
+              "offer_id": "$offer_id",
+              "catalog_offer_source": "$catalog_offer_source",
+              "catalog_offer_id": "$catalog_offer_id"
+            },
+            "baseline": {
+              "$sum": {
+                "$cond": [
+                  {
+                    "$lt": [
+                      "$datetime_conversion",
+                      {
+                        "$date": "2026-11-07T17:00:00.000Z"
+                      }
+                    ]
+                  },
+                  1,
+                  0
+                ]
+              }
+            },
+            "recent": {
+              "$sum": {
+                "$cond": [
+                  {
+                    "$gte": [
+                      "$datetime_conversion",
+                      {
+                        "$date": "2026-11-07T17:00:00.000Z"
+                      }
+                    ]
+                  },
+                  1,
+                  0
+                ]
+              }
+            },
+            "offer_name": {
+              "$max": "$offer_name"
+            }
+          }
+        }
+      ],
+      "cursor": {},
+      "maxTimeMS": 60000
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [77, 101, 202]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "offer_name": 1,
+        "offer_name_display": 1
+      },
+      "maxTimeMS": 60000
+    }
+  ],
+  "watchIndexMissing": [
+    {
+      "find": "tracking_taps",
+      "filter": {
+        "result": "success",
+        "occurred_at": {
+          "$lt": {
+            "$date": "2026-10-24T17:00:00.000Z"
+          }
+        }
+      },
+      "projection": {
+        "_id": 1
+      },
+      "hint": "tracking_tap_result_time_v1",
+      "limit": 1,
+      "singleBatch": true,
+      "maxTimeMS": 60000
+    }
+  ]
+}
