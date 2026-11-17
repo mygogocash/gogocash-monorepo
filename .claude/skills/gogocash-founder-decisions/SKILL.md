@@ -20,7 +20,7 @@ This skill does two jobs:
 - tells you which decisions are already made, or are yours under a standing rule;
 - shows how to put the rest to the founder so he can answer in one word.
 
-The evidence is in `references/precedents.md` (165 catalogue rows, with sources). Read it when you need a precedent for a specific case.
+The evidence is in `references/precedents.md` (169 catalogue rows, with sources). Read it when you need a precedent for a specific case.
 
 He took the written recommendation in 97 of 103 recorded cases (94%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
 
