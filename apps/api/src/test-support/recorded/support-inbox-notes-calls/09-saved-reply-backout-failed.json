@@ -1,0 +1,99 @@
+{
+  "call": {
+    "title": "Kept anyway",
+    "body": "The back-out threw."
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "id": "6af93c500102030405000003",
+      "title": "Kept anyway",
+      "body": "The back-out threw.",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "updatedByLabel": "recorder@gogocash.co"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [
+      "support.saved_reply_cap_backout_failed"
+    ],
+    "notes": [],
+    "replies": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000003"
+          },
+          "title": "Kept anyway",
+          "body": "The back-out threw.",
+          "updated_by_admin_id": "recorder-admin",
+          "updated_by_label": "recorder@gogocash.co",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_saved_replies",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "__v": 0,
+            "_id": {
+              "$oid": "6af93c500102030405000003"
+            },
+            "body": "The back-out threw.",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "title": "Kept anyway",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updated_by_admin_id": "recorder-admin",
+            "updated_by_label": "recorder@gogocash.co"
+          }
+        ],
+        "insert": "support_saved_replies",
+        "ordered": true
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      }
+    ]
+  }
+}

@@ -1,0 +1,248 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "64b000000000000000000001"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "trackingTaps": [
+        {
+          "occurredAt": "2026-11-15T04:59:59.975Z",
+          "flow": "affiliate_tracking_link",
+          "partner": "involve",
+          "offerId": 4242,
+          "merchantId": 7,
+          "shopId": "shop-1",
+          "countries": [
+            "TH",
+            "SG"
+          ],
+          "result": "success",
+          "latencyMs": 25,
+          "clientPlatform": "android",
+          "clientVersion": "1.0.10"
+        },
+        {
+          "occurredAt": "2026-11-15T04:59:59.990Z",
+          "flow": "affiliate_tracking_link",
+          "partner": "involve",
+          "offerId": 4242,
+          "countries": [
+            "TH",
+            "SG"
+          ],
+          "result": "failure",
+          "failureCode": "OFFER_NOT_AVAILABLE",
+          "httpStatus": 502,
+          "upstreamStatus": 503,
+          "latencyMs": 10,
+          "clientPlatform": "ios",
+          "clientVersion": "1.0.9"
+        },
+        {
+          "occurredAt": "2026-11-15T04:59:59.997Z",
+          "flow": "gototrack_activate",
+          "partner": "involve",
+          "result": "failure",
+          "failureCode": "UNEXPECTED_ERROR",
+          "httpStatus": 500,
+          "latencyMs": 3
+        },
+        {
+          "occurredAt": "2026-11-15T04:59:59.998Z",
+          "flow": "sponsor_go",
+          "partner": "accesstrade",
+          "result": "success",
+          "latencyMs": 2
+        },
+        {
+          "occurredAt": "2026-11-15T04:59:59.999Z",
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "result": "success",
+          "latencyMs": 1
+        },
+        {
+          "occurredAt": "2026-11-15T04:59:59.999Z",
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "result": "success",
+          "latencyMs": 1
+        },
+        {
+          "occurredAt": "2026-11-15T04:59:59.999Z",
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "result": "success",
+          "latencyMs": 1
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "tracking_taps",
+        "filter": {
+          "user_id": {
+            "$oid": "64b000000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "stubDropCalls": [],
+    "rows": [
+      {
+        "_id": "fixed:65f000000000000000000a01",
+        "occurred_at": "2026-11-15T04:59:59.975Z",
+        "flow": "affiliate_tracking_link",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 4242,
+        "merchant_id": 7,
+        "shop_id": "shop-1",
+        "countries": [
+          "TH",
+          "SG"
+        ],
+        "result": "success",
+        "latency_ms": 25,
+        "client_platform": "android",
+        "client_version": "1.0.10",
+        "retention_orders": [
+          {
+            "key": "involve:default:1",
+            "state": "confirmed",
+            "at": "2026-11-15T05:00:00.000Z"
+          },
+          {
+            "key": "involve:default:2",
+            "state": "rejected",
+            "at": "2026-11-15T06:00:00.000Z"
+          }
+        ],
+        "retention_version": 4,
+        "expires_at": "2027-02-13T06:00:00.000Z"
+      },
+      {
+        "_id": "fixed:65f000000000000000000a02",
+        "occurred_at": "2026-11-15T04:59:59.990Z",
+        "flow": "affiliate_tracking_link",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 4242,
+        "countries": [
+          "TH",
+          "SG"
+        ],
+        "result": "failure",
+        "failure_code": "OFFER_NOT_AVAILABLE",
+        "http_status": 502,
+        "upstream_status": 503,
+        "latency_ms": 10,
+        "client_platform": "ios",
+        "client_version": "1.0.9",
+        "expires_at": "2027-02-13T04:59:59.990Z"
+      },
+      {
+        "_id": "fixed:65f000000000000000000a03",
+        "occurred_at": "2026-11-15T04:59:59.999Z",
+        "flow": "involve_create_affiliate",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "result": "success",
+        "latency_ms": 1,
+        "retention_orders": [
+          {
+            "key": "other",
+            "state": "open",
+            "at": "2026-11-15T05:00:00.000Z"
+          },
+          {
+            "key": "k",
+            "state": "confirmed",
+            "at": "2026-11-15T05:00:00.000Z"
+          }
+        ],
+        "retention_version": 2
+      },
+      {
+        "_id": "fixed:65f000000000000000000a04",
+        "occurred_at": "2026-11-15T04:59:59.999Z",
+        "flow": "involve_create_affiliate",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "result": "success",
+        "latency_ms": 1,
+        "retention_version": 4,
+        "retention_hold": true
+      },
+      {
+        "_id": "fixed:65f000000000000000000a05",
+        "occurred_at": "2026-11-15T04:59:59.999Z",
+        "flow": "involve_create_affiliate",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "result": "success",
+        "latency_ms": 1,
+        "retention_hold": true
+      },
+      {
+        "occurred_at": "2026-11-15T04:59:59.995Z",
+        "flow": "involve_manual_click",
+        "partner": "involve",
+        "user_id": "64b000000000000000000002",
+        "offer_id": 4343,
+        "countries": [
+          "VN"
+        ],
+        "result": "success",
+        "latency_ms": 5,
+        "expires_at": "2027-02-13T04:59:59.995Z"
+      },
+      {
+        "occurred_at": "2026-11-15T04:59:59.997Z",
+        "flow": "gototrack_activate",
+        "partner": "involve",
+        "user_id": "64b000000000000000000001",
+        "result": "failure",
+        "failure_code": "UNEXPECTED_ERROR",
+        "http_status": 500,
+        "latency_ms": 3,
+        "expires_at": "2027-02-13T04:59:59.997Z"
+      },
+      {
+        "occurred_at": "2026-11-15T04:59:59.998Z",
+        "flow": "sponsor_go",
+        "partner": "accesstrade",
+        "user_id": "64b000000000000000000001",
+        "result": "success",
+        "latency_ms": 2,
+        "expires_at": "2027-02-13T04:59:59.998Z"
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "flow": "involve_xtra_click",
+        "partner": "accesstrade",
+        "offer_id": 99,
+        "shop_id": "123",
+        "result": "success",
+        "expires_at": "2027-02-13T05:00:00.000Z"
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "flow": "sponsor_go",
+        "partner": "unknown",
+        "result": "success",
+        "expires_at": "2027-02-13T05:00:00.000Z"
+      }
+    ],
+    "dropRows": []
+  }
+}

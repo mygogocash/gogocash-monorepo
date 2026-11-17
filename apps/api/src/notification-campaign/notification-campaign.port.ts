@@ -1,3 +1,4 @@
+import type { NotificationCampaignScheduleReviewReason } from '@gogocash/contracts';
 import type { Types } from 'mongoose';
 
 import type { MemberCampaignProjection } from './campaign-inbox-rules';
@@ -5,7 +6,7 @@ import type { NotificationCampaignDoc } from './schemas/notification-campaign.sc
 
 /**
  * The notification campaigns, as a port of the data-access layer (#6400 Parts
- * 7, 9, 19, 21 and 22).
+ * 7, 9, 19, 21, 22 and 23).
  *
  * Behind the port:
  *  - the member export's read of a campaign's category and copy (Part 7);
@@ -20,12 +21,15 @@ import type { NotificationCampaignDoc } from './schemas/notification-campaign.sc
  *    the edit, the two cancels, the approval, the send-back and the retraction
  *    (Part 22). Each is one compare-and-set that answers the row after the
  *    write, or `null` when the campaign no longer matched.
+ *  - the two paths that start a send and the scheduler's marks in
+ *    `NotificationCampaignService` (Part 23): the explicit send's claim, the
+ *    scheduler's lease on one due campaign, its claim of the leased campaign
+ *    for sending, and the three review marks.
  *
- * Not behind the port: the send's own transition, the schedule claim and
- * lease, the review marks and the audit's raw handle in
- * `NotificationCampaignService`. That service still injects the model for
- * those until its own Parts. `AdminEmailsService` does not use the campaign
- * model at all.
+ * Not behind the port: the audit's raw handle in
+ * `NotificationCampaignService`. That service still injects the model for it
+ * until its own Part. `AdminEmailsService` does not use the campaign model at
+ * all.
  *
  * `MongoNotificationCampaignAdapter` is the MongoDB side, and every adapter
  * runs `notification-campaign.port.contract.ts`.
@@ -134,6 +138,37 @@ export type CampaignRetraction = {
   at: Date;
   by: string;
   reason: string;
+};
+
+/**
+ * The approval a send is pinned to: the approver and the content hash the
+ * campaign must still carry when the claim lands. An edit removes both, so a
+ * send racing an edit misses its claim even within the same millisecond.
+ */
+export type CampaignApprovalPin = {
+  approvedBy: string;
+  approvedContentHash: string;
+};
+
+/**
+ * What starts a send, as the service decides it: the status (`'sent'` when
+ * nobody is to be reached, else `'sending'`), the attempt's token, the start
+ * and finish times, the count and, when the audit could be taken, the
+ * audience receipt. The adapter writes these and decides none of them.
+ */
+export type CampaignSendStart = {
+  status: 'sending' | 'sent';
+  sendToken: string;
+  startedAt: Date;
+  recipientCount: number;
+  /** The finish time of an empty send, else `null`. */
+  sentAt: Date | null;
+  audit?: NonNullable<NotificationCampaignDoc['audience_audit']>;
+};
+
+/** What an admin's explicit send writes: the start, and who sent it. */
+export type CampaignExplicitSendStart = CampaignSendStart & {
+  sentBy?: string;
 };
 
 export abstract class NotificationCampaignPort {
@@ -342,4 +377,99 @@ export abstract class NotificationCampaignPort {
     market: string,
     retraction: CampaignRetraction,
   ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Claims a campaign for an admin's explicit send, only if it is in this
+   * market, in one of `fromStatuses`, still at `expectedUpdatedAt` when one is
+   * given (with none the version is not checked) and still carrying exactly
+   * the approval in `pin`. Then it sets `status`,
+   * `send_token`, `send_started_at`, `recipient_count`, `dispatched_count: 0`,
+   * `sent_at`, `cancelled_at: null` and `approval_required: true` from
+   * `start`, plus `sent_by` when `start.sentBy` is given and `audience_audit`
+   * when `start.audit` is given. Any other field is untouched. Answers the row
+   * after the write, or `null` when no campaign matched (another market, an
+   * unknown id, a status outside `fromStatuses`, another version, another
+   * approver or hash), and then nothing is written. It is one compare-and-set,
+   * so of several sends at once exactly one answers the row. The times are the
+   * caller's: the clock is never read here. A store failure throws.
+   */
+  abstract claimForSend(
+    id: Types.ObjectId,
+    market: string,
+    fromStatuses: readonly string[],
+    expectedUpdatedAt: Date | undefined,
+    pin: CampaignApprovalPin,
+    start: CampaignExplicitSendStart,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Leases the due scheduled campaign that was scheduled earliest: one whose
+   * status is `scheduled`, whose `scheduled_at` is not after `now` and whose
+   * lease has expired (`schedule_lease_expires_at` not after `now`) or was
+   * never taken (the field is absent; a stored `null` is not taken). Sets
+   * `schedule_lease_token` and `schedule_lease_expires_at` from the arguments,
+   * adds 1 to `schedule_attempts` (a campaign with no counter starts from 0)
+   * and answers the row after the write, or `null` when nothing is due. It
+   * is one compare-and-set, so of several callers at once each due campaign is
+   * leased by exactly one, and a live lease is never taken. The times and the
+   * token are the caller's: the clock is never read here. A store failure
+   * throws.
+   */
+  abstract leaseDueSchedule(
+    now: Date,
+    leaseToken: string,
+    leaseExpiresAt: Date,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Claims a leased scheduled campaign for sending, only if its status is
+   * `scheduled`, it still holds `leaseToken` and still carries exactly the
+   * approval in `pin`. Sets `status`, `send_token`, `send_started_at`,
+   * `recipient_count`, `dispatched_count: 0`, `sent_at` and
+   * `approval_required: true` from `start`, plus `audience_audit` when
+   * `start.audit` is given, and removes `schedule_lease_token` and
+   * `schedule_lease_expires_at`. Answers the row after the write, or `null`
+   * when no campaign matched (a stale or foreign lease token, another status,
+   * another approver or hash, an unknown id), and then nothing is written.
+   * The times and tokens are the caller's. A store failure throws.
+   */
+  abstract claimScheduledSend(
+    id: Types.ObjectId,
+    leaseToken: string,
+    pin: CampaignApprovalPin,
+    start: CampaignSendStart,
+  ): Promise<NotificationCampaignRow | null>;
+
+  /**
+   * Marks a campaign that started sending as needing review, only if its
+   * status is still `sending` under `sendToken`: sets `status:
+   * 'review_required'`, `schedule_review_reason: reason` and
+   * `schedule_actual_recipient_count: actualRecipientCount`, and answers
+   * `'applied'`. Any other status, any other token and an unknown id write
+   * nothing and answer `'lost'`. Callers today do not act on the answer. A
+   * store failure throws, and is never answered as `'lost'`.
+   */
+  abstract markSendNeedsReview(
+    id: Types.ObjectId,
+    sendToken: string,
+    reason: NotificationCampaignScheduleReviewReason,
+    actualRecipientCount: number,
+  ): Promise<CampaignSendWrite>;
+
+  /**
+   * Marks a leased scheduled campaign as needing review, only if its status is
+   * still `scheduled` and it still holds `leaseToken`: sets `status:
+   * 'review_required'` and `schedule_review_reason: reason`, sets
+   * `schedule_actual_recipient_count` only when `actualRecipientCount` is given
+   * (a given 0 is written), removes `schedule_lease_token` and
+   * `schedule_lease_expires_at`, and answers `'applied'`. Any other status,
+   * any other token and an unknown id write nothing and answer `'lost'`.
+   * Callers today do not act on the answer. A store failure throws.
+   */
+  abstract markScheduleNeedsReview(
+    id: Types.ObjectId,
+    leaseToken: string,
+    reason: NotificationCampaignScheduleReviewReason,
+    actualRecipientCount?: number,
+  ): Promise<CampaignSendWrite>;
 }

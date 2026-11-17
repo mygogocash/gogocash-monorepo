@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/customer-inbox/saved-replies/64b0000000000000000000ff",
+    "body": {
+      "title": "Missing",
+      "body": "Nobody stored this."
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-HPMc50ft09rUf2p8BUck4RB/Nzs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Saved reply not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/saved-replies/64b0000000000000000000ff"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "support_saved_replies",
+        "new": true,
+        "query": {
+          "_id": {
+            "$oid": "64b0000000000000000000ff"
+          }
+        },
+        "remove": false,
+        "update": {
+          "$set": {
+            "body": "Nobody stored this.",
+            "title": "Missing",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updated_by_admin_id": "recorder-admin",
+            "updated_by_label": "recorder@gogocash.co"
+          }
+        },
+        "upsert": false
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": []
+  }
+}
