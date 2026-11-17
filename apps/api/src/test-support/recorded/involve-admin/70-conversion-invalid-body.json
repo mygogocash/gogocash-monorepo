@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/conversion/7001",
+    "body": {
+      "page": "nope",
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-cmmjEiNt66MYeWBA5khuOMxe8ew\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must be a number conforming to the specified constraints",
+      "timestamp": "2026-11-15T06:10:00.000Z",
+      "path": "/involve/conversion/7001"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "POST /involve/conversion/7001 <U+2192> 400: Bad Request Exception"
+      }
+    ],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

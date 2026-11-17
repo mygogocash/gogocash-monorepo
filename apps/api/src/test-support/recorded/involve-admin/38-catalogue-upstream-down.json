@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/involve"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "109",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6d-TJcJZQ26ULiKrPcgWbd26G0H91M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:38:00.000Z",
+      "path": "/involve"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "console",
+        "level": "error",
+        "message": "Error get offers: { status_code: 503, message: 'catalogue down' }"
+      },
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "GET /involve <U+2192> 500: catalogue down"
+      }
+    ],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      },
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/offers/all",
+        "body": {
+          "page": 1,
+          "limit": 100,
+          "filters": {
+            "application_status": "Approved",
+            "offer_status": "Active",
+            "offer_type": "cps"
+          }
+        },
+        "authorization": "recorded-token",
+        "timeout": 20000
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      },
+      {
+        "op": "set",
+        "key": "access_token_involve",
+        "value": "recorded-token",
+        "ttl": 6600000
+      },
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": "recorded-token"
+      }
+    ],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

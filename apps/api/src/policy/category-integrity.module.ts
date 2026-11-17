@@ -21,6 +21,11 @@ import {
   POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
 } from './policy-media-asset-registry.mongo.adapter';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
+import {
+  MongoPolicyMediaCleanupAdapter,
+  POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
+  POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
+} from './policy-media-cleanup.mongo.adapter';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 import { PolicyMediaWriteService } from './policy-media-write.service';
 import {
@@ -88,6 +93,9 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
     MongoPolicyMediaAssetRegistryAdapter,
     POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
     POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
+    MongoPolicyMediaCleanupAdapter,
+    POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
+    POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
     CategoryIntegrityService,
     PolicyMediaAssetRegistryService,
     PolicyMediaCleanupService,
