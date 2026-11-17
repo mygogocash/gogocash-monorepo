@@ -1,7 +1,8 @@
 /**
  * The category reads behind the offer module's category lists (#6463 Part 9):
  * `GET /offer/get-category/list`, `GET /offer/admin/category/list` and
- * `GET /offer/admin/category/list/summary`. `MongoOfferCategoryReadAdapter`
+ * `GET /offer/admin/category/list/summary`, and the terms category the shop
+ * page follows (`GET /offer/:id`, #6463 Part 10). `MongoOfferCategoryReadAdapter`
  * is the MongoDB side. Every adapter runs `offer-category-read.port.contract.ts`.
  *
  * Categories are written by the policy module (#6462). This port only reads
@@ -48,4 +49,16 @@ export abstract class OfferCategoryReadPort {
   abstract findActiveForSummary(
     search: string,
   ): Promise<OfferCategorySummaryRow[]>;
+
+  /**
+   * The categories the lists show (the lifecycle rule of `findActive`) whose
+   * whole name, trimmed, is `name` trimmed, ignoring case: "fashion" finds
+   * "Fashion" and " FASHION ", not "Fashion Week" or "Sea fashion". A pattern
+   * character in `name` is plain text. The summary fields only (`_id`, `name`,
+   * `sort_order`, `createdAt`). Two categories can share a name that way, so
+   * the answer can hold several, in no promised order: the service picks the
+   * first in display order. The read is bounded at two seconds, and a read that
+   * runs past it throws.
+   */
+  abstract findActiveByName(name: string): Promise<OfferCategorySummaryRow[]>;
 }

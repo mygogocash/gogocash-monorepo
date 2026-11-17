@@ -11,6 +11,7 @@ import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.regi
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
+import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
@@ -348,6 +349,7 @@ describe('OfferService', () => {
         OFFER_STORAGE_PORT_PROVIDER,
         OFFER_CATEGORY_READ_PORT_PROVIDER,
         OFFER_CATALOGUE_READ_PORT_PROVIDER,
+        OFFER_BROWSE_READ_PORT_PROVIDER,
         // Admin reads resolve mintability's provider half through this registry.
         // A stub returning null for every source is the honest default here:
         // these tests assert catalogue filtering, not affiliate dispatch, and a
@@ -2715,8 +2717,15 @@ describe('OfferService', () => {
 
           const result = await service.findOne(String(new Types.ObjectId()));
 
+          // The port hands the row out with hex-string ids (#6463 Part 10): the
+          // JSON the route sends is the same as with an ObjectId.
           expect(result).toEqual(
-            expect.objectContaining({ policy_category_id: stored }),
+            expect.objectContaining({
+              policy_category_id:
+                stored instanceof Types.ObjectId
+                  ? stored.toHexString()
+                  : stored,
+            }),
           );
           expect(categoryModel.find).not.toHaveBeenCalled();
         },

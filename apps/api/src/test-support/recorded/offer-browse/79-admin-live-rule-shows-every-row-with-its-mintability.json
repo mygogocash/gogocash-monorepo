@@ -1,0 +1,525 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin?search=ghostly&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "7078",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ba6-X/JHVRxbbQID2KNKXhg2OUXssYA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 20,
+      "total": 7,
+      "totalPages": 1,
+      "data": [
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000706",
+          "offer_id": 706,
+          "merchant_id": 1706,
+          "source": "involve",
+          "offer_name": "Ghostly Legacy",
+          "countries_iso": [
+            "TH"
+          ],
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": true,
+            "reason": "ok",
+            "product_authority": "preview_url_fallback"
+          }
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000701",
+          "offer_id": 701,
+          "merchant_id": 1701,
+          "offer_name": "Ghostly Disabled",
+          "offer_name_display": "Ghostly Disabled",
+          "source": "involve",
+          "status": "approved",
+          "disabled": true,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": false,
+            "reason": "disabled",
+            "product_authority": "preview_url_fallback"
+          }
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000707",
+          "offer_id": 707,
+          "merchant_id": 1707,
+          "offer_name": "Ghostly Live",
+          "offer_name_display": "Ghostly Live",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": true,
+            "reason": "ok",
+            "product_authority": "preview_url_fallback"
+          }
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000705",
+          "offer_id": 705,
+          "merchant_id": 1705,
+          "offer_name": "Ghostly No Cashback",
+          "offer_name_display": "Ghostly No Cashback",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": false,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": false,
+            "reason": "ok",
+            "product_authority": "preview_url_fallback"
+          }
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000702",
+          "offer_id": 702,
+          "merchant_id": 1702,
+          "offer_name": "Ghostly Pending",
+          "offer_name_display": "Ghostly Pending",
+          "source": "involve",
+          "status": "pending_review",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": false,
+            "reason": "pending_review",
+            "product_authority": "preview_url_fallback"
+          }
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000703",
+          "offer_id": 703,
+          "merchant_id": 1703,
+          "offer_name": "Ghostly Rejected",
+          "offer_name_display": "Ghostly Rejected",
+          "source": "involve",
+          "status": "rejected",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": false,
+            "reason": "rejected",
+            "product_authority": "preview_url_fallback"
+          }
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000704",
+          "offer_id": 704,
+          "merchant_id": 1704,
+          "offer_name": "Ghostly Unavailable",
+          "offer_name_display": "Ghostly Unavailable",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": false,
+            "reason": "partner_unavailable",
+            "product_authority": "preview_url_fallback"
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": {
+                "$regex": "ghostly",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_name_display": {
+                "$regex": "ghostly",
+                "$options": "i"
+              }
+            },
+            {
+              "partner_display_name": {
+                "$regex": "ghostly",
+                "$options": "i"
+              }
+            },
+            {
+              "categories": {
+                "$regex": "ghostly",
+                "$options": "i"
+              }
+            },
+            {
+              "lookup_value": {
+                "$regex": "ghostly",
+                "$options": "i"
+              }
+            },
+            {
+              "countries": {
+                "$regex": "ghostly",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 20,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000000706"
+              },
+              {
+                "$oid": "64c000000000000000000701"
+              },
+              {
+                "$oid": "64c000000000000000000707"
+              },
+              {
+                "$oid": "64c000000000000000000705"
+              },
+              {
+                "$oid": "64c000000000000000000702"
+              },
+              {
+                "$oid": "64c000000000000000000703"
+              },
+              {
+                "$oid": "64c000000000000000000704"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$regex": "ghostly",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$regex": "ghostly",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "partner_display_name": {
+                    "$regex": "ghostly",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "categories": {
+                    "$regex": "ghostly",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$regex": "ghostly",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "countries": {
+                    "$regex": "ghostly",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}}]},\"sort\":{\"datetime_created\":-1,\"offer_name_display\":1,\"offer_name\":1},\"skip\":0,\"limit\":20}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000706\"},{\"$oid\":\"64c000000000000000000701\"},{\"$oid\":\"64c000000000000000000707\"},{\"$oid\":\"64c000000000000000000705\"},{\"$oid\":\"64c000000000000000000702\"},{\"$oid\":\"64c000000000000000000703\"},{\"$oid\":\"64c000000000000000000704\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1}}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ghostly\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

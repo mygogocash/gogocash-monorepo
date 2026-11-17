@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/64c000000000000000000808"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-POS+2nE9DP7As3IDIOhfLI8W138\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/admin/64c000000000000000000808"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64c000000000000000000808"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000808\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

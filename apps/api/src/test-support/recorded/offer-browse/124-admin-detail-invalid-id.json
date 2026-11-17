@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/not-an-id"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "exact": []
+  }
+}

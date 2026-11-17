@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/64c000000000000000000901"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-/v/u6WDuk8mF64n3AQCutAx++jc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/admin/64c000000000000000000901"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "exact": []
+  }
+}

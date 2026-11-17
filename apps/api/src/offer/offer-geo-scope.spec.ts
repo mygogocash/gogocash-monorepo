@@ -8,6 +8,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoOfferBrowseReadAdapter } from './offer-browse-read.mongo.adapter';
 import { OfferService } from './offer.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -29,7 +30,7 @@ function makeOfferService(
     categoryIntegrity?: Record<string, unknown>;
   } = {},
 ) {
-  return new OfferService(
+  const service = new OfferService(
     (over.offerModel ?? {}) as never,
     {} as never,
     {} as never,
@@ -57,6 +58,14 @@ function makeOfferService(
     {} as never,
     {} as never,
   );
+  // The stand-in model sits under the real adapter, so what these tests see of
+  // each read is what the adapter sends (#6463 Part 10).
+  Object.assign(service, {
+    browseRead: new MongoOfferBrowseReadAdapter(
+      (over.offerModel ?? {}) as never,
+    ),
+  });
+  return service;
 }
 
 describe('OfferService geo scope', () => {
