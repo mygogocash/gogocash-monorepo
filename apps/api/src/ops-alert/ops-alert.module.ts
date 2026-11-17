@@ -48,6 +48,9 @@ import {
 import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
 import { PARTNER_ORDER_NOTICE_PORT_PROVIDER } from './partner-order-notice.mongo.adapter';
 import { SCHEDULER_HEALTH_PORT_PROVIDER } from './scheduler-health.mongo.adapter';
+import { SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER } from './shop-orders-watch-runs.mongo.adapter';
+import { TAP_REPORTS_PORT_PROVIDER } from './tap-reports.mongo.adapter';
+import { UNTAGGED_ORDER_ALERT_SETTINGS_PORT_PROVIDER } from './untagged-order-alert-settings.mongo.adapter';
 import { ScheduledFlowHealthService } from './scheduled-flow-health.service';
 import {
   ScheduledFlowHealth,
@@ -202,6 +205,12 @@ import {
     SCHEDULER_HEALTH_PORT_PROVIDER,
     ALERT_LEDGER_PORT_PROVIDER,
     PARTNER_ORDER_NOTICE_PORT_PROVIDER,
+    UNTAGGED_ORDER_ALERT_SETTINGS_PORT_PROVIDER,
+    SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER,
+    // #6401 Part 6: the tracking-tap reads of the daily report, the weekly
+    // report and the shop-orders watch. The adapter takes the Offer and
+    // Conversion models registered above.
+    TAP_REPORTS_PORT_PROVIDER,
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.

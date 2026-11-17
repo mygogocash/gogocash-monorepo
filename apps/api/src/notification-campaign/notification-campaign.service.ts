@@ -59,6 +59,10 @@ import {
 } from './campaign-inbox-rules';
 import { CampaignOutboxPort } from './campaign-outbox.port';
 import { CampaignRecipientPort } from './campaign-recipient.port';
+import {
+  NotificationCampaignPort,
+  type CampaignApprovalPin,
+} from './notification-campaign.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import type {
   SaveNotificationCampaignDto,
@@ -112,10 +116,10 @@ const SCHEDULE_MAX_ATTEMPTS = 3;
 function approvalPin(row: {
   approved_by?: string;
   approved_content_hash?: string;
-}): Record<string, string> {
+}): CampaignApprovalPin {
   return {
-    approved_by: String(row.approved_by ?? ''),
-    approved_content_hash: String(row.approved_content_hash ?? ''),
+    approvedBy: String(row.approved_by ?? ''),
+    approvedContentHash: String(row.approved_content_hash ?? ''),
   };
 }
 
@@ -318,6 +322,12 @@ export class NotificationCampaignService {
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     private readonly countries: CountriesService,
+    // The index build, the list, the creation and the read by id and market
+    // (#6400 Part 21), and the admin's six state changes: the edit, the two
+    // cancels, the approval, the send-back and the retraction (Part 22). The
+    // send's claim, the scheduler's lease and claim and the review marks (Part
+    // 23). Only the audit's raw handle still uses `campaignModel`.
+    private readonly campaigns: NotificationCampaignPort,
     // Needed only to build the inbox indexes before an inbox send starts. A
     // send that includes `inbox` refuses (503) when it is absent.
     @Optional() private readonly updates?: CampaignUpdatesService,
@@ -335,7 +345,7 @@ export class NotificationCampaignService {
    */
   async ensureIndexes(): Promise<void> {
     this.indexSetup ??= Promise.all([
-      this.campaignModel.createIndexes(),
+      this.campaigns.ensureIndexes(),
       this.outbox.ensureIndexes(),
       this.recipients.ensureIndexes(),
     ]).then(
@@ -361,11 +371,10 @@ export class NotificationCampaignService {
     let rows: CampaignRow[] = [];
     if (!isEmptyCountryAssignment(access.countrySet)) {
       const scope = await this.resolveMarket(market, access);
-      rows = (await this.campaignModel
-        .find({ market: scope })
-        .sort({ createdAt: -1 })
-        .limit(200)
-        .lean()) as unknown as CampaignRow[];
+      rows = (await this.campaigns.listNewestInMarket(
+        scope,
+        200,
+      )) as unknown as CampaignRow[];
     }
     return {
       campaigns: (rows ?? []).map(toContract),
@@ -401,7 +410,7 @@ export class NotificationCampaignService {
     const channels = normalizeCampaignChannels(dto.channels);
     this.assertUpdateFields(dto, channels, copy);
 
-    const created = await this.campaignModel.create({
+    const created = await this.campaigns.createCampaign({
       name: dto.name.trim(),
       market: scope,
       status: dto.scheduled_at ? 'scheduled' : 'draft',
@@ -420,7 +429,7 @@ export class NotificationCampaignService {
         : { scheduled_recipient_count: scheduledRecipientCount }),
     });
 
-    return toContract(created.toObject() as unknown as CampaignRow);
+    return toContract(created as unknown as CampaignRow);
   }
 
   /**
@@ -450,56 +459,24 @@ export class NotificationCampaignService {
     const channels = normalizeCampaignChannels(dto.channels);
     this.assertUpdateFields(dto, channels, copy);
 
-    const updated = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaignId,
-          market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
-        },
-        {
-          $set: {
-            name: dto.name.trim(),
-            copy,
-            audience,
-            channels,
-            path: dto.path?.trim() ?? '',
-            status: dto.scheduled_at ? 'scheduled' : 'draft',
-            scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
-            ...(scheduledRecipientCount === undefined
-              ? {}
-              : { scheduled_recipient_count: scheduledRecipientCount }),
-            ...(dto.category ? { category: dto.category } : {}),
-            ...(dto.expires_at ? { expires_at: new Date(dto.expires_at) } : {}),
-            ...(actorId ? { updated_by: actorId } : {}),
-            // D5 (#4232): a campaign saved before D5 now falls under it.
-            approval_required: true,
-            schedule_attempts: 0,
-          },
-          $unset: {
-            ...(scheduledRecipientCount === undefined
-              ? { scheduled_recipient_count: 1 }
-              : {}),
-            ...(dto.category ? {} : { category: 1 }),
-            ...(dto.expires_at ? {} : { expires_at: 1 }),
-            // Any edit voids a second-admin approval: it signed off on the
-            // copy as it was, not as it is now. Clearing the approver and the
-            // content hash is also what makes a send racing this edit miss
-            // its conditional transition (see `approvalPin`).
-            approved_by: 1,
-            approved_at: 1,
-            approved_content_hash: 1,
-            // The writer has acted on a send-back note (#4232).
-            send_back: 1,
-            schedule_actual_recipient_count: 1,
-            schedule_review_reason: 1,
-            schedule_lease_token: 1,
-            schedule_lease_expires_at: 1,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const updated = (await this.campaigns.saveEdits(
+      campaignId,
+      scope,
+      EDITABLE_STATUSES,
+      {
+        name: dto.name.trim(),
+        copy,
+        audience,
+        channels,
+        path: dto.path?.trim() ?? '',
+        status: dto.scheduled_at ? 'scheduled' : 'draft',
+        scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
+        scheduled_recipient_count: scheduledRecipientCount,
+        category: dto.category ? dto.category : undefined,
+        expires_at: dto.expires_at ? new Date(dto.expires_at) : undefined,
+        updated_by: actorId ? actorId : undefined,
+      },
+    )) as unknown as CampaignRow | null;
 
     if (!updated) {
       // Distinguish "no such campaign" from "already sending/sent" so the
@@ -705,35 +682,22 @@ export class NotificationCampaignService {
     const audit = await this.captureAudienceAudit(campaignId);
 
     const sendToken = randomUUID();
-    const claimed = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaignId,
-          market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
-          ...(existing.updatedAt instanceof Date
-            ? { updatedAt: existing.updatedAt }
-            : {}),
-          ...approvalPin(existing),
-        },
-        {
-          $set: {
-            status: recipientCount === 0 ? 'sent' : 'sending',
-            send_token: sendToken,
-            send_started_at: new Date(),
-            recipient_count: recipientCount,
-            dispatched_count: 0,
-            sent_at: recipientCount === 0 ? new Date() : null,
-            cancelled_at: null,
-            // The rule it was sent under (D5, #4232).
-            approval_required: true,
-            ...(adminId ? { sent_by: adminId } : {}),
-            ...(audit ? { audience_audit: audit } : {}),
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const claimed = (await this.campaigns.claimForSend(
+      campaignId,
+      scope,
+      EDITABLE_STATUSES,
+      existing.updatedAt instanceof Date ? existing.updatedAt : undefined,
+      approvalPin(existing),
+      {
+        status: recipientCount === 0 ? 'sent' : 'sending',
+        sendToken,
+        startedAt: new Date(),
+        recipientCount,
+        sentAt: recipientCount === 0 ? new Date() : null,
+        ...(adminId ? { sentBy: adminId } : {}),
+        ...(audit ? { audit } : {}),
+      },
+    )) as unknown as CampaignRow | null;
 
     if (!claimed) {
       // An edit since the gates ran, or another request won the transition
@@ -786,28 +750,11 @@ export class NotificationCampaignService {
 
   private async processOneDueSchedule(now: Date): Promise<boolean> {
     const leaseToken = randomUUID();
-    const campaign = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          status: 'scheduled',
-          scheduled_at: { $lte: now },
-          $or: [
-            { schedule_lease_expires_at: { $lte: now } },
-            { schedule_lease_expires_at: { $exists: false } },
-          ],
-        },
-        {
-          $set: {
-            schedule_lease_token: leaseToken,
-            schedule_lease_expires_at: new Date(
-              now.getTime() + SCHEDULE_LEASE_MS,
-            ),
-          },
-          $inc: { schedule_attempts: 1 },
-        },
-        { returnDocument: 'after', sort: { scheduled_at: 1 } },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const campaign = (await this.campaigns.leaseDueSchedule(
+      now,
+      leaseToken,
+      new Date(now.getTime() + SCHEDULE_LEASE_MS),
+    )) as unknown as CampaignRow | null;
     if (!campaign) return false;
 
     if (Number(campaign.schedule_attempts ?? 0) > SCHEDULE_MAX_ATTEMPTS) {
@@ -884,34 +831,19 @@ export class NotificationCampaignService {
 
     const audit = await this.captureAudienceAudit(campaign._id);
     const sendToken = randomUUID();
-    const claimed = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaign._id,
-          status: 'scheduled',
-          schedule_lease_token: leaseToken,
-          ...approvalPin(campaign),
-        },
-        {
-          $set: {
-            status: freshCount === 0 ? 'sent' : 'sending',
-            send_token: sendToken,
-            send_started_at: now,
-            recipient_count: freshCount,
-            dispatched_count: 0,
-            sent_at: freshCount === 0 ? now : null,
-            // The rule it was sent under (D5, #4232).
-            approval_required: true,
-            ...(audit ? { audience_audit: audit } : {}),
-          },
-          $unset: {
-            schedule_lease_token: 1,
-            schedule_lease_expires_at: 1,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const claimed = (await this.campaigns.claimScheduledSend(
+      campaign._id,
+      leaseToken,
+      approvalPin(campaign),
+      {
+        status: freshCount === 0 ? 'sent' : 'sending',
+        sendToken,
+        startedAt: now,
+        recipientCount: freshCount,
+        sentAt: freshCount === 0 ? now : null,
+        ...(audit ? { audit } : {}),
+      },
+    )) as unknown as CampaignRow | null;
     if (!claimed) return true;
 
     if (freshCount > 0) {
@@ -922,15 +854,11 @@ export class NotificationCampaignService {
           batchNumber: 1,
         });
       } catch (error) {
-        await this.campaignModel.updateOne(
-          { _id: campaign._id, status: 'sending', send_token: sendToken },
-          {
-            $set: {
-              status: 'review_required',
-              schedule_review_reason: 'scheduler_error',
-              schedule_actual_recipient_count: freshCount,
-            },
-          },
+        await this.campaigns.markSendNeedsReview(
+          campaign._id,
+          sendToken,
+          'scheduler_error',
+          freshCount,
         );
         this.logger.error(
           `Scheduled campaign batch enqueue failed (${
@@ -948,25 +876,11 @@ export class NotificationCampaignService {
     reason: NonNullable<NotificationCampaign['schedule_review_reason']>,
     actualCount?: number,
   ): Promise<void> {
-    await this.campaignModel.updateOne(
-      {
-        _id: campaign._id,
-        status: 'scheduled',
-        schedule_lease_token: leaseToken,
-      },
-      {
-        $set: {
-          status: 'review_required',
-          schedule_review_reason: reason,
-          ...(actualCount === undefined
-            ? {}
-            : { schedule_actual_recipient_count: actualCount }),
-        },
-        $unset: {
-          schedule_lease_token: 1,
-          schedule_lease_expires_at: 1,
-        },
-      },
+    await this.campaigns.markScheduleNeedsReview(
+      campaign._id,
+      leaseToken,
+      reason,
+      actualCount,
     );
   }
 
@@ -992,40 +906,22 @@ export class NotificationCampaignService {
     // under D5, like a save, so it is stamped. One already sending keeps the
     // rule it started under (stamped only if it started under D5), so a send
     // that began before D5 does not read as an unapproved one.
-    const cancelledUnsent = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaignId,
-          market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
-        },
-        {
-          $set: {
-            status: 'cancelled',
-            cancelled_at: cancelledAt,
-            approval_required: true,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const cancelledUnsent = (await this.campaigns.cancelUnsent(
+      campaignId,
+      scope,
+      EDITABLE_STATUSES,
+      cancelledAt,
+    )) as unknown as CampaignRow | null;
     const cancelled =
       cancelledUnsent ??
-      ((await this.campaignModel
-        .findOneAndUpdate(
-          {
-            _id: campaignId,
-            market: scope,
-            status: {
-              $in: CANCELLABLE_STATUSES.filter(
-                (status) => !EDITABLE_STATUSES.includes(status),
-              ),
-            },
-          },
-          { $set: { status: 'cancelled', cancelled_at: cancelledAt } },
-          { returnDocument: 'after' },
-        )
-        .lean()) as unknown as CampaignRow | null);
+      ((await this.campaigns.cancelInFlight(
+        campaignId,
+        scope,
+        CANCELLABLE_STATUSES.filter(
+          (status) => !EDITABLE_STATUSES.includes(status),
+        ),
+        cancelledAt,
+      )) as unknown as CampaignRow | null);
 
     if (!cancelled) {
       const existing = await this.requireCampaign(id, scope);
@@ -1122,34 +1018,22 @@ export class NotificationCampaignService {
       );
     }
 
-    const approved = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaignId,
-          market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
-          // The version the approver was shown (equal to the one loaded, as
-          // checked above), else the one this request loaded.
-          ...(shownVersion
-            ? { updatedAt: shownVersion }
-            : existing.updatedAt instanceof Date
-              ? { updatedAt: existing.updatedAt }
-              : {}),
-        },
-        {
-          $set: {
-            approved_by: approver,
-            approved_at: new Date(),
-            // Pins the approval to exactly the content this admin loaded;
-            // send re-derives the hash and refuses anything else.
-            approved_content_hash: campaignApprovalHash(existing),
-          },
-          // An approval answers an earlier send-back note (#4232).
-          $unset: { send_back: 1 },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const approved = (await this.campaigns.approve(
+      campaignId,
+      scope,
+      EDITABLE_STATUSES,
+      // The version the approver was shown (equal to the one loaded, as
+      // checked above), else the one this request loaded.
+      shownVersion ??
+        (existing.updatedAt instanceof Date ? existing.updatedAt : undefined),
+      {
+        by: approver,
+        at: new Date(),
+        // Pins the approval to exactly the content this admin loaded;
+        // send re-derives the hash and refuses anything else.
+        contentHash: campaignApprovalHash(existing),
+      },
+    )) as unknown as CampaignRow | null;
     if (!approved) {
       throw campaignHttpError(
         409,
@@ -1249,39 +1133,14 @@ export class NotificationCampaignService {
     }
 
     const at = new Date();
-    const sentBack = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaignId,
-          market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
-          ...(shownVersion
-            ? { updatedAt: shownVersion }
-            : existing.updatedAt instanceof Date
-              ? { updatedAt: existing.updatedAt }
-              : {}),
-        },
-        {
-          $set: {
-            status: 'draft',
-            scheduled_at: null,
-            schedule_attempts: 0,
-            send_back: { note: text, by, at },
-          },
-          $unset: {
-            approved_by: 1,
-            approved_at: 1,
-            approved_content_hash: 1,
-            scheduled_recipient_count: 1,
-            schedule_actual_recipient_count: 1,
-            schedule_review_reason: 1,
-            schedule_lease_token: 1,
-            schedule_lease_expires_at: 1,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const sentBack = (await this.campaigns.sendBack(
+      campaignId,
+      scope,
+      EDITABLE_STATUSES,
+      shownVersion ??
+        (existing.updatedAt instanceof Date ? existing.updatedAt : undefined),
+      { note: text, by, at },
+    )) as unknown as CampaignRow | null;
     if (!sentBack) {
       throw campaignHttpError(
         409,
@@ -1338,19 +1197,11 @@ export class NotificationCampaignService {
       );
     }
 
-    const retracted = (await this.campaignModel
-      .findOneAndUpdate(
-        { _id: campaignId, market: scope, status: 'sent', retracted_at: null },
-        {
-          $set: {
-            retracted_at: new Date(),
-            retracted_by: actorId,
-            retract_reason: trimmed,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const retracted = (await this.campaigns.retract(campaignId, scope, {
+      at: new Date(),
+      by: actorId,
+      reason: trimmed,
+    })) as unknown as CampaignRow | null;
     if (!retracted) {
       // Lost a race with another retract: report the winner's record.
       const current = await this.requireCampaign(id, scope);
@@ -1780,9 +1631,10 @@ export class NotificationCampaignService {
     id: string,
     market: string,
   ): Promise<CampaignRow> {
-    const row = (await this.campaignModel
-      .findOne({ _id: this.toObjectId(id), market })
-      .lean()) as unknown as CampaignRow | null;
+    const row = (await this.campaigns.findInMarket(
+      this.toObjectId(id),
+      market,
+    )) as unknown as CampaignRow | null;
     if (!row) throw new NotFoundException('Campaign not found');
     return row;
   }

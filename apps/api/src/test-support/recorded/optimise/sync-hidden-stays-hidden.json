@@ -1,0 +1,441 @@
+{
+  "call": {
+    "service": "OptimiseService",
+    "method": "syncOffers",
+    "case": "hidden-stays-hidden"
+  },
+  "output": {
+    "upserted": 1,
+    "feedRows": [
+      {
+        "offer_id": 1001
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6397000000000000000000a1"
+          },
+          "source": "optimise",
+          "offer_id": 1001,
+          "merchant_id": 778,
+          "offer_name": "Hidden Campaign",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "sync_mode": "managed",
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6397000000000000000000a3"
+          },
+          "source": "optimise",
+          "offer_id": 2002,
+          "offer_name": "Live Shop",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "cashback_allowed": true,
+          "partner_hidden_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise",
+          "partner_hidden_by_label": "Optimise catalogue sync",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": true,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6397000000000000000000a4"
+          },
+          "source": "optimise",
+          "offer_id": 2003,
+          "offer_name": "Draft Shop",
+          "status": "pending_review",
+          "disabled": true,
+          "partner_availability": "unavailable",
+          "partner_hidden_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "partner_hidden_by_id": "catalogue-sync:optimise",
+          "partner_hidden_by_label": "Optimise catalogue sync",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "partner_dropped",
+          "partner_hidden_was_live": false,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6397000000000000000000a5"
+          },
+          "source": "optimise",
+          "offer_id": 2004,
+          "offer_name": "Old Hidden",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "partner_hidden_reason": "link_paused",
+          "partner_hidden_at": {
+            "$date": "2026-10-01T00:00:00.000Z"
+          },
+          "partner_hidden_by_type": "system",
+          "partner_hidden_by_id": "earlier-sync",
+          "partner_hidden_by_label": "Earlier sync",
+          "partner_hidden_was_live": true,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "deeplinks": [],
+    "baselines": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "optimise",
+          "last_good_count": 1,
+          "last_good_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "fees": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": 1001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": 1001
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 1001,
+            "merchant_id": 778,
+            "provider_external_id": "1001",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "partner_display_name": "Hidden Campaign",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "commissions": [],
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "source": "optimise",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": {
+            "$nin": [
+              1001
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "status": 1,
+          "disabled": 1,
+          "cashback_allowed": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6397000000000000000000a3"
+              },
+              {
+                "$oid": "6397000000000000000000a4"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_hidden_reason": "partner_dropped",
+            "partner_hidden_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "catalogue-sync:optimise",
+            "partner_hidden_by_label": "Optimise catalogue sync",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6397000000000000000000a3"
+              },
+              {
+                "$oid": "6397000000000000000000a4"
+              }
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_hidden_reason": "partner_dropped",
+            "partner_hidden_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "catalogue-sync:optimise",
+            "partner_hidden_by_label": "Optimise catalogue sync",
+            "partner_hidden_was_live": false,
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": {
+            "$nin": [
+              1001
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          },
+          "$set": {
+            "last_good_count": 1,
+            "last_good_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ]
+  }
+}

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
+import { OFFER_CASHBACK_ALLOWED_PORT_PROVIDER } from './offer-cashback-allowed.mongo.adapter';
 import { OfferService } from './offer.service';
 import { OfferController } from './offer.controller';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -32,6 +34,8 @@ import {
   TopBrandConfig,
   TopBrandConfigSchema,
 } from './schemas/top-brand-config.schema';
+import { TOP_BRAND_MEMBERSHIP_PORT_PROVIDER } from './top-brand-membership.mongo.adapter';
+import { TopBrandMembershipPort } from './top-brand-membership.port';
 import {
   LandingRailConfig,
   LandingRailConfigSchema,
@@ -73,6 +77,7 @@ import {
 import { CouponInsightsController } from './coupon-insights.controller';
 import { CouponInsightsService } from './coupon-insights.service';
 import { HomeFeedController } from './home-feed.controller';
+import { HOME_FEED_PORT_PROVIDER } from './home-feed.mongo.adapter';
 import { HomeFeedService } from './home-feed.service';
 import {
   InvolveCampaign,
@@ -148,6 +153,10 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
   // (which shares the InvolveModule singleton), so no duplicate is needed.
   providers: [
     OfferService,
+    // The curated Top brands config and the offers' `extra_store` flag
+    // (#6463 Part 6). AdminService still reaches them through the model-first
+    // bridge in top-brand-membership.ts until #6402.
+    TOP_BRAND_MEMBERSHIP_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,
@@ -156,10 +165,14 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     RateLimitGuard,
     JwtService,
     TasksService,
+    HOME_FEED_PORT_PROVIDER,
     HomeFeedService,
+    OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
+    BRAND_NAME_LOOKUP_PORT_PROVIDER,
   ],
   // ShareModule's shop cards read through findOne, so a smart link is gated
-  // exactly like `GET /offer/:id`.
-  exports: [OfferService],
+  // exactly like `GET /offer/:id`. TopBrandMembershipPort is exported for
+  // AdminService to inject once #6402 moves it off the model-first bridge.
+  exports: [OfferService, TopBrandMembershipPort],
 })
 export class OfferModule {}

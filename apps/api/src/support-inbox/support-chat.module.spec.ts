@@ -1,5 +1,8 @@
-import { MODULE_METADATA } from '@nestjs/common/constants';
-import { getConnectionToken } from '@nestjs/mongoose';
+import {
+  MODULE_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { EmailService } from '../email/email.service';
@@ -10,15 +13,20 @@ import { PushDispatcherService } from '../notification/push-dispatcher.service';
 
 import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
+import { SupportThread } from './schemas/support-thread.schema';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
+import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
+import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
 import { SupportRetentionCron } from './support-retention.cron';
 import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
+import { MongoSupportWakePushAdapter } from './support-wake-push.mongo.adapter';
+import { SupportWakePushPort } from './support-wake-push.port';
 
 /**
  * S10 boot guard: the in-app chat wiring must resolve in Nest, and the new
@@ -93,6 +101,29 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(providersOf(SupportInboxModule)).toContain(SupportInboxNotesService);
   });
 
+  // #6468 Part 2: every test that builds the adapter does it by hand, and the
+  // stubbed connection below hands the same model to every token, so only
+  // this sees an adapter that injects the wrong model.
+  it('injects the thread model into the wake push adapter, and nothing else, and registers it', () => {
+    const injected = (
+      (Reflect.getMetadata(
+        SELF_DECLARED_DEPS_METADATA,
+        MongoSupportWakePushAdapter,
+      ) ?? []) as { param: unknown }[]
+    ).map((dep) => dep.param);
+    expect(injected).toEqual([getModelToken(SupportThread.name)]);
+    const registered = new Set(
+      (
+        importsOf(SupportInboxModule) as {
+          providers?: { provide?: unknown }[];
+        }[]
+      ).flatMap((entry) =>
+        (entry?.providers ?? []).map((provider) => provider?.provide),
+      ),
+    );
+    expect(registered).toContain(getModelToken(SupportThread.name));
+  });
+
   it('has no circular import: nothing it imports leads back to it', () => {
     expect(reachable(SupportInboxModule).has(SupportInboxModule)).toBe(false);
     expect(reachable(NotificationModule).has(SupportInboxModule)).toBe(false);
@@ -132,6 +163,20 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(moduleRef.get(SupportInboxNotesService)).toBeInstanceOf(
       SupportInboxNotesService,
     );
+    expect(moduleRef.get(SupportInboxNotesPort)).toBeInstanceOf(
+      MongoSupportInboxNotesAdapter,
+    );
+    // #6468 Part 2: the push-slot claim reaches the thread through the port.
+    expect(moduleRef.get(SupportWakePushPort)).toBeInstanceOf(
+      MongoSupportWakePushAdapter,
+    );
+    expect(
+      (
+        moduleRef.get(SupportWakePushService) as unknown as {
+          wakePushPort?: unknown;
+        }
+      ).wakePushPort,
+    ).toBe(moduleRef.get(SupportWakePushPort));
     expect(
       (
         moduleRef.get(SupportInboxService) as unknown as {

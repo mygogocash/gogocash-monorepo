@@ -1,0 +1,35 @@
+{
+  "call": "loadLinkedBrandNames:unknown",
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64b0a0000000000000000099"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64b0a0000000000000000099\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1}}"
+    ]
+  }
+}

@@ -54,6 +54,25 @@ ordinary code. D is docs, Plans, inventories and Lows.
 | C | Grok grok-4.7 high. Gemini Hydrogen high for a short Part | none | Gemini Hydrogen high. Cursor grok-4.7 high if Gemini built it |
 | D | Gemini Hydrogen medium, or flash for a short note | none | Cursor composer-2.5 |
 
+## While Cursor and Grok are short on credit (founder, 17 Nov 2026)
+
+These rules apply until Cursor has credit again. Then tier A and B builds go back to Cursor, and Claude only reviews.
+
+1. **New builds run on Orca's Claude Max accounts** (founder, 08:10).
+   - Tier C is built by Claude Sonnet 5.5 high.
+   - It is reviewed by Gemini Hydrogen, or by Cursor composer-2.5 if Gemini stalls and Cursor still has credit.
+   - Builds already running on Cursor or Grok finish.
+2. **Tier A and B: "Claude builds, Claude reviews"** (founder, 08:12). This replaces provider rules 2 and 3 for these Parts while it lasts.
+   - **The builder** is Claude Sonnet 5.5 high, or Opus 5.5 high for the hardest Parts, on one Orca account.
+   - **A read-only Gemini Hydrogen first pass is required.** If Gemini stalls, use Cursor composer-2.5 while Cursor has credit. If neither is available, the review waits, and the founder is told.
+   - **The reviewer** is Claude Opus 5.5 on a different account, in a fresh session that never saw the build. Privacy stays Sonnet 5.5 unless the Part also touches money or security. xhigh only where the notes say so, and at most one Opus xhigh per account per block.
+   - **The PR body and the review brief** say that the builder and reviewer are the same provider by this decision, and name both accounts by their short label.
+3. **Unchanged:**
+   - two fix rounds, then park;
+   - founder-locked merges are the founder's;
+   - reviews come before builds in every account's 5-hour block;
+   - about 5% of each account is kept in reserve.
+
 Also:
 
 | Work | Route to |

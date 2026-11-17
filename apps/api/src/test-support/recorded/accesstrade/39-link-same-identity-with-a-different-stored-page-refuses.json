@@ -1,0 +1,61 @@
+{
+  "call": {
+    "method": "createTrackingLink",
+    "userId": "64b000000000000000000001",
+    "offerId": 6001,
+    "merchantId": 6001,
+    "targetUrl": "https://shop.example.test/item?a=1",
+    "note": "stored page is the other one"
+  },
+  "output": {
+    "ok": false,
+    "name": "UnprocessableEntityException",
+    "message": "Cashback tracking is not available for this shop right now. Please try another shop.",
+    "status": 422,
+    "response": {
+      "message": "Cashback tracking is not available for this shop right now. Please try another shop.",
+      "code": "AFFILIATE_MEMBER_TAG_UNAVAILABLE"
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "accesstrade",
+          "user_id": {
+            "$oid": "64b000000000000000000001"
+          },
+          "offer_id": 6001,
+          "merchant_id": 6001,
+          "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "offerRows": [],
+    "deeplinkRows": [
+      {
+        "_id": "fixed:65d000000000000000000002",
+        "source": "accesstrade",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 6001,
+        "merchant_id": 6001,
+        "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d",
+        "deeplink": "https://go.example.test/stored/2",
+        "click_date": [
+          "2026-11-10T05:00:00.000Z"
+        ],
+        "destination_url": "https://shop.example.test/item?a=2"
+      }
+    ]
+  }
+}

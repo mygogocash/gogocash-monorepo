@@ -20,8 +20,42 @@ import {
   describeTapFailure,
 } from './tracking-tap.service';
 import { readTapClient } from './tap-client';
+import type { TrackingTapDropCountPort } from './tracking-tap-drop-count.port';
+import type { TrackingTapPort } from './tracking-tap.port';
+import { TAP_RETENTION_MAX_ORDERS } from './tap-retention';
 
 const USER = new Types.ObjectId().toHexString();
+
+/**
+ * A `TrackingTapPort` whose methods are the given mocks. A method the test
+ * does not name fails the test when called, so a read the test did not expect
+ * cannot pass by answering nothing.
+ */
+function portOf(mocks: Partial<Record<keyof TrackingTapPort, jest.Mock>> = {}) {
+  const unexpected = (name: string) =>
+    jest.fn(() => {
+      throw new Error(`TrackingTapPort.${name} was not expected`);
+    });
+  return {
+    recordTap: unexpected('recordTap'),
+    latestSuccessfulTapId: unexpected('latestSuccessfulTapId'),
+    latestTapResult: unexpected('latestTapResult'),
+    findTapForLink: unexpected('findTapForLink'),
+    findRetentionState: unexpected('findRetentionState'),
+    replaceRetention: unexpected('replaceRetention'),
+    holdTap: unexpected('holdTap'),
+    listForMember: unexpected('listForMember'),
+    deleteAllForMember: unexpected('deleteAllForMember'),
+    readOfferCountries: unexpected('readOfferCountries'),
+    ...mocks,
+  } as unknown as TrackingTapPort;
+}
+
+function dropPortOf(
+  addToDay: jest.Mock = jest.fn().mockResolvedValue(undefined),
+) {
+  return { addToDay } as unknown as TrackingTapDropCountPort;
+}
 
 function build(
   opts: {
@@ -30,22 +64,21 @@ function build(
     offerLookup?: jest.Mock;
   } = {},
 ) {
-  const create = opts.create ?? jest.fn().mockResolvedValue({});
-  const lean = jest
-    .fn()
-    .mockResolvedValue(
-      opts.countries === null
-        ? null
-        : { countries_iso: opts.countries ?? ['TH'] },
-    );
+  // `create` is the port's `recordTap`: it receives the row the model's
+  // `create` received before the move.
+  const create = opts.create ?? jest.fn().mockResolvedValue(undefined);
+  // `offerLookup` is the port's `readOfferCountries`: it answers the offer's
+  // `countries_iso` as stored, or null when no offer matches.
   const offerLookup =
     opts.offerLookup ??
-    jest.fn(() => ({
-      select: () => ({ maxTimeMS: () => ({ lean }) }),
-    }));
+    jest
+      .fn()
+      .mockResolvedValue(
+        opts.countries === null ? null : (opts.countries ?? ['TH']),
+      );
   const service = new TrackingTapService(
-    { create } as never,
-    { findOne: offerLookup } as never,
+    portOf({ recordTap: create, readOfferCountries: offerLookup }),
+    dropPortOf(),
   );
   return { service, create, offerLookup };
 }
@@ -168,7 +201,7 @@ describe('TrackingTapService (#2873)', () => {
     await expect(service.flush()).resolves.toBeUndefined();
   });
 
-  it('swallows a synchronously throwing model', async () => {
+  it('swallows a synchronously throwing port', async () => {
     const { service } = build({
       create: jest.fn(() => {
         throw new Error('boom');
@@ -470,56 +503,44 @@ describe('TrackingTapSchema indexes', () => {
 });
 
 describe('TrackingTapService.hasRecentFailure (#2880)', () => {
-  function buildWith(findOne: jest.Mock) {
-    return new TrackingTapService(
-      { create: jest.fn(), findOne } as never,
-      { findOne: jest.fn() } as never,
-    );
-  }
-
-  function latestRow(row: Record<string, unknown> | null) {
-    const chain = {
-      sort: jest.fn(() => chain),
-      select: jest.fn(() => chain),
-      maxTimeMS: jest.fn(() => chain),
-      lean: jest.fn(() => Promise.resolve(row)),
-    };
-    return chain;
+  function buildWith(latestTapResult: jest.Mock) {
+    return new TrackingTapService(portOf({ latestTapResult }), dropPortOf());
   }
 
   it("reads the member's latest primary tap on that offer inside the window", async () => {
-    const chain = latestRow({ result: 'failure' });
-    const findOne = jest.fn(() => chain);
-    const service = buildWith(findOne);
+    const latestTapResult = jest.fn().mockResolvedValue('failure');
+    const service = buildWith(latestTapResult);
 
     await expect(
       service.hasRecentFailure(USER, 'accesstrade', 520, 30_000),
     ).resolves.toBe(true);
 
-    const filter = (findOne.mock.calls[0] as unknown[])[0] as Record<
+    const window = (latestTapResult.mock.calls[0] as unknown[])[0] as Record<
       string,
       unknown
     >;
-    expect(String(filter.user_id)).toBe(USER);
-    expect(filter).toMatchObject({
-      offer_id: 520,
+    expect(String(window.userId)).toBe(USER);
+    expect(window).toMatchObject({
+      offerId: 520,
       partner: 'accesstrade',
       flow: 'affiliate_tracking_link',
     });
-    const since = (filter.occurred_at as { $gte: Date }).$gte.getTime();
+    const since = (window.since as Date).getTime();
     expect(Date.now() - since).toBeGreaterThanOrEqual(30_000);
     expect(Date.now() - since).toBeLessThan(31_000);
-    expect(chain.sort).toHaveBeenCalledWith({ occurred_at: -1 });
   });
 
   it('is false when the latest tap succeeded or there is none', async () => {
     await expect(
-      buildWith(
-        jest.fn(() => latestRow({ result: 'success' })),
-      ).hasRecentFailure(USER, 'involve', 4648, 30_000),
+      buildWith(jest.fn().mockResolvedValue('success')).hasRecentFailure(
+        USER,
+        'involve',
+        4648,
+        30_000,
+      ),
     ).resolves.toBe(false);
     await expect(
-      buildWith(jest.fn(() => latestRow(null))).hasRecentFailure(
+      buildWith(jest.fn().mockResolvedValue(null)).hasRecentFailure(
         USER,
         'involve',
         4648,
@@ -529,15 +550,27 @@ describe('TrackingTapService.hasRecentFailure (#2880)', () => {
   });
 
   it('is false, never a throw, for a bad member id or a failed read', async () => {
-    const findOne = jest.fn(() => {
+    const latestTapResult = jest.fn(() => {
       throw new Error('mongo down');
     });
     await expect(
-      buildWith(findOne).hasRecentFailure(USER, 'involve', 4648, 30_000),
+      buildWith(latestTapResult).hasRecentFailure(
+        USER,
+        'involve',
+        4648,
+        30_000,
+      ),
     ).resolves.toBe(false);
     await expect(
-      buildWith(findOne).hasRecentFailure('not-an-id', 'involve', 4648, 30_000),
+      buildWith(latestTapResult).hasRecentFailure(
+        'not-an-id',
+        'involve',
+        4648,
+        30_000,
+      ),
     ).resolves.toBe(false);
+    // A bad member id is refused before the port is asked.
+    expect(latestTapResult).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -558,21 +591,10 @@ function withSlot(value: string | undefined, run: () => Promise<void> | void) {
   };
 }
 
-/** A query chain whose `lean()` answers `row`. */
-function chainOf(row: unknown) {
-  const chain = {
-    sort: jest.fn(() => chain),
-    select: jest.fn(() => chain),
-    maxTimeMS: jest.fn(() => chain),
-    lean: jest.fn(() => Promise.resolve(row)),
-  };
-  return chain;
-}
-
-function tapService(model: Record<string, unknown>) {
+function tapService(mocks: Partial<Record<keyof TrackingTapPort, jest.Mock>>) {
   return new TrackingTapService(
-    { create: jest.fn().mockResolvedValue({}), ...model } as never,
-    { findOne: jest.fn() } as never,
+    portOf({ recordTap: jest.fn().mockResolvedValue(undefined), ...mocks }),
+    dropPortOf(),
   );
 }
 
@@ -663,9 +685,12 @@ describe('TrackingTapService tap ID slot (#3109 B1)', () => {
     "stamps a poll's cached link with the member's recent tap on that link, and never writes a row",
     withSlot('1', async () => {
       const recent = new Types.ObjectId();
-      const findOne = jest.fn(() => chainOf({ _id: recent }));
+      const latestSuccessfulTapId = jest.fn().mockResolvedValue(recent);
       const create = jest.fn();
-      const service = tapService({ findOne, create });
+      const service = tapService({
+        latestSuccessfulTapId,
+        recordTap: create,
+      });
       await expect(
         service.stampCachedLink(
           {
@@ -677,17 +702,18 @@ describe('TrackingTapService tap ID slot (#3109 B1)', () => {
           link,
         ),
       ).resolves.toBe(`${link}&aff_sub3=t_${recent.toHexString()}`);
-      const filter = (findOne.mock.calls[0] as unknown[])[0] as Record<
-        string,
-        unknown
-      >;
-      expect(String(filter.user_id)).toBe(USER);
-      expect(filter).toMatchObject({
-        offer_id: 4648,
+      const window = (
+        latestSuccessfulTapId.mock.calls[0] as unknown[]
+      )[0] as Record<string, unknown>;
+      expect(String(window.userId)).toBe(USER);
+      expect(window).toMatchObject({
+        offerId: 4648,
         partner: 'involve',
         flow: 'affiliate_tracking_link',
-        result: 'success',
       });
+      const since = (window.since as Date).getTime();
+      expect(Date.now() - since).toBeGreaterThanOrEqual(30 * 60 * 1000);
+      expect(Date.now() - since).toBeLessThan(30 * 60 * 1000 + 1_000);
       await service.flush();
       expect(create).not.toHaveBeenCalled();
     }),
@@ -703,14 +729,13 @@ describe('TrackingTapService tap ID slot (#3109 B1)', () => {
         offerId: 4648,
       };
       await expect(
-        tapService({ findOne: jest.fn(() => chainOf(null)) }).stampCachedLink(
-          ctx,
-          link,
-        ),
+        tapService({
+          latestSuccessfulTapId: jest.fn().mockResolvedValue(null),
+        }).stampCachedLink(ctx, link),
       ).resolves.toBe(link);
       await expect(
         tapService({
-          findOne: jest.fn(() => {
+          latestSuccessfulTapId: jest.fn(() => {
             throw new Error('mongo down');
           }),
         }).stampCachedLink(ctx, link),
@@ -736,8 +761,8 @@ describe('TrackingTapService.linkConversion (#3109)', () => {
   const conversion = { conversion_id: 9, user_id: new Types.ObjectId(USER) };
 
   it("copies the tap facts of the order's own member", async () => {
-    const findById = jest.fn(() => chainOf(tapRow()));
-    const service = tapService({ findById });
+    const findTapForLink = jest.fn().mockResolvedValue(tapRow());
+    const service = tapService({ findTapForLink });
     await expect(
       service.linkConversion(`t_${tapId.toHexString()}`, conversion),
     ).resolves.toEqual({
@@ -748,18 +773,18 @@ describe('TrackingTapService.linkConversion (#3109)', () => {
       tap_client_platform: 'android',
       tap_client_version: '1.0.10',
     });
-    expect(findById).toHaveBeenCalledWith(tapId.toHexString());
+    expect(findTapForLink).toHaveBeenCalledWith(tapId.toHexString());
   });
 
   it('reads nothing for a bare ObjectId, a receipt-shaped value or no value', async () => {
-    const findById = jest.fn(() => chainOf(tapRow()));
-    const service = tapService({ findById });
+    const findTapForLink = jest.fn().mockResolvedValue(tapRow());
+    const service = tapService({ findTapForLink });
     for (const value of [tapId.toHexString(), '', undefined, 'user_id:x']) {
       await expect(
         service.linkConversion(value, conversion),
       ).resolves.toBeUndefined();
     }
-    expect(findById).not.toHaveBeenCalled();
+    expect(findTapForLink).not.toHaveBeenCalled();
   });
 
   it('links nothing for another member, a tap with no member, an order with no member, or a failed tap', async () => {
@@ -771,7 +796,9 @@ describe('TrackingTapService.linkConversion (#3109)', () => {
       [tapRow({ result: 'failure' }), conversion],
     ];
     for (const [row, order] of cases) {
-      const service = tapService({ findById: jest.fn(() => chainOf(row)) });
+      const service = tapService({
+        findTapForLink: jest.fn().mockResolvedValue(row),
+      });
       await expect(
         service.linkConversion(`t_${tapId.toHexString()}`, order),
       ).resolves.toBeUndefined();
@@ -780,7 +807,7 @@ describe('TrackingTapService.linkConversion (#3109)', () => {
 
   it('never throws: a failed read links nothing', async () => {
     const service = tapService({
-      findById: jest.fn(() => {
+      findTapForLink: jest.fn(() => {
         throw new Error('mongo down');
       }),
     });
@@ -794,58 +821,107 @@ describe('TrackingTapService.recordOrderState (#3109 B2)', () => {
   const tapId = new Types.ObjectId();
   const now = new Date('2026-12-01T00:00:00.000Z');
 
-  function model(rows: unknown[], matched: number[] = [1]) {
-    const findById = jest.fn(() => chainOf(rows.shift() ?? rows[rows.length]));
-    const updateOne = jest.fn(() =>
-      Promise.resolve({ matchedCount: matched.shift() ?? 1 }),
+  /** What the port answers for a tap row whose stored retention fields are `row`. */
+  const stateOf = (row: Record<string, unknown> | null | undefined) =>
+    row
+      ? {
+          orders: row.retention_orders,
+          hold: row.retention_hold,
+          version: row.retention_version,
+        }
+      : null;
+
+  function port(rows: unknown[], matched: number[] = [1]) {
+    const findRetentionState = jest.fn(() =>
+      Promise.resolve(
+        stateOf(
+          (rows.shift() ?? rows[rows.length]) as Record<string, unknown> | null,
+        ),
+      ),
     );
-    return { findById, updateOne };
+    const replaceRetention = jest.fn(() =>
+      Promise.resolve((matched.shift() ?? 1) === 0 ? 'stale' : 'written'),
+    );
+    const holdTap = jest.fn().mockResolvedValue(undefined);
+    return { findRetentionState, replaceRetention, holdTap };
   }
 
   it('first Pending order: removes the no-order deadline, compare-and-set on the version', async () => {
-    const m = model([{}]);
+    const m = port([{}]);
     await tapService(m).recordOrderState(
       tapId,
       'involve:default:1',
       'open',
       now,
     );
-    expect(m.updateOne).toHaveBeenCalledWith(
-      { _id: tapId, retention_version: { $exists: false } },
-      {
-        $set: {
-          retention_orders: [
-            { key: 'involve:default:1', state: 'open', at: now },
-          ],
-        },
-        $unset: { expires_at: 1 },
-        $inc: { retention_version: 1 },
-      },
-    );
+    expect(m.replaceRetention).toHaveBeenCalledWith({
+      tapId,
+      version: undefined,
+      orders: [{ key: 'involve:default:1', state: 'open', at: now }],
+      hold: false,
+      expiresAt: null,
+    });
   });
 
   it('last order final: sets the deadline from the orders', async () => {
-    const m = model([
+    const m = port([
       {
         retention_orders: [{ key: 'k', state: 'open', at: new Date(0) }],
         retention_version: 3,
       },
     ]);
     await tapService(m).recordOrderState(tapId, 'k', 'confirmed', now);
-    expect(m.updateOne).toHaveBeenCalledWith(
-      { _id: tapId, retention_version: 3 },
+    expect(m.replaceRetention).toHaveBeenCalledWith({
+      tapId,
+      version: 3,
+      orders: [{ key: 'k', state: 'confirmed', at: now }],
+      hold: false,
+      expiresAt: new Date(now.getTime() + 30 * DAY_MS),
+    });
+  });
+
+  // #6398 Part 1 review: nothing pinned that the hold the retention rule
+  // decides reaches the write. A hold that is lost lets the expiry index
+  // delete a tap that must be kept.
+  it('an order past the cap: writes the hold, keeps the orders as they were and sets no deadline', async () => {
+    const stored = Array.from({ length: TAP_RETENTION_MAX_ORDERS }, (_, i) => ({
+      key: `k${i}`,
+      state: 'confirmed',
+      at: new Date(0),
+    }));
+    const m = port([{ retention_orders: stored, retention_version: 7 }]);
+    await tapService(m).recordOrderState(tapId, 'one-more', 'open', now);
+    expect(m.replaceRetention).toHaveBeenCalledTimes(1);
+    expect(m.replaceRetention).toHaveBeenCalledWith({
+      tapId,
+      version: 7,
+      orders: stored,
+      hold: true,
+      expiresAt: null,
+    });
+    expect(m.holdTap).not.toHaveBeenCalled();
+  });
+
+  it('a tap already held stays held when its last order becomes final: no deadline is written', async () => {
+    const m = port([
       {
-        $set: {
-          retention_orders: [{ key: 'k', state: 'confirmed', at: now }],
-          expires_at: new Date(now.getTime() + 30 * DAY_MS),
-        },
-        $inc: { retention_version: 1 },
+        retention_orders: [{ key: 'k', state: 'open', at: new Date(0) }],
+        retention_hold: true,
+        retention_version: 2,
       },
-    );
+    ]);
+    await tapService(m).recordOrderState(tapId, 'k', 'confirmed', now);
+    expect(m.replaceRetention).toHaveBeenCalledWith({
+      tapId,
+      version: 2,
+      orders: [{ key: 'k', state: 'confirmed', at: now }],
+      hold: true,
+      expiresAt: null,
+    });
   });
 
   it('re-reads and retries when another order of the same tap wrote first', async () => {
-    const m = model(
+    const m = port(
       [
         { retention_orders: [], retention_version: 1 },
         {
@@ -856,52 +932,57 @@ describe('TrackingTapService.recordOrderState (#3109 B2)', () => {
       [0, 1],
     );
     await tapService(m).recordOrderState(tapId, 'k', 'confirmed', now);
-    expect(m.updateOne).toHaveBeenCalledTimes(2);
-    const second = m.updateOne.mock.calls[1] as unknown[] as [
-      Record<string, unknown>,
-      Record<string, unknown>,
-    ];
-    expect(second[0]).toEqual({ _id: tapId, retention_version: 2 });
+    expect(m.replaceRetention).toHaveBeenCalledTimes(2);
+    const second = (m.replaceRetention.mock.calls[1] as unknown[])[0];
+    expect(second).toMatchObject({ tapId, version: 2 });
     // The other order is still Pending, so the tap keeps no deadline.
-    expect(second[1]).toMatchObject({ $unset: { expires_at: 1 } });
+    expect(second).toMatchObject({ expiresAt: null });
   });
 
   it('holds the tap for good when the write keeps colliding', async () => {
     const rows = Array.from({ length: 4 }, () => ({ retention_version: 1 }));
-    const m = model(rows, [0, 0, 0, 0]);
+    const m = port(rows, [0, 0, 0, 0]);
     await tapService(m).recordOrderState(tapId, 'k', 'rejected', now);
-    expect(m.updateOne).toHaveBeenLastCalledWith(
-      { _id: tapId },
-      { $set: { retention_hold: true }, $unset: { expires_at: 1 } },
-    );
+    expect(m.replaceRetention).toHaveBeenCalledTimes(4);
+    expect(m.holdTap).toHaveBeenCalledTimes(1);
+    expect(m.holdTap).toHaveBeenLastCalledWith(tapId);
   });
 
   it('holds the tap, and never throws, when the read fails', async () => {
-    const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    const holdTap = jest.fn().mockResolvedValue(undefined);
     const service = tapService({
-      findById: jest.fn(() => {
+      findRetentionState: jest.fn(() => {
         throw new Error('mongo down');
       }),
-      updateOne,
+      holdTap,
     });
     await expect(
       service.recordOrderState(tapId, 'k', 'confirmed', now),
     ).resolves.toBeUndefined();
-    expect(updateOne).toHaveBeenCalledWith(
-      { _id: tapId },
-      { $set: { retention_hold: true }, $unset: { expires_at: 1 } },
-    );
+    expect(holdTap).toHaveBeenCalledWith(tapId);
   });
 
   it('writes nothing when the tap is gone or the state did not change', async () => {
-    const gone = model([null]);
+    const gone = port([null]);
     await tapService(gone).recordOrderState(tapId, 'k', 'open', now);
-    expect(gone.updateOne).not.toHaveBeenCalled();
-    const same = model([
+    expect(gone.replaceRetention).not.toHaveBeenCalled();
+    const same = port([
       { retention_orders: [{ key: 'k', state: 'open', at: now }] },
     ]);
     await tapService(same).recordOrderState(tapId, 'k', 'open', now);
-    expect(same.updateOne).not.toHaveBeenCalled();
+    expect(same.replaceRetention).not.toHaveBeenCalled();
+  });
+
+  it('never throws when the hold also fails, and does not hold a second time', async () => {
+    const holdTap = jest.fn().mockRejectedValue(new Error('mongo down'));
+    const service = tapService({
+      findRetentionState: jest.fn().mockRejectedValue(new Error('mongo down')),
+      holdTap,
+    });
+    await expect(
+      service.recordOrderState(tapId, 'k', 'confirmed', now),
+    ).resolves.toBeUndefined();
+    expect(holdTap).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -911,25 +992,23 @@ describe('TrackingTapService dropped-tap count (#3109)', () => {
     try {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
-      const updateOne = jest.fn().mockResolvedValue({});
-      const collection = jest.fn(() => ({ updateOne }));
+      const addToDay = jest.fn().mockResolvedValue(undefined);
       const service = new TrackingTapService(
-        { create: jest.fn(() => gate), db: { collection } } as never,
-        { findOne: jest.fn() } as never,
+        portOf({ recordTap: jest.fn(() => gate) }),
+        dropPortOf(addToDay),
       );
       for (let i = 0; i < TRACKING_TAP_MAX_IN_FLIGHT + 25; i += 1) {
         service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });
       }
-      expect(updateOne).not.toHaveBeenCalled();
+      expect(addToDay).not.toHaveBeenCalled();
       release();
       await service.flush();
-      expect(collection).toHaveBeenCalledWith('tracking_tap_drop_counts');
       // 18:30 UTC on the 20th is 01:30 on the 21st in Bangkok.
-      expect(updateOne).toHaveBeenCalledTimes(1);
-      expect(updateOne).toHaveBeenCalledWith(
-        { _id: '2026-10-21' },
-        { $inc: { count: 25 }, $set: { updated_at: expect.any(Date) } },
-        { upsert: true },
+      expect(addToDay).toHaveBeenCalledTimes(1);
+      expect(addToDay).toHaveBeenCalledWith(
+        '2026-10-21',
+        25,
+        new Date('2026-10-20T18:30:00.000Z'),
       );
     } finally {
       jest.useRealTimers();
@@ -939,16 +1018,13 @@ describe('TrackingTapService dropped-tap count (#3109)', () => {
   it('keeps the count for the next flush when the write fails', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const updateOne = jest
+    const addToDay = jest
       .fn()
       .mockRejectedValueOnce(new Error('mongo down'))
-      .mockResolvedValue({});
+      .mockResolvedValue(undefined);
     const service = new TrackingTapService(
-      {
-        create: jest.fn(() => gate),
-        db: { collection: () => ({ updateOne }) },
-      } as never,
-      { findOne: jest.fn() } as never,
+      portOf({ recordTap: jest.fn(() => gate) }),
+      dropPortOf(addToDay),
     );
     for (let i = 0; i < TRACKING_TAP_MAX_IN_FLIGHT + 3; i += 1) {
       service.recordSuccess({ flow: 'sponsor_go', partner: 'involve' });
@@ -956,8 +1032,8 @@ describe('TrackingTapService dropped-tap count (#3109)', () => {
     release();
     await service.flush();
     await service.flushDropCounts();
-    expect(updateOne).toHaveBeenCalledTimes(2);
-    expect(updateOne.mock.calls[1][1]).toMatchObject({ $inc: { count: 3 } });
+    expect(addToDay).toHaveBeenCalledTimes(2);
+    expect((addToDay.mock.calls[1] as unknown[])[1]).toBe(3);
   });
 });
 

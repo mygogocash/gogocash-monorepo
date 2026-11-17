@@ -5,11 +5,10 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { MongoImpactAdapter } from './impact.mongo.adapter';
+import { ImpactPort } from './impact.port';
 import {
   ImpactAffiliateProvider,
   isImpactActiveContractGateOpen,
@@ -45,12 +44,13 @@ describe('ImpactAffiliateProvider', () => {
       providers: [
         ImpactAffiliateProvider,
         {
-          provide: getModelToken(Offer.name),
-          useValue: mockOfferModel,
-        },
-        {
-          provide: getModelToken(Deeplink.name),
-          useValue: mockDeeplinkModel,
+          // The real adapter over the model stand-ins, so every assertion on a
+          // model call still checks what the provider's port sends.
+          provide: ImpactPort,
+          useValue: new MongoImpactAdapter(
+            mockOfferModel as never,
+            mockDeeplinkModel as never,
+          ),
         },
         {
           provide: ImpactService,

@@ -139,6 +139,10 @@ paths = [
   # a sha256 of the member, the offer id and the order id. generic-api-key matches
   # that hex because the field name contains "key". It is not a credential.
   '''(^|/)apps/api/src/test-support/recorded/offer-member/13-missing-order-saved\.json$''',
+  # #6397 Part 4. Recorded partner events store fixture idempotency ids
+  # (idem-6397-*). generic-api-key matches because the field name contains "key".
+  # The values are test ids, not credentials.
+  '''(^|/)apps/api/src/test-support/recorded/sponsor-a/.*\.json$''',
 ]
 
 regexes = [
@@ -165,4 +169,9 @@ regexes = [
   # generic-api-key treats `FOO_ENABLED=true` as a high-entropy key assignment;
   # these are public config names, never credentials.
   '''(?i)^[A-Z0-9_]*(ENABLED|DISABLED)=(true|false)$''',
+  # Public MyCashback buyer-id fixture (TrueMoney phone shape). Already used in
+  # *.spec.ts, which the path allowlist skips. The recorded service answer in
+  # user-read-0c/50-linked-found.json names the field "key", so generic-api-key
+  # captures this exact string. It is not a credential. Do not widen the pattern.
+  '''^tmn\.0812345678$''',
 ]

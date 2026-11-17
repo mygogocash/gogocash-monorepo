@@ -14,7 +14,7 @@ import {
 } from './schemas/notification-campaign.schema';
 
 /**
- * #6400 Parts 7, 9 and 19: the notification campaign port on a REAL MongoDB replica set. Skipped
+ * #6400 Parts 7, 9, 19 and 21: the notification campaign port on a REAL MongoDB replica set. Skipped
  * unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -81,6 +81,20 @@ describeLocalMongo(
         return result.matchedCount === 1;
       },
       brokenPort: () => new MongoNotificationCampaignAdapter(broken as never),
+      referenceCreate: async (fields) =>
+        (await model.create(fields)).toObject() as unknown as Record<
+          string,
+          unknown
+        >,
+      dropIndexes: async () => {
+        await model.collection.dropIndexes();
+      },
+      declaredIndexNames: () =>
+        NotificationCampaignSchema.indexes().map(
+          ([, options]) => options?.name as string,
+        ),
+      indexNames: async () =>
+        (await model.collection.indexes()).map(({ name }) => name as string),
     }));
 
     it('keeps the notification_campaigns collection name and its indexes', async () => {

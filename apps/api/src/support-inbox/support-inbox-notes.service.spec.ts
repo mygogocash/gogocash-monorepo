@@ -14,10 +14,12 @@ import mongoose, { Types } from 'mongoose';
 
 import { MEMBER_MERGE_COLLECTION_INVENTORY } from '../admin/member-merge/member-merge-collection-inventory';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
+import { captureEveryLog } from '../test-support/capture-every-log';
 
 import { SupportMemberNoteSchema } from './schemas/support-member-note.schema';
 import { SupportSavedReplySchema } from './schemas/support-saved-reply.schema';
 import { SUPPORT_MEMBER_NOTE_INDEXES } from './support-inbox-indexes';
+import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 
 /**
@@ -221,8 +223,7 @@ function makeWorld() {
   const noteModel = fakeModel(notes);
   const replyModel = fakeModel(replies);
   const service = new SupportInboxNotesService(
-    noteModel as never,
-    replyModel as never,
+    new MongoSupportInboxNotesAdapter(noteModel as never, replyModel as never),
     userModel as never,
   );
   const seedUser = (over: Row = {}) => {
@@ -368,6 +369,71 @@ describe('SupportInboxNotesService: notes for admins (#4273 slice 2)', () => {
       HQ_ACCESS,
     );
     expect(note.userId).toBe(world.th);
+  });
+
+  it('never logs the note words on create, list or delete', async () => {
+    const world = makeWorld();
+    const phrase = 'violet-ledger-phrase must stay out of the log';
+    // The six Nest levels on `Logger.prototype` and on the static `Logger`,
+    // and `console.log`, `info`, `warn`, `error` and `debug`, searched as
+    // `util.inspect` prints them (depth 10), so an `Error` is read too.
+    const logs = captureEveryLog();
+    try {
+      const added = await world.service.addMemberNote(
+        world.th,
+        phrase,
+        ADMIN,
+        HQ_ACCESS,
+      );
+      await world.service.listMemberNotes(world.th, HQ_ACCESS);
+      await world.service.deleteMemberNote(world.th, added.id, HQ_ACCESS);
+      expect(logs.dump()).not.toContain(phrase);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it('passes a note id and a reply id to the port in lower case', async () => {
+    const world = makeWorld();
+    const note = world.seedNote(world.th);
+    const reply = world.seedReply();
+    const deleteNote = jest.spyOn(
+      MongoSupportInboxNotesAdapter.prototype,
+      'deleteMemberNote',
+    );
+    const updateReply = jest.spyOn(
+      MongoSupportInboxNotesAdapter.prototype,
+      'updateSavedReply',
+    );
+    const deleteReply = jest.spyOn(
+      MongoSupportInboxNotesAdapter.prototype,
+      'deleteSavedReply',
+    );
+    try {
+      const noteId = String(note._id).toUpperCase();
+      const replyId = String(reply._id).toUpperCase();
+      await world.service.deleteMemberNote(world.th, noteId, HQ_ACCESS);
+      await world.service.updateSavedReply(
+        replyId,
+        { title: 'Kept title', body: 'Kept body' },
+        ADMIN,
+      );
+      await world.service.deleteSavedReply(replyId);
+      expect(deleteNote).toHaveBeenCalledWith(noteId.toLowerCase(), [world.th]);
+      expect(updateReply).toHaveBeenCalledWith(
+        replyId.toLowerCase(),
+        expect.objectContaining({
+          title: 'Kept title',
+          updatedByAdminId: ADMIN.id,
+          updatedByLabel: ADMIN.label,
+        }),
+      );
+      expect(deleteReply).toHaveBeenCalledWith(replyId.toLowerCase());
+    } finally {
+      deleteNote.mockRestore();
+      updateReply.mockRestore();
+      deleteReply.mockRestore();
+    }
   });
 
   it('lets any admin delete a note about the member, not only its author', async () => {

@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-drop-count.mongo.adapter';
+import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 
 import { AffiliateTrackingService } from './affiliate-tracking.service';
@@ -222,15 +224,16 @@ describe('AffiliateTrackingService tap ID slot (#3109)', () => {
       };
       return chain;
     });
+    const tapModel = { create, findOne } as never;
     const taps = new TrackingTapService(
-      { create, findOne } as never,
-      {
+      new MongoTrackingTapAdapter(tapModel, {
         findOne: () => ({
           select: () => ({
             maxTimeMS: () => ({ lean: () => Promise.resolve(null) }),
           }),
         }),
-      } as never,
+      } as never),
+      new MongoTrackingTapDropCountAdapter(tapModel),
     );
     const service = new AffiliateTrackingService(
       offerModel as never,

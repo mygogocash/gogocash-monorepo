@@ -2216,13 +2216,15 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "another script",
         "document",
         "package script",
-        "skill"
+        "skill",
+        "workflow"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, document, package script, skill."
+      "reason": "Named by: API source or test, another script, document, package script, skill, workflow."
     },
     {
       "file": "scripts/mongo-test-replset.test.mjs",

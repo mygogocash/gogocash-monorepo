@@ -1,0 +1,11 @@
+{
+  "call": "loadLinkedBrandNames:empty",
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

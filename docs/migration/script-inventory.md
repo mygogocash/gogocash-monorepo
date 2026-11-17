@@ -220,7 +220,7 @@ ask rows are not in this estimate.
 | `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
 | `scripts/mongo-compare.mjs` | keep-and-port | no | Named by: document. |
 | `scripts/mongo-compare.test.mjs` | keep-and-port | no | A test: it follows mongo-compare.mjs. |
-| `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: another script, document, package script, skill. |
+| `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: API source or test, another script, document, package script, skill, workflow. |
 | `scripts/mongo-test-replset.test.mjs` | keep-and-port | no | A test: it follows mongo-test-replset.mjs. |
 | `scripts/ops/posthog-deletion-queue-state.mjs` | keep-and-port | no | Named by: document. |
 | `scripts/ops/posthog-deletion-queue-state.test.mjs` | keep-and-port | no | A test: it follows posthog-deletion-queue-state.mjs. |

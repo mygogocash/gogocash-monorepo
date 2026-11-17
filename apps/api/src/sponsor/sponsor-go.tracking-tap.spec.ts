@@ -1,9 +1,12 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-drop-count.mongo.adapter';
+import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 
 import { SponsorGoService } from './sponsor-go.service';
+import { MongoSponsorGoAdapter } from './sponsor-go.mongo.adapter';
 
 /**
  * #2873 — the Sponsor `/go` mint records one tap row per attempt (mint +
@@ -72,10 +75,12 @@ describe('SponsorGoService tracking taps (#2873)', () => {
       recordFailure: jest.fn(),
     };
     const service = new SponsorGoService(
-      { findOne: () => exec(link) } as never,
-      { findById: () => exec(mission) } as never,
-      { findById: () => exec(campaign) } as never,
-      eventModel as never,
+      new MongoSponsorGoAdapter(
+        { findOne: () => exec(link) } as never,
+        { findById: () => exec(mission) } as never,
+        { findById: () => exec(campaign) } as never,
+        eventModel as never,
+      ),
       tracking as never,
       taps as never,
     );
@@ -170,15 +175,16 @@ describe('SponsorGoService tracking taps (#2873)', () => {
     });
     function realTaps() {
       const create = jest.fn().mockResolvedValue({});
+      const tapModel = { create } as never;
       const taps = new TrackingTapService(
-        { create } as never,
-        {
+        new MongoTrackingTapAdapter(tapModel, {
           findOne: () => ({
             select: () => ({
               maxTimeMS: () => ({ lean: () => Promise.resolve(null) }),
             }),
           }),
-        } as never,
+        } as never),
+        new MongoTrackingTapDropCountAdapter(tapModel),
       );
       return { taps, create };
     }

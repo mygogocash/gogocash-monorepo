@@ -18,6 +18,7 @@ import {
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { dashboardRange } from '../dashboard/dashboard-range';
@@ -498,9 +499,15 @@ function modelOver(docs: readonly Doc[]) {
   const find = jest.fn((filter: Filter, projection?: Filter) => {
     finds.push(filter);
     if (projection !== undefined) projections.push(projection);
+    let chosen = projection;
     let order: [string, number] | null = null;
     let cap = Number.POSITIVE_INFINITY;
     const query: Record<string, unknown> = {};
+    query.select = (fields: Filter) => {
+      projections.push(fields);
+      chosen = fields;
+      return query;
+    };
     query.sort = (spec: Record<string, number>) => {
       order = Object.entries(spec)[0];
       return query;
@@ -517,7 +524,7 @@ function modelOver(docs: readonly Doc[]) {
         const [key, direction] = order;
         kept.sort((a, b) => direction * (dateMs(a[key]) - dateMs(b[key])));
       }
-      return kept.slice(0, cap).map((doc) => projected(doc, projection));
+      return kept.slice(0, cap).map((doc) => projected(doc, chosen));
     };
     return query;
   });
@@ -547,7 +554,7 @@ function harness(
     withdraws as never,
     {} as never,
     accounts as never,
-    members as never,
+    new MongoUserReadAdapter(members as never),
   );
   return { service, conversions, withdraws, accounts, members };
 }
@@ -2174,11 +2181,20 @@ describe("Transactions search by a person's own data (#5341)", () => {
     if (!read) throw new Error('the fake model has no find');
     model.find.mockImplementation((filter: Filter, projection?: Filter) => {
       const query = read(filter, projection);
-      if (projection !== undefined) {
+      const fail = () => {
         query.exec = async () => {
           throw down;
         };
-      }
+      };
+      // The member read sends its projection through select(). The other
+      // check reads still pass it as find's second argument.
+      if (projection !== undefined) fail();
+      const select = query.select as (fields: Filter) => typeof query;
+      query.select = (fields: Filter) => {
+        select(fields);
+        fail();
+        return query;
+      };
       return query;
     });
   };

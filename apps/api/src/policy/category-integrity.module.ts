@@ -15,6 +15,11 @@ import {
   POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
 } from './policy-integrity-fence.mongo.adapter';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
+import {
+  MongoPolicyMediaAssetRegistryAdapter,
+  POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+  POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
+} from './policy-media-asset-registry.mongo.adapter';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 import { PolicyMediaWriteService } from './policy-media-write.service';
@@ -80,6 +85,9 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
     POLICY_FENCE_CALLER_SESSION_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     PolicyIntegrityFenceService,
+    MongoPolicyMediaAssetRegistryAdapter,
+    POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+    POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
     CategoryIntegrityService,
     PolicyMediaAssetRegistryService,
     PolicyMediaCleanupService,

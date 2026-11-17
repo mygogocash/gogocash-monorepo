@@ -149,6 +149,7 @@ const MYCASHBACK_LINK_WRITERS = [
 ];
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
+const NIGHTLY = '.depot/workflows/mongo-recorded-nightly.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
@@ -180,6 +181,7 @@ const ACTIVE_DEPOT = [
   SETUP,
   VERIFY,
   DRILL,
+  NIGHTLY,
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
@@ -3266,6 +3268,191 @@ test('restore drill is scheduled and accepts an exact manual archive key', () =>
   assert.doesNotMatch(w, /--network host/);
   assert.match(w, /backup\.archive\.gz\.sha256/);
   assert.match(w, /archive SHA-256 does not match producer sidecar/);
+});
+
+test('real-MongoDB recorded specs run nightly and never gate a pull request (#6694)', () => {
+  const w = read(NIGHTLY);
+  // The whole set of `on:` keys is compared. A check for one name lets
+  // pull_request_target, merge_group and workflow_run through (#6699 review, L2).
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]).sort(),
+    ['schedule', 'workflow_dispatch'],
+    'the only triggers are schedule and workflow_dispatch: no pull_request, pull_request_target, push, merge_group or workflow_run',
+  );
+  assert.match(onBlock, /schedule:\s*\n\s+-\s+cron:\s*"0 19 \* \* \*"/, '02:00 Asia/Bangkok');
+  // One permissions: line, so no job-level block can override the read-only token.
+  assert.equal(
+    (w.match(/^[ \t]*permissions:/gm) ?? []).length,
+    1,
+    'one permissions: line: none at job level',
+  );
+  const permissions = /^permissions:[ \t]*\n((?:[ \t]+.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    permissions
+      .split('\n')
+      .map((line) => line.replace(/\s*#.*$/, '').trim())
+      .filter(Boolean),
+    ['contents: read'],
+    'read-only token: contents: read and nothing else',
+  );
+  assert.doesNotMatch(w, /\bsecrets\b/, 'no secrets context, in any syntax');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: mongo-recorded-nightly-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
+    "one group per ref, so a hand run on another branch cannot cancel main's night; cancel-in-progress stays true",
+  );
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-8/);
+  assert.match(w, /timeout-minutes:\s*90\s*$/m);
+  // A failing night must be red: the step's exit code is npm's, through the pipe to tee
+  // (#6699 review, L1).
+  assert.match(
+    w,
+    /^ {10}set -euo pipefail\n {10}npm run test:mongo /m,
+    'the test step runs under set -euo pipefail, directly before test:mongo',
+  );
+  assert.doesNotMatch(w, /continue-on-error/, 'no continue-on-error: a failing step fails the job');
+  assert.match(
+    w,
+    /^ {10}npm run test:mongo -w gogocash-api 2>&1 \| tee "\$RUNNER_TEMP\/mongo-recorded\.log"$/m,
+    'the exact command, with no path arguments',
+  );
+  assert.equal((w.match(/test:mongo/g) ?? []).length, 1, 'one invocation');
+  assert.match(w, /if:\s*failure\(\)/);
+  assert.match(w, /GITHUB_STEP_SUMMARY/);
+  assert.ok(
+    w.includes(
+      String.raw`grep -E '^(FAIL (src|test)/|\[mongo-test\] FAIL: )' "$RUNNER_TEMP/mongo-recorded.log"`,
+    ),
+    "the per-suite headers only, not the summary block's rootDir-relative repeats of them",
+  );
+  assert.equal(
+    (w.match(/^ {12}echo '```'$/gm) ?? []).length,
+    2,
+    'the suite names sit inside one code fence',
+  );
+  const ci = read(CI);
+  assert.doesNotMatch(ci, /test:mongo/, 'ci.yml must not run the recorded-spec suite');
+  assert.doesNotMatch(ci, /mongo-test-replset/, 'ci.yml must not start the recorded-spec runner');
+});
+
+// Depot runs a `run:` step with no `shell:` as `bash -e {0}`. This runs the summary step's own
+// script that way over a log, and returns what it wrote to $GITHUB_STEP_SUMMARY.
+const runNightlySummaryStep = (log) => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-summary-'));
+  try {
+    const script = join(dir, 'step.sh');
+    const summary = join(dir, 'step-summary.md');
+    writeFileSync(script, `${workflowStepScript(read(NIGHTLY), 'Write the failing suite names')}\n`);
+    if (log !== null) writeFileSync(join(dir, 'mongo-recorded.log'), log);
+    const result = spawnSync('bash', ['-e', script], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary },
+    });
+    return {
+      status: result.status,
+      stderr: result.stderr,
+      summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '',
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test('the nightly failure summary names each failing suite once, inside a code fence (#6694)', () => {
+  // The shape of a real failing night: jest prints `FAIL src/<path>` when each suite ends, and,
+  // for a run of more than 20 suites, repeats every failure after "Summary of all failing tests"
+  // with its path from the rootDir (#6699 review, L4). The runner's own lines come on stderr.
+  // Jest starts its detail lines with U+25CF and joins names with U+203A; the characters are built
+  // here so that this file stays ASCII.
+  const dot = String.fromCharCode(0x25cf);
+  const arrow = String.fromCharCode(0x203a);
+  const log = [
+    '> gogocash-api@0.0.1 test:mongo',
+    '> node ../../scripts/mongo-test-replset.mjs',
+    '[mongo-test] not run (they read none of MONGO_TEST_URI, QA_LOCAL_MONGO_URI or MONGO_URI; name one to run it): src/admin/missing-orders/missing-orders.cli.mongo.spec.ts',
+    '[mongo-test] 200 specs under src and 12 under test read MONGO_TEST_URI, QA_LOCAL_MONGO_URI or MONGO_URI',
+    'PASS src/ads/rewarded-ads.recorded.mongo.spec.ts',
+    'FAIL src/pdpa/pdpa.recorded.mongo.spec.ts',
+    `  ${dot} PDPA routes, recorded answers (#6399 Part 3) ${arrow} 01-consent-anonymous`,
+    '',
+    '    expect(received).toStrictEqual(expected) // deep equality',
+    '',
+    'FAIL src/offer/offer-public.recorded.mongo.spec.ts (10.054 s)',
+    `  ${dot} Offer public, recorded answers ${arrow} 03-list`,
+    'PASS src/fx/fx-services.recorded.mongo.spec.ts (1.2 s)',
+    'FAIL src/common/scheduler-lock/scheduler-lock.recorded.mongo.spec.ts',
+    `  ${dot} Scheduler lock, recorded answers ${arrow} 02-second-owner`,
+    '',
+    'Summary of all failing tests',
+    'FAIL pdpa/pdpa.recorded.mongo.spec.ts',
+    `  ${dot} PDPA routes, recorded answers (#6399 Part 3) ${arrow} 01-consent-anonymous`,
+    '',
+    'FAIL offer/offer-public.recorded.mongo.spec.ts (10.054 s)',
+    `  ${dot} Offer public, recorded answers ${arrow} 03-list`,
+    '',
+    'FAIL common/scheduler-lock/scheduler-lock.recorded.mongo.spec.ts',
+    `  ${dot} Scheduler lock, recorded answers ${arrow} 02-second-owner`,
+    '',
+    'Test Suites: 3 failed, 197 passed, 200 total',
+    'Tests:       4 failed, 1 skipped, 3123 passed, 3128 total',
+    'npm error Lifecycle script `test` failed with error:',
+    '[mongo-test] apps/api: npm run test:e2e -- --no-watchman --json --maxWorkers=2',
+    'PASS test/mintability.e2e-spec.ts',
+    'FAIL test/withdraw-balance.e2e-spec.ts',
+    `  ${dot} Withdraw balance ${arrow} pays once`,
+    '',
+    'Test Suites: 1 failed, 11 passed, 12 total',
+    '[mongo-test] FAIL: 1 spec file(s) it was given did not run',
+    '',
+  ].join('\n');
+  const suites = [
+    'src/pdpa/pdpa.recorded.mongo.spec.ts',
+    'src/offer/offer-public.recorded.mongo.spec.ts',
+    'src/common/scheduler-lock/scheduler-lock.recorded.mongo.spec.ts',
+    'test/withdraw-balance.e2e-spec.ts',
+  ];
+  const fenced = (summary) => {
+    const lines = summary.split('\n');
+    const open = lines.indexOf('```');
+    const close = lines.indexOf('```', open + 1);
+    assert.ok(open !== -1 && close > open, `the summary holds one code fence:\n${summary}`);
+    return {
+      before: lines.slice(0, open),
+      inside: lines.slice(open + 1, close),
+      after: lines.slice(close + 1),
+    };
+  };
+
+  const failing = runNightlySummaryStep(log);
+  assert.equal(failing.status, 0, failing.stderr);
+  const { before, inside, after } = fenced(failing.summary);
+  assert.deepEqual(before, ['## Real-MongoDB recorded specs failed', '']);
+  assert.deepEqual(
+    inside,
+    [
+      'FAIL src/pdpa/pdpa.recorded.mongo.spec.ts',
+      'FAIL src/offer/offer-public.recorded.mongo.spec.ts (10.054 s)',
+      'FAIL src/common/scheduler-lock/scheduler-lock.recorded.mongo.spec.ts',
+      'FAIL test/withdraw-balance.e2e-spec.ts',
+      '[mongo-test] FAIL: 1 spec file(s) it was given did not run',
+    ],
+    'each failing suite once, in log order: no PASS line, and none of the summary block repeats',
+  );
+  assert.deepEqual(after, [''], 'nothing follows the fence');
+  for (const suite of suites) {
+    assert.equal(failing.summary.split(suite).length - 1, 1, `${suite} is named once`);
+  }
+
+  // A log that names no suite, and a night that wrote no log, still say so inside the fence.
+  for (const [label, text] of [
+    ['a log with no FAIL line', 'PASS src/pdpa/pdpa.recorded.mongo.spec.ts\nTest Suites: 1 passed, 1 total\n'],
+    ['no log', null],
+  ]) {
+    const result = runNightlySummaryStep(text);
+    assert.equal(result.status, 0, `${label}: ${result.stderr}`);
+    assert.deepEqual(fenced(result.summary).inside, ['(the log named no suite)'], label);
+  }
 });
 
 test('devsecops.yml scans secrets history and runs Semgrep + Trivy wiring', () => {

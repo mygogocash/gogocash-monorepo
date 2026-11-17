@@ -1,14 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
-import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
-import { TRACKING_TAP_RESULT_TIME_INDEX } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
-import { TRACKING_TAPS_COLLECTION } from './failed-taps.reader';
 import { OpsAlertService } from './ops-alert.service';
 import type {
   ShopOrdersWatchRunMode,
@@ -31,35 +24,15 @@ import {
   ShopOrdersWatchRunsService,
   type ShopOrdersWatchJudgedRow,
 } from './shop-orders-watch-runs.service';
+import { TapReportsPort } from './tap-reports.port';
 import {
   conversionProgramme,
   conversionsPerTapPercent,
 } from './taps-vs-conversions-weekly';
 
-/** Bounds each read (taps, orders, shop names), so a slow one fails the run instead of holding it. */
-const TAP_READ_MAX_MS = 60_000;
 /** Server error codes this watch classifies a failed tap read by: BadValue (2) as a missing index, MaxTimeMSExpired (50) as a timeout. */
 const MONGO_BAD_VALUE = 2;
 const MONGO_MAX_TIME_MS_EXPIRED = 50;
-
-interface WindowBucket {
-  _id?: {
-    source?: unknown;
-    offer_id?: unknown;
-    catalog_offer_source?: unknown;
-    catalog_offer_id?: unknown;
-  };
-  baseline?: unknown;
-  recent?: unknown;
-  offer_name?: unknown;
-}
-
-interface OfferName {
-  offer_id?: unknown;
-  source?: unknown;
-  offer_name?: unknown;
-  offer_name_display?: unknown;
-}
 
 export type ShopOrdersWatchStatus =
   | 'disabled'
@@ -133,12 +106,14 @@ function tapReadReason(code: unknown): ShopOrdersWatchTapReadReason {
  * #3133 F2: runs the daily shop orders watch (shop-orders-watch.ts) and sends
  * at most one email a Bangkok day.
  *
- * READ ONLY over the business data. Taps are read from `tracking_taps` by
- * collection name through the Offer model's connection, as the daily and weekly
- * reports do, so TrackingTapModule is not imported. Each run is saved as one
- * record for its day through ShopOrdersWatchRunsService (#3133 F2). Both tap
- * reads are hinted to `tracking_tap_result_time_v1`: without that index the
- * server refuses them
+ * READ ONLY over the business data. Taps, orders and shop names are read
+ * through TapReportsPort (#6401 Part 6), whose MongoDB adapter reads
+ * `tracking_taps` by collection name through the Offer model's connection, as
+ * the daily and weekly reports do, so TrackingTapModule is not imported. Each
+ * run is saved as one record for its day through ShopOrdersWatchRunsService
+ * (#3133 F2). The port bounds each read at 60 seconds, so a slow one fails the
+ * run instead of holding it, and hints both tap reads to
+ * `tracking_tap_result_time_v1`: without that index the server refuses them
  * and the run is `taps_unreadable` (fail closed, nothing sent). Counts and
  * shop names only: no member id, link or order number reaches the email or the
  * log. It never switches a shop to another partner.
@@ -148,10 +123,7 @@ export class ShopOrdersWatchService {
   private readonly logger = new Logger(ShopOrdersWatchService.name);
 
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<OfferDocument>,
+    private readonly taps: TapReportsPort,
     private readonly opsAlerts: OpsAlertService,
     private readonly runs: ShopOrdersWatchRunsService,
   ) {}
@@ -171,7 +143,7 @@ export class ShopOrdersWatchService {
     const result = await this.judgeAndSend(mode, windows, now, findings);
     // Saved after the result and the email are decided, so a failed save
     // cannot change either.
-    await this.runs.save({
+    await this.runs.recordRun({
       ranAt: now,
       mode,
       status: result.status,
@@ -320,57 +292,11 @@ export class ShopOrdersWatchService {
     windows: ShopOrdersWatchWindows,
     findings: RunFindings,
   ): Promise<ProgrammeWindowSide[] | 'not_enough_history' | 'taps_unreadable'> {
-    const taps = this.offerModel.db.collection(TRACKING_TAPS_COLLECTION);
     try {
-      const older = await taps.findOne(
-        { result: 'success', occurred_at: { $lt: windows.baselineStart } },
-        {
-          projection: { _id: 1 },
-          hint: TRACKING_TAP_RESULT_TIME_INDEX,
-          maxTimeMS: TAP_READ_MAX_MS,
-        },
-      );
-      if (!older) return 'not_enough_history';
-      const buckets = (await taps
-        .aggregate(
-          [
-            {
-              $match: {
-                result: 'success',
-                occurred_at: {
-                  $gte: windows.baselineStart,
-                  $lt: windows.recentEnd,
-                },
-                offer_id: { $type: 'number' },
-              },
-            },
-            {
-              $group: {
-                _id: { source: '$partner', offer_id: '$offer_id' },
-                baseline: {
-                  $sum: {
-                    $cond: [
-                      { $lt: ['$occurred_at', windows.recentStart] },
-                      1,
-                      0,
-                    ],
-                  },
-                },
-                recent: {
-                  $sum: {
-                    $cond: [
-                      { $gte: ['$occurred_at', windows.recentStart] },
-                      1,
-                      0,
-                    ],
-                  },
-                },
-              },
-            },
-          ],
-          { hint: TRACKING_TAP_RESULT_TIME_INDEX, maxTimeMS: TAP_READ_MAX_MS },
-        )
-        .toArray()) as unknown as WindowBucket[];
+      if (!(await this.taps.hasSuccessTapBefore(windows.baselineStart))) {
+        return 'not_enough_history';
+      }
+      const buckets = await this.taps.successTapWindowCounts(windows);
       return buckets.map((bucket) => ({
         source: trimmedText(bucket._id?.source) || 'unknown',
         offer_id: Number(bucket._id?.offer_id),
@@ -394,50 +320,7 @@ export class ShopOrdersWatchService {
   private async readOrders(
     windows: ShopOrdersWatchWindows,
   ): Promise<ProgrammeWindowSide[]> {
-    const buckets = (await this.conversionModel
-      .aggregate([
-        {
-          $match: {
-            ...notASyntheticPayoutFilter,
-            datetime_conversion: {
-              $gte: windows.baselineStart,
-              $lt: windows.recentEnd,
-            },
-            offer_id: { $type: 'number' },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              source: '$source',
-              offer_id: '$offer_id',
-              catalog_offer_source: '$catalog_offer_source',
-              catalog_offer_id: '$catalog_offer_id',
-            },
-            baseline: {
-              $sum: {
-                $cond: [
-                  { $lt: ['$datetime_conversion', windows.recentStart] },
-                  1,
-                  0,
-                ],
-              },
-            },
-            recent: {
-              $sum: {
-                $cond: [
-                  { $gte: ['$datetime_conversion', windows.recentStart] },
-                  1,
-                  0,
-                ],
-              },
-            },
-            offer_name: { $max: '$offer_name' },
-          },
-        },
-      ])
-      .option({ maxTimeMS: TAP_READ_MAX_MS })
-      .exec()) as WindowBucket[];
+    const buckets = await this.taps.conversionWindowCounts(windows);
     const rows: ProgrammeWindowSide[] = [];
     for (const bucket of buckets) {
       const programme = conversionProgramme(bucket._id ?? {});
@@ -465,12 +348,7 @@ export class ShopOrdersWatchService {
     ];
     const names = new Map<string, string>();
     if (ids.length === 0) return names;
-    const offers = (await this.offerModel
-      .find({ offer_id: { $in: ids } })
-      .select('offer_id source offer_name offer_name_display')
-      .lean()
-      .maxTimeMS(TAP_READ_MAX_MS)
-      .exec()) as unknown as OfferName[];
+    const offers = await this.taps.offerNamesBounded(ids);
     for (const offer of offers) {
       const name =
         trimmedText(offer.offer_name_display) || trimmedText(offer.offer_name);

@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-drop-count.mongo.adapter';
+import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 
@@ -111,7 +113,10 @@ function build(
       ? undefined
       : opts.taps && opts.taps !== 'real'
         ? opts.taps
-        : new TrackingTapService(tapModel as never, offerModel as never);
+        : new TrackingTapService(
+            new MongoTrackingTapAdapter(tapModel as never, offerModel as never),
+            new MongoTrackingTapDropCountAdapter(tapModel as never),
+          );
   const service = new ConversionIngestService(
     conversionModel as never,
     offerModel as never,

@@ -1,0 +1,21 @@
+{
+  "call": "programmeForbidsCashbackFor:0,-5,1.5",
+  "output": {
+    "zero": {
+      "ok": true,
+      "value": false
+    },
+    "negative": {
+      "ok": true,
+      "value": false
+    },
+    "fractional": {
+      "ok": true,
+      "value": false
+    }
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

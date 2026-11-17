@@ -1,0 +1,127 @@
+{
+  "call": {
+    "route": "GET /go/:code",
+    "code": "go-live",
+    "user": "user-6397-a"
+  },
+  "output": {
+    "ok": true,
+    "status": 200,
+    "body": {
+      "location": "https://saas.example/open?click_id=clk_YWFhYWFhYWFhYWFh&quest_id=quest-a&mission_id=6397b1000000000000000003&sponsor_campaign_id=6397b1000000000000000005",
+      "click_id": "clk_YWFhYWFhYWFhYWFh"
+    }
+  },
+  "effects": {
+    "events": [
+      {
+        "op": "inserted",
+        "row": {
+          "link_id": {
+            "$oid": "6397b1000000000000000001"
+          },
+          "type": "click",
+          "quest_id": "quest-a",
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "click_id": "clk_YWFhYWFhYWFhYWFh",
+          "user_id_internal": "user-6397-a",
+          "user_ref": "u:083e04119a0d133827ee1d4b2ec6ee98",
+          "billable": false,
+          "billable_reason": "click",
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "sandbox": false,
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_links",
+        "filter": {
+          "code": "go-live",
+          "is_active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "attribution_events",
+        "document": {
+          "link_id": {
+            "$oid": "6397b1000000000000000001"
+          },
+          "type": "click",
+          "quest_id": "quest-a",
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "click_id": "clk_YWFhYWFhYWFhYWFh",
+          "user_id_internal": "user-6397-a",
+          "user_ref": "u:083e04119a0d133827ee1d4b2ec6ee98",
+          "billable": false,
+          "billable_reason": "click",
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "sandbox": false,
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

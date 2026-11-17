@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/optimise/postback?token=wrong-token&conversionId=OPT-100"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "36",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24-H5DhtIXqcRALEp1cgx7lEuSqKvo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Invalid postback token"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "ingest": []
+  }
+}

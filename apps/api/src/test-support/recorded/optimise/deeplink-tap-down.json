@@ -1,0 +1,39 @@
+{
+  "call": {
+    "service": "OptimiseService",
+    "method": "readCachedDestinationLink",
+    "case": "tap-down"
+  },
+  "output": {
+    "deeplink": "https://clk.omgt1.com/?pid=1001&uid=6397000000000000000000b1"
+  },
+  "effects": {
+    "warnings": [
+      [
+        "Optimise tap time not recorded: tap store down"
+      ]
+    ],
+    "offers": [],
+    "deeplinks": [],
+    "baselines": [],
+    "fees": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "optimise",
+          "user_id": {
+            "$oid": "6397000000000000000000b1"
+          },
+          "offer_id": 1001,
+          "merchant_id": 778,
+          "destination_hash": "4e0c918e77ad82380e0d53f0077e82db397095c4fac5b32ff9e9e3ff4af78a9a"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

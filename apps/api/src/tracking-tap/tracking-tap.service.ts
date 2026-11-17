@@ -1,10 +1,7 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
-  TrackingTap,
   TrackingTapFlow,
   TrackingTapResult,
 } from './schemas/tracking-tap.schema';
@@ -15,17 +12,10 @@ import {
   noOrderTapExpiresAt,
   type TapOrderState,
 } from './tap-retention';
-import {
-  buildTapSnapshot,
-  TAP_SNAPSHOT_SOURCE_FIELDS,
-  type TapSnapshotFields,
-  type TapSnapshotSource,
-} from './tap-snapshot';
-import {
-  bangkokDayKey,
-  TRACKING_TAP_DROP_COUNTS_COLLECTION,
-  type TrackingTapDropCountDocument,
-} from './tracking-tap-drop-count';
+import { buildTapSnapshot, type TapSnapshotFields } from './tap-snapshot';
+import { bangkokDayKey } from './tracking-tap-drop-count';
+import { TrackingTapDropCountPort } from './tracking-tap-drop-count.port';
+import { TrackingTapPort, type NewTrackingTap } from './tracking-tap.port';
 
 /**
  * Upper bound on tap writes waiting on Mongo at once. Beyond it a tap is
@@ -35,10 +25,6 @@ import {
  */
 export const TRACKING_TAP_MAX_IN_FLIGHT = 200;
 
-/** Country lookups are an indexed findOne on `{source, offer_id}`; cap them. */
-const COUNTRY_LOOKUP_MAX_TIME_MS = 1_500;
-/** The member-history read sits on a status poll; it uses the member index. */
-const HISTORY_LOOKUP_MAX_TIME_MS = 500;
 const COUNTRY_CACHE_TTL_MS = 10 * 60 * 1000;
 const COUNTRY_CACHE_MAX_ENTRIES = 1_000;
 const DROP_WARN_INTERVAL_MS = 60_000;
@@ -87,6 +73,8 @@ export type TapLinkConversion = {
   conversion_id?: unknown;
   user_id?: unknown;
 };
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 function objectIdOf(value: unknown): Types.ObjectId | null {
   if (value instanceof Types.ObjectId) return value;
@@ -177,10 +165,8 @@ export class TrackingTapService {
   private dropFlush: Promise<void> | undefined;
 
   constructor(
-    @InjectModel(TrackingTap.name)
-    private readonly tapModel: Model<TrackingTap>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
+    private readonly taps: TrackingTapPort,
+    private readonly dropCounts: TrackingTapDropCountPort,
   ) {}
 
   recordSuccess(context: TrackingTapContext): void {
@@ -271,22 +257,14 @@ export class TrackingTapService {
       ) {
         return deeplink;
       }
-      const recent = (await this.tapModel
-        .findOne({
-          user_id: new Types.ObjectId(context.userId),
-          offer_id: offerId,
-          partner: context.partner,
-          flow: context.flow,
-          result: 'success',
-          occurred_at: {
-            $gte: new Date(Date.now() - POLL_TAP_REUSE_WINDOW_MS),
-          },
-        })
-        .sort({ occurred_at: -1 })
-        .select('_id')
-        .maxTimeMS(HISTORY_LOOKUP_MAX_TIME_MS)
-        .lean()) as { _id?: unknown } | null;
-      const tapId = objectIdOf(recent?._id);
+      const recentId = await this.taps.latestSuccessfulTapId({
+        userId: new Types.ObjectId(context.userId),
+        offerId,
+        partner: context.partner,
+        flow: context.flow,
+        since: new Date(Date.now() - POLL_TAP_REUSE_WINDOW_MS),
+      });
+      const tapId = objectIdOf(recentId);
       return tapId ? withTapSubId(deeplink, tapId) : deeplink;
     } catch {
       return deeplink;
@@ -312,12 +290,7 @@ export class TrackingTapService {
       if (!hex) return undefined;
       const owner = objectIdOf(conversion.user_id);
       if (!owner) return undefined;
-      const tap = (await this.tapModel
-        .findById(hex)
-        .select(TAP_SNAPSHOT_SOURCE_FIELDS)
-        .maxTimeMS(HISTORY_LOOKUP_MAX_TIME_MS)
-        .lean()) as
-        (TapSnapshotSource & { result?: unknown; user_id?: unknown }) | null;
+      const tap = await this.taps.findTapForLink(hex);
       if (!tap || tap.result !== 'success') return undefined;
       const tapOwner = objectIdOf(tap.user_id);
       if (!tapOwner || !tapOwner.equals(owner)) {
@@ -357,39 +330,24 @@ export class TrackingTapService {
     if (!id || !key) return;
     try {
       for (let attempt = 0; attempt < RETENTION_WRITE_ATTEMPTS; attempt += 1) {
-        const row = (await this.tapModel
-          .findById(id)
-          .select('retention_orders retention_hold retention_version')
-          .maxTimeMS(HISTORY_LOOKUP_MAX_TIME_MS)
-          .lean()) as {
-          retention_orders?: unknown;
-          retention_hold?: unknown;
-          retention_version?: unknown;
-        } | null;
+        const row = await this.taps.findRetentionState(id);
         if (!row) return;
         const next = nextTapRetention(
-          { orders: row.retention_orders, hold: row.retention_hold },
+          { orders: row.orders, hold: row.hold },
           { key, state },
           now,
         );
         if (!next.changed) return;
         const version =
-          typeof row.retention_version === 'number'
-            ? row.retention_version
-            : undefined;
-        const result = (await this.tapModel.updateOne(
-          { _id: id, retention_version: version ?? { $exists: false } },
-          {
-            $set: {
-              retention_orders: next.orders,
-              ...(next.hold ? { retention_hold: true } : {}),
-              ...(next.expiresAt ? { expires_at: next.expiresAt } : {}),
-            },
-            ...(next.expiresAt ? {} : { $unset: { expires_at: 1 } }),
-            $inc: { retention_version: 1 },
-          },
-        )) as { matchedCount?: number };
-        if (result.matchedCount !== 0) return;
+          typeof row.version === 'number' ? row.version : undefined;
+        const written = await this.taps.replaceRetention({
+          tapId: id,
+          version,
+          orders: next.orders,
+          hold: next.hold,
+          expiresAt: next.expiresAt,
+        });
+        if (written !== 'stale') return;
       }
       await this.holdTap(id);
     } catch (error: unknown) {
@@ -405,10 +363,7 @@ export class TrackingTapService {
   /** Keep a tap for good: the fail-closed end of {@link recordOrderState}. */
   private async holdTap(id: Types.ObjectId): Promise<void> {
     try {
-      await this.tapModel.updateOne(
-        { _id: id },
-        { $set: { retention_hold: true }, $unset: { expires_at: 1 } },
-      );
+      await this.taps.holdTap(id);
     } catch (error: unknown) {
       this.logger.error(
         `Tap retention hold failed (tap=${id.toHexString()}): ${
@@ -434,19 +389,14 @@ export class TrackingTapService {
   ): Promise<boolean> {
     try {
       if (!isValidObjectId(userId)) return false;
-      const latest = (await this.tapModel
-        .findOne({
-          user_id: new Types.ObjectId(userId),
-          offer_id: offerId,
-          partner,
-          flow: 'affiliate_tracking_link',
-          occurred_at: { $gte: new Date(Date.now() - windowMs) },
-        })
-        .sort({ occurred_at: -1 })
-        .select('result')
-        .maxTimeMS(HISTORY_LOOKUP_MAX_TIME_MS)
-        .lean()) as { result?: unknown } | null;
-      return latest?.result === 'failure';
+      const latest = await this.taps.latestTapResult({
+        userId: new Types.ObjectId(userId),
+        offerId,
+        partner,
+        flow: 'affiliate_tracking_link',
+        since: new Date(Date.now() - windowMs),
+      });
+      return latest === 'failure';
     } catch {
       return false;
     }
@@ -475,17 +425,9 @@ export class TrackingTapService {
     this.pendingDropCounts.clear();
     const write = (async () => {
       try {
-        const counts =
-          this.tapModel.db.collection<TrackingTapDropCountDocument>(
-            TRACKING_TAP_DROP_COUNTS_COLLECTION,
-          );
         while (batch.length > 0) {
           const [day, count] = batch[0];
-          await counts.updateOne(
-            { _id: day },
-            { $inc: { count }, $set: { updated_at: new Date() } },
-            { upsert: true },
-          );
+          await this.dropCounts.addToDay(day, count, new Date());
           batch.shift();
         }
       } catch (error: unknown) {
@@ -563,7 +505,7 @@ export class TrackingTapService {
       offerId !== undefined
         ? await this.countriesFor(context.partner, offerId)
         : undefined;
-    const row: Record<string, unknown> = {
+    const row: Mutable<NewTrackingTap> = {
       _id: context.tapId ?? new Types.ObjectId(),
       occurred_at: occurredAt,
       flow: context.flow,
@@ -595,7 +537,7 @@ export class TrackingTapService {
       row.client_version = client.version;
     }
     if (failure) Object.assign(row, failure);
-    await this.tapModel.create(row);
+    await this.taps.recordTap(row);
   }
 
   private async countriesFor(
@@ -608,17 +550,9 @@ export class TrackingTapService {
       return cached.countries;
     }
     try {
-      const sourceFilter: Record<string, unknown> =
-        partner === 'involve'
-          ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
-          : { source: partner };
-      const offer = (await this.offerModel
-        .findOne({ ...sourceFilter, offer_id: offerId })
-        .select('countries_iso')
-        .maxTimeMS(COUNTRY_LOOKUP_MAX_TIME_MS)
-        .lean()) as { countries_iso?: unknown } | null;
-      const countries = Array.isArray(offer?.countries_iso)
-        ? offer.countries_iso.filter(
+      const stored = await this.taps.readOfferCountries(partner, offerId);
+      const countries = Array.isArray(stored)
+        ? stored.filter(
             (c): c is string => typeof c === 'string' && /^[A-Z]{2}$/.test(c),
           )
         : undefined;

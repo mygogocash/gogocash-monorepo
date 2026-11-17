@@ -5,6 +5,7 @@ import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-convers
 import { OPS_ALERT_EVENT_CATALOG } from './ops-alert-event.catalog';
 import { shopOrdersWatchWindows } from './shop-orders-watch';
 import { ShopOrdersWatchService } from './shop-orders-watch.service';
+import { MongoTapReportsAdapter } from './tap-reports.mongo.adapter';
 
 /** Thursday 29 Oct 2026, 07:30 Bangkok. */
 const NOW = new Date('2026-10-29T00:30:00.000Z');
@@ -65,10 +66,9 @@ function harness(opts: HarnessOptions = {}) {
   };
   const dispatch =
     opts.dispatch ?? jest.fn().mockResolvedValue({ status: 'sent' });
-  const runs = { save: jest.fn().mockResolvedValue(undefined) };
+  const runs = { recordRun: jest.fn().mockResolvedValue(undefined) };
   const service = new ShopOrdersWatchService(
-    conversionModel as never,
-    offerModel as never,
+    new MongoTapReportsAdapter(offerModel as never, conversionModel as never),
     { dispatch } as never,
     runs as never,
   );
@@ -768,8 +768,8 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
       flagged: 1,
     });
     expect(dispatch).not.toHaveBeenCalled();
-    expect(runs.save).toHaveBeenCalledTimes(1);
-    const record = runs.save.mock.calls[0][0];
+    expect(runs.recordRun).toHaveBeenCalledTimes(1);
+    const record = runs.recordRun.mock.calls[0][0];
     expect(record).toMatchObject({
       ranAt: NOW,
       mode: 'dry-run',
@@ -812,7 +812,7 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
       .mockImplementation(() => undefined);
     await service.run(NOW);
     expect(
-      runs.save.mock.calls[0][0].rows.map(
+      runs.recordRun.mock.calls[0][0].rows.map(
         (row: { verdict: string; offer_id: number }) => [
           row.verdict,
           row.offer_id,
@@ -838,8 +838,8 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     const { service, runs, dispatch } = harness(SHOPEE_FALL);
     await service.run(NOW);
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(runs.save).toHaveBeenCalledTimes(1);
-    expect(runs.save.mock.calls[0][0]).toMatchObject({
+    expect(runs.recordRun).toHaveBeenCalledTimes(1);
+    expect(runs.recordRun.mock.calls[0][0]).toMatchObject({
       mode: 'apply',
       status: 'sent',
       programmes: 1,
@@ -858,7 +858,7 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     });
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     await service.run(NOW);
-    expect(runs.save).toHaveBeenCalledWith(
+    expect(runs.recordRun).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'taps_unreadable',
         tapReadReason: 'missing_index',
@@ -873,6 +873,6 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     delete process.env[SWITCH];
     const { service, runs } = harness(SHOPEE_FALL);
     await service.run(NOW);
-    expect(runs.save).not.toHaveBeenCalled();
+    expect(runs.recordRun).not.toHaveBeenCalled();
   });
 });

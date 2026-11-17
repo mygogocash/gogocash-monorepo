@@ -1,0 +1,52 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "market": "TH",
+        "maskedEmail": "A***@Example.com",
+        "maskedPhone": "***1111",
+        "matchedBy": "user_id",
+        "name": {
+          "displayName": "AdaUser",
+          "source": "username"
+        },
+        "status": "active",
+        "userId": "63990c000000000000000001"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "63990c000000000000000001"
+        },
+        "anonymized_at": null,
+        "market": {
+          "$in": [
+            "TH"
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 11,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "disabled": 1,
+        "email": 1,
+        "market": 1,
+        "mobile": 1,
+        "username": 1,
+        "verified_phone_e164": 1
+      },
+      "sort": {}
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

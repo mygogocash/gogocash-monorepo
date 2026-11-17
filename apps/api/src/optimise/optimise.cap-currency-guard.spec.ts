@@ -1,3 +1,4 @@
+import { MongoOptimiseAdapter } from './optimise.mongo.adapter';
 import { OptimiseService } from './optimise.service';
 
 /**
@@ -59,12 +60,14 @@ function makeService(stored: Record<string, unknown> | null) {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
   const service = new OptimiseService(
-    offerModel as never,
-    {} as never,
-    undefined,
+    new MongoOptimiseAdapter(
+      offerModel as never,
+      {} as never,
+      undefined,
+      undefined,
+    ),
     adminActivity as never,
     opsAlerts as never,
-    undefined,
   );
   jest
     .spyOn(service, 'fetchCampaignFeed')

@@ -1,0 +1,139 @@
+{
+  "call": {
+    "thread": {
+      "_id": "64b0000000000000000000c1",
+      "channel": "in_app",
+      "channel_user_id": "64b0000000000000000000a1",
+      "gogocash_user_id": "64b0000000000000000000a1"
+    },
+    "messageId": "msg-14",
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "ok": true,
+    "value": "skipped_no_devices"
+  },
+  "effects": {
+    "logs": [
+      [
+        "support.wake_push result=skipped_no_devices"
+      ]
+    ],
+    "warnings": [],
+    "thread": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b0000000000000000000c1"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64b0000000000000000000a1",
+          "gogocash_user_id": {
+            "$oid": "64b0000000000000000000a1"
+          },
+          "linked_how": "app_session",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:14.000Z"
+          },
+          "last_member_push_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "trace": [
+      {
+        "stub": "preferences.getPreferences",
+        "userId": "64b0000000000000000000a1"
+      },
+      {
+        "driver": {
+          "commandName": "find",
+          "filter": {
+            "_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          },
+          "find": "users",
+          "limit": 1,
+          "projection": {
+            "market": 1
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "driver": {
+          "commandName": "update",
+          "ordered": true,
+          "update": "support_threads",
+          "updates": [
+            {
+              "q": {
+                "$or": [
+                  {
+                    "last_member_push_at": null
+                  },
+                  {
+                    "last_member_push_at": {
+                      "$lte": {
+                        "$date": "2026-11-15T04:55:00.000Z"
+                      }
+                    }
+                  }
+                ],
+                "_id": {
+                  "$oid": "64b0000000000000000000c1"
+                }
+              },
+              "u": {
+                "$set": {
+                  "last_member_push_at": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:14.000Z"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "stub": "dispatcher.dispatchToUser",
+        "userId": "64b0000000000000000000a1",
+        "dedupeKey": "support:reply:msg-14",
+        "payloads": {
+          "en": {
+            "title": "GoGoCash Support",
+            "body": "You have a new reply",
+            "path": "/wallet/support",
+            "data": {
+              "tag": "support_reply",
+              "path": "/wallet/support"
+            }
+          },
+          "th": "{\"title\":\"GoGoCash Support\",\"body\":\"\\u{e04}\\u{e38}\\u{e13}\\u{e21}\\u{e35}\\u{e02}\\u{e49}\\u{e2d}\\u{e04}\\u{e27}\\u{e32}\\u{e21}\\u{e15}\\u{e2d}\\u{e1a}\\u{e01}\\u{e25}\\u{e31}\\u{e1a}\\u{e43}\\u{e2b}\\u{e21}\\u{e48}\",\"path\":\"/wallet/support\",\"data\":{\"tag\":\"support_reply\",\"path\":\"/wallet/support\"}}",
+          "vi": {
+            "title": "GoGoCash Support",
+            "body": "You have a new reply",
+            "path": "/wallet/support",
+            "data": {
+              "tag": "support_reply",
+              "path": "/wallet/support"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
