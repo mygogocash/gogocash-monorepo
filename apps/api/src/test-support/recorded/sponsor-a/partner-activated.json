@@ -1,0 +1,157 @@
+{
+  "call": {
+    "route": "POST /v1/partner/events",
+    "event": "activated"
+  },
+  "output": {
+    "event_id": "generated",
+    "billable": true,
+    "reason": "activated",
+    "sandbox": false
+  },
+  "effects": {
+    "events": [
+      {
+        "op": "inserted",
+        "row": {
+          "link_id": {
+            "$oid": "6397b1000000000000000001"
+          },
+          "type": "activated",
+          "quest_id": "quest-a",
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "click_id": "clk_new",
+          "idempotency_key": "idem-6397-activated",
+          "user_id_internal": "user-6397-a",
+          "signature_valid": true,
+          "billable": true,
+          "billable_reason": "activated",
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "meta_json": {
+            "body_sha256": "0f420579c4d089e1049d96b45f4f45c7c99565f067351d3d9f5af8128aaf9c8b",
+            "key_action": "pay",
+            "plan": "pro",
+            "source": "web"
+          },
+          "sandbox": false,
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": "click",
+          "click_id": "clk_new",
+          "quest_id": "quest-a",
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "occurred_at": {
+            "$lte": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": {
+            "$in": [
+              "trial_started",
+              "activated",
+              "paid_converted"
+            ]
+          },
+          "idempotency_key": "idem-6397-activated"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "attr_window_days": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "attribution_events",
+        "document": {
+          "link_id": {
+            "$oid": "6397b1000000000000000001"
+          },
+          "type": "activated",
+          "quest_id": "quest-a",
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "click_id": "clk_new",
+          "idempotency_key": "idem-6397-activated",
+          "user_id_internal": "user-6397-a",
+          "signature_valid": true,
+          "billable": true,
+          "billable_reason": "activated",
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "meta_json": {
+            "body_sha256": "0f420579c4d089e1049d96b45f4f45c7c99565f067351d3d9f5af8128aaf9c8b",
+            "key_action": "pay",
+            "plan": "pro",
+            "source": "web"
+          },
+          "sandbox": false,
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

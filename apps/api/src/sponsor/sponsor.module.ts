@@ -34,13 +34,16 @@ import {
   SponsoredMission,
   SponsoredMissionSchema,
 } from './schemas/sponsored-mission.schema';
+import { SPONSOR_ADMIN_PORT_PROVIDER } from './sponsor-admin.mongo.adapter';
 import { SponsorAdminController } from './sponsor.admin.controller';
 import { SponsorAttributionModule } from './sponsor-attribution.module';
 import { SponsorGoController } from './sponsor-go.controller';
 import { SponsorGoService } from './sponsor-go.service';
+import { SPONSOR_GO_PORT_PROVIDER } from './sponsor-go.mongo.adapter';
 import { SponsorMissionsController } from './sponsor-missions.controller';
 import { SponsorPartnerEventsController } from './sponsor-partner-events.controller';
 import { SponsorPartnerEventsService } from './sponsor-partner-events.service';
+import { SPONSOR_PARTNER_EVENTS_PORT_PROVIDER } from './sponsor-partner-events.mongo.adapter';
 import { SponsorService } from './sponsor.service';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 
@@ -82,8 +85,11 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
     SponsorPartnerEventsController,
   ],
   providers: [
+    SPONSOR_ADMIN_PORT_PROVIDER,
     SponsorService,
+    SPONSOR_GO_PORT_PROVIDER,
     SponsorGoService,
+    SPONSOR_PARTNER_EVENTS_PORT_PROVIDER,
     SponsorPartnerEventsService,
     JwtService,
     AuthAdminGuard,

@@ -2,6 +2,7 @@ import { BadGatewayException } from '@nestjs/common';
 import axios from 'axios';
 import { Types } from 'mongoose';
 import { createHash } from 'node:crypto';
+import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
 import { buildAccesstradeProvisioningAuth } from './accesstrade.auth';
 
@@ -29,8 +30,11 @@ function makeService() {
     updateOne: jest.fn().mockResolvedValue({}),
   };
   const service = new AccesstradeService(
-    offerModel as never,
-    deeplinkModel as never,
+    new MongoAccesstradeAdapter(
+      offerModel as never,
+      deeplinkModel as never,
+      undefined,
+    ),
   );
   return { service, offerModel, deeplinkModel };
 }

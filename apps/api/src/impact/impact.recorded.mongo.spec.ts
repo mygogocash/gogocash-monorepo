@@ -14,6 +14,7 @@ import {
   recordedServiceCalls,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoImpactAdapter } from './impact.mongo.adapter';
 import { ImpactAffiliateProvider } from './impact.provider';
 
 /**
@@ -169,8 +170,11 @@ describeLocalMongo(
 
     const build = (feeModel: unknown = feeRates) =>
       new ImpactAffiliateProvider(
-        offers as never,
-        deeplinks as never,
+        new MongoImpactAdapter(
+          offers as never,
+          deeplinks as never,
+          feeModel as never,
+        ),
         { getActiveContracts: () => contracts() } as never,
         {
           append: (entry: unknown) => {
@@ -178,7 +182,6 @@ describeLocalMongo(
             return Promise.resolve();
           },
         } as never,
-        feeModel as never,
       );
 
     /** Runs a step with the named variables set (a null value deletes one). */

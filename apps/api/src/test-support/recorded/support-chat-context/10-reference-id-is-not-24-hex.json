@@ -1,0 +1,22 @@
+{
+  "call": {
+    "userId": "64b0000000000000000000a1",
+    "type": "withdrawal",
+    "ref_id": "4b0000000000000000000e1"
+  },
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "statusCode": 404,
+      "code": "CONTEXT_NOT_FOUND",
+      "message": "That item was not found."
+    }
+  },
+  "effects": {
+    "orders": [],
+    "withdraws": [],
+    "commands": []
+  }
+}

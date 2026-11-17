@@ -22,6 +22,11 @@ import {
   POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
 } from '../src/policy/policy-integrity-fence.mongo.adapter';
 import { PolicyIntegrityFenceService } from '../src/policy/policy-integrity-fence.service';
+import {
+  MongoPolicyMediaAssetRegistryAdapter,
+  POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+  POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
+} from '../src/policy/policy-media-asset-registry.mongo.adapter';
 import { PolicyMediaAssetRegistryService } from '../src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from '../src/policy/policy-media-cleanup.service';
 import { PolicyQaFailureInjectionHook } from '../src/policy/policy-qa-failure-injection.hook';
@@ -159,6 +164,9 @@ suite('PolicyAggregateService — real Mongo rs0 transaction', () => {
         POLICY_FENCE_CALLER_SESSION_PROVIDER,
         TRANSACTION_PORT_PROVIDER,
         PolicyIntegrityFenceService,
+        MongoPolicyMediaAssetRegistryAdapter,
+        POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+        POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,
         PolicyMediaCleanupService,

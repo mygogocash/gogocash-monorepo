@@ -1,0 +1,5 @@
+# A recording drops distinct and key order, so pin the whole command and the contract
+
+- Lesson: `summarizeMongoCommand` records no command for `distinct`, and the replay compares objects without regard to key order or options such as `maxTimeMS`. For a moved read, add a local effect source to the recorded spec that stores each whole driver command as a JSON string (a `Map` read in order, ObjectIds and dates typed, only `lsid`, `txnNumber`, `$clusterTime` and `$db` dropped), and pin the same query in the store-neutral contract: seed the rows the filter must drop and assert every value a `distinct` returns, including one the caller later ignores. An `exists` is a find with limit 1, so seed two matching rows and assert the boolean. A unique `{ source, offer_id }` index allows that pair to be one involve row plus one row with no source.
+- Why: The offer card path's summary shows two exists finds and no distinct. An adapter that drops the card's own id, or the `source` filter, still matches that recording, and so does one that reorders the filter keys or adds an option. The contract's typed member list and the whole-command strings are what fail.
+- Source: #6463

@@ -1,0 +1,109 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/campaigns/:id/mark-slot-paid",
+    "invoice": "void"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "_id": "6397d10000000000000000c1",
+      "account_id": "6397d10000000000000000a1",
+      "quest_id": "quest-a",
+      "month": "2026-11",
+      "sku": "spark",
+      "slot_fee_satang": 500000,
+      "cpa_type": "fixed_thb",
+      "cpa_value_satang": 2500,
+      "attr_window_days": 7,
+      "multiplier_cap": 3,
+      "margin_worksheet_url": "https://example.test/margin",
+      "status": "paid",
+      "slot_exception_unpaid_live": false,
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "rows": {
+      "campaigns": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "account_id": {
+              "$oid": "6397d10000000000000000a1"
+            },
+            "quest_id": "quest-a",
+            "month": "2026-11",
+            "sku": "spark",
+            "slot_fee_satang": 500000,
+            "cpa_type": "fixed_thb",
+            "cpa_value_satang": 2500,
+            "attr_window_days": 7,
+            "multiplier_cap": 3,
+            "margin_worksheet_url": "https://example.test/margin",
+            "status": "paid",
+            "slot_exception_unpaid_live": false,
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "paid",
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_invoices",
+        "filter": {
+          "campaign_id": {
+            "$oid": "6397d10000000000000000c1"
+          },
+          "kind": "slot"
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

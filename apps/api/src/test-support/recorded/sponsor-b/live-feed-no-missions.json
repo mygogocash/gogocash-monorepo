@@ -1,0 +1,31 @@
+{
+  "call": {
+    "route": "GET /sponsor/missions/live",
+    "missions": 0
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "missions": []
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "status": "live",
+          "placement": "quest_board",
+          "sponsored_badge_required": true
+        },
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

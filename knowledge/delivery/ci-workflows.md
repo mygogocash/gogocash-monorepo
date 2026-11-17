@@ -16,7 +16,9 @@ project `8jr212srbj`). Active `.github/workflows/*.yml` files are retired under
 
 None of the heavy _product_ jobs that got CI deleted returned inside `ci.yml`
 (no Mongo e2e, no `next build` / `expo export` / EAS / macOS). Docker image
-builds and DevSecOps live in separate lanes so the PR gate stays lean.
+builds and DevSecOps live in separate lanes so the PR gate stays lean. The
+recorded real-MongoDB specs run outside that gate, in
+`mongo-recorded-nightly.yml` (nightly and by hand).
 
 | Workflow | When | What |
 | --- | --- | --- |
@@ -26,6 +28,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → private PostHog web source-map upload → exact-digest Trivy scan → map-free `ghcr.io/mygogocash/*` lane tags. GHCR login uses Depot secret `GHCR_TOKEN` only (PAT with `write:packages`) — `GITHUB_TOKEN` cannot auth to Packages on Depot CI. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. **Not advisory:** a fresh Trivy DB each run can go red while DevSecOps is still green on a day-cache hit — see [security-baseline](../practice/security-baseline.md#images-can-go-red-while-devsecops-stays-green). |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for exact-SHA Railway deployments across API/admin/app and production `mongo-backup`, probes `/health`, then gates on `/legal-documents/readiness` before running `scripts/railway-acceptance.sh`. ⚠️ **A freshly provisioned preview database has no legal documents.** `/health` is deliberately DB-free, so it stays 200 while the readiness probe 503s through all 20 retries (~5 min) and the gate fails with no code fault — nothing in CI seeds them. Remediate from a Railway shell on `gogocash-api` (`railway ssh` or the dashboard shell; a local `railway run` cannot resolve the private Mongo host) in `apps/api`, with `LEGAL_SEED_TARGET` set to the exact database name in `MONGO_URI` and `LEGAL_SEED_ENVIRONMENT` set to the lane: `npm run seed:legal-documents` for the dry run, then `npm run seed:legal-documents:apply -- --confirm-target="$LEGAL_SEED_TARGET" --confirm-environment="$LEGAL_SEED_ENVIRONMENT"`. The script fails closed without those env vars, and apply refuses without the exact matching confirm values. |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
+| `mongo-recorded-nightly.yml` | nightly 02:00 Asia/Bangkok (`0 19 * * *` UTC) + manual | `npm run test:mongo -w gogocash-api` with no path arguments, on `depot-ubuntu-24.04-8`. The runner starts its own loopback replica set and reads no secret. A failure writes the suite names to the job summary. Not a pull request or push trigger, and not a need of `CI gate`. |
 | `posthog-control-plane.yml` | manual | PostHog plan/apply/re-plan without placing personal keys in Railway. Apply is main-only and gated on `confirm_plan_digest`; Depot CI cannot enforce a reviewer approval, so the `environment:` keys only scope secrets (#2718). |
 | `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
 | `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). Uploads the APK/AAB as an artifact — `--local` writes to the sandbox, so without that step the binary dies with the runner. |

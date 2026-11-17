@@ -1,0 +1,52 @@
+{
+  "call": {
+    "method": "syncOffers",
+    "feed": "empty"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "upserted": 0
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [
+      {
+        "method": "get",
+        "path": "/publishers/auth/synthetic"
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/affiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/unaffiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65c000000000000000005101",
+        "source": "accesstrade",
+        "offer_id": 5101,
+        "merchant_id": 5101,
+        "offer_name": "Programme 5101",
+        "status": "approved"
+      }
+    ],
+    "deeplinkRows": []
+  }
+}

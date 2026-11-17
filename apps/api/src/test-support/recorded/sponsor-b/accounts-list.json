@@ -1,0 +1,60 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/accounts"
+  },
+  "output": {
+    "ok": true,
+    "body": [
+      {
+        "_id": "6397d10000000000000000a2",
+        "legal_name": "Beta Co",
+        "tax_id": "0105500000001",
+        "billing_email": "billing@acme.test",
+        "partner_type": "ecom",
+        "status": "active",
+        "createdAt": "2026-10-06T00:00:00.000Z",
+        "updatedAt": "2026-10-07T00:00:00.000Z",
+        "__v": 0,
+        "legal_name_th": "Beta TH",
+        "dpa_accepted_at": "2026-10-04T00:00:00.000Z"
+      },
+      {
+        "_id": "6397d10000000000000000a1",
+        "legal_name": "Acme Co",
+        "tax_id": "0105500000001",
+        "billing_email": "billing@acme.test",
+        "partner_type": "ecom",
+        "status": "prospect",
+        "createdAt": "2026-10-03T00:00:00.000Z",
+        "updatedAt": "2026-10-03T00:00:00.000Z",
+        "__v": 0
+      },
+      {
+        "status": "prospect",
+        "_id": "6397d10000000000000000a3",
+        "legal_name": "Legacy Co",
+        "tax_id": "0105500000001",
+        "billing_email": "billing@acme.test",
+        "partner_type": "saas",
+        "createdAt": "2026-10-02T00:00:00.000Z",
+        "updatedAt": "2026-10-02T00:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

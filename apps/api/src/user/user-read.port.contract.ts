@@ -2,6 +2,8 @@ import { Types } from 'mongoose';
 
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import { describeUserReadListCases } from './user-read-0c.contract-cases';
+
 import type {
   UserActivityMemberRow,
   UserEmailVerifiedRow,
@@ -62,15 +64,32 @@ const MARKET_LIMIT_TOO_LARGE = 3;
  * allowance must never let a limit three times too large pass.
  */
 function marketReadBound(msPerRow: number, allowanceMs = 0): number {
-  const bound =
-    USER_MARKET_READ_LIMIT_MS +
-    2 * msPerRow +
-    MARKET_LIMIT_MARGIN_MS +
-    allowanceMs;
-  const tooLarge = MARKET_LIMIT_TOO_LARGE * USER_MARKET_READ_LIMIT_MS;
+  return readBound('market', USER_MARKET_READ_LIMIT_MS, msPerRow, allowanceMs);
+}
+
+/** The GoGoPass member read's bound, documented on `findGoGoPassMemberById`. */
+const GOGOPASS_MEMBER_READ_LIMIT_MS = 5_000;
+
+function gogopassReadBound(msPerRow: number, allowanceMs = 0): number {
+  return readBound(
+    'GoGoPass member',
+    GOGOPASS_MEMBER_READ_LIMIT_MS,
+    msPerRow,
+    allowanceMs,
+  );
+}
+
+function readBound(
+  name: string,
+  limitMs: number,
+  msPerRow: number,
+  allowanceMs: number,
+): number {
+  const bound = limitMs + 2 * msPerRow + MARKET_LIMIT_MARGIN_MS + allowanceMs;
+  const tooLarge = MARKET_LIMIT_TOO_LARGE * limitMs;
   if (bound >= tooLarge) {
     throw new Error(
-      `the server is too far away to test the limit: a round trip allowance of ${allowanceMs} ms makes the bound ${bound} ms, which is not below ${tooLarge} ms`,
+      `the server is too far away to test the ${name} limit: a round trip allowance of ${allowanceMs} ms makes the bound ${bound} ms, which is not below ${tooLarge} ms`,
     );
   }
   return bound;
@@ -255,6 +274,20 @@ export function describeUserReadPortContract(
       await h.port().findMemberSummaryById(PRESENT);
       await h.port().findActivityMemberById(PRESENT);
       await h.port().findActivityMemberByMyCashbackId(PRESENT);
+      await h.port().findAdminLookupMembers({ kind: 'id', id: PRESENT }, 'all');
+      await h.port().findMemberMarketsByIdsInScope([PRESENT], 'all');
+      await h
+        .port()
+        .findMembersForExactLookup({ kind: 'id', id: PRESENT }, 'all');
+      await h
+        .port()
+        .listMembersForUniversalSearch([{ kind: 'id', id: PRESENT }], 5, 'all');
+      await h.port().findUniversalSearchMembersByIds([PRESENT], 5, 'all');
+      await h.port().listMemberIdsBySearchAndMarket({ kind: 'none' }, 'all');
+      await h.port().filterMemberIdsInScope([PRESENT], { kind: 'none' }, 'all');
+      await h.port().listMemberIdsByEmailSearch('member', 500);
+      await h.port().listMemberIdsInMarketScope(['TH']);
+      await h.port().findMembersByLinkedMyCashbackIds([PRESENT]);
 
       expect(await h.stored()).toEqual(before);
     });
@@ -264,6 +297,18 @@ export function describeUserReadPortContract(
       expect(h.slowReadMs).toBeGreaterThan(bound);
       const started = Date.now();
       const error = await storeDown(() => h.slowPort().findMarketById(PRESENT));
+      const elapsed = Date.now() - started;
+      expect(h.isTimeLimitError(error)).toBe(true);
+      expect(elapsed).toBeLessThan(bound);
+    });
+
+    it('the GoGoPass member read stops at 5 seconds and throws, it does not answer', async () => {
+      const bound = gogopassReadBound(h.msPerRow, h.roundTripAllowanceMs);
+      expect(h.slowReadMs).toBeGreaterThan(bound);
+      const started = Date.now();
+      const error = await storeDown(() =>
+        h.slowPort().findGoGoPassMemberById(PRESENT),
+      );
       const elapsed = Date.now() - started;
       expect(h.isTimeLimitError(error)).toBe(true);
       expect(elapsed).toBeLessThan(bound);
@@ -495,5 +540,7 @@ export function describeUserReadPortContract(
         ),
       ).toBe(true);
     });
+
+    describeUserReadListCases(() => h);
   });
 }

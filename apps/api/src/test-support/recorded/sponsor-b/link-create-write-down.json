@@ -1,0 +1,71 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/links",
+    "store": "readonly"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.sponsor_links_ro is a view, not a collection"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "sponsor_links_ro",
+        "document": {
+          "mission_id": {
+            "$oid": "6397d10000000000000000b1"
+          },
+          "code": "YmJiYmJiYmJi",
+          "destination_kind": "saas_redirect",
+          "affiliate_network": "involve",
+          "subid_map_json": {
+            "network": "involve",
+            "click_id_param": "aff_sub2",
+            "protected_params": [
+              "aff_sub",
+              "aff_sub1"
+            ],
+            "notes": "Tee-fill TBD: click_id \u2192 aff_sub2; never overwrite aff_sub / aff_sub1 (user_id:<id>)."
+          },
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/campaigns/:id/month-close.csv",
+    "store": "events down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "attribution_events_down",
+        "filter": {
+          "sponsor_campaign_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,491 @@
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import tls from 'node:tls';
+
+import pg from 'pg';
+
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+import {
+  postgresTestSkipReason,
+  startLocalServer,
+  type LocalServer,
+} from 'src/test-support/local-postgres';
+import { MIGRATIONS_DIR } from './apply-migration';
+import { runPostgresMigrateCli } from './migrate-cli';
+
+/**
+ * The operator command against a real PostgreSQL 18 (#6408 PR C): the app's
+ * own guarded pool, the app's own checks, and the command line that
+ * `package.json` and the container notes name, run as a child process. The
+ * database is the throwaway server of `local-postgres.ts`; nothing here can
+ * reach another one.
+ *
+ * The pool refuses `sslrootcert`, so the in-process runs trust the server's
+ * stand-in certificate by wrapping `tls.connect` for this file, and the child
+ * processes get it through NODE_EXTRA_CA_CERTS. Under `npm run test:pg` a
+ * skip is a failure.
+ */
+const skipReason = postgresTestSkipReason();
+if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
+  throw new Error(skipReason);
+}
+const describeLive = skipReason === null ? describe : describe.skip;
+if (skipReason !== null) {
+  console.warn(`[migrate-cli spec] skipped: ${skipReason}`);
+}
+
+const API_ROOT = path.resolve(__dirname, '../../..');
+const REAL_FILES = fs
+  .readdirSync(MIGRATIONS_DIR)
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+const REAL_TABLES = [
+  'market_app_chrome',
+  'daily_checkins',
+  'points',
+  'daily_checkin_first_claim_fences',
+];
+
+function trustCertificate(ca: Buffer): () => void {
+  const tlsModule = tls as unknown as {
+    connect: (...args: unknown[]) => unknown;
+  };
+  const original = tlsModule.connect;
+  tlsModule.connect = (options: unknown, ...rest: unknown[]) => {
+    if (
+      typeof options === 'object' &&
+      options !== null &&
+      !Array.isArray(options)
+    ) {
+      (options as { ca?: Buffer }).ca = ca;
+    }
+    return original(options, ...rest);
+  };
+  return () => {
+    tlsModule.connect = original;
+  };
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const tempDirs: string[] = [];
+afterAll(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function folderOf(
+  names: readonly string[],
+  edit: (name: string, bytes: Buffer) => Buffer = (_n, bytes) => bytes,
+): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'migrate-cli-pg-spec-'));
+  tempDirs.push(dir);
+  for (const name of names) {
+    fs.writeFileSync(
+      path.join(dir, name),
+      edit(name, fs.readFileSync(path.join(MIGRATIONS_DIR, name))),
+    );
+  }
+  return dir;
+}
+
+describeLive('postgres-migrate on PostgreSQL 18', () => {
+  jest.setTimeout(180_000);
+  let server: LocalServer | undefined;
+  let restoreTrust: (() => void) | undefined;
+  let port = 0;
+  let adminUser = '';
+  let adminPassword = '';
+  let certificatePath = '';
+  let ca: Buffer = Buffer.alloc(0);
+
+  function connectionTo(database: string): pg.ClientConfig {
+    return {
+      host: '127.0.0.1',
+      port,
+      user: adminUser,
+      password: adminPassword,
+      database,
+      ssl: { rejectUnauthorized: true, ca },
+    };
+  }
+
+  /** The string an operator would hold: TLS checked, no certificate file. */
+  function urlOf(database: string, password = adminPassword): string {
+    const url = new URL('postgres://localhost/db');
+    url.hostname = '127.0.0.1';
+    url.port = String(port);
+    url.username = adminUser;
+    url.password = password;
+    url.pathname = `/${database}`;
+    url.searchParams.set('sslmode', 'verify-full');
+    return url.href;
+  }
+
+  async function newDatabase() {
+    const name = `cli_${randomBytes(4).toString('hex')}`;
+    const admin = new pg.Client(connectionTo('postgres'));
+    await admin.connect();
+    try {
+      await admin.query(`CREATE DATABASE ${name}`);
+    } finally {
+      await admin.end().catch(() => undefined);
+    }
+    return { name, url: urlOf(name), target: `127.0.0.1/${name}` };
+  }
+
+  async function query(database: string, text: string) {
+    const client = new pg.Client(connectionTo(database));
+    await client.connect();
+    try {
+      return (await client.query(text)).rows as Array<Record<string, unknown>>;
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
+
+  async function tablesOf(database: string): Promise<string[]> {
+    const rows = await query(
+      database,
+      `SELECT table_name FROM information_schema.tables
+       WHERE table_schema = 'public' ORDER BY table_name`,
+    );
+    return rows.map((row) => String(row.table_name));
+  }
+
+  async function recordedNames(database: string): Promise<string[]> {
+    const rows = await query(
+      database,
+      'SELECT name FROM schema_migrations ORDER BY name',
+    );
+    return rows.map((row) => String(row.name));
+  }
+
+  beforeAll(async () => {
+    server = await startLocalServer(
+      process.env.PG18_BIN ?? '/opt/homebrew/opt/postgresql@18/bin',
+    );
+    const parsed = new URL(server.url);
+    const file = parsed.searchParams.get('sslrootcert');
+    if (file === null)
+      throw new Error('the throwaway server has no certificate');
+    certificatePath = file;
+    ca = fs.readFileSync(certificatePath);
+    port = Number(parsed.port);
+    adminUser = decodeURIComponent(parsed.username);
+    adminPassword = decodeURIComponent(parsed.password);
+    restoreTrust = trustCertificate(ca);
+  }, 60_000);
+
+  afterAll(async () => {
+    restoreTrust?.();
+    await server?.stop();
+  }, 30_000);
+
+  /** Runs the command in this process, with every output channel captured. */
+  async function runCli(
+    argv: string[],
+    database: { url: string },
+    extra: { migrationsDir?: string } = {},
+  ) {
+    const log = captureEveryLog();
+    try {
+      const code = await runPostgresMigrateCli({
+        argv,
+        env: { POSTGRES_URL: database.url },
+        ...extra,
+      });
+      return { code, calls: log.calls, dump: log.dump() };
+    } finally {
+      log.restore();
+    }
+  }
+
+  function printedReport(calls: ReturnType<typeof captureEveryLog>['calls']) {
+    const lines = calls.filter((call) => call.via === 'console.log');
+    expect(lines).toHaveLength(1);
+    return JSON.parse(String(lines[0].args[0])) as {
+      target: string;
+      schema: string;
+      mode: string;
+      files: Array<{ name: string; status: string }>;
+      appliedNow: string[];
+      counts: Record<string, number>;
+    };
+  }
+
+  function expectNoSecrets(text: string, database?: { url: string }) {
+    for (const secret of [adminPassword, adminUser, 'postgres://']) {
+      expect(text).not.toContain(secret);
+    }
+    if (database) expect(text).not.toContain(database.url);
+  }
+
+  describe("in this process, through the app's own pool", () => {
+    it('runs a dry run by default: lists every file as pending, creates nothing, and prints the target but not the URL', async () => {
+      const database = await newDatabase();
+
+      const { code, calls, dump } = await runCli([], database);
+
+      expect(code).toBe(0);
+      const report = printedReport(calls);
+      expect(report.target).toBe(database.target);
+      expect(report.schema).toBe('public');
+      expect(report.mode).toBe('dry-run');
+      expect(report.files.map((file) => [file.name, file.status])).toEqual(
+        REAL_FILES.map((name) => [name, 'pending']),
+      );
+      expect(report.counts.pending).toBe(REAL_FILES.length);
+      expect(await tablesOf(database.name)).toEqual([]);
+      expectNoSecrets(dump, database);
+    });
+
+    it('refuses --apply without the target, and creates nothing', async () => {
+      const database = await newDatabase();
+
+      const { code, dump } = await runCli(['--apply'], database);
+
+      expect(code).toBe(1);
+      expect(dump).toContain(`--confirm-target=${database.target}`);
+      expect(await tablesOf(database.name)).toEqual([]);
+      expectNoSecrets(dump, database);
+    });
+
+    it('applies with the right target, and a second apply does nothing', async () => {
+      const database = await newDatabase();
+      const apply = ['--apply', `--confirm-target=${database.target}`];
+
+      const first = await runCli(apply, database);
+
+      expect(first.code).toBe(0);
+      const applied = printedReport(first.calls);
+      expect(applied.mode).toBe('apply');
+      expect(applied.appliedNow).toEqual(REAL_FILES);
+      expect(await tablesOf(database.name)).toEqual(
+        [...REAL_TABLES, 'schema_migrations'].sort(),
+      );
+      expect(await recordedNames(database.name)).toEqual(REAL_FILES);
+      const rows = await query(
+        database.name,
+        'SELECT name, sha256, applied_at FROM schema_migrations ORDER BY name',
+      );
+
+      const second = await runCli(apply, database);
+
+      expect(second.code).toBe(0);
+      expect(printedReport(second.calls).appliedNow).toEqual([]);
+      expect(
+        await query(
+          database.name,
+          'SELECT name, sha256, applied_at FROM schema_migrations ORDER BY name',
+        ),
+      ).toEqual(rows);
+      expectNoSecrets(first.dump + second.dump, database);
+    });
+
+    it('exits 1 for a changed file, also in a dry run, and applies nothing after it', async () => {
+      const database = await newDatabase();
+      const apply = ['--apply', `--confirm-target=${database.target}`];
+      await runCli(apply, database, {
+        migrationsDir: folderOf(REAL_FILES.slice(0, 2)),
+      });
+      const tampered = folderOf(REAL_FILES, (name, bytes) => {
+        if (name !== REAL_FILES[1]) return bytes;
+        const copy = Buffer.from(bytes);
+        copy[copy.indexOf('a')] ^= 0x20;
+        return copy;
+      });
+
+      const dry = await runCli(['--dry-run'], database, {
+        migrationsDir: tampered,
+      });
+      expect(dry.code).toBe(1);
+      expect(printedReport(dry.calls).files.map((file) => file.status)).toEqual(
+        ['applied', 'changed', ...REAL_FILES.slice(2).map(() => 'pending')],
+      );
+
+      const refused = await runCli(apply, database, {
+        migrationsDir: tampered,
+      });
+      expect(refused.code).toBe(1);
+      expect(refused.dump).toContain(REAL_FILES[1]);
+      expect(await recordedNames(database.name)).toEqual(
+        REAL_FILES.slice(0, 2),
+      );
+      expect(await tablesOf(database.name)).not.toContain('points');
+      expectNoSecrets(dry.dump + refused.dump, database);
+    });
+
+    it('exits 1 for a file that fails, shows what ran before it and the SQLSTATE, and undoes the file', async () => {
+      const database = await newDatabase();
+      const dir = folderOf(REAL_FILES);
+      const bad = `${String(REAL_FILES.length + 1).padStart(4, '0')}_bad.sql`;
+      fs.writeFileSync(
+        path.join(dir, bad),
+        'CREATE TABLE bad_table (id integer);\nSELECT 1 / 0;\n',
+      );
+
+      const { code, calls, dump } = await runCli(
+        ['--apply', `--confirm-target=${database.target}`],
+        database,
+        { migrationsDir: dir },
+      );
+
+      expect(code).toBe(1);
+      expect(printedReport(calls).appliedNow).toEqual(REAL_FILES);
+      expect(dump).toContain(bad);
+      expect(dump).toContain('22012');
+      expect(dump).not.toContain('division by zero');
+      expect(await tablesOf(database.name)).not.toContain('bad_table');
+      expect(await recordedNames(database.name)).toEqual(REAL_FILES);
+      expectNoSecrets(dump, database);
+    });
+  });
+
+  describe('as a command line, the way package.json and the container run it', () => {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(API_ROOT, 'package.json'), 'utf8'),
+    ) as { scripts: Record<string, string> };
+
+    /** The node arguments of an npm script, which must be a plain node command. */
+    function nodeArguments(script: string): string[] {
+      const parts = pkg.scripts[script].split(' ');
+      expect(parts[0]).toBe('node');
+      return parts.slice(1);
+    }
+
+    function child(args: string[], url: string) {
+      const result = spawnSync(process.execPath, args, {
+        cwd: API_ROOT,
+        encoding: 'utf8',
+        timeout: 120_000,
+        // What the container has: no npm, no .env, no PG* variables.
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          DOTENV_CONFIG_PATH: '/nonexistent/postgres-migrate.env',
+          NODE_EXTRA_CA_CERTS: certificatePath,
+          POSTGRES_URL: url,
+        },
+      });
+      return {
+        code: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        all: `${result.stdout}\n${result.stderr}`,
+      };
+    }
+
+    it('runs pg:migrate:dry, pg:migrate with --apply, and pg:migrate again, on a real server', async () => {
+      const database = await newDatabase();
+      const apply = [
+        ...nodeArguments('pg:migrate'),
+        '--apply',
+        `--confirm-target=${database.target}`,
+      ];
+
+      const dry = child(nodeArguments('pg:migrate:dry'), database.url);
+      expect(dry.stderr).toBe('');
+      expect(dry.code).toBe(0);
+      const dryReport = JSON.parse(dry.stdout) as {
+        target: string;
+        files: Array<{ status: string }>;
+      };
+      expect(dryReport.target).toBe(database.target);
+      expect(dryReport.files.every((file) => file.status === 'pending')).toBe(
+        true,
+      );
+      expect(await tablesOf(database.name)).toEqual([]);
+
+      const noTarget = child(
+        [...nodeArguments('pg:migrate'), '--apply'],
+        database.url,
+      );
+      expect(noTarget.code).toBe(1);
+      expect(await tablesOf(database.name)).toEqual([]);
+
+      const applied = child(apply, database.url);
+      expect(applied.stderr).toBe('');
+      expect(applied.code).toBe(0);
+      expect(await recordedNames(database.name)).toEqual(REAL_FILES);
+
+      const again = child(apply, database.url);
+      expect(again.code).toBe(0);
+      expect(
+        (JSON.parse(again.stdout) as { appliedNow: string[] }).appliedNow,
+      ).toEqual([]);
+
+      for (const run of [dry, noTarget, applied, again]) {
+        expectNoSecrets(run.all, database);
+      }
+    });
+
+    it('prints no secret when the server refuses the login or nothing answers', async () => {
+      const database = await newDatabase();
+      const closedPort = await freePort();
+      const closedUrl = new URL(database.url);
+      closedUrl.port = String(closedPort);
+      const wrongPassword = `${adminPassword}zz_wrong`;
+
+      const refused = child(
+        nodeArguments('pg:migrate:dry'),
+        urlOf(database.name, wrongPassword),
+      );
+      const unreachable = child(
+        nodeArguments('pg:migrate:dry'),
+        closedUrl.href,
+      );
+
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain('28P01');
+      expect(unreachable.code).toBe(1);
+      expect(unreachable.stderr).toContain('ECONNREFUSED');
+      for (const run of [refused, unreachable]) {
+        expectNoSecrets(run.all, database);
+        expect(run.all).not.toContain(wrongPassword);
+      }
+    });
+
+    it('refuses production without POSTGRES_PRODUCTION_ENABLED=1 before it connects', async () => {
+      const database = await newDatabase();
+      const result = spawnSync(
+        process.execPath,
+        nodeArguments('pg:migrate:dry'),
+        {
+          cwd: API_ROOT,
+          encoding: 'utf8',
+          timeout: 120_000,
+          env: {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            DOTENV_CONFIG_PATH: '/nonexistent/postgres-migrate.env',
+            NODE_EXTRA_CA_CERTS: certificatePath,
+            POSTGRES_URL: database.url,
+            NODE_ENV: 'production',
+            RAILWAY_ENVIRONMENT_NAME: 'production',
+          },
+        },
+      );
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        'Refusing to start in production with DATA_STORE=postgres unless POSTGRES_PRODUCTION_ENABLED=1',
+      );
+      expect(result.stdout).toBe('');
+      expectNoSecrets(`${result.stdout}\n${result.stderr}`, database);
+    });
+  });
+});

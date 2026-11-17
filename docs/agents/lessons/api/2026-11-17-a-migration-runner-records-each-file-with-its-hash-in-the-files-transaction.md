@@ -1,0 +1,5 @@
+# A migration runner records each file with its hash in the file's own transaction
+
+- Lesson: Write a migration's record row (its name and the SHA-256 of the exact bytes you run) inside the transaction that runs the file, and test both halves: a file that fails leaves no row, and a row the database refuses (a CHECK constraint the test adds to the record table) takes the file's tables with it. Check every refusal (changed file, recorded file with no file, bad name, gap) before the first file runs, and prove a session advisory lock is let go from ANOTHER session.
+- Why: A row written after COMMIT passes the obvious failing-file test and still leaves a file applied but never recorded when only the row fails. `pg_try_advisory_lock` in the holder's own session always answers true, because the lock is re-entrant there, so a runner that forgot to unlock still looks clean. A session lock does not hold through a transaction pooler, so the primary key on the record row, in the file's transaction, is what makes a double run impossible.
+- Source: #6408

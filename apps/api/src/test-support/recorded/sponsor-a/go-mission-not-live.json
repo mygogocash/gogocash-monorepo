@@ -1,0 +1,44 @@
+{
+  "call": {
+    "route": "GET /go/:code",
+    "code": "go-paused"
+  },
+  "output": {
+    "ok": false,
+    "name": "GoneException",
+    "status": 410,
+    "response": {
+      "code": "MISSION_NOT_LIVE",
+      "message": "Sponsored mission is not live"
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_links",
+        "filter": {
+          "code": "go-paused",
+          "is_active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

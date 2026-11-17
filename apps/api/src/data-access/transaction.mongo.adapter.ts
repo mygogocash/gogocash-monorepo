@@ -1,8 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
+import { getConnectionToken, InjectConnection } from '@nestjs/mongoose';
 import { mongo, type ClientSession, type Connection } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from '../config/data-store.config';
+import { POSTGRES_POOL } from './data-access.module';
 import { DuplicateKeyError } from './duplicate-key.error';
+import {
+  PostgresTransactionAdapter,
+  postgresTransactionClient,
+} from './postgres/transaction.postgres.adapter';
 import { TransactionPort, type TransactionToken } from './transaction.port';
 
 /**
@@ -210,8 +217,37 @@ export class MongoTransactionAdapter extends TransactionPort {
   }
 }
 
-/** The transaction port, on MongoDB, for a module's providers. */
+/** Boot failure when `DATA_STORE=postgres` and the shared pool is missing. */
+export const POSTGRES_POOL_MISSING_MESSAGE = 'the Postgres pool is missing';
+/** Boot failure when `DATA_STORE=postgres` and the Prisma client does not load. */
+export const POSTGRES_CLIENT_MISSING_MESSAGE =
+  'the Postgres client did not load';
+
+/**
+ * The transaction port for a module's providers.
+ *
+ * `DATA_STORE` unset or `mongo` is the Mongo adapter on the application's
+ * connection, and no Postgres connection is opened. `DATA_STORE=postgres` is
+ * the Postgres adapter on the shared pool. A missing pool, or a client that
+ * does not load, fails the boot. The message names no host, user or URL.
+ * There is no fallback to Mongo.
+ */
 export const TRANSACTION_PORT_PROVIDER: Provider = {
   provide: TransactionPort,
-  useClass: MongoTransactionAdapter,
+  useFactory: async (
+    pool: Pool | null | undefined,
+    connection: Connection,
+  ): Promise<TransactionPort> => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      return new MongoTransactionAdapter(connection);
+    }
+    if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    try {
+      await postgresTransactionClient.open(pool);
+    } catch {
+      throw new Error(POSTGRES_CLIENT_MISSING_MESSAGE);
+    }
+    return new PostgresTransactionAdapter(pool);
+  },
+  inject: [{ token: POSTGRES_POOL, optional: true }, getConnectionToken()],
 };

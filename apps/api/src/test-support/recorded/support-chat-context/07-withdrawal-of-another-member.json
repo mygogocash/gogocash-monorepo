@@ -1,0 +1,42 @@
+{
+  "call": {
+    "userId": "64b0000000000000000000a1",
+    "type": "withdrawal",
+    "ref_id": "64b0000000000000000000e2"
+  },
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "statusCode": 404,
+      "code": "CONTEXT_NOT_FOUND",
+      "message": "That item was not found."
+    }
+  },
+  "effects": {
+    "orders": [],
+    "withdraws": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000e2"
+          },
+          "user_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "withdraws",
+        "limit": 1,
+        "projection": {
+          "createdAt": 1,
+          "currency": 1,
+          "status": 1
+        },
+        "singleBatch": true
+      }
+    ]
+  }
+}

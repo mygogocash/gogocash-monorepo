@@ -1,0 +1,110 @@
+{
+  "call": {
+    "route": "POST /v1/partner/events",
+    "sandbox": true
+  },
+  "output": {
+    "event_id": "generated",
+    "billable": false,
+    "reason": "funnel_trial",
+    "sandbox": true
+  },
+  "effects": {
+    "events": [
+      {
+        "op": "inserted",
+        "row": {
+          "type": "trial_started",
+          "quest_id": "quest-a",
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "idempotency_key": "idem-6397-sandbox",
+          "signature_valid": true,
+          "billable": false,
+          "billable_reason": "funnel_trial",
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "meta_json": {
+            "body_sha256": "f99c2a228762c6d5c6236a9db0b63cc1c982afa58073f7ad644a1b61a494cdf6",
+            "key_action": "pay",
+            "plan": "pro",
+            "source": "web"
+          },
+          "sandbox": true,
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": {
+            "$in": [
+              "trial_started",
+              "activated",
+              "paid_converted"
+            ]
+          },
+          "idempotency_key": "idem-6397-sandbox"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "attribution_events",
+        "document": {
+          "type": "trial_started",
+          "quest_id": "quest-a",
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "idempotency_key": "idem-6397-sandbox",
+          "signature_valid": true,
+          "billable": false,
+          "billable_reason": "funnel_trial",
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "meta_json": {
+            "body_sha256": "f99c2a228762c6d5c6236a9db0b63cc1c982afa58073f7ad644a1b61a494cdf6",
+            "key_action": "pay",
+            "plan": "pro",
+            "source": "web"
+          },
+          "sandbox": true,
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

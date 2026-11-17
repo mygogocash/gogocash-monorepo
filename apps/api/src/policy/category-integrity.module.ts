@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 
@@ -14,6 +15,11 @@ import {
   POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
 } from './policy-integrity-fence.mongo.adapter';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
+import {
+  MongoPolicyMediaAssetRegistryAdapter,
+  POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+  POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
+} from './policy-media-asset-registry.mongo.adapter';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 import { PolicyMediaWriteService } from './policy-media-write.service';
@@ -49,6 +55,7 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
  */
 @Module({
   imports: [
+    DataAccessModule,
     MediaModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
@@ -78,6 +85,9 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
     POLICY_FENCE_CALLER_SESSION_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     PolicyIntegrityFenceService,
+    MongoPolicyMediaAssetRegistryAdapter,
+    POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+    POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
     CategoryIntegrityService,
     PolicyMediaAssetRegistryService,
     PolicyMediaCleanupService,

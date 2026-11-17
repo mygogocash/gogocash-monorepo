@@ -1,0 +1,35 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/invoices/:id/mark-paid",
+    "kind": "cpa",
+    "status": "pending_signoff"
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "code": "CPA_INVOICE_REQUIRES_ISSUED",
+      "message": "CPA invoice must be Wut-signed (issued) before mark-paid (#2466)"
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_invoices",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000e1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

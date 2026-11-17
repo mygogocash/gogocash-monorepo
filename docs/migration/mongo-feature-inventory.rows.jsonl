@@ -1,4 +1,6 @@
-{"file":"apps/api/src/accesstrade/accesstrade.service.ts","countedUses":[{"kind":"upsert","enclosing":"AccesstradeService.syncOffers","count":1}]}
+{"file":"apps/api/src/accesstrade/accesstrade.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoAccesstradeAdapter.upsertProgramme","count":1}]}
+
+{"file":"apps/api/src/accesstrade/accesstrade.port.contract.ts","countedUses":[{"kind":"upsert","enclosing":"syncUpdate","count":1}]}
 
 {"file":"apps/api/src/admin/activity/admin-activity.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"AdminActivityService.buildFilter","count":3}]}
 
@@ -41,8 +43,6 @@
 {"file":"apps/api/src/admin/gogopass/admin-gogopass.service.ts","aggregations":[{"enclosing":"AdminGoGoPassService.summary","ordinal":1,"stages":["$match","$lookup","$unwind","$project"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"AdminGoGoPassService.members","ordinal":1,"stages":["$match","$lookup","$unwind","$match","$sort","$facet"],"nestedStages":["$count","$limit","$project","$skip"],"pipeline":"followed"}]}
 
 {"file":"apps/api/src/admin/jwt-auth-admin.guard.ts","rawDriverCalls":[{"enclosing":"AuthAdminGuard.canActivate","ordinal":1,"via":"collection()","target":"USER_ADMIN_COLLECTION"}]}
-
-{"file":"apps/api/src/admin/lookup/admin-lookup.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"emailStartsWith","count":1},{"kind":"pattern-match","enclosing":"memberSearch","count":1},{"kind":"pattern-match","enclosing":"phoneStartsWith","count":1}]}
 
 {"file":"apps/api/src/admin/member-activity/member-activity.service.ts","aggregations":[{"enclosing":"MemberActivityService.fetchRows","ordinal":1,"stages":["$match","$sort","$limit","$lookup","$unwind","$addFields","$addFields","$project"],"nestedStages":[],"pipeline":"followed"}],"countedUses":[{"kind":"expression-filter","enclosing":"MemberActivityService.conversionPipeline","count":1},{"kind":"pattern-match","enclosing":"MemberActivityService.buildFilter","count":1}]}
 
@@ -252,7 +252,7 @@
 
 {"file":"apps/api/src/impact/impact-refresh-admin-rows.ts","rawDriverCalls":[{"enclosing":"countImpactRefreshAdminRows","ordinal":1,"via":"collection()","target":"OFFERS"}]}
 
-{"file":"apps/api/src/impact/impact.provider.ts","countedUses":[{"kind":"upsert","enclosing":"ImpactAffiliateProvider.recordMintReceipt","count":1}]}
+{"file":"apps/api/src/impact/impact.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoImpactAdapter.recordMintReceipt","count":1}]}
 
 {"file":"apps/api/src/involve/conversion-ingest.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"ConversionIngestService.storeConversion","count":1},{"kind":"upsert","enclosing":"ConversionIngestService.storeConversion","count":1}]}
 
@@ -332,8 +332,6 @@
 
 {"file":"apps/api/src/notification-campaign/schemas/notification-campaign.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"NotificationCampaignDoc","count":3}]}
 
-{"file":"apps/api/src/offer/cashback-allowed.ts","countedUses":[{"kind":"distinct","enclosing":"assertInvolveCardAllowsCashback","count":1}]}
-
 {"file":"apps/api/src/offer/category-terms.ts","countedUses":[{"kind":"pattern-match","enclosing":"sameCategoryNameFilter","count":1}]}
 
 {"file":"apps/api/src/offer/coupon-insights.service.ts","countedUses":[{"kind":"populate","enclosing":"CouponInsightsService.getInsights","count":1},{"kind":"populate","enclosing":"CouponInsightsService.requireCouponForAccess","count":1},{"kind":"upsert","enclosing":"CouponInsightsService.recordEngagement","count":2},{"kind":"upsert","enclosing":"CouponInsightsService.recordRedemption","count":2}]}
@@ -344,6 +342,8 @@
 
 {"file":"apps/api/src/offer/missing-order-tracked-order.ts","countedUses":[{"kind":"pattern-match","enclosing":"claimedOrderFilter","count":1},{"kind":"pattern-match","enclosing":"trackedOrderFilter","count":1}]}
 
+{"file":"apps/api/src/offer/offer-cashback-allowed.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoOfferCashbackAllowedAdapter.distinctInvolveProviderOfferIds","count":1}]}
+
 {"file":"apps/api/src/offer/offer-category-filters.ts","countedUses":[{"kind":"pattern-match","enclosing":"offerCategoryClause","count":2}]}
 
 {"file":"apps/api/src/offer/offer.service.ts","aggregations":[{"enclosing":"OfferService.resolveTopBrandConversionFill","ordinal":1,"stages":["$match","$group","$sort","$limit"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"OfferService.migrateLegacyOfferIndex","ordinal":1,"via":"indexes","target":""},{"enclosing":"OfferService.migrateLegacyOfferIndex","ordinal":2,"via":"dropIndex","target":""}],"countedUses":[{"kind":"distinct","enclosing":"OfferService.getCoupon","count":1},{"kind":"find-and-update","enclosing":"OfferService.archiveCoupon","count":1},{"kind":"find-and-update","enclosing":"OfferService.removeOffer","count":1},{"kind":"find-and-update","enclosing":"OfferService.updateCoupon","count":1},{"kind":"pattern-match","enclosing":"OfferService.activeCategoryFilter","count":1},{"kind":"pattern-match","enclosing":"OfferService.findAll","count":6},{"kind":"pattern-match","enclosing":"OfferService.getCoupon","count":2},{"kind":"pattern-match","enclosing":"OfferService.getMissingOrder","count":2},{"kind":"populate","enclosing":"OfferService.getCoupon","count":1},{"kind":"populate","enclosing":"OfferService.getCouponId","count":1},{"kind":"populate","enclosing":"OfferService.getFavoriteOfferByUser","count":1},{"kind":"populate","enclosing":"OfferService.getMissingOrder","count":2},{"kind":"populate","enclosing":"OfferService.getPublicCoupons","count":1}]}
@@ -352,9 +352,7 @@
 
 {"file":"apps/api/src/offer/specific-page-banner-market-index.reporter.ts","rawDriverCalls":[{"enclosing":"SpecificPageBannerMarketIndexReporter.ensureMarketUniqueIndex","ordinal":1,"via":"collection kept","target":""}]}
 
-{"file":"apps/api/src/offer/top-brand-membership.ts","countedUses":[{"kind":"upsert","enclosing":"syncOfferTopBrandMembership","count":1}]}
-
-{"file":"apps/api/src/ops-alert/failed-taps.reader.ts","aggregations":[{"enclosing":"TrackingTapsFailedTapsReader.failedTaps","ordinal":1,"stages":["$match","$group","$group","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"TrackingTapsFailedTapsReader.failedTaps","ordinal":1,"via":"collection()","target":"TRACKING_TAPS_COLLECTION"},{"enclosing":"TrackingTapsFailedTapsReader.droppedTaps","ordinal":1,"via":"collection()","target":"TRACKING_TAP_DROP_COUNTS_COLLECTION"}]}
+{"file":"apps/api/src/offer/top-brand-membership.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoTopBrandMembershipAdapter.replaceLists","count":1}]}
 
 {"file":"apps/api/src/ops-alert/ops-alert-delivery.mongo.adapter.ts","aggregations":[{"enclosing":"MongoOpsAlertDeliveryAdapter.outcomeCountsByAlert","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"MongoOpsAlertDeliveryAdapter.countIndexReady","ordinal":1,"via":"collection kept","target":""}]}
 
@@ -370,11 +368,9 @@
 
 {"file":"apps/api/src/ops-alert/shop-orders-watch-runs.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoShopOrdersWatchRunsAdapter.replaceDay","count":1}]}
 
-{"file":"apps/api/src/ops-alert/shop-orders-watch.service.ts","aggregations":[{"enclosing":"ShopOrdersWatchService.readTaps","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"ShopOrdersWatchService.readOrders","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"ShopOrdersWatchService.readTaps","ordinal":1,"via":"collection()","target":"TRACKING_TAPS_COLLECTION"}]}
-
 {"file":"apps/api/src/ops-alert/stuck-mint-reservation-alert.service.ts","rawDriverCalls":[{"enclosing":"StuckMintReservationAlertService.reservations","ordinal":1,"via":"collection()","target":"AFFILIATE_MINT_RESERVATION_COLLECTION"}]}
 
-{"file":"apps/api/src/ops-alert/taps-vs-conversions-weekly.service.ts","aggregations":[{"enclosing":"TapsVsConversionsWeeklyService.countSuccessTaps","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"TapsVsConversionsWeeklyService.countConversions","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"TapsVsConversionsWeeklyService.tapsCoverWeek","ordinal":1,"via":"collection()","target":"TRACKING_TAPS_COLLECTION"},{"enclosing":"TapsVsConversionsWeeklyService.countSuccessTaps","ordinal":1,"via":"collection()","target":"TRACKING_TAPS_COLLECTION"}]}
+{"file":"apps/api/src/ops-alert/tap-reports.mongo.adapter.ts","aggregations":[{"enclosing":"MongoTapReportsAdapter.failedTapBuckets","ordinal":1,"stages":["$match","$group","$group","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.successTapCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.conversionCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.successTapWindowCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoTapReportsAdapter.conversionWindowCounts","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"MongoTapReportsAdapter.taps","ordinal":1,"via":"collection()","target":"TRACKING_TAP_COLLECTION"},{"enclosing":"MongoTapReportsAdapter.droppedTapCount","ordinal":1,"via":"collection()","target":"TRACKING_TAP_DROP_COUNTS_COLLECTION"}]}
 
 {"file":"apps/api/src/ops-alert/untagged-order-alert-settings.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoUntaggedOrderAlertSettingsAdapter.update","count":1},{"kind":"upsert","enclosing":"MongoUntaggedOrderAlertSettingsAdapter.update","count":2}]}
 
@@ -434,7 +430,7 @@
 
 {"file":"apps/api/src/policy/policy-integrity-fence.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":1,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":2,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":3,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":4,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":5,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":6,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":7,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":8,"via":"indexes","target":""},{"enclosing":"MongoPolicyIntegrityFenceAdapter.indexInventories","ordinal":9,"via":"indexes","target":""}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoPolicyIntegrityFenceAdapter.writeEpoch","count":1},{"kind":"increment","enclosing":"MongoPolicyIntegrityFenceAdapter.writeEpoch","count":1}]}
 
-{"file":"apps/api/src/policy/policy-media-asset-registry.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"PolicyMediaAssetRegistryService.beginDeleteInSession","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaAssetRegistryService.failDelete","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaAssetRegistryService.finalizeDeleted","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaAssetRegistryService.registerCommandOwnedInSession","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaAssetRegistryService.touchAttachInSession","count":1},{"kind":"increment","enclosing":"PolicyMediaAssetRegistryService.beginDeleteInSession","count":1},{"kind":"increment","enclosing":"PolicyMediaAssetRegistryService.failDelete","count":1},{"kind":"increment","enclosing":"PolicyMediaAssetRegistryService.finalizeDeleted","count":1},{"kind":"increment","enclosing":"PolicyMediaAssetRegistryService.registerCommandOwnedInSession","count":1},{"kind":"increment","enclosing":"PolicyMediaAssetRegistryService.touchAttachInSession","count":1},{"kind":"upsert","enclosing":"PolicyMediaAssetRegistryService.registerCommandOwnedInSession","count":2}]}
+{"file":"apps/api/src/policy/policy-media-asset-registry.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoPolicyMediaAssetRegistryAdapter.claim","count":1},{"kind":"find-and-update","enclosing":"MongoPolicyMediaAssetRegistryAdapter.fail","count":1},{"kind":"find-and-update","enclosing":"MongoPolicyMediaAssetRegistryAdapter.finalize","count":1},{"kind":"find-and-update","enclosing":"MongoPolicyMediaAssetRegistryAdapter.register","count":1},{"kind":"find-and-update","enclosing":"MongoPolicyMediaAssetRegistryAdapter.touch","count":1},{"kind":"increment","enclosing":"MongoPolicyMediaAssetRegistryAdapter.claim","count":1},{"kind":"increment","enclosing":"MongoPolicyMediaAssetRegistryAdapter.fail","count":1},{"kind":"increment","enclosing":"MongoPolicyMediaAssetRegistryAdapter.finalize","count":1},{"kind":"increment","enclosing":"MongoPolicyMediaAssetRegistryAdapter.register","count":1},{"kind":"increment","enclosing":"MongoPolicyMediaAssetRegistryAdapter.touch","count":1},{"kind":"upsert","enclosing":"MongoPolicyMediaAssetRegistryAdapter.register","count":2}]}
 
 {"file":"apps/api/src/policy/policy-media-cleanup.service.ts","countedUses":[{"kind":"array-match","enclosing":"PolicyMediaCleanupService.originalOwnerIsProven","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaCleanupService.compensateLifecycleCommand","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaCleanupService.compensateMediaWriteCommand","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaCleanupService.quarantine","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaCleanupService.release","count":1},{"kind":"find-and-update","enclosing":"PolicyMediaCleanupService.tryCleanup","count":5},{"kind":"find-and-update","enclosing":"PolicyMediaCleanupService.upsertJournal","count":1},{"kind":"increment","enclosing":"PolicyMediaCleanupService.quarantine","count":1},{"kind":"increment","enclosing":"PolicyMediaCleanupService.release","count":1},{"kind":"increment","enclosing":"PolicyMediaCleanupService.tryCleanup","count":3},{"kind":"upsert","enclosing":"PolicyMediaCleanupService.upsertJournal","count":2}]}
 
@@ -522,7 +518,7 @@
 
 {"file":"apps/api/src/sponsor/schemas/sponsor-link.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"SponsorLink","count":1}]}
 
-{"file":"apps/api/src/sponsor/sponsor-attribution.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"SponsorAttributionService.observeConversionInner","count":2},{"kind":"upsert","enclosing":"SponsorAttributionService.observeConversionInner","count":3}]}
+{"file":"apps/api/src/sponsor/sponsor-attribution.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSponsorAttributionAdapter.upsertConfirm","count":1},{"kind":"find-and-update","enclosing":"MongoSponsorAttributionAdapter.upsertOpen","count":1},{"kind":"upsert","enclosing":"MongoSponsorAttributionAdapter.upsertConfirm","count":2},{"kind":"upsert","enclosing":"MongoSponsorAttributionAdapter.upsertOpen","count":1}]}
 
 {"file":"apps/api/src/sponsor/sponsor-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateSponsorIndexes","ordinal":1,"via":"collection()","target":"required.collection"}]}
 
@@ -591,6 +587,8 @@
 {"file":"apps/api/src/user/telegram-id-index.migration.ts","aggregations":[{"enclosing":"findTelegramIdConflicts","ordinal":1,"stages":["$match","$group","$match","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"findTelegramIdConflicts","ordinal":1,"via":"collection()","target":"TELEGRAM_ID_INDEX.collection"},{"enclosing":"migrateTelegramIdIndex","ordinal":1,"via":"collection()","target":"TELEGRAM_ID_INDEX.collection"}]}
 
 {"file":"apps/api/src/user/user-identity-index.migration.ts","aggregations":[{"enclosing":"findUserIdentityConflicts","ordinal":1,"stages":["$match","$group","$match","$sort"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"findUserIdentityConflicts","ordinal":1,"via":"collection()","target":"USER_IDENTITY_UNIQUE_INDEX.collection"},{"enclosing":"migrateUserIdentityIndex","ordinal":1,"via":"collection()","target":"USER_IDENTITY_UNIQUE_INDEX.collection"}]}
+
+{"file":"apps/api/src/user/user-read.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"MongoUserReadAdapter.adminLookupMatch","count":1},{"kind":"pattern-match","enclosing":"anchoredPrefix","count":1}]}
 
 {"file":"apps/api/src/user/user.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"UserService.cancelAccountDeletion","count":1},{"kind":"find-and-update","enclosing":"UserService.claimSocialIdentity","count":1},{"kind":"find-and-update","enclosing":"UserService.claimVerifiedEmail","count":1},{"kind":"find-and-update","enclosing":"UserService.claimVerifiedPhone","count":1},{"kind":"find-and-update","enclosing":"UserService.createFromFirebase","count":1},{"kind":"find-and-update","enclosing":"UserService.incrementSessionVersion","count":1},{"kind":"find-and-update","enclosing":"UserService.releaseSocialIdentity","count":1},{"kind":"find-and-update","enclosing":"UserService.replaceVerifiedEmail","count":1},{"kind":"find-and-update","enclosing":"UserService.requestAccountDeletion","count":1},{"kind":"find-and-update","enclosing":"UserService.update","count":1},{"kind":"find-and-update","enclosing":"UserService.updateCountry","count":1},{"kind":"find-and-update","enclosing":"UserService.updateLocale","count":1},{"kind":"find-and-update","enclosing":"UserService.updateProfile","count":1},{"kind":"find-and-update","enclosing":"UserService.uploadProfileAvatar","count":1},{"kind":"increment","enclosing":"UserService.incrementSessionVersion","count":1},{"kind":"increment","enclosing":"UserService.replaceVerifiedEmail","count":1},{"kind":"pattern-match","enclosing":"UserService.findAll","count":4},{"kind":"upsert","enclosing":"UserService.createFromFirebase","count":1},{"kind":"upsert","enclosing":"UserService.enqueueReferralPhoneVerifiedRecovery","count":2}]}
 

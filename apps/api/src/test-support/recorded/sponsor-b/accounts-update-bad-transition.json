@@ -1,0 +1,35 @@
+{
+  "call": {
+    "route": "PATCH /admin/sponsors/accounts/:id",
+    "from": "active",
+    "to": "prospect"
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "code": "INVALID_ACCOUNT_TRANSITION",
+      "message": "Cannot transition account active \u2192 prospect"
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

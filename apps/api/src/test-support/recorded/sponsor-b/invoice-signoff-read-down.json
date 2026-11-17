@@ -1,0 +1,30 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/invoices/:id/signoff",
+    "store": "down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_invoices_down",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000e2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-11-17**: [neon](./platform/neon.md) gains "The migration runner"
+  (#6408 PR C, decided on #6529): how SQL files reach a Postgres database,
+  recorded with their hash and safe to run twice, with the dry run first and the
+  container command. Nothing ran on Neon: the first `preview` run is Part 5
+  step 2 of the #6529 Plan, on the founder's go.
 - **2026-11-15**: added [mutation](./testing/mutation.md) (#6454 Part 1):
   `npm run mutation:changed` runs StrykerJS (Jest runner, incremental) on the
   API files a branch changed under `audit`, `withdraw` and `point`, with each
