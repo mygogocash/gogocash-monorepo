@@ -1,0 +1,5 @@
+# A keyset contract pages after a cursor that is no longer stored
+
+- Lesson: A keyset page contract (`after` is a time and an id) needs a row for every way the filter can go wrong: one that matches only through "a later time", one only through "the same time and a larger id", a same-time row with a smaller id, the cursor itself, an earlier row with a larger id, a row one millisecond past the `now` bound, a row exactly on it, and rows with no time. It also needs one test that pages after a cursor whose row is gone, because a sweep deletes the last row of a page before it asks for the next, and one that walks every row page by page across the ties.
+- Why: In #6468 Part 3 the seven keyset mutants (a branch dropped, `$gt` to `$gte` in either branch, the id bound dropped, the equal-time condition dropped, the `now` bound lost when a cursor is set) die only because the data has the row that tells each apart. The earlier row with a larger id is the only one that kills a tie branch that lost its equal-time condition.
+- Source: #6468 Part 3

@@ -54,6 +54,7 @@ import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.a
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxService } from './support-inbox.service';
 import { SupportRetentionCron } from './support-retention.cron';
+import { SUPPORT_RETENTION_PORT_PROVIDER } from './support-retention.mongo.adapter';
 import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
 import { SUPPORT_WAKE_PUSH_PORT_PROVIDER } from './support-wake-push.mongo.adapter';
@@ -103,6 +104,7 @@ import { SupportWebhookController } from './support-webhook.controller';
   providers: [
     SUPPORT_INBOX_NOTES_PORT_PROVIDER,
     SUPPORT_WAKE_PUSH_PORT_PROVIDER,
+    SUPPORT_RETENTION_PORT_PROVIDER,
     SupportInboxService,
     SupportInboxNotesService,
     SupportChatService,

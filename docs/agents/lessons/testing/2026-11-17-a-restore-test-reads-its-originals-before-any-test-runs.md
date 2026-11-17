@@ -1,0 +1,5 @@
+# A restore test reads its originals before any test runs
+
+- Lesson: A spec that proves a helper puts every spied method back reads the originals at module scope, before any test has made a spy, and asserts `jest.isMockFunction(target)` is false for every target after `restore()`, with `restore()` in a `finally`. An `afterEach(() => jest.restoreAllMocks())` keeps a failing restore test from leaking spies into the next one. Reading the originals inside the last test reads the spies that the earlier tests leaked when `restore()` is broken, so the identity compare passes whatever `restore()` does.
+- Why: In the #6717 review, seven broken-`restore()` mutants of `captureEveryLog` (a no-op, skipping the prototype, static, console, `stdout` or `stderr` spies, and skipping only static `fatal`) all left 23 of 23 tests green, because `originals` was read inside the last test. With the originals at module scope and the `isMockFunction` checks, each of the seven fails "puts every method back, so a later test logs for real". The same seven still pass 23 of 23 against the old spec.
+- Source: #6468 Part 3 (review item F1 of #6717)

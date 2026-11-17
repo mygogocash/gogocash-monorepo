@@ -1,0 +1,216 @@
+{
+  "call": {
+    "dryRun": true
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "dry_run",
+      "threads_due": 3,
+      "threads_paused_open_dispute": 1,
+      "threads_deleted": 2,
+      "threads_kept_new_activity": 0,
+      "threads_unscheduled": 1,
+      "messages_deleted": 4,
+      "campaign_inbox_items_deleted": 1,
+      "campaign_inbox_cursors_deleted": 1,
+      "truncated": false
+    }
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [],
+    "messages": [],
+    "missingOrders": [],
+    "campaignItems": [],
+    "campaignCursors": [],
+    "trace": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "status": {
+            "$in": [
+              "pending",
+              "under_review",
+              "investigating"
+            ]
+          },
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "64b300000000000000000002"
+              },
+              {
+                "$oid": "64b300000000000000000001"
+              }
+            ]
+          }
+        },
+        "find": "missionorders",
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_messages",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "thread_id": {
+                "$oid": "64b100000000000000000001"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_messages",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "thread_id": {
+                "$oid": "64b100000000000000000002"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "campaign_inbox_items",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "_id": {
+                "$lt": {
+                  "$oid": "691808d00000000000000000"
+                }
+              },
+              "created_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$limit": 50001
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "aggregate",
+        "aggregate": "campaign_inbox_cursors",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "read_through_at": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              },
+              "updatedAt": {
+                "$lt": {
+                  "$date": "2025-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$limit": 50001
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

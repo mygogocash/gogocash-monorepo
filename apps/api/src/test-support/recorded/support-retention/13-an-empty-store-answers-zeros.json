@@ -1,0 +1,139 @@
+{
+  "call": {
+    "dryRun": false,
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "apply",
+      "threads_due": 0,
+      "threads_paused_open_dispute": 0,
+      "threads_deleted": 0,
+      "threads_kept_new_activity": 0,
+      "threads_unscheduled": 0,
+      "messages_deleted": 0,
+      "campaign_inbox_items_deleted": 0,
+      "campaign_inbox_cursors_deleted": 0,
+      "truncated": false
+    }
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [],
+    "messages": [],
+    "missingOrders": [],
+    "campaignItems": [],
+    "campaignCursors": [],
+    "trace": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$lt": {
+              "$oid": "691808d00000000000000000"
+            }
+          },
+          "created_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_items",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "read_through_at": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          },
+          "updatedAt": {
+            "$lt": {
+              "$date": "2025-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "campaign_inbox_cursors",
+        "limit": 1000,
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

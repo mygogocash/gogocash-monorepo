@@ -13,13 +13,9 @@ import {
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 
 import {
-  SupportMessage,
-  type SupportMessageDocument,
-} from './schemas/support-message.schema';
-import {
-  SupportThread,
-  type SupportThreadDocument,
-} from './schemas/support-thread.schema';
+  SupportRetentionPort,
+  type SupportRetentionDueThread,
+} from './support-retention.port';
 
 /**
  * Fail-closed gate for the support retention sweep (plan §12, §14, D-13).
@@ -107,12 +103,6 @@ export type SupportRetentionSweepOptions = {
 
 type IdRow = { _id: Types.ObjectId };
 
-type DueThread = {
-  _id: Types.ObjectId;
-  gogocash_user_id?: Types.ObjectId | null;
-  retain_until: Date;
-};
-
 /**
  * Support retention sweep (plan §14, D-13, T5). Built and shipped OFF.
  *
@@ -142,16 +132,17 @@ type DueThread = {
  * what no cursor marks (all unread), so removing it changes nothing a member
  * sees.
  *
+ * The thread and message reads and deletes go through `SupportRetentionPort`;
+ * the missing-order read and the "GoGoCash updates" purge still use their
+ * models until #6403 and #6400 move them.
+ *
  * S15 (images) must delete each thread's `support_attachments` objects from
  * storage before its messages.
  */
 @Injectable()
 export class SupportRetentionService {
   constructor(
-    @InjectModel(SupportThread.name)
-    private readonly threads: Model<SupportThreadDocument>,
-    @InjectModel(SupportMessage.name)
-    private readonly messages: Model<SupportMessageDocument>,
+    private readonly retention: SupportRetentionPort,
     @InjectModel(MissionOrder.name)
     private readonly missingOrders: Model<MissionOrder>,
     @InjectModel(CampaignInboxItem.name)
@@ -173,9 +164,7 @@ export class SupportRetentionService {
       threads_paused_open_dispute: 0,
       threads_deleted: 0,
       threads_kept_new_activity: 0,
-      threads_unscheduled: await this.threads.countDocuments({
-        retain_until: null,
-      }),
+      threads_unscheduled: await this.retention.countUnscheduledThreads(),
       messages_deleted: 0,
       campaign_inbox_items_deleted: 0,
       campaign_inbox_cursors_deleted: 0,
@@ -194,26 +183,15 @@ export class SupportRetentionService {
     const maxThreads = options.maxThreads ?? DEFAULT_MAX_THREADS_PER_RUN;
     const pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
     let handled = 0;
-    let after: DueThread | null = null;
+    let after: SupportRetentionDueThread | null = null;
     for (;;) {
-      // Keyset paging on (retain_until, _id), so kept threads (open disputes)
+      // Keyset paging on (retain_until, id), so kept threads (open disputes)
       // at the front can never stall the run.
-      const page = (await this.threads
-        .find({
-          retain_until: { $lte: now },
-          ...(after
-            ? {
-                $or: [
-                  { retain_until: { $gt: after.retain_until } },
-                  { retain_until: after.retain_until, _id: { $gt: after._id } },
-                ],
-              }
-            : {}),
-        })
-        .sort({ retain_until: 1, _id: 1 })
-        .limit(pageSize)
-        .select({ _id: 1, gogocash_user_id: 1, retain_until: 1 })
-        .lean()) as unknown as DueThread[];
+      const page = await this.retention.listDueThreads({
+        now,
+        after,
+        limit: pageSize,
+      });
       if (page.length === 0) return;
       const disputed = await this.membersWithOpenDisputes(page);
       for (const thread of page) {
@@ -222,10 +200,7 @@ export class SupportRetentionService {
           return;
         }
         report.threads_due += 1;
-        if (
-          thread.gogocash_user_id &&
-          disputed.has(String(thread.gogocash_user_id))
-        ) {
+        if (thread.memberId && disputed.has(thread.memberId)) {
           report.threads_paused_open_dispute += 1;
           continue;
         }
@@ -239,31 +214,27 @@ export class SupportRetentionService {
 
   private async expireThread(
     report: SupportRetentionReport,
-    thread: DueThread,
+    thread: SupportRetentionDueThread,
     dryRun: boolean,
   ): Promise<void> {
     if (dryRun) {
       // Nothing moves in a dry run, so the thread would go with every
       // message it has (see the last delete below).
-      report.messages_deleted += await this.messages.countDocuments({
-        thread_id: thread._id,
-      });
+      report.messages_deleted += await this.retention.countMessagesOf(
+        thread.id,
+      );
       report.threads_deleted += 1;
       return;
     }
-    const removedMessages = await this.messages.deleteMany({
-      thread_id: thread._id,
-      $or: [
-        { createdAt: { $lte: thread.retain_until } },
-        { createdAt: { $exists: false } },
-      ],
-    });
-    report.messages_deleted += removedMessages.deletedCount ?? 0;
-    const removedThread = await this.threads.deleteOne({
-      _id: thread._id,
-      retain_until: thread.retain_until,
-    });
-    if (!removedThread.deletedCount) {
+    report.messages_deleted += await this.retention.deleteMessagesUpTo(
+      thread.id,
+      thread.retainUntil,
+    );
+    const removedThread = await this.retention.deleteThreadIfUnmoved(
+      thread.id,
+      thread.retainUntil,
+    );
+    if (!removedThread) {
       report.threads_kept_new_activity += 1;
       return;
     }
@@ -271,22 +242,19 @@ export class SupportRetentionService {
     // `retain_until` did not move, so no member write reached this thread;
     // anything written since the first delete (or newer than `retain_until`)
     // would otherwise point at nothing.
-    const stragglers = await this.messages.deleteMany({
-      thread_id: thread._id,
-    });
-    report.messages_deleted += stragglers.deletedCount ?? 0;
+    report.messages_deleted += await this.retention.deleteMessagesOf(thread.id);
   }
 
   private async membersWithOpenDisputes(
-    page: readonly DueThread[],
+    page: readonly SupportRetentionDueThread[],
   ): Promise<Set<string>> {
     const members = [
       ...new Map(
         page
-          .filter((thread) => thread.gogocash_user_id)
+          .filter((thread) => thread.memberId)
           .map((thread) => [
-            String(thread.gogocash_user_id),
-            thread.gogocash_user_id as Types.ObjectId,
+            thread.memberId as string,
+            new Types.ObjectId(thread.memberId as string),
           ]),
       ).values(),
     ];

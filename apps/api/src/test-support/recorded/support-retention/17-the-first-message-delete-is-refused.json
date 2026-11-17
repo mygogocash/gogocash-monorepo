@@ -1,0 +1,128 @@
+{
+  "call": {
+    "dryRun": false,
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace recorded_db.support_messages_read_only is a view, not a collection"
+  },
+  "effects": {
+    "logged": {
+      "calls": [],
+      "writes": []
+    },
+    "threads": [],
+    "messages": [],
+    "missingOrders": [],
+    "campaignItems": [],
+    "campaignCursors": [],
+    "trace": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_threads",
+        "cursor": {},
+        "pipeline": [
+          {
+            "$match": {
+              "retain_until": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "retain_until": {
+            "$lte": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "find": "support_threads",
+        "limit": 200,
+        "projection": {
+          "_id": 1,
+          "gogocash_user_id": 1,
+          "retain_until": 1
+        },
+        "sort": {
+          "$map": [
+            [
+              "retain_until",
+              1
+            ],
+            [
+              "_id",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "status": {
+            "$in": [
+              "pending",
+              "under_review",
+              "investigating"
+            ]
+          },
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "64b300000000000000000002"
+              },
+              {
+                "$oid": "64b300000000000000000001"
+              }
+            ]
+          }
+        },
+        "find": "missionorders",
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "commandName": "delete",
+        "delete": "support_messages_read_only",
+        "deletes": [
+          {
+            "limit": 0,
+            "q": {
+              "$or": [
+                {
+                  "createdAt": {
+                    "$lte": {
+                      "$date": "2026-11-12T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "createdAt": {
+                    "$exists": false
+                  }
+                }
+              ],
+              "thread_id": {
+                "$oid": "64b100000000000000000001"
+              }
+            }
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

@@ -42,6 +42,7 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from '../src/support-inbox/schemas/support-thread.schema';
+import { MongoSupportRetentionAdapter } from '../src/support-inbox/support-retention.mongo.adapter';
 import {
   formatSupportRetentionReport,
   SupportRetentionDisabledError,
@@ -96,8 +97,10 @@ async function main() {
   await mongoose.connect(mongoUri);
 
   const service = new SupportRetentionService(
-    modelFor(SupportThread.name, SupportThreadSchema) as never,
-    modelFor(SupportMessage.name, SupportMessageSchema) as never,
+    new MongoSupportRetentionAdapter(
+      modelFor(SupportThread.name, SupportThreadSchema) as never,
+      modelFor(SupportMessage.name, SupportMessageSchema) as never,
+    ),
     modelFor(MissionOrder.name, MissionOrderSchema) as never,
     modelFor(CampaignInboxItem.name, CampaignInboxItemSchema) as never,
     modelFor(CampaignInboxCursor.name, CampaignInboxCursorSchema) as never,
