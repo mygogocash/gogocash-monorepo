@@ -225,6 +225,12 @@ that. Real hangs end sooner:
 
 The 60 s timer is the backstop for anything else, well inside the budget.
 
+A recorded app that did not boot is not a kill. A failure that says
+`recorded app boot timed out after 60s in phase "..."` (the harness's own
+timeout, `useRecordedApp`), and a Timeout on a run that boots the recorded
+app, mean the machine was busy: twelve boots on one mongod take about 51 s.
+Count it as inconclusive, never as a kill, and rerun quiet (#6769).
+
 **Static mutants.** Stryker warns about mutants in code that runs while a
 module loads (module-level constants, and a scan run at `describe` level).
 Each one needs a fresh module load and every test, so they take most of the

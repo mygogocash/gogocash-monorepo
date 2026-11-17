@@ -24,6 +24,15 @@ import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter'
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { localMongoDatabaseUri } from './local-mongo-uri';
+import {
+  RECORDED_BOOT_BUDGET_MS,
+  RECORDED_BOOT_HOOK_TIMEOUT_MS,
+  RECORDED_TEARDOWN_HOOK_TIMEOUT_MS,
+  bootProgress,
+  tearDownRecordedApp,
+  withBootBudget,
+  type BootProgress,
+} from './recorded-boot';
 
 /**
  * #6395 Part 2: recorded responses. A `*.recorded.mongo.spec.ts` replays
@@ -39,8 +48,13 @@ import { localMongoDatabaseUri } from './local-mongo-uri';
  * spelling included), and the step's effects: what each effect source saw
  * during the request (new audit rows, calls to a ledger stand-in), so a write
  * a client never reads back is pinned too. A missing file fails, and so does
- * a file no step replayed. `RECORD_RESPONSES=1` writes a missing file and
- * never overwrites one: to record again, delete it first.
+ * a file no step replayed (unless the run is narrowed to some tests, by `-t`
+ * or a focused test: then the check says it was skipped and why).
+ * `RECORD_RESPONSES=1` writes a missing file and never overwrites one: to
+ * record again, delete it first.
+ *
+ * The boot of the app has a 60 s budget and a timeout names its phase, so a
+ * busy machine is told apart from a failing recording (`recorded-boot.ts`).
  *
  * The app is the module itself with the global pipe and filter of main.ts;
  * main.ts's middleware (request id, helmet, CORS) is not part of a module and
@@ -228,12 +242,16 @@ type RecordedAppOptions = {
 
 type StartedApp = { app: INestApplication; connection: Connection };
 
+/** What a boot has made so far, so a boot that ran out of time can be closed. */
+export type BootHandles = Partial<StartedApp>;
+
 /**
  * Starts `options.modules` for the file's tests, on a database of its own at
  * `mongoUri`, with every Date frozen at RECORDED_NOW (a spec may move it with
  * `jest.setSystemTime`), and replays into `src/test-support/recorded/<name>/`.
  * After the tests it drops the database, then fails if a recording in the
- * folder was not replayed (a dropped step leaves its file behind).
+ * folder was not replayed (a dropped step leaves its file behind), unless the
+ * run was narrowed to some tests.
  */
 export function useRecordedApp(
   name: string,
@@ -241,6 +259,8 @@ export function useRecordedApp(
   options: RecordedAppOptions,
 ) {
   let started: StartedApp | undefined;
+  let booting: Promise<StartedApp> | undefined;
+  const handles: BootHandles = {};
   const savedEnv = new Map<string, string | undefined>();
   beforeAll(async () => {
     const database = `recorded_${name.replace(/\W/g, '_')}_${process.pid}_${Date.now()}`;
@@ -249,11 +269,15 @@ export function useRecordedApp(
       setEnv(key, value);
     }
     freezeDate(RECORDED_NOW);
-    started = await startRecordedApp(
+    const progress = bootProgress();
+    booting = startRecordedApp(
       localMongoDatabaseUri(mongoUri, database),
       options,
+      handles,
+      progress,
     );
-  }, 60_000);
+    started = await withBootBudget(booting, RECORDED_BOOT_BUDGET_MS, progress);
+  }, RECORDED_BOOT_HOOK_TIMEOUT_MS);
   const connection = () => started.connection;
   const server = () => started.app.getHttpServer();
   const dir = path.join(RECORDINGS_ROOT, name);
@@ -268,19 +292,22 @@ export function useRecordedApp(
       ...options.effects,
     },
   });
-  afterAll(async () => {
-    await started?.connection.dropDatabase().catch(() => undefined);
-    await started?.app.close();
-    jest.restoreAllMocks();
-    jest.useRealTimers();
-    for (const [key, value] of savedEnv) setEnv(key, value);
-    const orphans = replay.unreplayed();
-    if (orphans.length > 0) {
-      throw new Error(
-        `No step replayed ${orphans.join(', ')} in ${dir}. A step was dropped or renamed: restore it, or delete the file in the same change.`,
-      );
-    }
-  });
+  afterAll(
+    () =>
+      tearDownRecordedApp({
+        booting,
+        handles,
+        booted: started !== undefined,
+        restore: () => {
+          jest.restoreAllMocks();
+          jest.useRealTimers();
+          for (const [key, value] of savedEnv) setEnv(key, value);
+        },
+        unreplayed: replay.unreplayed,
+        dir,
+      }),
+    RECORDED_TEARDOWN_HOOK_TIMEOUT_MS,
+  );
   return { replay, connection, server };
 }
 
@@ -308,12 +335,30 @@ function freezeDate(now: Date): void {
   });
 }
 
-async function startRecordedApp(
+/** The boot of the app itself, phase by phase (exported for its own spec). */
+export async function startRecordedApp(
   uri: string,
   options: RecordedAppOptions,
+  handles: BootHandles,
+  progress: BootProgress,
 ): Promise<StartedApp> {
   const builder = Test.createTestingModule({
-    imports: [MongooseModule.forRoot(uri, options.mongo), ...options.modules],
+    imports: [
+      // The two hooks only report where the boot is and keep the connection;
+      // Nest takes them out of the options before it reaches Mongoose.
+      MongooseModule.forRoot(uri, {
+        ...options.mongo,
+        onConnectionCreate: (created) => {
+          handles.connection = created;
+          progress.enter('connect');
+        },
+        connectionFactory: (connected) => {
+          progress.enter('module');
+          return connected;
+        },
+      }),
+      ...options.modules,
+    ],
   });
   const letIn: CanActivate = {
     canActivate: (context: ExecutionContext) => {
@@ -336,16 +381,25 @@ async function startRecordedApp(
   const app = (await builder.compile()).createNestApplication({
     logger: false,
   });
+  handles.app = app;
   app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
   app.useGlobalFilters(new SanitisedExceptionFilter());
+  progress.enter('init');
   await app.init();
+  progress.enter('bootstrap');
   await Promise.all(
     started.flatMap((spy) => spy.mock.results.map((result) => result.value)),
   );
   const connection = app.get<Connection>(getConnectionToken());
   // Every collection and unique index exists before the first request.
+  const models = Object.values(connection.models);
+  let built = 0;
+  progress.enter('indexes', () => `${built} of ${models.length} models built`);
   await Promise.all(
-    Object.values(connection.models).map((model) => model.init()),
+    models.map(async (model) => {
+      await model.init();
+      built += 1;
+    }),
   );
   return { app, connection };
 }
