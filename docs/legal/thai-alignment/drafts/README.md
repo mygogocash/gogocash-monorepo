@@ -20,9 +20,9 @@ baseline in place.
 - **Working copy for a correction of 3.3 (#6460):**
   [`privacy-notice-v3.3.1-backups.bilingual.md`](./privacy-notice-v3.3.1-backups.bilingual.md),
   a redline against 3.3 that changes only what 3.3 gets wrong today: it adds a
-  row for the nightly archive in a private Cloudflare R2 bucket, adds a row for
+  row for the nightly archive in a Cloudflare R2 bucket set up as private (not verified in production), adds a row for
   the weekly restore test on a Depot runner, and adds member profile avatars to
-  the Google Drive archive row. It holds one marked sentence for the archive of
+  the Google Drive archive row where that archive is enabled. It holds one marked sentence for the archive of
   28 Jul 2026 (variants A and B; the founder picks one). It does not decide
   whether Section 20's 30 days apply, and it changes nothing by itself:
   publishing is a production step on the founder's go. If it is published before
