@@ -1001,6 +1001,12 @@ describe('scheduled send', () => {
       { approvedBy: 'approver-1', approvedContentHash: expect.any(String) },
       expect.objectContaining({ status: 'sending', recipientCount: 3 }),
     );
+    // #6400 Part 23 review: the claim carries the token this run's lease was
+    // taken with. With any other token a run whose lease had expired could
+    // start a send beside the run that holds the lease now.
+    const leaseToken = h.campaigns.leaseDueSchedule.mock.calls[0][1];
+    expect(leaseToken).toEqual(expect.any(String));
+    expect(h.campaigns.claimScheduledSend.mock.calls[0][1]).toBe(leaseToken);
   });
 
   it('fails closed for schedule drift and requires operator review without queueing', async () => {
@@ -1022,6 +1028,10 @@ describe('scheduled send', () => {
       'audience_drift',
       4,
     );
+    // The review mark is fenced by the same lease token.
+    expect(
+      (h.campaigns.markScheduleNeedsReview.mock.calls[0] as unknown[])[1],
+    ).toBe(h.campaigns.leaseDueSchedule.mock.calls[0][1]);
   });
 
   it('fails closed for a legacy schedule with no approved count', async () => {
