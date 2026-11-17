@@ -1,6 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import { cutMoneyToMinor } from 'src/withdraw/cut-money';
@@ -11,13 +9,10 @@ import {
   mapWalletStatusToAttributionType,
 } from './sponsor.contract';
 import {
-  AttributionEvent,
-  type AttributionEventDocument,
-} from './schemas/attribution-event.schema';
-import {
-  SponsorCampaign,
-  type SponsorCampaignDocument,
-} from './schemas/sponsor-campaign.schema';
+  SponsorAttributionPort,
+  type AttributionWriteFields,
+  type ConfirmTouch,
+} from './sponsor-attribution.port';
 
 /**
  * Ecom confirmed-CPA observer (#2464).
@@ -30,12 +25,7 @@ import {
 export class SponsorAttributionService {
   private readonly logger = new Logger(SponsorAttributionService.name);
 
-  constructor(
-    @InjectModel(AttributionEvent.name)
-    private readonly eventModel: Model<AttributionEventDocument>,
-    @InjectModel(SponsorCampaign.name)
-    private readonly campaignModel: Model<SponsorCampaignDocument>,
-  ) {}
+  constructor(private readonly attribution: SponsorAttributionPort) {}
 
   async observeConversion(priced: Record<string, unknown>): Promise<void> {
     try {
@@ -97,71 +87,39 @@ export class SponsorAttributionService {
         ? 'rejected'
         : 'pending_track';
 
-    const base = {
-      type,
-      conversion_id: conversionId,
-      billable,
-      billable_reason: billableReason,
-      occurred_at: occurredAt,
-      received_at: receivedAt,
-      user_id_internal: userId,
-      sandbox: false,
-      link_id: lastClick.link_id,
-      click_id: lastClick.click_id,
-      quest_id: lastClick.quest_id,
-      mission_id: lastClick.mission_id,
-      sponsor_campaign_id: lastClick.sponsor_campaign_id,
-      // #3106: the order value in whole satang, cut, never rounded.
-      ...(typeof priced.sale_amount === 'number'
-        ? { gmv_satang: cutMoneyToMinor(priced.sale_amount) }
+    const gmvSatang =
+      typeof priced.sale_amount === 'number'
+        ? cutMoneyToMinor(priced.sale_amount)
         : typeof priced.gmv_satang === 'number'
-          ? { gmv_satang: priced.gmv_satang }
-          : {}),
+          ? priced.gmv_satang
+          : null;
+
+    const fields: AttributionWriteFields = {
+      type,
+      conversionId,
+      billable,
+      billableReason,
+      occurredAt,
+      receivedAt,
+      userId,
+      linkId: lastClick.linkId,
+      clickId: lastClick.clickId,
+      questId: lastClick.questId,
+      missionId: lastClick.missionId,
+      sponsorCampaignId: lastClick.sponsorCampaignId,
+      gmvSatang,
     };
+    const touch: ConfirmTouch = { billable, occurredAt, receivedAt };
 
     if (type === 'confirm') {
-      try {
-        await this.eventModel.findOneAndUpdate(
-          { type: 'confirm', conversion_id: conversionId },
-          {
-            $setOnInsert: base,
-            $set: {
-              ...(billable
-                ? { billable: true, billable_reason: 'confirmed' }
-                : {}),
-              occurred_at: occurredAt,
-              received_at: receivedAt,
-            },
-          },
-          { upsert: true, returnDocument: 'after' },
-        );
-      } catch (error) {
-        if (isDuplicateKey(error)) {
-          if (billable) {
-            await this.eventModel.updateOne(
-              { type: 'confirm', conversion_id: conversionId },
-              {
-                $set: {
-                  billable: true,
-                  billable_reason: 'confirmed',
-                  occurred_at: occurredAt,
-                  received_at: receivedAt,
-                },
-              },
-            );
-          }
-          return;
-        }
-        throw error;
+      const result = await this.attribution.upsertConfirm(fields, touch);
+      if (result === 'raced' && billable) {
+        await this.attribution.patchConfirm(conversionId, touch);
       }
       return;
     }
 
-    await this.eventModel.findOneAndUpdate(
-      { type, conversion_id: conversionId },
-      { $set: { ...base, billable: false } },
-      { upsert: true, returnDocument: 'after' },
-    );
+    await this.attribution.upsertOpen(fields);
   }
 
   private async findLastClick(
@@ -169,63 +127,53 @@ export class SponsorAttributionService {
     conversionAt: Date,
     priced: Record<string, unknown>,
   ): Promise<{
-    link_id?: Types.ObjectId;
-    click_id?: string;
-    quest_id: string;
-    mission_id: Types.ObjectId;
-    sponsor_campaign_id: Types.ObjectId;
-    occurred_at: Date;
+    linkId: string | null;
+    clickId: string | null;
+    questId: string;
+    missionId: string;
+    sponsorCampaignId: string;
   } | null> {
-    const click = await this.eventModel
-      .findOne({
-        type: 'click',
-        user_id_internal: userId,
-        billable_reason: 'click',
-        occurred_at: { $lte: conversionAt },
-      })
-      .sort({ occurred_at: -1 })
-      .lean()
-      .exec();
+    const click = await this.attribution.findLastClick(userId, conversionAt);
     if (!click) return null;
 
     let windowDays = DEFAULT_SPONSOR_ATTR_WINDOW_DAYS;
-    let campaign: {
-      attr_window_days?: number;
-      offer_id?: number;
-      merchant_id?: number;
-    } | null = null;
-    if (click.sponsor_campaign_id) {
-      campaign = await this.campaignModel
-        .findById(click.sponsor_campaign_id)
-        .select('attr_window_days offer_id merchant_id')
-        .lean()
-        .exec();
-      if (
-        campaign &&
-        typeof campaign.attr_window_days === 'number' &&
-        campaign.attr_window_days >= 1
-      ) {
-        windowDays = campaign.attr_window_days;
-      }
+    const campaign = click.sponsorCampaignId
+      ? await this.attribution.findCampaignMatch(click.sponsorCampaignId)
+      : null;
+    if (
+      campaign &&
+      typeof campaign.attrWindowDays === 'number' &&
+      campaign.attrWindowDays >= 1
+    ) {
+      windowDays = campaign.attrWindowDays;
     }
 
-    if (!campaignMatchesConversion(campaign, priced)) {
+    if (
+      !campaignMatchesConversion(
+        campaign
+          ? {
+              offer_id: campaign.offerId ?? undefined,
+              merchant_id: campaign.merchantId ?? undefined,
+            }
+          : null,
+        priced,
+      )
+    ) {
       return null;
     }
 
     const windowMs = windowDays * 24 * 60 * 60 * 1000;
-    const clickAt = new Date(click.occurred_at).getTime();
+    const clickAt = new Date(click.occurredAt).getTime();
     if (conversionAt.getTime() - clickAt > windowMs) {
       return null;
     }
 
     return {
-      link_id: click.link_id,
-      click_id: click.click_id,
-      quest_id: click.quest_id,
-      mission_id: click.mission_id,
-      sponsor_campaign_id: click.sponsor_campaign_id,
-      occurred_at: click.occurred_at,
+      linkId: click.linkId,
+      clickId: click.clickId,
+      questId: click.questId,
+      missionId: click.missionId,
+      sponsorCampaignId: click.sponsorCampaignId,
     };
   }
 }
@@ -270,13 +218,4 @@ function coerceDate(value: unknown): Date {
     if (!Number.isNaN(d.getTime())) return d;
   }
   return new Date();
-}
-
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code: unknown }).code === 11000
-  );
 }

@@ -1,0 +1,37 @@
+{
+  "call": {
+    "userId": "64b0000000000000000000a1",
+    "type": "withdrawal",
+    "ref_id": "64b0000000000000000000e1"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "orders": [],
+    "withdraws": [],
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "_id": {
+            "$oid": "64b0000000000000000000e1"
+          },
+          "user_id": {
+            "$oid": "64b0000000000000000000a1"
+          }
+        },
+        "find": "withdraws_failing",
+        "limit": 1,
+        "projection": {
+          "createdAt": 1,
+          "currency": 1,
+          "status": 1
+        },
+        "singleBatch": true
+      }
+    ]
+  }
+}

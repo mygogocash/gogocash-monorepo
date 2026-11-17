@@ -10,6 +10,7 @@ import {
   SponsorCampaignSchema,
 } from './schemas/sponsor-campaign.schema';
 import { SponsorAttributionService } from './sponsor-attribution.service';
+import { SPONSOR_ATTRIBUTION_PORT_PROVIDER } from './sponsor-attribution.mongo.adapter';
 
 /**
  * Leaf module for confirmed-CPA observation (#2464).
@@ -25,7 +26,7 @@ import { SponsorAttributionService } from './sponsor-attribution.service';
       { name: SponsorCampaign.name, schema: SponsorCampaignSchema },
     ]),
   ],
-  providers: [SponsorAttributionService],
+  providers: [SPONSOR_ATTRIBUTION_PORT_PROVIDER, SponsorAttributionService],
   exports: [SponsorAttributionService],
 })
 export class SponsorAttributionModule {}

@@ -1,0 +1,129 @@
+{
+  "call": {
+    "call": "observeConversion",
+    "case": "track"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "events": [
+      {
+        "op": "inserted",
+        "row": {
+          "conversion_id": "conv-pending",
+          "type": "track",
+          "billable": false,
+          "billable_reason": "pending_track",
+          "click_id": "clk_new",
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "link_id": {
+            "$oid": "6397b1000000000000000001"
+          },
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "quest_id": "quest-a",
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "sandbox": false,
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "user_id_internal": "user-6397-a"
+        }
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": "click",
+          "user_id_internal": "user-6397-a",
+          "billable_reason": "click",
+          "occurred_at": {
+            "$lte": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "attr_window_days": 1,
+          "offer_id": 1,
+          "merchant_id": 1
+        }
+      },
+      {
+        "op": "findAndModify",
+        "collection": "attribution_events",
+        "filter": {
+          "type": "track",
+          "conversion_id": "conv-pending"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "type": "track",
+            "conversion_id": "conv-pending",
+            "billable": false,
+            "billable_reason": "pending_track",
+            "occurred_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "received_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "user_id_internal": "user-6397-a",
+            "sandbox": false,
+            "link_id": {
+              "$oid": "6397b1000000000000000001"
+            },
+            "click_id": "clk_new",
+            "quest_id": "quest-a",
+            "mission_id": {
+              "$oid": "6397b1000000000000000003"
+            },
+            "sponsor_campaign_id": {
+              "$oid": "6397b1000000000000000005"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true
+      }
+    ]
+  }
+}

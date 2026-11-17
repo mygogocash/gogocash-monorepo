@@ -1,0 +1,61 @@
+{
+  "call": {
+    "route": "GET /go/:code",
+    "code": "go-shop"
+  },
+  "output": {
+    "ok": false,
+    "name": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "code": "SPONSOR_MINT_FAILED",
+      "message": "Cashback tracking could not be activated"
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [
+      [
+        "warn",
+        "Sponsor /go mint failed code=go-shop: partner down"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_links",
+        "filter": {
+          "code": "go-shop",
+          "is_active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

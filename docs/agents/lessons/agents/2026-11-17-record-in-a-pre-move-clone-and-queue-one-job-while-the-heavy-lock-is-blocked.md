@@ -1,0 +1,5 @@
+# Record in a pre-move clone and queue one job while the heavy lock is blocked
+
+- Lesson: When the `heavy1` slots are held by back-to-back quiet runs, copy the worktree with `cp -c -R` (about 35 seconds) into a pre-move clone, delete the clone's `.git`, and keep building the move in the real tree. Queue ONE job that records and replays the service output in the clone (three time zones, still on the unchanged code), copies the recording folders into the real tree, then runs every check and the mutants there. Diff the clone's recording spec against the real one: only the construction lines may differ. A clone has no git metadata, so a check that runs `git ls-files` (`src/audit/script-inventory.spec.ts`) must run in the real tree.
+- Why: On #6468 Part 2 the first queued job waited 35 minutes and the second 17 (52 in all, behind other builders' chained quiet runs). The clone let the move, the merge of main, the inventories, the fast mutants and a type check all be finished meanwhile. The one job then took 9 minutes of slot time, and its recordings replayed byte-identical on the moved code in three time zones.
+- Source: #6468 Part 2

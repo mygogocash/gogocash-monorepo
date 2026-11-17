@@ -1,0 +1,33 @@
+{
+  "call": {
+    "route": "POST /v1/partner/events"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events_down",
+        "filter": {
+          "type": {
+            "$in": [
+              "trial_started",
+              "activated",
+              "paid_converted"
+            ]
+          },
+          "idempotency_key": "idem-6397-activated"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

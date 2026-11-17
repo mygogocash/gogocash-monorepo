@@ -1,0 +1,14 @@
+{
+  "call": {
+    "call": "observeConversion",
+    "case": "no-user"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": []
+  }
+}
