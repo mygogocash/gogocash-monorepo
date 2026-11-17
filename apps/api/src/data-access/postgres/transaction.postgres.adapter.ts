@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomInt } from 'node:crypto';
 import path from 'node:path';
+import { inspect } from 'node:util';
 
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { Sql } from '@prisma/client/runtime/client';
@@ -266,6 +267,42 @@ function watch(pool: Pool): void {
   }) as typeof pool.connect;
 }
 
+const PRINTED_ADAPTER = '[postgres adapter]';
+const FACTORIES = new WeakMap<Pool, PrismaPg>();
+
+/**
+ * `PrismaPg` copies `pool.options` onto its `config` by reference, and that
+ * copy is what `util.inspect` and `JSON.stringify` print. Replace `config`
+ * here. The pool's own options stay as the driver needs them.
+ */
+export function prismaPgFor(pool: Pool): PrismaPg {
+  const existing = FACTORIES.get(pool);
+  if (existing) return existing;
+  const factory = new PrismaPg(pool as never);
+  const sealed = {};
+  hidePrinted(sealed);
+  Object.defineProperty(factory, 'config', {
+    value: sealed,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+  hidePrinted(factory);
+  FACTORIES.set(pool, factory);
+  return factory;
+}
+
+function hidePrinted(target: object): void {
+  Object.defineProperty(target, inspect.custom, {
+    value: () => PRINTED_ADAPTER,
+    configurable: true,
+  });
+  Object.defineProperty(target, 'toJSON', {
+    value: () => PRINTED_ADAPTER,
+    configurable: true,
+  });
+}
+
 function handleFor(pool: Pool): Promise<PostgresTransactionClient> {
   const existing = HANDLES.get(pool);
   if (existing) return existing;
@@ -276,12 +313,19 @@ function handleFor(pool: Pool): Promise<PostgresTransactionClient> {
       }) => PostgresTransactionClient;
     };
     return new generated.PrismaClient({
-      adapter: new PrismaPg(pool as never),
+      adapter: prismaPgFor(pool),
     });
   });
   HANDLES.set(pool, created);
   return created;
 }
+
+/** Boot loads the client through this, so a missing client fails the boot. */
+export const postgresTransactionClient = {
+  open(pool: Pool): Promise<PostgresTransactionClient> {
+    return handleFor(pool);
+  },
+};
 
 /**
  * The interactive-transaction client inside a token (the counterpart of
@@ -359,7 +403,8 @@ function asDuplicate(error: unknown): unknown {
 
 /**
  * `TransactionPort` on PostgreSQL through Prisma 7.10.1 (`@prisma/adapter-pg`
- * on a `pg` pool). Not provided by a module: tests build it from a pool.
+ * on a `pg` pool). The transaction provider builds one when
+ * `DATA_STORE=postgres`. Tests also build it from a pool.
  *
  * Every transaction is REPEATABLE READ, set with `SET LOCAL` after Prisma's
  * `BEGIN`. Prisma's `isolationLevel` option sends a second statement, `SET

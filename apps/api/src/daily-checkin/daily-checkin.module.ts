@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { RewardedAdsDoubleModule } from 'src/ads/rewarded-ads-double.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { POINT_PORT_PROVIDER } from 'src/point/point.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
@@ -38,6 +39,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     RewardedAdsDoubleModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([

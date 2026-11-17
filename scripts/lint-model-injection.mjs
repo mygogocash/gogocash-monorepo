@@ -18,6 +18,10 @@
  * `DuplicateKeyError` inside a transaction or reads a port's named result
  * outside one. Test support under a `testing/` folder may hold the codes (an
  * in-memory stand-in for MongoDB raises MongoDB's own error), not the names.
+ * The Postgres helpers `postgresClientOf`, `isPostgresUniqueViolation` and
+ * `postgresDuplicateIn` are the mirror (#6408): a `*.postgres.adapter.ts`
+ * may use them, a `*.mongo.adapter.ts` may not, and any other non-test file
+ * of a listed module may use neither. The named exceptions stay as they are.
  * A named exception lets one file keep one reference (matched on its text,
  * such as `@InjectModel(Point.name)`, or the code, `11000`) until the ticket
  * that moves it; each exception names that ticket, and an exception that no
@@ -429,11 +433,28 @@ const NAMES = [
   // involve/involve-tracking-liveness-errors) read 11000 for a service, and
   // never match a DuplicateKeyError, which has no code.
   'isDuplicateKeyError',
+  // #6408: the Postgres transaction helpers. A postgres adapter may use
+  // them. A mongo adapter, and any other non-test file, may not.
+  'postgresClientOf',
+  'isPostgresUniqueViolation',
+  'postgresDuplicateIn',
 ];
+const POSTGRES_NAMES = Object.freeze([
+  'postgresClientOf',
+  'isPostgresUniqueViolation',
+  'postgresDuplicateIn',
+]);
+
+function isPostgresToken(token) {
+  return POSTGRES_NAMES.some(
+    (name) => token === name || token.startsWith(`${name}(`),
+  );
+}
 /** MongoDB's duplicate-key codes (#6557 Q2): only an adapter reads them. */
 const DUPLICATE_KEY_CODES = new Set([11000, 11001]);
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const ADAPTER = /\.mongo\.adapter\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
+const POSTGRES_ADAPTER = /\.postgres\.adapter\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test|e2e-spec)\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 
 function listFiles(dir) {
@@ -931,7 +952,7 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
     // match must not depend on it.
     for (const file of filesOf(full).sort()) {
       const rel = path.relative(srcRoot, file).split(path.sep).join('/');
-      if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
+      if (TEST_FILE.test(rel)) continue;
       const source = fs.readFileSync(file, 'utf8');
       const broken = parseError(rel, source);
       if (broken) {
@@ -943,8 +964,15 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
         });
       }
       const references = findCalls(rel, source);
-      if (!isTestSupport(rel)) references.push(...findDuplicateKeyCodes(rel, source));
+      // A mongo adapter may hold 11000. A postgres adapter may not.
+      if (!isTestSupport(rel) && !ADAPTER.test(rel)) {
+        references.push(...findDuplicateKeyCodes(rel, source));
+      }
       for (const { line, token, call } of references) {
+        // A mongo adapter keeps the Mongo helpers. A postgres adapter keeps
+        // the Postgres helpers. Each is refused in the other, and in a service.
+        if (ADAPTER.test(rel) && !isPostgresToken(token)) continue;
+        if (POSTGRES_ADAPTER.test(rel) && isPostgresToken(token)) continue;
         // Each exception excuses exactly one call or code.
         const exception = exceptions.find((e) => !used.has(e) && e.file === rel && e.call === call);
         if (exception) used.add(exception);
@@ -972,7 +1000,9 @@ function main(argv) {
     exceptions: modules.length > 0 ? [] : EXCEPTIONS,
   });
   for (const f of findings) {
-    let line = `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`;
+    let line = isPostgresToken(f.token)
+      ? `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .postgres.adapter.ts file`
+      : `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`;
     if (f.message) line = `lint-model-injection: ${f.file}:${f.line} ${f.message}`;
     else if (DUPLICATE_KEY_CODES.has(Number(f.token))) {
       line = `lint-model-injection: ${f.file}:${f.line} uses the duplicate-key code ${f.token} outside a .mongo.adapter.ts file (an adapter reads it; a service catches DuplicateKeyError or reads a named result)`;

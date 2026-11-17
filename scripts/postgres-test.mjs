@@ -49,6 +49,8 @@ const specs = [
   "src/data-access/postgres/postgres-pool-redaction.postgres.spec.ts",
   "src/data-access/postgres/transaction.contract.postgres.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
+  "src/data-access/postgres/transaction-store.boot.postgres.spec.ts",
+  "src/data-access/postgres/prisma-pg-leak.spec.ts",
 ];
 
 const child = spawn(
