@@ -1,0 +1,60 @@
+{
+  "call": "listClaimBrandOptions:ZZ",
+  "output": {
+    "ok": true,
+    "value": {
+      "data": [
+        {
+          "id": "64c000000000000000000503",
+          "brand": "Global Claim",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000504",
+          "brand": "Wildcard Claim",
+          "live": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "ZZ",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"ZZ\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}]},\"sort\":{\"offer_name_display\":1,\"offer_name\":1},\"projection\":{\"offer_name_display\":1,\"offer_name\":1,\"disabled\":1,\"status\":1,\"brand_id\":1}}"
+    ]
+  }
+}

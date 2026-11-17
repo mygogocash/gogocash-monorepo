@@ -1,0 +1,5 @@
+# A fake that throws on an operator kills the mutants that use it for the wrong reason
+
+- Lesson: Give the fake's aggregation engine every operator a mutant of the adapter would swap in, with MongoDB's own meaning (`$last` beside `$first`, `$max` beside `$min`, `$sum` of any number), and write an inner-join mutant as a `$match` on `'<as>.0': { $exists: true }` after the `$lookup`, not as `$unwind`, so the fake can run it. Read each mutant's kill count per store: a count far above the other store's (48 against 3) is a crash in the engine, not a contract test.
+- Why: In #6401 Part 8's first sweep the mutants that swapped `$first` for `$last`, `$min` for `$max` and `$sum: 1` for `$sum: 2` each failed 48 fake contract tests with "the fake does not read ...", while real MongoDB failed between 0 and 34, so the fake column said KILLED for pins the fake never ran. With the operators added, G3, G4, G9 and G10 die on both stores with equal counts.
+- Source: #6401 Part 8 (`apps/api/src/ops-alert/daily-report.port.contract.fake.spec.ts`)

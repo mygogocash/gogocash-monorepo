@@ -82,17 +82,29 @@ script in `beforeAll`, so the client is never missing and never older than
 `schema.prisma`, whatever `node_modules` cache CI restored. No file imports the
 generated client's types, so `tsc` passes on a tree where it was never
 generated. `PostgresTransactionAdapter` uses a structural type,
-`PostgresTransactionClient`, and loads the client with a run-time `import()`
-when `run` is called. The script downloads no binary: it points the CLI at a
-stub for the schema engine, which `prisma generate` never runs. Run
+`PostgresTransactionClient`, and loads the client with a run-time `require()`
+the first time a pool is used, which the transaction provider does at boot
+when `DATA_STORE=postgres`. The script downloads no binary: it points the CLI
+at a stub for the schema engine, which `prisma generate` never runs. Run
 `npx prisma migrate ...` or `db pull` without the stub and the CLI fetches the
 real engine.
 
-**Follow-up, Part 3b-2.** The build and the API image still need a generate
-step. The output has to be where the image can load it, because `swc` compiles
-only `src/` and `apps/api/Dockerfile` installs with `--ignore-scripts`. That PR
-decides the wiring together with the CI cache key for `node_modules`, which
-lives under the founder-locked `.depot/`.
+**The image (#6408 PR B).** `npm run prisma:compile -w gogocash-api` runs
+`prisma:generate`, then compiles every generated `.ts` to `.js` next to it with
+swc. Node refuses to load a `.ts` file from `node_modules`
+(`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), so built code loads the `.js`
+(`generatedClientFile`) and Jest, `npm start` and the specs load the `.ts`.
+`importFileExtension = ""` in the generator lets one set of files serve both:
+the generator's default follows tsconfig's `allowImportingTsExtensions` and
+writes `./enums.ts` specifiers, which swc keeps as written. The code loads it
+with `require()`, not `import()`: `.swcrc` keeps `import()` native in the
+built code, and Node's import of the compiled CommonJS client does not see its
+named exports. `apps/api/Dockerfile` runs the step in the build stage, after
+the hidden-code scan, and the runtime stage copies the result with
+`apps/api/node_modules`. `prisma generate` empties its output folder first, so
+any regenerate, such as a spec's `beforeAll`, removes the compiled `.js` and
+none can shadow a newer `.ts`. CI needs no step: the specs that load the client
+generate it in `beforeAll`, and nothing in CI loads a compiled client.
 
 **Image size (follow-up for the first adapter PR).** The API image copies the
 whole build-stage `node_modules`, so the 95 development packages the lockfile

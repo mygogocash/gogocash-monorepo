@@ -1,0 +1,188 @@
+{
+  "call": "getOfferExtraPoint:no-brand-tasks",
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "64c000000000000000000403",
+        "offer_id": 403,
+        "source": "involve",
+        "offer_name": "Top Bonus",
+        "offer_name_display": "Top Bonus",
+        "logo": "",
+        "logo_desktop": "",
+        "logo_mobile": "",
+        "logo_circle": "",
+        "banner": "",
+        "banner_mobile": "",
+        "disabled": false,
+        "status": "approved",
+        "extra_point": 9
+      },
+      {
+        "_id": "64c000000000000000000402",
+        "offer_id": 402,
+        "source": "involve",
+        "offer_name": "Alpha Bonus",
+        "offer_name_display": "Alpha Bonus",
+        "logo": "",
+        "logo_desktop": "",
+        "logo_mobile": "",
+        "logo_circle": "",
+        "banner": "",
+        "banner_mobile": "",
+        "disabled": false,
+        "status": "approved",
+        "extra_point": 5
+      },
+      {
+        "_id": "64c000000000000000000401",
+        "offer_id": 401,
+        "source": "involve",
+        "offer_name": "Beta Bonus",
+        "offer_name_display": "Beta Bonus",
+        "logo": "",
+        "logo_desktop": "",
+        "logo_mobile": "",
+        "logo_circle": "",
+        "banner": "",
+        "banner_mobile": "",
+        "disabled": false,
+        "status": "approved",
+        "extra_point": 5
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "extra_point": {
+            "$gt": 1
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "lookup_value": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "is_platform": 1,
+          "offer_display_tags": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "extra_store": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "extra_point": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"$or\":[{\"start_date\":{\"$exists\":false}},{\"start_date\":null},{\"start_date\":{\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}]},{\"$or\":[{\"end_date\":{\"$exists\":false}},{\"end_date\":null},{\"end_date\":{\"$gte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}]}],\"quest_type\":{\"$in\":[\"ggq\",null]},\"publication_status\":{\"$ne\":\"draft\"},\"status\":{\"$ne\":\"close\"}},\"sort\":{\"start_date\":-1,\"_id\":-1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"extra_point\":{\"$gt\":1},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"sort\":{\"extra_point\":-1,\"offer_name\":1},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1,\"source\":1,\"offer_name\":1,\"offer_name_display\":1,\"lookup_value\":1,\"categories\":1,\"countries\":1,\"is_global\":1,\"is_platform\":1,\"offer_display_tags\":1,\"commission_store\":1,\"product_type\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"logo_asset\":1,\"banner_asset\":1,\"extra_store\":1,\"disabled\":1,\"status\":1,\"brand_id\":1,\"upsize_start_date\":1,\"upsize_end_date\":1,\"upsize_start_time\":1,\"upsize_end_time\":1,\"upsize_special_commission\":1,\"upsize_max_cap\":1,\"upsize_all_product_types\":1,\"upsize_product_types\":1,\"extra_point\":1}}"
+    ]
+  }
+}

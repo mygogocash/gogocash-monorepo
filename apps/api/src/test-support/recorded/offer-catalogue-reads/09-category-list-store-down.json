@@ -1,0 +1,12 @@
+{
+  "call": "getCategoryList:down",
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "store down"
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

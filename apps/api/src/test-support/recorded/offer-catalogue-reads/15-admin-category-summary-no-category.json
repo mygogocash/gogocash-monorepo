@@ -1,0 +1,49 @@
+{
+  "call": "getAdminCategoryListSummary:zzz",
+  "output": {
+    "ok": true,
+    "value": {
+      "summary": {
+        "counts": {},
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name": {
+            "$regex": "zzz",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "sort_order": 1,
+          "createdAt": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}],\"name\":{\"$regex\":\"zzz\",\"$options\":\"i\"}},\"projection\":{\"_id\":1,\"name\":1,\"sort_order\":1,\"createdAt\":1},\"maxTimeMS\":5000}"
+    ]
+  }
+}

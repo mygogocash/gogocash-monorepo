@@ -1,4 +1,4 @@
-import { Inject, Module, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import type { Pool } from 'pg';
 
 import { createPostgresPool } from './postgres/postgres-pool';
@@ -15,6 +15,13 @@ export const POSTGRES_POOL = Symbol('POSTGRES_POOL');
  * module, so a spec that builds one of those modules gets the same pool.
  * Both the API and the worker boot one AppModule, so each process opens
  * one pool.
+ *
+ * The pool ends in `onApplicationShutdown`, where Mongoose closes its
+ * connection, and not in `onModuleDestroy`. `close()` runs every
+ * `onModuleDestroy` first, then every `beforeApplicationShutdown`, where
+ * `@nestjs/schedule` stops the crons, and `onApplicationShutdown` last. A
+ * worker cron that began a transaction in the gap would find the pool ended
+ * (#6696 review, L7).
  */
 @Module({
   providers: [
@@ -25,10 +32,10 @@ export const POSTGRES_POOL = Symbol('POSTGRES_POOL');
   ],
   exports: [POSTGRES_POOL],
 })
-export class DataAccessModule implements OnModuleDestroy {
+export class DataAccessModule implements OnApplicationShutdown {
   constructor(@Inject(POSTGRES_POOL) private readonly pool: Pool | null) {}
 
-  async onModuleDestroy(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     if (this.pool) await this.pool.end();
   }
 }

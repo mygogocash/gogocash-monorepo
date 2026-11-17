@@ -1,6 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { PosthogPersonDeletionPort } from 'src/analytics/posthog-person-deletion.port';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
@@ -15,25 +13,19 @@ import {
   type PartnerRecordSyncMode,
 } from 'src/admin/missing-orders/missing-order-partner-record.sync';
 import {
-  MULTI_LINK_PARTNER_SOURCES,
   multiLinkBrands,
   type MultiLinkCandidate,
 } from 'src/affiliate/multi-link-brands';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
   missingOrderDeadlineAlertPurchaseRange,
-  missingOrderNoAnswerFilter,
   missingOrderPartnerDeadline,
 } from 'src/offer/missing-order-claim-window';
-import { MISSION_ORDER_COLLECTION } from 'src/offer/schemas/missing-order.schema';
-import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import {
   PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
-  memberPurchasePointsOwedFilter,
-  purchaseAwardWindow,
   purchasePayoutRepairMode,
   type PurchasePayoutRepairMode,
 } from 'src/point/purchase-payout-repair';
+import { DailyReportPort } from './daily-report.port';
 import {
   FAILED_TAPS_READER,
   type FailedTapsReader,
@@ -71,48 +63,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * nightly pass, with room for the 12-hourly conversion pull.
  */
 const POINTS_OWED_GRACE_DAYS = 2;
-/** #3100: a slow owed-points count degrades to "Could not be read" instead of stalling the report. */
-const POINTS_OWED_MAX_TIME_MS = 20_000;
-/** #3107 D36: a slow order read degrades to "Could not be read" instead of stalling the report. */
-const AWAITING_PULL_MAX_TIME_MS = 20_000;
-/**
- * #3107 D36: what the confirmed check reads on each order a waiting postback
- * names. The status and the partner stamps only, never a member field.
- */
-const AWAITING_PULL_FIELDS = {
-  _id: 0,
-  conversion_id: 1,
-  source: 1,
-  conversion_status: 1,
-  partner_status: 1,
-  partner_paid_at: 1,
-  partner_approved_at: 1,
-};
-
-/**
- * What the brand page's country and liveness rules read (`multiLinkBrands`),
- * plus what the 05:00 refresh writes on each link. The same field set as the
- * post-release partner sync check, which reads the same links.
- */
-const REFRESH_FIELDS = [
-  '_id',
-  'brand_id',
-  'source',
-  'offer_id',
-  'offer_name',
-  'offer_name_display',
-  'countries',
-  'countries_iso',
-  'is_global',
-  'disabled',
-  'status',
-  'partner_availability',
-  'cashback_allowed',
-  'partner_last_synced_at',
-  'partner_last_sync_state',
-  'partner_last_sync_error',
-  'updatedAt',
-].join(' ');
 
 /** Refresh failure codes (#2834) in words the reader can act on. */
 const REFRESH_REASON: Readonly<Record<string, string>> = {
@@ -273,36 +223,6 @@ export interface AwaitingPullSection {
   readonly postbacks: number;
   readonly orders: number;
   readonly confirmed: number | null;
-}
-
-interface ClaimGroupRow {
-  _id: unknown;
-  count: number;
-  oldest?: Date | null;
-  snapshotName?: string | null;
-  snapshotSource?: string | null;
-  offerName?: string | null;
-  offerSource?: string | null;
-}
-
-interface ClaimDueGroupRow {
-  _id: unknown;
-  count: number;
-  firstPurchase?: Date | null;
-  snapshotName?: string | null;
-  snapshotSource?: string | null;
-  offerName?: string | null;
-  offerSource?: string | null;
-}
-
-interface ClaimNoAnswerGroupRow {
-  _id: unknown;
-  count: number;
-  oldestSent?: Date | null;
-  snapshotName?: string | null;
-  snapshotSource?: string | null;
-  offerName?: string | null;
-  offerSource?: string | null;
 }
 
 interface RefreshCandidate extends MultiLinkCandidate {
@@ -647,7 +567,8 @@ export class OpsDailyReportService {
   private readonly logger = new Logger(OpsDailyReportService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
+    // #6401 Part 8: every read of claims, offers and conversions.
+    private readonly reports: DailyReportPort,
     private readonly opsAlerts: OpsAlertService,
     @Inject(FAILED_TAPS_READER) private readonly taps: FailedTapsReader,
     // #3133 C1 — read only: the notice totals for yesterday.
@@ -750,45 +671,7 @@ export class OpsDailyReportService {
 
   /** Claims at New (`pending`), grouped per shop. Never a member field. */
   private async readUnsentClaims(): Promise<ClaimsSection> {
-    const rows = (await this.offerModel.db
-      .collection(MISSION_ORDER_COLLECTION)
-      .aggregate([
-        { $match: { status: 'pending' } },
-        {
-          $group: {
-            _id: '$offer_id',
-            count: { $sum: 1 },
-            oldest: { $min: '$createdAt' },
-            snapshotName: { $first: '$offer_snapshot.name' },
-            snapshotSource: { $first: '$offer_snapshot.source' },
-          },
-        },
-        {
-          $lookup: {
-            from: this.offerModel.collection.name,
-            localField: '_id',
-            foreignField: '_id',
-            as: 'offer',
-          },
-        },
-        {
-          $project: {
-            count: 1,
-            oldest: 1,
-            snapshotName: 1,
-            snapshotSource: 1,
-            offerName: {
-              $ifNull: [
-                { $arrayElemAt: ['$offer.offer_name_display', 0] },
-                { $arrayElemAt: ['$offer.offer_name', 0] },
-              ],
-            },
-            offerSource: { $arrayElemAt: ['$offer.source', 0] },
-          },
-        },
-        { $sort: { count: -1, oldest: 1 } },
-      ])
-      .toArray()) as unknown as ClaimGroupRow[];
+    const rows = await this.reports.unsentClaimGroups();
 
     const shops: ClaimShop[] = rows.map((r) => ({
       shop:
@@ -816,51 +699,7 @@ export class OpsDailyReportService {
    */
   private async readClaimsDue(now: Date): Promise<ClaimsDueSection> {
     const range = missingOrderDeadlineAlertPurchaseRange(now);
-    const rows = (await this.offerModel.db
-      .collection(MISSION_ORDER_COLLECTION)
-      .aggregate([
-        {
-          $match: {
-            status: 'pending',
-            purchase_date: { $gte: range.from, $lt: range.to },
-            partner_record_status: null,
-          },
-        },
-        {
-          $group: {
-            _id: '$offer_id',
-            count: { $sum: 1 },
-            firstPurchase: { $min: '$purchase_date' },
-            snapshotName: { $first: '$offer_snapshot.name' },
-            snapshotSource: { $first: '$offer_snapshot.source' },
-          },
-        },
-        {
-          $lookup: {
-            from: this.offerModel.collection.name,
-            localField: '_id',
-            foreignField: '_id',
-            as: 'offer',
-          },
-        },
-        {
-          $project: {
-            count: 1,
-            firstPurchase: 1,
-            snapshotName: 1,
-            snapshotSource: 1,
-            offerName: {
-              $ifNull: [
-                { $arrayElemAt: ['$offer.offer_name_display', 0] },
-                { $arrayElemAt: ['$offer.offer_name', 0] },
-              ],
-            },
-            offerSource: { $arrayElemAt: ['$offer.source', 0] },
-          },
-        },
-        { $sort: { firstPurchase: 1, count: -1 } },
-      ])
-      .toArray()) as unknown as ClaimDueGroupRow[];
+    const rows = await this.reports.dueClaimGroups(range.from, range.to);
 
     const shops: ClaimDueShop[] = rows.map((r) => ({
       shop:
@@ -890,45 +729,7 @@ export class OpsDailyReportService {
    * with the oldest send. Never a member field.
    */
   private async readClaimsNoAnswer(now: Date): Promise<ClaimsNoAnswerSection> {
-    const rows = (await this.offerModel.db
-      .collection(MISSION_ORDER_COLLECTION)
-      .aggregate([
-        { $match: missingOrderNoAnswerFilter(now) },
-        {
-          $group: {
-            _id: '$offer_id',
-            count: { $sum: 1 },
-            oldestSent: { $min: '$partner_submitted_at' },
-            snapshotName: { $first: '$offer_snapshot.name' },
-            snapshotSource: { $first: '$offer_snapshot.source' },
-          },
-        },
-        {
-          $lookup: {
-            from: this.offerModel.collection.name,
-            localField: '_id',
-            foreignField: '_id',
-            as: 'offer',
-          },
-        },
-        {
-          $project: {
-            count: 1,
-            oldestSent: 1,
-            snapshotName: 1,
-            snapshotSource: 1,
-            offerName: {
-              $ifNull: [
-                { $arrayElemAt: ['$offer.offer_name_display', 0] },
-                { $arrayElemAt: ['$offer.offer_name', 0] },
-              ],
-            },
-            offerSource: { $arrayElemAt: ['$offer.source', 0] },
-          },
-        },
-        { $sort: { oldestSent: 1, count: -1 } },
-      ])
-      .toArray()) as unknown as ClaimNoAnswerGroupRow[];
+    const rows = await this.reports.unansweredClaimGroups(now);
 
     const shops: ClaimNoAnswerShop[] = rows.map((r) => ({
       shop:
@@ -955,15 +756,7 @@ export class OpsDailyReportService {
    * the job refreshes. Today starts at Bangkok midnight.
    */
   private async readRefresh(todayStart: Date): Promise<RefreshSection> {
-    const offers = (await this.offerModel
-      .find({
-        ...ACTIVE_OFFER_FILTER,
-        source: { $in: [...MULTI_LINK_PARTNER_SOURCES] },
-        brand_id: { $ne: null },
-      })
-      .select(REFRESH_FIELDS)
-      .lean()
-      .exec()) as unknown as RefreshCandidate[];
+    const offers = await this.reports.partnerRefreshOffers();
 
     const brands = multiLinkBrands(offers);
     const rows: RefreshRow[] = brands.flatMap((brand) =>
@@ -989,22 +782,11 @@ export class OpsDailyReportService {
    * twice. `overdue` is approved more than `POINTS_OWED_GRACE_DAYS` ago; `tooOld`
    * is outside the nightly job's 90-day reach. Both are an upper bound: this read
    * does not check the retired job's points ledger, so they may include purchases
-   * already paid. Counts only, never a member. The
-   * conversions collection is reached through the Offer model's connection, as
-   * the claims read does, so no constructor change is needed.
+   * already paid. Counts only, never a member.
    */
   private async readPointsOwed(now: Date): Promise<PointsOwedSection> {
-    const conversions = this.offerModel.db.collection('conversions');
     const countOutside = (windowDays: number) =>
-      conversions.countDocuments(
-        {
-          $and: [
-            memberPurchasePointsOwedFilter(),
-            { $nor: [purchaseAwardWindow({ now, windowDays })] },
-          ],
-        },
-        { maxTimeMS: POINTS_OWED_MAX_TIME_MS },
-      );
+      this.reports.countOwedPurchasesOutsideWindow(now, windowDays);
     const [overdue, tooOld] = await Promise.all([
       countOutside(POINTS_OWED_GRACE_DAYS),
       countOutside(PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS),
@@ -1090,19 +872,9 @@ export class OpsDailyReportService {
     }
     if (latestById.size === 0) return 0;
     try {
-      const rows = (await this.offerModel.db
-        .collection('conversions')
-        .find(
-          {
-            conversion_id: { $in: [...latestById.keys()] },
-            source: { $in: ['involve', null] },
-          },
-          {
-            projection: AWAITING_PULL_FIELDS,
-            maxTimeMS: AWAITING_PULL_MAX_TIME_MS,
-          },
-        )
-        .toArray()) as unknown as Record<string, unknown>[];
+      const rows = await this.reports.orderConfirmationRows([
+        ...latestById.keys(),
+      ]);
       const confirmedById = new Map<number, boolean>();
       for (const row of rows) {
         const id = Number(row.conversion_id);

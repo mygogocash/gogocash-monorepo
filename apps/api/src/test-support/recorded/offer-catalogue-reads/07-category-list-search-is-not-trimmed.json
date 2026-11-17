@@ -1,0 +1,37 @@
+{
+  "call": "getCategoryList: food",
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name": {
+            "$regex": " food",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}],\"name\":{\"$regex\":\" food\",\"$options\":\"i\"}}}"
+    ]
+  }
+}
