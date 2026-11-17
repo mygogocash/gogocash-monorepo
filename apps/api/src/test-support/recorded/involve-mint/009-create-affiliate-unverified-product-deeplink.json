@@ -1,0 +1,110 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/create-affiliate",
+    "body": {
+      "offer_id": 5031,
+      "merchant_id": 103877,
+      "deeplink": "https://shopee.co.th/product/123/456"
+    },
+    "headers": {}
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "content-length": "210",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d2-cxSom94HnDNyhfuiDywMDQRZoLE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 422,
+      "message": "Cashback tracking cannot preserve this product destination yet.",
+      "code": "AFFILIATE_DESTINATION_UNVERIFIED",
+      "timestamp": "2026-11-15T06:30:00.000Z",
+      "path": "/involve/create-affiliate"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 5031,
+          "merchantId": 103877,
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "status": 422,
+          "response": {
+            "message": "Cashback tracking cannot preserve this product destination yet.",
+            "code": "AFFILIATE_DESTINATION_UNVERIFIED"
+          }
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/create-affiliate U+2192 422: Cashback tracking cannot preserve this product destination yet. UnprocessableEntityException: Cashback tracking cannot preserve this product destination yet."
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 5031,
+          "merchant_id": 103877,
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1
+        }
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

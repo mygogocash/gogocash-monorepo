@@ -1,0 +1,110 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/create-affiliate",
+    "body": {
+      "offer_id": 1001,
+      "merchant_id": 2001,
+      "deeplink": "https://other.example.test/p/1"
+    },
+    "headers": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-ronL7y9fwwgC7pg3vBDwklnzSvM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "deeplink host does not match the selected merchant",
+      "timestamp": "2026-11-15T06:20:00.000Z",
+      "path": "/involve/create-affiliate"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 1001,
+          "merchantId": 2001,
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "status": 400,
+          "response": {
+            "message": "deeplink host does not match the selected merchant",
+            "error": "Bad Request",
+            "statusCode": 400
+          }
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/create-affiliate U+2192 400: deeplink host does not match the selected merchant BadRequestException: deeplink host does not match the selected merchant"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1
+        }
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

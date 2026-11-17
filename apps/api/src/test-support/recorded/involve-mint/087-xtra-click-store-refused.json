@@ -1,0 +1,174 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/xtra-click",
+    "body": {
+      "offer_id": 1001,
+      "shop_id": 3001
+    },
+    "headers": {
+      "x-gogocash-client": "android/1.0.10"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-zfMorYwk5iS70tASnep12g+sbEw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T19:30:00.000Z",
+      "path": "/involve/xtra-click"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_xtra_click",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 1001,
+          "shopId": 3001,
+          "client": {
+            "platform": "android",
+            "version": "1.0.10"
+          },
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "name": "MongoServerError",
+          "message": "Plan executor error during update :: caused by :: Document failed validation"
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/xtra-click U+2192 500: Plan executor error during update :: caused by :: Document failed validation MongoServerError: Plan executor error during update :: caused by :: Document failed validation"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 1001,
+          "source": "involve",
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T19:30:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "shopId": 3001,
+          "offerId": {
+            "$oid": "6556fea40000000000000000"
+          },
+          "active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "trackingLink": 1,
+          "shopName": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve_xtra_click",
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T19:30:00.000Z"
+            }
+          },
+          "$push": {
+            "click_date": {
+              "$date": "2026-11-15T19:30:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source": "involve_xtra_click",
+            "user_id": {
+              "$oid": "6556fe410000000000000000"
+            },
+            "offer_id": 1001,
+            "merchant_id": 2001,
+            "deeplink": "https://invol.co/xtra-3001",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T19:30:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

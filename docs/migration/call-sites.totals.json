@@ -9,33 +9,33 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2693,
+    "model calls": 2689,
     "model calls that pass a session": 467,
-    "injected models": 741,
-    "files that inject models": 252,
-    "raw driver rows": 245,
-    "aggregation rows": 121,
+    "injected models": 736,
+    "files that inject models": 250,
+    "raw driver rows": 240,
+    "aggregation rows": 119,
     "populate calls": 30
   },
   "byMethod": [
     {
-      "method": "find",
-      "calls": 569,
-      "inTransaction": 28
-    },
-    {
       "method": "findOne",
-      "calls": 564,
+      "calls": 562,
       "inTransaction": 117
     },
     {
+      "method": "find",
+      "calls": 560,
+      "inTransaction": 28
+    },
+    {
       "method": "updateOne",
-      "calls": 326,
+      "calls": 331,
       "inTransaction": 51
     },
     {
       "method": "findById",
-      "calls": 281,
+      "calls": 278,
       "inTransaction": 40
     },
     {
@@ -45,12 +45,12 @@
     },
     {
       "method": "create",
-      "calls": 163,
+      "calls": 162,
       "inTransaction": 55
     },
     {
       "method": "countDocuments",
-      "calls": 138,
+      "calls": 139,
       "inTransaction": 15
     },
     {
@@ -69,14 +69,14 @@
       "inTransaction": 3
     },
     {
+      "method": "exists",
+      "calls": 47,
+      "inTransaction": 1
+    },
+    {
       "method": "findByIdAndUpdate",
       "calls": 46,
       "inTransaction": 12
-    },
-    {
-      "method": "exists",
-      "calls": 42,
-      "inTransaction": 1
     },
     {
       "method": "deleteOne",

@@ -1,23 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   affiliateNetworkIdForSource,
   affiliateNetworkName,
 } from 'src/admin/commission-management/affiliate-networks';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { AlertDigestsPort } from './alert-digests.port';
 import { OpsAlertService } from './ops-alert.service';
-
-/**
- * The freeze reason this digest reports.
- *
- * Other quarantine causes (an activation mismatch, an out-of-range amount) are
- * different problems with different fixes and different copy. Folding them in
- * would produce one email telling the reader to press a Release button that is
- * not present on half the rows.
- */
-const UNMATCHED_ATTRIBUTION = 'unmatched_attribution';
 
 /**
  * Rows listed in the email. Fifty is already a long table.
@@ -29,14 +17,6 @@ const UNMATCHED_ATTRIBUTION = 'unmatched_attribution';
  * a day is a cheap price for the real number.
  */
 const MAX_LISTED = 50;
-
-interface OnHoldRow {
-  conversion_id?: number | string;
-  offer_name?: string;
-  source?: string;
-  user_id?: unknown;
-  datetime_conversion?: Date;
-}
 
 /** dd-MM-yyyy (HH:mm) in Bangkok — the shape every other ops alert uses. */
 function bangkokStamp(value?: Date): string {
@@ -85,8 +65,7 @@ export class OnHoldConversionDigestService {
   private readonly logger = new Logger(OnHoldConversionDigestService.name);
 
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
+    private readonly digests: AlertDigestsPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -95,21 +74,18 @@ export class OnHoldConversionDigestService {
     status: 'sent' | 'skipped' | 'noop' | 'failed';
   }> {
     try {
-      const filter = {
-        conversion_status: 'quarantined',
-        flag_reason: UNMATCHED_ATTRIBUTION,
-      };
-      const listed = (await this.conversionModel
-        .find(filter)
-        .sort({ datetime_conversion: -1 })
-        .limit(MAX_LISTED)
-        .lean()) as unknown as OnHoldRow[];
+      // Only the missing-record freeze is listed: other quarantine causes (an
+      // activation mismatch, an out-of-range amount) are different problems
+      // with different fixes and different copy. Folding them in would produce
+      // one email telling the reader to press a Release button that is not
+      // present on half the rows. The port keeps that filter.
+      const listed = await this.digests.onHoldConversions(MAX_LISTED);
 
       if (listed.length === 0) {
         return { listed: 0, status: 'noop' };
       }
 
-      const total = await this.conversionModel.countDocuments(filter);
+      const total = await this.digests.countOnHoldConversions();
       const overflow = Math.max(0, total - listed.length);
       const table = listed.map((r) => [
         affiliateNetworkName(

@@ -1,0 +1,139 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/xtra-click",
+    "body": {
+      "offer_id": 1001,
+      "shop_id": 3001
+    },
+    "headers": {
+      "x-gogocash-client": "android/1.0.10"
+    }
+  },
+  "response": {
+    "status": 502,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-cu9RU5Oq634jquw0Zhc3UgSwYyE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 502,
+      "message": "Affiliate provider returned an untrusted tracking URL",
+      "timestamp": "2026-11-15T19:10:00.000Z",
+      "path": "/involve/xtra-click"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_xtra_click",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 1001,
+          "shopId": 3001,
+          "client": {
+            "platform": "android",
+            "version": "1.0.10"
+          },
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "status": 502,
+          "response": {
+            "message": "Affiliate provider returned an untrusted tracking URL",
+            "error": "Bad Gateway",
+            "statusCode": 502
+          }
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/xtra-click U+2192 502: Affiliate provider returned an untrusted tracking URL ProviderTrackingUrlRejected: Affiliate provider returned an untrusted tracking URL"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 1001,
+          "source": "involve",
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-15T19:10:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "shopId": 3001,
+          "offerId": {
+            "$oid": "6556fea40000000000000000"
+          },
+          "active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "trackingLink": 1,
+          "shopName": 1
+        }
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

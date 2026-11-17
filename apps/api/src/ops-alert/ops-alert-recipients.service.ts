@@ -1,8 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
-import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
+import { AlertDigestsPort } from './alert-digests.port';
 import {
   audienceForOpsAlert,
   type OpsAlertAudienceRole,
@@ -28,11 +26,6 @@ const ROLE_SPELLINGS: Record<OpsAlertAudienceRole, readonly string[]> = {
 /** Deliberately the same shape the transport already validates against. */
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-interface AdminRow {
-  email?: string;
-  role?: string;
-}
-
 /**
  * Resolves who receives an ops alert.
  *
@@ -49,10 +42,7 @@ interface AdminRow {
 export class OpsAlertRecipientsService {
   private readonly logger = new Logger(OpsAlertRecipientsService.name);
 
-  constructor(
-    @InjectModel(UserAdmin.name)
-    private readonly adminModel: Model<UserAdmin>,
-  ) {}
+  constructor(private readonly digests: AlertDigestsPort) {}
 
   async recipientsFor(
     event: OpsAlertEventKey,
@@ -80,10 +70,7 @@ export class OpsAlertRecipientsService {
       const roles = audienceForOpsAlert(event).flatMap(
         (role) => ROLE_SPELLINGS[role],
       );
-      const rows = (await this.adminModel
-        .find({ role: { $in: roles } })
-        .select({ _id: 0, email: 1, role: 1 })
-        .lean()) as unknown as AdminRow[];
+      const rows = await this.digests.adminsWithRoles(roles);
 
       for (const row of rows) add(row.email);
     } catch (error) {

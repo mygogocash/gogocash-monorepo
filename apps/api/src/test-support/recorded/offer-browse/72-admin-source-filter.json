@@ -1,0 +1,221 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin?search=ledger&source=manual&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"469-9J9exd9UYV4/AuHaiBKVsv4VoVQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 20,
+      "total": 1,
+      "totalPages": 1,
+      "data": [
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000806",
+          "offer_id": 806,
+          "merchant_id": 1806,
+          "offer_name": "Ledger Manual",
+          "offer_name_display": "Ledger Manual",
+          "source": "manual",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "datetime_created": "2026-10-01T00:00:00.000Z",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "mintability": {
+            "can_mint": false,
+            "reason": "no_provider_for_source",
+            "product_authority": "preview_url_fallback"
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_name_display": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "partner_display_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "categories": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "lookup_value": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "countries": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            }
+          ],
+          "source": "manual"
+        },
+        "limit": 20,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000000806"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "partner_display_name": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "categories": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "countries": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "source": "manual"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ledger\",\"$options\":\"i\"}}],\"source\":\"manual\"},\"sort\":{\"datetime_created\":-1,\"offer_name_display\":1,\"offer_name\":1},\"skip\":0,\"limit\":20}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000806\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1}}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ledger\",\"$options\":\"i\"}}],\"source\":\"manual\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}
