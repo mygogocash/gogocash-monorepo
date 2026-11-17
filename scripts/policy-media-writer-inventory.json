@@ -52,10 +52,10 @@
     },
     {
       "id": "media-registry-primitive",
-      "path": "apps/api/src/policy/policy-media-asset-registry.service.ts",
+      "path": "apps/api/src/policy/policy-media-asset-registry.mongo.adapter.ts",
       "domains": ["Category", "Offer", "Brand"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["touchAttachInSession", "beginDeleteInSession"]
+      "evidence": ["image_asset.url", "findOneAndUpdate"]
     },
     {
       "id": "central-physical-cleanup",

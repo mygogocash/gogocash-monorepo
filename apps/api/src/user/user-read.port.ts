@@ -1,5 +1,7 @@
 import type { Types } from 'mongoose';
 
+import type { AdminCountrySet } from '../admin/scope/admin-geo-scope';
+
 /**
  * Read-only User port (#6399 Part 0). Callers that only need to know a
  * member exists, or to read one projected field, use this instead of the
@@ -77,6 +79,81 @@ export type UserMemberSummaryRow = {
 export type UserActivityMemberRow = {
   _id: Types.ObjectId;
   market?: unknown;
+};
+
+/**
+ * What an admin lookup already decided. The service chooses id, email
+ * prefix, phone prefix, or username; the port does not parse the text.
+ * Prefix values are the forms the service already built.
+ */
+export type AdminLookupMemberQuery =
+  | { kind: 'id'; id: string }
+  | { kind: 'emailPrefix'; values: readonly string[] }
+  | { kind: 'phonePrefix'; forms: readonly string[] }
+  | {
+      kind: 'usernameOrEmailPrefix';
+      username: string;
+      emailPrefixes: readonly string[];
+    };
+
+/** The seven columns admin lookup reads. Contact beyond those stays off. */
+export type AdminLookupMemberRow = {
+  _id: Types.ObjectId;
+  username?: unknown;
+  email?: unknown;
+  mobile?: unknown;
+  verified_phone_e164?: unknown;
+  market?: unknown;
+  disabled?: unknown;
+};
+
+/** Exact member lookup. Values are whole stored forms, not prefixes. */
+export type ExactMemberLookupQuery =
+  | { kind: 'id'; id: string }
+  | { kind: 'email'; values: readonly string[] }
+  | { kind: 'phone'; forms: readonly string[] };
+
+/** Exact member lookup columns. Email, phone, and market stay off the row. */
+export type ExactMemberLookupRow = {
+  _id: Types.ObjectId;
+  username?: unknown;
+  disabled?: unknown;
+  wallet_frozen?: unknown;
+  wallet_frozen_at?: unknown;
+};
+
+/** One universal-search clause. The service builds the phone forms. */
+export type UniversalSearchMemberClause =
+  | { kind: 'id'; id: string }
+  | { kind: 'email'; values: readonly string[] }
+  | {
+      kind: 'phone';
+      mobiles: readonly string[];
+      verifiedE164: readonly string[];
+    };
+
+/** The six columns universal search reads. */
+export type UniversalSearchMemberRow = {
+  _id: Types.ObjectId;
+  username?: unknown;
+  email?: unknown;
+  mobile?: unknown;
+  verified_phone_e164?: unknown;
+  market?: unknown;
+};
+
+/**
+ * A membership or subscription text search. `none` is the unfiltered
+ * member set. `emailOrUsername` is the text the service already chose;
+ * the port applies the same case-insensitive contains the service used.
+ */
+export type MemberTextSearch =
+  { kind: 'none' } | { kind: 'emailOrUsername'; text: string };
+
+/** A member who owns a linked MyCashback account. Nothing else is read. */
+export type UserLinkedMyCashbackRow = {
+  _id: Types.ObjectId;
+  mycashback_linked_ids?: unknown;
 };
 
 export abstract class UserReadPort {
@@ -163,4 +240,114 @@ export abstract class UserReadPort {
   abstract findActivityMemberByMyCashbackId(
     id: string,
   ): Promise<UserActivityMemberRow | null>;
+
+  /**
+   * Admin lookup members, lean, newest `_id` first, at most 11, bounded
+   * at 3 seconds. Anonymized members are excluded. Market scope is the
+   * member scope: a missing market is not the home market. Email and phone
+   * prefixes are anchored and escaped, and they keep the case of `values`.
+   * A username is an unanchored escaped case-insensitive contains. An id
+   * that is not an ObjectId throws. A store failure throws.
+   */
+  abstract findAdminLookupMembers(
+    query: AdminLookupMemberQuery,
+    countrySet: AdminCountrySet,
+  ): Promise<AdminLookupMemberRow[]>;
+
+  /**
+   * `_id` and `market` for these owners, lean, bounded at 3 seconds, limit
+   * equal to `ownerIds.length`. Member scope. Empty ids return [] and do
+   * not read. An id that is not an ObjectId throws. A store failure throws.
+   */
+  abstract findMemberMarketsByIdsInScope(
+    ownerIds: readonly string[],
+    countrySet: AdminCountrySet,
+  ): Promise<UserMarketRow[]>;
+
+  /**
+   * Exact member lookup, lean, at most 2 rows, bounded at 3 seconds.
+   * Anonymized members are excluded. Member scope. Email and phone are
+   * whole-value lists, not patterns. The row has no email, phone, or
+   * market. An id that is not an ObjectId throws. A store failure throws.
+   */
+  abstract findMembersForExactLookup(
+    query: ExactMemberLookupQuery,
+    countrySet: AdminCountrySet,
+  ): Promise<ExactMemberLookupRow[]>;
+
+  /**
+   * Universal-search members, lean, bounded at 3 seconds, at most `limit`
+   * rows. Market scope folds a missing market into the home market. An
+   * empty clause list returns [] and does not read. An id that is not an
+   * ObjectId throws. A store failure throws.
+   */
+  abstract listMembersForUniversalSearch(
+    clauses: readonly UniversalSearchMemberClause[],
+    limit: number,
+    countrySet: AdminCountrySet,
+  ): Promise<UniversalSearchMemberRow[]>;
+
+  /**
+   * Universal-search members for these ids, lean, bounded at 3 seconds,
+   * at most `limit` rows. The same market fold. Empty ids return [] and
+   * do not read. An id that is not an ObjectId throws. A store failure throws.
+   */
+  abstract findUniversalSearchMembersByIds(
+    ids: readonly string[],
+    limit: number,
+    countrySet: AdminCountrySet,
+  ): Promise<UniversalSearchMemberRow[]>;
+
+  /**
+   * Member ids for a membership summary, lean, bounded at 5 seconds, no
+   * row cap. Market scope folds a missing market into the home market.
+   * `emailOrUsername` is an unanchored escaped case-insensitive contains
+   * on email and on username, after trim. A store failure throws.
+   */
+  abstract listMemberIdsBySearchAndMarket(
+    search: MemberTextSearch,
+    countrySet: AdminCountrySet,
+  ): Promise<Types.ObjectId[]>;
+
+  /**
+   * Holder ids that are in `holderIds` and in the market scope. No time
+   * limit and no row cap. A missing market folds into the home market.
+   * Empty ids return [] and do not read. `emailOrUsername` is the same
+   * contains as the membership search. An id that is not an ObjectId
+   * throws. A store failure throws.
+   */
+  abstract filterMemberIdsInScope(
+    holderIds: readonly string[],
+    search: MemberTextSearch,
+    countrySet: AdminCountrySet,
+  ): Promise<Types.ObjectId[]>;
+
+  /**
+   * Member ids whose email contains `text`, lean, at most `limit` rows.
+   * Unanchored escaped case-insensitive contains, after trim. No market
+   * clause and no time limit. A store failure throws.
+   */
+  abstract listMemberIdsByEmailSearch(
+    text: string,
+    limit: number,
+  ): Promise<Types.ObjectId[]>;
+
+  /**
+   * Every member id in the market scope, lean. No row cap and no time
+   * limit. A missing market folds into the home market. A store failure
+   * throws.
+   */
+  abstract listMemberIdsInMarketScope(
+    countrySet: AdminCountrySet,
+  ): Promise<Types.ObjectId[]>;
+
+  /**
+   * Members who own one of these MyCashback account ids, lean. The row is
+   * `_id` and `mycashback_linked_ids` only. No row cap and no time limit.
+   * Empty ids return [] and do not read. An id that is not an ObjectId
+   * throws. A store failure throws.
+   */
+  abstract findMembersByLinkedMyCashbackIds(
+    accountIds: readonly string[],
+  ): Promise<UserLinkedMyCashbackRow[]>;
 }

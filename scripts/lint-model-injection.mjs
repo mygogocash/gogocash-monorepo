@@ -178,6 +178,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
   // injected only inside the adapter.
   'impact',
+  // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
+  'admin/member-lookup',
 ]);
 
 /**
