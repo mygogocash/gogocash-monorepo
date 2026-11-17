@@ -1,0 +1,5 @@
+# A helper two Parts share keeps its literal and its lint exception until the last one moves
+
+- Lesson: A plan that says "the `11000` read at line N moves into the adapter" names the helper's one literal, not its callers. Grep every caller of the helper before a Part deletes it or removes its lint exception. `SupportChatService.isDuplicateKey` was read by the member send (Part 4) and by `insertAutoReply` (Part 5): Part 4 gave the adapter its own exact `code === 11000` check, kept the helper for the auto-reply, kept the one `11000` exception and narrowed its `why` to what is left. Run `tsc` over the files a move touches: Jest compiles with swc and ran green, but a replayed auto-reply would have thrown a `ReferenceError` inside its `catch`.
+- Why: The first draft deleted the helper, and a one-second `tsc -p` over the changed files answered TS2304. No test reached that `catch`, so nothing else would have. See also [a silent catch hides a private helper a move deleted](./2026-11-17-a-silent-catch-hides-a-private-helper-a-move-deleted.md).
+- Source: #6468 Part 4

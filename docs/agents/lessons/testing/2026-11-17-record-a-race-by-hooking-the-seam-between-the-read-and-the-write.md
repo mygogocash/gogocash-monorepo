@@ -1,0 +1,5 @@
+# Record a race by hooking the seam between the read and the write
+
+- Lesson: To record what a service does when another request wins, run the competitor at a seam inside the real call, not on a timer. The member send reads the key, then calls `getOrCreateMemberThread`, then inserts, so a one-shot `jest.spyOn(SupportInboxService.prototype, 'getOrCreateMemberThread')` that runs the real method and then inserts the competing row makes the insert hit the unique key. For "the winner is gone", wrap the model's `create` once: run the real one, and in the `catch` delete the competitor before rethrowing, so the winner read finds nothing. For "the thread was erased", wrap `create` and delete the thread after it. Spy on the model object, which both the old service and the new adapter reach, so the same hook replays on both.
+- Why: Part 4 recorded the replay of the winner, a winner with other words, a winner that is gone and an erased thread this way, each with the exact commands, on the code before the move and again after it.
+- Source: #6468 Part 4
