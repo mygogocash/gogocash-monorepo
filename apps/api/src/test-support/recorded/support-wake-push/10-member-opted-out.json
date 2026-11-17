@@ -1,0 +1,31 @@
+{
+  "call": {
+    "thread": {
+      "_id": "64b0000000000000000000c1",
+      "channel": "in_app",
+      "channel_user_id": "64b0000000000000000000a1",
+      "gogocash_user_id": "64b0000000000000000000a1"
+    },
+    "messageId": "msg-10",
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "ok": true,
+    "value": "skipped_opted_out"
+  },
+  "effects": {
+    "logs": [
+      [
+        "support.wake_push result=skipped_opted_out"
+      ]
+    ],
+    "warnings": [],
+    "thread": [],
+    "trace": [
+      {
+        "stub": "preferences.getPreferences",
+        "userId": "64b0000000000000000000a1"
+      }
+    ]
+  }
+}

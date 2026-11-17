@@ -1,0 +1,63 @@
+{
+  "call": {
+    "function": "syncOfferTopBrandMembership",
+    "offerId": "665f0c0ffee0000000000a02",
+    "enabled": true,
+    "seed": {
+      "configs": [
+        {
+          "id": "665f0c0ffee0000000000c01",
+          "market": "TH",
+          "brandsDesktop": [
+            {
+              "offerId": "665f0c0ffee0000000000a01",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "output": {
+    "threw": {
+      "name": "Error",
+      "message": "mongo down",
+      "status": null
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

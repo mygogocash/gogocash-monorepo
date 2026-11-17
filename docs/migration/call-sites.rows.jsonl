@@ -1,4 +1,4 @@
-{"module":"accesstrade","calls":8,"inTransaction":0}
+{"module":"accesstrade","calls":7,"inTransaction":0}
 
 {"module":"admin","calls":149,"inTransaction":31}
 
@@ -148,7 +148,7 @@
 
 {"module":"offer","calls":106,"inTransaction":12}
 
-{"module":"ops-alert","calls":42,"inTransaction":0}
+{"module":"ops-alert","calls":41,"inTransaction":0}
 
 {"module":"optimise","calls":5,"inTransaction":0}
 
@@ -182,7 +182,7 @@
 
 {"module":"spend","calls":45,"inTransaction":1}
 
-{"module":"sponsor","calls":38,"inTransaction":0}
+{"module":"sponsor","calls":37,"inTransaction":0}
 
 {"module":"support-inbox","calls":105,"inTransaction":0}
 

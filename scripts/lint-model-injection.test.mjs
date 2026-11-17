@@ -1631,3 +1631,88 @@ test('catch pattern: try and finally', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a service or module that uses a Postgres transaction helper is refused, and a postgres adapter may use it (#6408)', () => {
+  const service = [
+    "import { postgresClientOf, isPostgresUniqueViolation, postgresDuplicateIn } from 'src/data-access/postgres/transaction.postgres.adapter';",
+    'export const read = (tx) => postgresClientOf(tx);',
+    'export const unique = (error) => isPostgresUniqueViolation(error);',
+    'export const duplicate = (tx, error) => postgresDuplicateIn(tx, error);',
+    '',
+  ].join('\n');
+  const postgresAdapter = [
+    "import { postgresClientOf, isPostgresUniqueViolation, postgresDuplicateIn } from 'src/data-access/postgres/transaction.postgres.adapter';",
+    'export const read = (tx, error) => {',
+    '  if (isPostgresUniqueViolation(error)) throw postgresDuplicateIn(tx, error);',
+    '  return postgresClientOf(tx);',
+    '};',
+    '',
+  ].join('\n');
+  const mongoAdapter = [
+    "import { postgresClientOf } from 'src/data-access/postgres/transaction.postgres.adapter';",
+    'export const read = (tx) => postgresClientOf(tx);',
+    '',
+  ].join('\n');
+  const root = fixture({
+    'widget/widget.module.ts': mongoAdapter,
+    'widget/widget.mongo.adapter.ts': mongoAdapter,
+    'widget/widget.postgres.adapter.ts': postgresAdapter,
+    'widget/widget.service.spec.ts': service,
+    'widget/widget.service.ts': service,
+  });
+  try {
+    assert.deepEqual(
+      findViolations({ srcRoot: root, modules: ['widget'] }).map(
+        (f) => `${f.file}:${f.line}:${f.token}`,
+      ),
+      [
+        'widget/widget.module.ts:2:postgresClientOf(',
+        'widget/widget.mongo.adapter.ts:2:postgresClientOf(',
+        'widget/widget.service.ts:2:postgresClientOf(',
+        'widget/widget.service.ts:3:isPostgresUniqueViolation(',
+        'widget/widget.service.ts:4:postgresDuplicateIn(',
+      ],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a postgres adapter that reads a Mongo session is refused (#6408)', () => {
+  const root = fixture({
+    'widget/widget.postgres.adapter.ts': [
+      "import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';",
+      'export const read = (tx) => mongoSessionOf(tx);',
+      '',
+    ].join('\n'),
+  });
+  try {
+    assert.deepEqual(findViolations({ srcRoot: root, modules: ['widget'] }), [
+      { file: 'widget/widget.postgres.adapter.ts', line: 2, token: 'mongoSessionOf(' },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the command line names postgresClientOf outside a postgres adapter (#6408)', () => {
+  const root = fixture({
+    'widget/widget.service.ts': [
+      "import { postgresClientOf } from 'src/data-access/postgres/transaction.postgres.adapter';",
+      'export const read = (tx) => postgresClientOf(tx);',
+      '',
+    ].join('\n'),
+  });
+  try {
+    const run = spawnSync(process.execPath, [script, '--root', root, '--module', 'widget'], {
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 1);
+    assert.equal(
+      run.stderr.trim(),
+      'lint-model-injection: widget/widget.service.ts:2 uses postgresClientOf( outside a .postgres.adapter.ts file',
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

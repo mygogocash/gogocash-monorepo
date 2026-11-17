@@ -8,6 +8,7 @@ import type { Pool } from 'pg';
 
 import { generatePrismaClient } from 'src/data-access/postgres/generate-prisma-client';
 import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
+import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
 import {
   postgresTestSkipReason,
@@ -72,6 +73,22 @@ async function applyMigration(
   } finally {
     client.release();
   }
+}
+
+/**
+ * What the server said, as Prisma's wrapped driver error carries it. The
+ * SQLSTATE is read the way the transaction adapter reads it. A CHECK
+ * violation has no constraint field on the error (only a unique violation
+ * does, see `uniqueViolationName`): the constraint name is in the redacted
+ * driver message, which keeps it on purpose (`redacted-driver-error.ts`).
+ */
+function driverMessageOf(error: unknown): string | undefined {
+  const message = (
+    error as {
+      meta?: { driverAdapterError?: { cause?: { message?: unknown } } };
+    }
+  )?.meta?.driverAdapterError?.cause?.message;
+  return typeof message === 'string' ? message : undefined;
 }
 
 describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
@@ -211,6 +228,27 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
       ]);
     });
 
+    it('keeps the per-member index on the id, its kind and the type, not unique', async () => {
+      // MongoDB tells an ObjectId from a string of the same 24 characters. The
+      // table holds both as the same text and tells them apart by
+      // user_id_kind, so a per-member read names the kind and the index
+      // carries it. A query plan is not stable enough to assert: the key
+      // columns, in order, are.
+      const index = await reads.query(
+        `SELECT i.indisunique,
+                ARRAY(SELECT a.attname::text
+                      FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+                      JOIN pg_attribute a
+                        ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+                      ORDER BY k.ord) AS columns
+         FROM pg_index i
+         WHERE i.indexrelid = to_regclass('"${schema}".point_user_type_v1')`,
+      );
+      expect(index.rows).toEqual([
+        { indisunique: false, columns: ['user_id', 'user_id_kind', 'type'] },
+      ]);
+    });
+
     it('returns an amount as a JS number, whole, fractional, negative, large and infinite', async () => {
       const amounts = [
         0,
@@ -235,6 +273,25 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
       }
     });
 
+    it('hands amounts out as the shortest exact text, which a session that lowers extra_float_digits would round (the 0003 comment)', async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const text = async () =>
+          (
+            await client.query(
+              `SELECT (0.1::float8 + 0.2::float8)::text AS sum`,
+            )
+          ).rows[0].sum;
+        expect(await text()).toBe('0.30000000000000004');
+        await client.query('SET LOCAL extra_float_digits = 0');
+        expect(await text()).toBe('0.3');
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+    });
+
     it('returns conversion_id as a JS number, exactly', async () => {
       for (const [i, conversion_id] of [0.1 + 0.2, 5e-324, 4242].entries()) {
         const saved = await put(
@@ -246,13 +303,28 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
       }
     });
 
-    it("KNOWN DIFFERENCE: -0 comes back as 0, because the number goes in as its JS text, '0'", async () => {
+    it("KNOWN DIFFERENCE: -0 comes back as 0, because the adapter binds the number as its JS text, and String(-0) is '0'", async () => {
       const saved = await put(row({ point: -0 }));
       expect(Object.is(saved.point, 0)).toBe(true);
+      // What is stored is 0 too, so the adapter loses the sign on the way in,
+      // not the read. The column itself keeps a negative zero.
+      const stored = await reads.query(
+        `SELECT point::text AS point,
+                '-0'::float8::text AS column_keeps_it
+         FROM "${schema}".${TABLE}`,
+      );
+      expect(stored.rows).toEqual([{ point: '0', column_keeps_it: '-0' }]);
     });
 
-    it('refuses NaN, as Mongoose does, and leaves no row', async () => {
-      await expect(put(row({ point: NaN }))).rejects.toThrow();
+    it('refuses NaN with the CHECK point_point_not_nan (23514), as Mongoose refuses it, and leaves no row', async () => {
+      // The adapter binds NaN as the text 'NaN' with a `::float8` cast, so it
+      // reaches the table's CHECK. It is neither a NOT NULL violation (23502)
+      // nor a cast error (22P02).
+      const refused = await put(row({ point: NaN })).catch((e: unknown) => e);
+      expect(sqlStateOf(refused)).toBe('23514');
+      expect(driverMessageOf(refused)).toContain(
+        'constraint point_point_not_nan',
+      );
       const count = await reads.query(
         `SELECT count(*) FROM "${schema}".${TABLE}`,
       );
@@ -303,8 +375,10 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
         put(row({ user_id: 5 as unknown as Types.ObjectId })),
       ).rejects.toBeInstanceOf(TypeError);
       const nul = put(row({ idempotency_key: 'a\u0000b' }));
-      await expect(nul).rejects.toThrow();
-      await expect(nul).rejects.not.toBeInstanceOf(PointKeyTakenError);
+      // 22021, character_not_in_repertoire: the server refuses the NUL byte.
+      const refused = await nul.catch((e: unknown) => e);
+      expect(sqlStateOf(refused)).toBe('22021');
+      expect(refused).not.toBeInstanceOf(PointKeyTakenError);
     });
 
     it('lets rows with no key or an empty key coexist, outside the partial index', async () => {

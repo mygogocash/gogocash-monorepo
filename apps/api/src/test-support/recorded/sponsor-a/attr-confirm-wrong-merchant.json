@@ -1,0 +1,53 @@
+{
+  "call": {
+    "call": "observeConversion",
+    "case": "wrong-merchant"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "events": [],
+    "logs": [
+      [
+        "debug",
+        "sponsor confirm skipped (no click join) conversion_id=conv-merchant"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": "click",
+          "user_id_internal": "user-6397-a",
+          "billable_reason": "click",
+          "occurred_at": {
+            "$lte": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397b1000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "attr_window_days": 1,
+          "offer_id": 1,
+          "merchant_id": 1
+        }
+      }
+    ]
+  }
+}

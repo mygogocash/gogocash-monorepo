@@ -1,0 +1,20 @@
+{
+  "call": {
+    "route": "GET /go/:code",
+    "user": "user-6397-a"
+  },
+  "output": {
+    "ok": false,
+    "name": "GoneException",
+    "status": 410,
+    "response": {
+      "code": "SPONSOR_KILL_ALL",
+      "message": "Sponsor inventory is globally paused"
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": []
+  }
+}

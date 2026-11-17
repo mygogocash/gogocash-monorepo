@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { SponsorAttributionService } from './sponsor-attribution.service';
+import { MongoSponsorAttributionAdapter } from './sponsor-attribution.mongo.adapter';
 
 /**
  * Callers: Jest. Schemas: mocked attribution_events.
@@ -58,8 +59,10 @@ describe('SponsorAttributionService', () => {
     };
 
     const service = new SponsorAttributionService(
-      eventModel as never,
-      campaignModel as never,
+      new MongoSponsorAttributionAdapter(
+        eventModel as never,
+        campaignModel as never,
+      ),
     );
     return { service, findOneAndUpdate, updateOne, eventModel };
   }

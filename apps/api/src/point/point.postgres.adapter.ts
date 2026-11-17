@@ -79,8 +79,11 @@ const SELECT_COLUMNS = raw(
  * raw API sends NaN or an infinity as null (a NOT NULL violation, 23502, in
  * place of the stored infinity MongoDB keeps). So it goes in as its JS text
  * (`String(n)`, which Postgres reads exactly, `Infinity` included) with a
- * `::float8` cast. NaN is refused by the table's CHECK. `-0` is stored as `0`,
- * as with `pg`.
+ * `::float8` cast. NaN is refused by the table's CHECK (23514,
+ * point_point_not_nan). `-0` is stored as `0`: the adapter causes it, since
+ * `String(-0)` is `'0'`, so the sign is lost before the server sees the value.
+ * The column itself keeps a negative zero. The contract run names the
+ * difference (the case "KNOWN DIFFERENCE: -0 comes back as 0").
  */
 export class PointPostgresAdapter extends PointPort {
   private readonly table: ReturnType<typeof raw>;

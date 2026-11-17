@@ -18,6 +18,10 @@
  * `DuplicateKeyError` inside a transaction or reads a port's named result
  * outside one. Test support under a `testing/` folder may hold the codes (an
  * in-memory stand-in for MongoDB raises MongoDB's own error), not the names.
+ * The Postgres helpers `postgresClientOf`, `isPostgresUniqueViolation` and
+ * `postgresDuplicateIn` are the mirror (#6408): a `*.postgres.adapter.ts`
+ * may use them, a `*.mongo.adapter.ts` may not, and any other non-test file
+ * of a listed module may use neither. The named exceptions stay as they are.
  * A named exception lets one file keep one reference (matched on its text,
  * such as `@InjectModel(Point.name)`, or the code, `11000`) until the ticket
  * that moves it; each exception names that ticket, and an exception that no
@@ -173,13 +177,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'common/scheduler-lock',
   // #6401 Part 3. The calls still in this folder are exceptions below.
   'ops-alert',
-  // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
+  // #6398 Part 1.
   'tracking-tap',
   // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
   // injected only inside the adapter.
   'impact',
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
   'admin/member-lookup',
+  // #6398 Part 4
+  'accesstrade',
 ]);
 
 /**
@@ -328,52 +334,9 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-wake-push.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'The wake push still reads the thread it is about. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-wake-push.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
-  },
-  // #6401 Part 6
-  {
-    file: 'ops-alert/failed-taps.reader.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The failed-taps reader still reads offers. Part 6 moves the tap reports onto their port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The shop-orders watch still reads conversions. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The shop-orders watch still reads offers. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/shop-orders-watch.service.ts',
-    call: 'this.runs.save({ranAt:now,mode,status:result.status,tapReadReason:findings.tapReadReason,windows,programmes:findings.programmes,rows:findings.rows,})',
-    ticket: '#6401',
-    why: 'The watch records the day through ShopOrdersWatchRunsService.save. Part 6 moves that service. The lint treats every .save( as a model write.',
-  },
-  {
-    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The taps-versus-conversions report still reads conversions. Part 6 moves that read onto the tap-reports port.',
-  },
-  {
-    file: 'ops-alert/taps-vs-conversions-weekly.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The taps-versus-conversions report still reads offers. Part 6 moves that read onto the tap-reports port.',
   },
   // #6401 Part 7
   {
@@ -499,12 +462,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6463',
     why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
   },
-  {
-    file: 'tracking-tap/tracking-tap.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'A tap records the countries of its offer, read from the offers collection, and the offer module moves behind the layer in #6463.',
-  },
   ...[
     'User.name',
     'UserMyCashback.name',
@@ -561,11 +518,28 @@ const NAMES = [
   // involve/involve-tracking-liveness-errors) read 11000 for a service, and
   // never match a DuplicateKeyError, which has no code.
   'isDuplicateKeyError',
+  // #6408: the Postgres transaction helpers. A postgres adapter may use
+  // them. A mongo adapter, and any other non-test file, may not.
+  'postgresClientOf',
+  'isPostgresUniqueViolation',
+  'postgresDuplicateIn',
 ];
+const POSTGRES_NAMES = Object.freeze([
+  'postgresClientOf',
+  'isPostgresUniqueViolation',
+  'postgresDuplicateIn',
+]);
+
+function isPostgresToken(token) {
+  return POSTGRES_NAMES.some(
+    (name) => token === name || token.startsWith(`${name}(`),
+  );
+}
 /** MongoDB's duplicate-key codes (#6557 Q2): only an adapter reads them. */
 const DUPLICATE_KEY_CODES = new Set([11000, 11001]);
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const ADAPTER = /\.mongo\.adapter\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
+const POSTGRES_ADAPTER = /\.postgres\.adapter\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 const TEST_FILE = /\.(spec|test|e2e-spec)\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 
 function listFiles(dir) {
@@ -1063,7 +1037,7 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
     // match must not depend on it.
     for (const file of filesOf(full).sort()) {
       const rel = path.relative(srcRoot, file).split(path.sep).join('/');
-      if (ADAPTER.test(rel) || TEST_FILE.test(rel)) continue;
+      if (TEST_FILE.test(rel)) continue;
       const source = fs.readFileSync(file, 'utf8');
       const broken = parseError(rel, source);
       if (broken) {
@@ -1075,8 +1049,15 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
         });
       }
       const references = findCalls(rel, source);
-      if (!isTestSupport(rel)) references.push(...findDuplicateKeyCodes(rel, source));
+      // A mongo adapter may hold 11000. A postgres adapter may not.
+      if (!isTestSupport(rel) && !ADAPTER.test(rel)) {
+        references.push(...findDuplicateKeyCodes(rel, source));
+      }
       for (const { line, token, call } of references) {
+        // A mongo adapter keeps the Mongo helpers. A postgres adapter keeps
+        // the Postgres helpers. Each is refused in the other, and in a service.
+        if (ADAPTER.test(rel) && !isPostgresToken(token)) continue;
+        if (POSTGRES_ADAPTER.test(rel) && isPostgresToken(token)) continue;
         // Each exception excuses exactly one call or code.
         const exception = exceptions.find((e) => !used.has(e) && e.file === rel && e.call === call);
         if (exception) used.add(exception);
@@ -1104,7 +1085,9 @@ function main(argv) {
     exceptions: modules.length > 0 ? [] : EXCEPTIONS,
   });
   for (const f of findings) {
-    let line = `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`;
+    let line = isPostgresToken(f.token)
+      ? `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .postgres.adapter.ts file`
+      : `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`;
     if (f.message) line = `lint-model-injection: ${f.file}:${f.line} ${f.message}`;
     else if (DUPLICATE_KEY_CODES.has(Number(f.token))) {
       line = `lint-model-injection: ${f.file}:${f.line} uses the duplicate-key code ${f.token} outside a .mongo.adapter.ts file (an adapter reads it; a service catches DuplicateKeyError or reads a named result)`;

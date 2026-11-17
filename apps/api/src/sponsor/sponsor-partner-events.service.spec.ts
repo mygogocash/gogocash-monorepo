@@ -16,6 +16,7 @@ import {
   SPONSOR_PARTNER_HMAC_SECRET_SANDBOX_ENV,
 } from './sponsor-flags';
 import { SponsorPartnerEventsService } from './sponsor-partner-events.service';
+import { MongoSponsorPartnerEventsAdapter } from './sponsor-partner-events.mongo.adapter';
 
 const LIVE_TOKEN = 'pk_live_test_token_2467';
 const LIVE_SECRET = 'live_hmac_secret_2467';
@@ -94,8 +95,10 @@ describe('SponsorPartnerEventsService (#2467)', () => {
   };
 
   const service = new SponsorPartnerEventsService(
-    eventModel as never,
-    campaignModel as never,
+    new MongoSponsorPartnerEventsAdapter(
+      eventModel as never,
+      campaignModel as never,
+    ),
   );
 
   beforeEach(() => {
