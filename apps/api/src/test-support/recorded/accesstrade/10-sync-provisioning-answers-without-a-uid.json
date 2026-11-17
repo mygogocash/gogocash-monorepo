@@ -1,0 +1,39 @@
+{
+  "call": {
+    "method": "syncOffers",
+    "partner": "auth without uid"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadGatewayException",
+    "message": "Bad Gateway Exception",
+    "status": 502,
+    "response": {
+      "code": "ACCESSTRADE_PROVISION_INVALID"
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [
+      {
+        "method": "get",
+        "path": "/publishers/auth/synthetic"
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [],
+    "offerRows": [
+      {
+        "_id": "fixed:65c000000000000000005101",
+        "source": "accesstrade",
+        "offer_id": 5101,
+        "merchant_id": 5101,
+        "offer_name": "Programme 5101",
+        "status": "approved"
+      }
+    ],
+    "deeplinkRows": []
+  }
+}

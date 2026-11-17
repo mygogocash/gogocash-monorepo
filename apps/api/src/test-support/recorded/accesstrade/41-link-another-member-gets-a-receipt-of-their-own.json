@@ -1,0 +1,120 @@
+{
+  "call": {
+    "method": "createTrackingLink",
+    "userId": "64b000000000000000000002",
+    "offerId": 6001,
+    "merchantId": 6001,
+    "targetUrl": "https://shop.example.test/item?a=1"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "deeplink": "https://go.example.test/c/6001?uid=64b000000000000000000002"
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [
+      {
+        "method": "get",
+        "path": "/publishers/auth/synthetic"
+      },
+      {
+        "method": "post",
+        "path": "/v1/publishers/me/sites/555/campaigns/6001/creatives/custom",
+        "body": {
+          "landingUrl": "https://shop.example.test/item?a=1",
+          "imageUrl": "",
+          "anchorText": "",
+          "name": "gogocash-64b000000000000000000002-6001",
+          "subIds": [
+            {
+              "label": "uid",
+              "value": "64b000000000000000000002",
+              "name": "uid"
+            }
+          ]
+        }
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "accesstrade",
+          "user_id": {
+            "$oid": "64b000000000000000000002"
+          },
+          "offer_id": 6001,
+          "merchant_id": 6001,
+          "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "deeplinks",
+        "document": {
+          "offer_id": 6001,
+          "merchant_id": 6001,
+          "user_id": {
+            "$oid": "64b000000000000000000002"
+          },
+          "deeplink": "https://go.example.test/c/6001?uid=64b000000000000000000002",
+          "click_date": [
+            {
+              "$date": "2026-11-15T05:41:00.000Z"
+            }
+          ],
+          "source": "accesstrade",
+          "destination_url": "https://shop.example.test/item?a=1",
+          "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d",
+          "createdAt": {
+            "$date": "2026-11-15T05:41:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:41:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "offerRows": [],
+    "deeplinkRows": [
+      {
+        "_id": "fixed:65d000000000000000000004",
+        "source": "accesstrade",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 6001,
+        "merchant_id": 6001,
+        "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d",
+        "deeplink": "https://go.example.test/stored/4",
+        "click_date": [
+          "2026-11-10T05:00:00.000Z"
+        ],
+        "destination_url": "https://shop.example.test/item?a=1"
+      },
+      {
+        "offer_id": 6001,
+        "merchant_id": 6001,
+        "user_id": "64b000000000000000000002",
+        "deeplink": "https://go.example.test/c/6001?uid=64b000000000000000000002",
+        "click_date": [
+          "2026-11-15T05:41:00.000Z"
+        ],
+        "source": "accesstrade",
+        "destination_url": "https://shop.example.test/item?a=1",
+        "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d",
+        "createdAt": "2026-11-15T05:41:00.000Z",
+        "updatedAt": "2026-11-15T05:41:00.000Z",
+        "__v": 0
+      }
+    ]
+  }
+}

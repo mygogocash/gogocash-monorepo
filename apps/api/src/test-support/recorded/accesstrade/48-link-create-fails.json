@@ -1,0 +1,64 @@
+{
+  "call": {
+    "method": "createTrackingLink",
+    "userId": "64b000000000000000000001",
+    "offerId": 6001,
+    "merchantId": 6001,
+    "targetUrl": "https://shop.example.test/item?a=1",
+    "note": "create rejects"
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [
+      {
+        "method": "get",
+        "path": "/publishers/auth/synthetic"
+      },
+      {
+        "method": "post",
+        "path": "/v1/publishers/me/sites/555/campaigns/6001/creatives/custom",
+        "body": {
+          "landingUrl": "https://shop.example.test/item?a=1",
+          "imageUrl": "",
+          "anchorText": "",
+          "name": "gogocash-64b000000000000000000001-6001",
+          "subIds": [
+            {
+              "label": "uid",
+              "value": "64b000000000000000000001",
+              "name": "uid"
+            }
+          ]
+        }
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "accesstrade",
+          "user_id": {
+            "$oid": "64b000000000000000000001"
+          },
+          "offer_id": 6001,
+          "merchant_id": 6001,
+          "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "offerRows": [],
+    "deeplinkRows": []
+  }
+}
