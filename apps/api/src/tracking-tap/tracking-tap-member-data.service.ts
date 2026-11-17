@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { TrackingTap } from './schemas/tracking-tap.schema';
+import { TrackingTapPort } from './tracking-tap.port';
 
 export type TrackingTapMemberExport = {
   trackingTaps: Record<string, unknown>[];
@@ -34,19 +33,13 @@ function defined(record: Row): Row {
  */
 @Injectable()
 export class TrackingTapMemberDataService {
-  constructor(
-    @InjectModel(TrackingTap.name)
-    private readonly tapModel: Model<TrackingTap>,
-  ) {}
+  constructor(private readonly taps: TrackingTapPort) {}
 
   async gatherForUser(userId: string): Promise<TrackingTapMemberExport> {
     if (!Types.ObjectId.isValid(userId)) return { trackingTaps: [] };
-    const rows = await this.tapModel
-      .find({ user_id: new Types.ObjectId(userId) })
-      .sort({ occurred_at: 1 })
-      .lean();
+    const rows = await this.taps.listForMember(new Types.ObjectId(userId));
     return {
-      trackingTaps: (rows as unknown as Row[]).map((row) => this.pick(row)),
+      trackingTaps: rows.map((row) => this.pick(row)),
     };
   }
 
@@ -56,8 +49,7 @@ export class TrackingTapMemberDataService {
    * than marking it erased while these rows survive.
    */
   async purgeForUser(userId: Types.ObjectId): Promise<{ taps: number }> {
-    const result = await this.tapModel.deleteMany({ user_id: userId });
-    return { taps: result.deletedCount ?? 0 };
+    return { taps: await this.taps.deleteAllForMember(userId) };
   }
 
   private pick(row: Row): Row {

@@ -7,6 +7,8 @@ import { Request } from 'express';
 import { Types } from 'mongoose';
 
 import { InvolveController } from './involve.controller';
+import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-drop-count.mongo.adapter';
+import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 
 /**
@@ -21,8 +23,10 @@ describe('InvolveController tracking taps (#2873)', () => {
     service: Record<string, jest.Mock>,
     create: jest.Mock = jest.fn().mockResolvedValue({}),
   ) {
+    const tapModel = { create } as never;
     const taps = new TrackingTapService(
-      { create } as never,
+      new MongoTrackingTapAdapter(tapModel),
+      new MongoTrackingTapDropCountAdapter(tapModel),
       {
         findOne: () => ({
           select: () => ({
