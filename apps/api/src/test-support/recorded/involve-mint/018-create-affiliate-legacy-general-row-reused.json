@@ -1,0 +1,286 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/create-affiliate",
+    "body": {
+      "offer_id": 1001,
+      "merchant_id": 2001,
+      "deeplink": ""
+    },
+    "headers": {}
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "287",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11f-XkYMXwDlk9DfdTz3hbBK38sOJa4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "6556ff080000000000000000",
+      "offer_id": 1001,
+      "merchant_id": 2001,
+      "user_id": "6556fe410000000000000000",
+      "deeplink": "https://invol.co/legacy-1001",
+      "source": "involve",
+      "click_date": [
+        "2026-11-14T05:00:00.000Z"
+      ],
+      "createdAt": "2026-11-14T05:00:00.000Z",
+      "updatedAt": "2026-11-14T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 1001,
+          "merchantId": 2001,
+          "hasTapId": true
+        },
+        "result": "success"
+      },
+      {
+        "service": "analytics",
+        "method": "capture",
+        "args": [
+          "affiliate_deeplink_generated",
+          {
+            "userId": "6556fe410000000000000000",
+            "distinctId": "6556fe410000000000000000",
+            "locale": "en",
+            "platform": "api"
+          },
+          {
+            "offer_id": 1001,
+            "merchant_id": 2001,
+            "source_flow": "web_app",
+            "occurred_local_date": "2026-11-15",
+            "occurred_local_hour": 15,
+            "occurred_local_dow": 0,
+            "inventory_kind": "offer"
+          }
+        ]
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 1001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "provider_offer_id",
+        "query": {
+          "offer_id": 1001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "source": "involve"
+                },
+                {
+                  "source": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "destination_url": ""
+                },
+                {
+                  "destination_url": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "deeplinks",
+        "filter": {
+          "_id": {
+            "$oid": "6556ff080000000000000000"
+          },
+          "destination_hash": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:00:00.000Z"
+            }
+          },
+          "$push": {
+            "click_date": {
+              "$date": "2026-11-15T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows:deeplinks": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6556ff080000000000000000"
+          },
+          "click_date": [
+            {
+              "$date": "2026-11-14T05:00:00.000Z"
+            },
+            {
+              "$date": "2026-11-15T08:00:00.000Z"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "deeplink": "https://invol.co/legacy-1001",
+          "merchant_id": 2001,
+          "offer_id": 1001,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-15T08:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        }
+      }
+    ],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

@@ -1,0 +1,190 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/manual-click",
+    "body": {
+      "offer_id": 9001
+    },
+    "headers": {
+      "x-gogocash-client": "android/1.0.10"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-/KyEO3ytEdRNWBLGdPmdMe+vjjQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Manual offer financial policy is incomplete",
+      "timestamp": "2026-11-15T21:30:00.000Z",
+      "path": "/involve/manual-click"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_manual_click",
+          "partner": "manual",
+          "userId": "6556fe410000000000000000",
+          "offerId": 9001,
+          "client": {
+            "platform": "android",
+            "version": "1.0.10"
+          },
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "status": 503,
+          "response": {
+            "message": "Manual offer financial policy is incomplete",
+            "error": "Service Unavailable",
+            "statusCode": 503
+          }
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/manual-click U+2192 503: Manual offer financial policy is incomplete ServiceUnavailableException: Manual offer financial policy is incomplete"
+      }
+    ],
+    "commands": [
+      {
+        "op": "createIndexes",
+        "collection": "gogosense_activation_events",
+        "indexes": [
+          {
+            "name": "manual_offer_activation_expiry_v1",
+            "expireAfterSeconds": 0,
+            "partialFilterExpression": {
+              "source": "shop_detail_manual"
+            },
+            "key": [
+              [
+                "expires_at",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "offers",
+        "indexes": [
+          {
+            "name": "manual_offer_provider_identity_unique_v1",
+            "unique": true,
+            "partialFilterExpression": {
+              "source": "manual",
+              "provider_offer_id": {
+                "$type": "number"
+              },
+              "provider_merchant_id": {
+                "$type": "number"
+              }
+            },
+            "key": [
+              [
+                "source",
+                1
+              ],
+              [
+                "provider_offer_id",
+                1
+              ],
+              [
+                "provider_merchant_id",
+                1
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 9001,
+          "source": "manual",
+          "status": "approved",
+          "disabled": {
+            "$ne": true
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1,
+          "tracking_period_mode": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "validation_terms": 1,
+          "flow_type": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "updatedAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 1001
+            },
+            {
+              "provider_offer_id": 1001
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "max_cap": 1
+        }
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

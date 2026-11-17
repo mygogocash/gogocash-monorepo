@@ -1,0 +1,322 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/create-affiliate",
+    "body": {
+      "offer_id": 1001,
+      "merchant_id": 2001,
+      "deeplink": ""
+    },
+    "headers": {}
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-or2Oh73vqyLKK6xOwmJxMF8uFBs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Affiliate destination cache is temporarily unavailable",
+      "timestamp": "2026-11-15T23:00:00.000Z",
+      "path": "/involve/create-affiliate"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 1001,
+          "merchantId": 2001,
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "status": 503,
+          "response": {
+            "message": "Affiliate destination cache is temporarily unavailable",
+            "error": "Service Unavailable",
+            "statusCode": 503
+          }
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "console.warn",
+        "text": "Affiliate destination index preflight found duplicate hashed identities; exact-target minting remains disabled."
+      },
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/create-affiliate U+2192 503: Affiliate destination cache is temporarily unavailable ServiceUnavailableException: Affiliate destination cache is temporarily unavailable"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 1001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "provider_offer_id",
+        "query": {
+          "offer_id": 1001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "source": "involve"
+                },
+                {
+                  "source": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "destination_url": ""
+                },
+                {
+                  "destination_url": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$ne": "involve_xtra_click"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "merchants": {
+                "$addToSet": "$merchant_id"
+              }
+            }
+          },
+          {
+            "$project": {
+              "n": {
+                "$size": "$merchants"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": {
+            "$ne": "involve_xtra_click"
+          },
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-10-16T23:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "deeplinks",
+        "key": "merchant_id",
+        "query": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "source": {
+            "$ne": "involve_xtra_click"
+          }
+        }
+      },
+      {
+        "op": "listIndexes",
+        "collection": "deeplinks"
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "destination_hash": {
+                "$type": "string"
+              },
+              "source": {
+                "$type": "string"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": {
+                "source": "$source",
+                "user_id": "$user_id",
+                "offer_id": "$offer_id",
+                "merchant_id": "$merchant_id",
+                "destination_hash": "$destination_hash"
+              },
+              "count": {
+                "$sum": 1
+              }
+            }
+          },
+          {
+            "$match": {
+              "count": {
+                "$gt": 1
+              }
+            }
+          },
+          {
+            "$limit": 1
+          }
+        ]
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}
