@@ -36,7 +36,19 @@ CREATE TABLE points (
   -- 2^53. `integer`, `bigint` and `numeric` would each refuse or change one of
   -- those, and `pg` returns the last two as strings. NaN is the one value
   -- Mongoose refuses (its Number cast), so a CHECK refuses it here too.
-  -- Whether to refuse a fraction is still an open decision (point.port.ts).
+  -- The column keeps -0, but PointPostgresAdapter binds a number as its JS
+  -- text, which is '0' for -0, so a Point written through it is stored as 0.
+  -- Reads must receive the shortest text that reads back as the same double.
+  -- That is what the server sends with extra_float_digits at its default of 1
+  -- (seen on the PostgreSQL 18 the specs run on): a session must not lower
+  -- it, or amounts are rounded on the way out.
+  -- SUM over +Infinity and -Infinity is NaN in SQL, and the table refuses
+  -- NaN on write. The application's own sum skips values that are not finite,
+  -- so a later sum in SQL must skip them too.
+  -- Two decisions are open and are the founder's, with the layer owner
+  -- (point.port.ts, #6558): whether to refuse a fraction, and whether amounts
+  -- become exact decimals. Either one changes the port's contract and needs
+  -- the production values checked first; neither is taken here.
   point double precision NOT NULL,
   -- `required: false`, a Number as well. Null is an absent field.
   conversion_id double precision,
@@ -96,4 +108,7 @@ CREATE UNIQUE INDEX uniq_point_idempotency_key
 
 -- The MongoDB index `point_user_type_v1`: `{ user_id: 1, type: 1 }`, for the
 -- per-member reads of a later Part. Not unique. The port has no such read yet.
-CREATE INDEX point_user_type_v1 ON points (user_id, type);
+-- MongoDB treats an ObjectId and a string of the same 24 characters as two
+-- different values. Here both are the same text, told apart by user_id_kind,
+-- so the kind is part of the index and every per-member read must name it.
+CREATE INDEX point_user_type_v1 ON points (user_id, user_id_kind, type);

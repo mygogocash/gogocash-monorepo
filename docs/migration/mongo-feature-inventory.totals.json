@@ -35,7 +35,7 @@
     "populate": 30,
     "increment": 112,
     "find-and-update": 333,
-    "upsert": 255,
+    "upsert": 256,
     "bulk-write": 14,
     "distinct": 26,
     "array-match": 21,

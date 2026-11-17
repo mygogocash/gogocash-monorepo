@@ -202,13 +202,14 @@ describe('AffiliateModule', () => {
       'AdminActivityService',
     );
 
+    // #6398 Part 3: the Fee Structure model is the port adapter's now.
     const impact = moduleRef
       .get<AffiliateNetworkProvider[]>(AFFILIATE_PROVIDERS)
       .find((provider) => provider.source === 'impact') as unknown as {
       adminActivity?: unknown;
-      feeRateModel?: unknown;
+      port?: { feeRateModel?: unknown };
     };
-    expect(impact.feeRateModel).toBe(feeRateStub);
+    expect(impact.port?.feeRateModel).toBe(feeRateStub);
     expect(impact.adminActivity?.constructor?.name).toBe(
       'AdminActivityService',
     );

@@ -2,6 +2,7 @@ import { BadRequestException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { orderNumberKeysOf } from 'src/admin/rewards/compensation-order';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { CONVERSION_ORDER_NUMBER_KEYS_INDEX } from 'src/withdraw/schemas/conversion.schema';
 import { TRACKING_TAP_MEMBER_OFFER_TIME_INDEX } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -338,7 +339,7 @@ function setup(
     }),
   };
   const service = new UniversalSearchService(
-    models.user as never,
+    new MongoUserReadAdapter(models.user as never),
     models.conversion as never,
     models.claim as never,
     models.tap as never,

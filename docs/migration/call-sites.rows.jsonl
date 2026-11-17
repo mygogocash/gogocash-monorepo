@@ -26,17 +26,15 @@
 
 {"module":"admin/gogopass","calls":5,"inTransaction":0}
 
-{"module":"admin/lookup","calls":6,"inTransaction":0}
+{"module":"admin/lookup","calls":4,"inTransaction":0}
 
 {"module":"admin/member-activity","calls":7,"inTransaction":0}
-
-{"module":"admin/member-lookup","calls":1,"inTransaction":0}
 
 {"module":"admin/member-merge","calls":19,"inTransaction":8}
 
 {"module":"admin/member-summary","calls":2,"inTransaction":0}
 
-{"module":"admin/membership","calls":25,"inTransaction":8}
+{"module":"admin/membership","calls":24,"inTransaction":8}
 
 {"module":"admin/missing-orders","calls":32,"inTransaction":2}
 
@@ -66,15 +64,15 @@
 
 {"module":"admin/shop-links","calls":14,"inTransaction":1}
 
-{"module":"admin/subscriptions","calls":15,"inTransaction":5}
+{"module":"admin/subscriptions","calls":14,"inTransaction":5}
 
-{"module":"admin/tracking-links","calls":4,"inTransaction":0}
+{"module":"admin/tracking-links","calls":3,"inTransaction":0}
 
 {"module":"admin/tracking-test-orders","calls":3,"inTransaction":0}
 
-{"module":"admin/transactions","calls":20,"inTransaction":0}
+{"module":"admin/transactions","calls":19,"inTransaction":0}
 
-{"module":"admin/universal-search","calls":10,"inTransaction":0}
+{"module":"admin/universal-search","calls":8,"inTransaction":0}
 
 {"module":"admin/user-admin","calls":14,"inTransaction":1}
 
@@ -130,7 +128,7 @@
 
 {"module":"home-layout","calls":2,"inTransaction":0}
 
-{"module":"impact","calls":5,"inTransaction":0}
+{"module":"impact","calls":4,"inTransaction":0}
 
 {"module":"involve","calls":126,"inTransaction":3}
 
@@ -194,7 +192,7 @@
 
 {"module":"tracking-tap","calls":11,"inTransaction":0}
 
-{"module":"user","calls":130,"inTransaction":6}
+{"module":"user","calls":131,"inTransaction":6}
 
 {"module":"withdraw","calls":199,"inTransaction":66}
 
