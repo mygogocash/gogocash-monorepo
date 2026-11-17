@@ -330,12 +330,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-wake-push.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'The wake push still reads the thread it is about. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-wake-push.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',

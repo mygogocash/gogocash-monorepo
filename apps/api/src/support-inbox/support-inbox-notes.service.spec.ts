@@ -8,13 +8,13 @@ import {
 import {
   ConflictException,
   ForbiddenException,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
 
 import { MEMBER_MERGE_COLLECTION_INVENTORY } from '../admin/member-merge/member-merge-collection-inventory';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
+import { captureEveryLog } from '../test-support/capture-every-log';
 
 import { SupportMemberNoteSchema } from './schemas/support-member-note.schema';
 import { SupportSavedReplySchema } from './schemas/support-saved-reply.schema';
@@ -374,10 +374,10 @@ describe('SupportInboxNotesService: notes for admins (#4273 slice 2)', () => {
   it('never logs the note words on create, list or delete', async () => {
     const world = makeWorld();
     const phrase = 'violet-ledger-phrase must stay out of the log';
-    const levels = ['log', 'error', 'warn', 'debug', 'verbose'] as const;
-    const spies = levels.map((level) =>
-      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
-    );
+    // The six Nest levels on `Logger.prototype` and on the static `Logger`,
+    // and `console.log`, `info`, `warn`, `error` and `debug`, searched as
+    // `util.inspect` prints them (depth 10), so an `Error` is read too.
+    const logs = captureEveryLog();
     try {
       const added = await world.service.addMemberNote(
         world.th,
@@ -387,10 +387,9 @@ describe('SupportInboxNotesService: notes for admins (#4273 slice 2)', () => {
       );
       await world.service.listMemberNotes(world.th, HQ_ACCESS);
       await world.service.deleteMemberNote(world.th, added.id, HQ_ACCESS);
-      const dumped = JSON.stringify(spies.map((spy) => spy.mock.calls));
-      expect(dumped).not.toContain(phrase);
+      expect(logs.dump()).not.toContain(phrase);
     } finally {
-      for (const spy of spies) spy.mockRestore();
+      logs.restore();
     }
   });
 
