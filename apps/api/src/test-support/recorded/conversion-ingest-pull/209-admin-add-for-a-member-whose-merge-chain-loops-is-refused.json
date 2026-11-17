@@ -1,0 +1,120 @@
+{
+  "call": {
+    "method": "upsertConversion",
+    "note": "conversion_owner_unresolved adapter=admin: nothing is written",
+    "caller": {
+      "adapter": "admin",
+      "authoritative": true,
+      "hook": "admin-activity"
+    },
+    "kind": "v2",
+    "env": {},
+    "payload": {
+      "conversion_id": -4049487102632973,
+      "provider_conversion_id": "admin-order:sha256-of-the-synthetic-order",
+      "provider_account": "default",
+      "source": "involve",
+      "offer_id": 10,
+      "offer_name": "Synthetic Shop",
+      "merchant_id": 77,
+      "aff_sub1": "user_id:0fa100000000000000000006",
+      "adv_sub2": "ORDER-ADMIN-1",
+      "sale_amount": 1250.5,
+      "payout": 37.55,
+      "base_payout": 37.55,
+      "bonus_payout": 0,
+      "currency": "THB",
+      "conversion_status": "pending",
+      "datetime_conversion": "2026-11-17T05:10:00.000Z",
+      "affiliate_remarks": "Synthetic remark",
+      "raw": {
+        "source": "admin_manual",
+        "admin_actor_id": "admin-synthetic-1",
+        "admin_actor_label": "Synthetic Admin",
+        "remark": "Synthetic remark"
+      },
+      "admin_manual_effect_hash": "sha256-of-the-synthetic-order"
+    }
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "conversion_owner_unresolved conversion_id=-4049487102632973 adapter=admin reason=cycle"
+      }
+    ],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "partnerNotices": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "writeFence": [],
+      "adminActivity": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

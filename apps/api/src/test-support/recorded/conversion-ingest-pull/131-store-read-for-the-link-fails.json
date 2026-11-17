@@ -1,0 +1,68 @@
+{
+  "call": {
+    "method": "upsertFromAuthoritativePull",
+    "note": "deeplinks read rejects",
+    "source": "involve",
+    "kind": "legacy",
+    "env": {},
+    "row": {
+      "conversion_id": 7001,
+      "offer_id": 10,
+      "merchant_id": 77,
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "conversion_status": "pending",
+      "currency": "THB",
+      "sale_amount": 1250.5,
+      "payout": 37.55,
+      "aff_sub1": "user_id:0fa100000000000000000001"
+    }
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "partnerNotices": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "writeFence": [],
+      "adminActivity": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}
