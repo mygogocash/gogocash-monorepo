@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 
+import { MongoImpactAdapter } from './impact.mongo.adapter';
 import { ImpactAffiliateProvider } from './impact.provider';
 
 /**
@@ -73,11 +74,13 @@ function setup(
     })),
   };
   const provider = new ImpactAffiliateProvider(
-    offerModel as never,
-    {} as never,
+    new MongoImpactAdapter(
+      offerModel as never,
+      {} as never,
+      feeRateModel as never,
+    ),
     impactService as never,
     adminActivity as never,
-    feeRateModel as never,
   );
   return {
     provider,
