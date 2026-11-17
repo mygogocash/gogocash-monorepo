@@ -1382,6 +1382,8 @@ test('fit check: a count that fails is logged, and the run goes on without the c
 
 test("fit check: the count comes from Stryker's own instrumenter, whole file or ranges", async () => {
   // The same numbers Stryker printed for these files (#6454 Part 1 and Part 2).
+  // script-inventory.ts gained three NOT_A_DATABASE_SCRIPT entries in #6767,
+  // each one string mutant: 786 then, 789 now.
   const counts = await countMutantsWithStryker(
     [
       { file: 'src/audit/mixed-object-id-collections.ts', ranges: null },
@@ -1390,12 +1392,12 @@ test("fit check: the count comes from Stryker's own instrumenter, whole file or 
     { repoRoot: REPO_ROOT },
   );
   assert.equal(counts.get('src/audit/mixed-object-id-collections.ts'), 264);
-  assert.equal(counts.get('src/audit/script-inventory.ts'), 786);
+  assert.equal(counts.get('src/audit/script-inventory.ts'), 789);
   const ranged = await countMutantsWithStryker(
     [{ file: 'src/audit/script-inventory.ts', ranges: [[1, 1]] }],
     { repoRoot: REPO_ROOT },
   );
-  assert.ok(ranged.get('src/audit/script-inventory.ts') < 786, 'a range counts fewer mutants');
+  assert.ok(ranged.get('src/audit/script-inventory.ts') < 789, 'a range counts fewer mutants');
 });
 
 test('fit check: a range counts every mutant wholly inside its lines, up to the end of its last line', async () => {

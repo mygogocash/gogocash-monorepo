@@ -1,0 +1,5 @@
+# A script that names mongoose as text joins the script inventory
+
+- Lesson: A new file under `scripts/` whose code (comments aside) names `mongoose`, `MongoClient` or a write method, even inside a string it generates, is listed by `audit:script-inventory`, and `scripts/migration/script-inventory-drift.test.mjs` in `test:delivery-scripts` fails until it is. For a tool that only writes code as text, add it to `NOT_A_DATABASE_SCRIPT` in `apps/api/src/audit/script-inventory.ts` with the reason; for a real database script, commit the regenerated inventory. Run `npm run test:delivery-scripts` before the push: the pre-push gate prints only `FAILED: npm run test:delivery-scripts`.
+- Why: The stage-1 codemod's templates, its fixtures and its argument tables named mongoose and `findOneAndUpdate` as text, and its first push failed that stage after about 9 minutes of delivery tests. A regeneration would also have carried main's unrelated drift (a `document` caller on `migrate-withdraw-method-index.ts`).
+- Source: #6767 (task 1, the codemod)

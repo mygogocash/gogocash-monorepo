@@ -125,10 +125,14 @@ const BOOTS_API = /NestFactory|createApplicationContext/;
 
 /**
  * Listed by the rules, but never connected: the route inventory boots the app
- * in snapshot mode, which opens no database connection.
+ * in snapshot mode, which opens no database connection. The stage-1 codemod
+ * (#6767) and its tests only write adapter code as text; they run no query.
  */
 const NOT_A_DATABASE_SCRIPT = new Set([
   'apps/api/scripts/generate-api-route-inventory.ts',
+  'scripts/migration/codemod/stage1-port.mjs',
+  'scripts/migration/codemod/stage1-port-templates.mjs',
+  'scripts/migration/codemod/stage1-port.test.mjs',
 ]);
 
 /** The file itself calls a database write method. File output does not count. */

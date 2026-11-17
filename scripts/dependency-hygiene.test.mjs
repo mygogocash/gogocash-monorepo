@@ -789,6 +789,8 @@ const MINIMATCH_GLOB_FORCED_AUDITED = {
       "minimatch(filename, pattern) for --only and --ignore, which the api build does not pass.",
     "@stryker-mutator/core":
       "Declares ~10.2.4. new Minimatch(pattern).hasMagic() for --mutate (config/options-validator.js), minimatch(file, pattern, { dot }) (config/file-matcher.js), and new Minimatch(rule, { dot, flipNegate, nocase }) with match(path, partial) and negate for the ignore rules (fs/project-reader.js). Root dev tool for npm run mutation:changed (#6454).",
+    "@ts-morph/common":
+      "Declares ^10.0.1. minimatch(path, pattern) with no options in getPathMatchesPattern (dist/ts-morph-common.js), which ts-morph calls to filter paths by a glob. Root dev tool for the stage-1 codemod (#6767).",
   },
   glob: {
     "@expo/cli":
