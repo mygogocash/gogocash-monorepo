@@ -5,8 +5,10 @@ import {
   purchaseAwardWindow,
 } from 'src/point/purchase-payout-repair';
 import type { PosthogPersonDeletionSummary } from 'src/analytics/posthog-person-deletion.port';
+import { captureEveryLog } from 'src/test-support/capture-every-log';
 import { renderOpsAlertEvent } from './ops-alert-event.catalog';
 import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
+import { MongoDailyReportAdapter } from './daily-report.mongo.adapter';
 import { OpsAlertService } from './ops-alert.service';
 import { type FailedTapsReader } from './failed-taps.reader';
 import {
@@ -229,7 +231,7 @@ function harness(opts?: {
     return opts?.queue ?? EMPTY_QUEUE;
   });
   const service = new OpsDailyReportService(
-    offerModel as never,
+    new MongoDailyReportAdapter(offerModel as never),
     opts?.opsAlerts ?? ({ dispatch } as never),
     opts?.failedTaps ?? NOT_RECORDED_YET,
     {
@@ -1803,5 +1805,109 @@ describe('#6645 > privacy deletions in the daily report', () => {
       buildOpsDailyReport({ ...base, privacyDeletions: null }).vars
         .privacyDeletionsWaiting,
     ).toBe('Could not be read');
+  });
+});
+
+describe('OpsDailyReportService > what it logs (#6401 Part 8)', () => {
+  const ORDERS_NAMED = {
+    postbacks: 1,
+    orders: [{ conversion_id: '9301', latest_at: NOW }],
+  };
+
+  it('logs nothing on any channel when every read succeeds, whatever the rows hold', async () => {
+    const { service } = harness({
+      awaitingPull: jest.fn().mockResolvedValue(ORDERS_NAMED),
+      awaitingPullOrders: [
+        {
+          conversion_id: 9301,
+          source: 'involve',
+          conversion_status: 'approved',
+          partner_approved_at: NOW,
+        },
+      ],
+    });
+    const capture = captureEveryLog();
+    try {
+      await service.sendDailyReport(NOW);
+
+      expect(capture.calls).toEqual([]);
+      expect(capture.writes).toEqual([]);
+    } finally {
+      capture.restore();
+    }
+  });
+
+  it('logs one error line with the stack when a section cannot be read, and nothing else on any channel', async () => {
+    const { service, dispatch } = harness({
+      owedError: new Error('read failed'),
+    });
+    const capture = captureEveryLog();
+    try {
+      await service.sendDailyReport(NOW);
+
+      expect(capture.calls).toEqual([
+        {
+          via: 'Logger.prototype.error',
+          args: [
+            'Daily ops report: purchases owed points could not be read.',
+            expect.stringContaining('read failed'),
+          ],
+        },
+      ]);
+      expect(capture.writes).toEqual([]);
+      expect(dispatch).toHaveBeenCalledTimes(1);
+    } finally {
+      capture.restore();
+    }
+  });
+
+  it('logs one error line with the stack when the orders a postback names cannot be read, and nothing else on any channel', async () => {
+    const { service } = harness({
+      awaitingPull: jest.fn().mockResolvedValue(ORDERS_NAMED),
+      awaitingPullOrdersError: new Error('mongo timeout'),
+    });
+    const capture = captureEveryLog();
+    try {
+      await service.sendDailyReport(NOW);
+
+      expect(capture.calls).toEqual([
+        {
+          via: 'Logger.prototype.error',
+          args: [
+            'Daily ops report: the orders named by waiting postbacks could not be read.',
+            expect.stringContaining('mongo timeout'),
+          ],
+        },
+      ]);
+      expect(capture.writes).toEqual([]);
+    } finally {
+      capture.restore();
+    }
+  });
+
+  it('logs one error line for each claim read that cannot be read, in the order the sections run, and nothing else', async () => {
+    const { service } = harness({ claimsError: new Error('mongo timeout') });
+    const capture = captureEveryLog();
+    try {
+      await service.sendDailyReport(NOW);
+
+      expect(capture.calls.map((call) => [call.via, call.args[0]])).toEqual([
+        [
+          'Logger.prototype.error',
+          'Daily ops report: unsent claims could not be read.',
+        ],
+        [
+          'Logger.prototype.error',
+          'Daily ops report: claims near the partner deadline could not be read.',
+        ],
+        [
+          'Logger.prototype.error',
+          'Daily ops report: claims with no partner answer could not be read.',
+        ],
+      ]);
+      expect(capture.writes).toEqual([]);
+    } finally {
+      capture.restore();
+    }
   });
 });

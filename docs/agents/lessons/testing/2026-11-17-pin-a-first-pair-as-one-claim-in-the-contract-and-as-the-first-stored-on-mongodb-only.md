@@ -1,0 +1,5 @@
+# Pin a `$first` pair as one claim in the contract, and as the first stored claim on MongoDB only
+
+- Lesson: When a `$group` keeps two `$first` fields off the same row, the shared contract asserts that the pair belongs to one claim of the group (a group whose claims differ in both fields, and one where only one claim has a source), and the port says which claim is not promised. The MongoDB-only spec, on a collection with no index, pins that it is the first stored claim. Run the mutant that switches both fields to `$last` as well as each field alone.
+- Why: In #6401 Part 8 the mutant that took the name and the source from the last claim keeps both on one claim, so the shared contract cannot see it: only the MongoDB-only and fake-only first-stored tests and the command recording kill it. A Postgres adapter has no first row without an ORDER BY, so a shared contract that pinned "first" would bind it to an order the store never had.
+- Source: #6401 Part 8 (`apps/api/src/ops-alert/daily-report.port.contract.mongo.spec.ts`)

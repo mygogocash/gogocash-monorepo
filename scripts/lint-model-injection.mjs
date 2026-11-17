@@ -342,13 +342,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
-  // #6401 Part 8
-  {
-    file: 'ops-alert/ops-daily-report.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The daily report still reads offers. Part 8 moves that report onto the daily-report port.',
-  },
   // #6401 Part 9
   {
     file: 'ops-alert/overdue-confirmation.service.ts',
