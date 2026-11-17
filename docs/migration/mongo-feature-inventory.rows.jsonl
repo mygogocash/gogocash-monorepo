@@ -330,8 +330,6 @@
 
 {"file":"apps/api/src/notification-campaign/schemas/notification-campaign.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"NotificationCampaignDoc","count":3}]}
 
-{"file":"apps/api/src/offer/cashback-allowed.ts","countedUses":[{"kind":"distinct","enclosing":"assertInvolveCardAllowsCashback","count":1}]}
-
 {"file":"apps/api/src/offer/category-terms.ts","countedUses":[{"kind":"pattern-match","enclosing":"sameCategoryNameFilter","count":1}]}
 
 {"file":"apps/api/src/offer/coupon-insights.service.ts","countedUses":[{"kind":"populate","enclosing":"CouponInsightsService.getInsights","count":1},{"kind":"populate","enclosing":"CouponInsightsService.requireCouponForAccess","count":1},{"kind":"upsert","enclosing":"CouponInsightsService.recordEngagement","count":2},{"kind":"upsert","enclosing":"CouponInsightsService.recordRedemption","count":2}]}
@@ -341,6 +339,8 @@
 {"file":"apps/api/src/offer/manual-catalog-policy-audit.ts","countedUses":[{"kind":"pattern-match","enclosing":"buildValidManualCatalogPolicyExpression","count":1}]}
 
 {"file":"apps/api/src/offer/missing-order-tracked-order.ts","countedUses":[{"kind":"pattern-match","enclosing":"claimedOrderFilter","count":1},{"kind":"pattern-match","enclosing":"trackedOrderFilter","count":1}]}
+
+{"file":"apps/api/src/offer/offer-cashback-allowed.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoOfferCashbackAllowedAdapter.distinctInvolveProviderOfferIds","count":1}]}
 
 {"file":"apps/api/src/offer/offer-category-filters.ts","countedUses":[{"kind":"pattern-match","enclosing":"offerCategoryClause","count":2}]}
 

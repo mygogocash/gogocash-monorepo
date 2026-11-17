@@ -1,0 +1,11 @@
+{
+  "call": "programmeForbidsCashbackFor:involve:abc",
+  "output": {
+    "ok": true,
+    "value": false
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}
