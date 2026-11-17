@@ -7,12 +7,14 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { OptimiseModule } from './optimise.module';
+import { OptimisePort } from './optimise.port';
 
 /**
- * #3112 S1 boot guard. OptimiseService injects the short-list guard's
- * baseline, the audit trail and the ops alerts @Optional(), so a dropped
- * registration would fail silently: without the baseline the guard fails
- * closed and the Optimise sync never hides a dropped programme again.
+ * #3112 S1 boot guard. The port adapter injects the short-list guard's
+ * baseline @Optional(), and OptimiseService injects the audit trail and
+ * the ops alerts @Optional(), so a dropped registration would fail
+ * silently: without the baseline the guard fails closed and the Optimise
+ * sync never hides a dropped programme again.
  */
 describe('OptimiseModule wiring', () => {
   const imports = (): unknown[] =>
@@ -36,8 +38,8 @@ describe('OptimiseModule wiring', () => {
     );
   });
 
-  // #4969: the Manual fee flag reads Fee Structure's fee. It is @Optional()
-  // in OptimiseService, so without the model the flag would stay silent.
+  // #4969: the Manual fee flag reads Fee Structure's fee. The port adapter
+  // injects it @Optional(), so without the model the flag would stay silent.
   it('registers the FeeRate model for the Manual fee flag', () => {
     const tokens = imports()
       .flatMap(
@@ -47,5 +49,16 @@ describe('OptimiseModule wiring', () => {
       )
       .map((provider) => provider?.provide);
     expect(tokens).toContain(getModelToken(FeeRate.name));
+  });
+
+  it('provides the optimise port', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OptimiseModule) as
+        { provide?: unknown }[] | undefined) ?? [];
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ provide: OptimisePort }),
+      ]),
+    );
   });
 });

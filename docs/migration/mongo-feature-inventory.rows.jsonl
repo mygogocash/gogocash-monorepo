@@ -380,7 +380,9 @@
 
 {"file":"apps/api/src/ops-alert/untagged-orders-weekly.service.ts","aggregations":[{"enclosing":"UntaggedOrdersWeeklyService.readWeeks","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}]}
 
-{"file":"apps/api/src/optimise/optimise.service.ts","countedUses":[{"kind":"upsert","enclosing":"OptimiseService.syncOffers","count":1}]}
+{"file":"apps/api/src/optimise/optimise.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoOptimiseAdapter.upsertCampaign","count":1}]}
+
+{"file":"apps/api/src/optimise/optimise.port.contract.ts","countedUses":[{"kind":"upsert","enclosing":"syncUpdate","count":1}]}
 
 {"file":"apps/api/src/partner/partner-identity-reattribution.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"PartnerIdentityReattributionService.promoteIdentityQuarantineReceipt","count":1}]}
 
