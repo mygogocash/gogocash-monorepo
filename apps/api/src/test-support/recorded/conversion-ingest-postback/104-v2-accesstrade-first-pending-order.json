@@ -207,8 +207,18 @@
       ],
       "revisionFence": [
         {
-          "at": "2026-11-15T05:00:00.000Z"
+          "at": "2026-11-15T05:00:00.000Z",
+          "session": true
         }
+      ],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [
+        []
+      ],
+      "enabledForIngestion": [
+        []
       ],
       "fx": []
     },
@@ -301,7 +311,12 @@
           "merchant_id": 5101
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
@@ -658,7 +673,7 @@
         "collection": "conversions",
         "filter": {
           "_id": {
-            "$oid": "generated-id"
+            "$oid": "generated-id-1"
           },
           "terms_fee_percent": {
             "$exists": false
@@ -708,10 +723,10 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
-          "provider_conversion_id": "AT-synthetic-1",
-          "provider_account": "default",
+          "_id": "generated-id-1",
           "source": "accesstrade",
+          "provider_account": "default",
+          "provider_conversion_id": "AT-synthetic-1",
           "__v": 0,
           "aff_sub1": "user_id:0fa100000000000000000001",
           "base_payout": 0,
@@ -759,7 +774,7 @@
       "walletadjustments": [],
       "transitions": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-2",
           "transition_id": "conversion:accesstrade:default:AT-synthetic-1:transition:v1",
           "source": "accesstrade",
           "provider_account": "default",
@@ -798,7 +813,7 @@
       "quarantines": [],
       "outbox": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-3",
           "source_type": "affiliate_conversion",
           "source_event_id": "conversion:accesstrade:default:AT-synthetic-1:transition:v1",
           "aggregate_id": "accesstrade:default:AT-synthetic-1",

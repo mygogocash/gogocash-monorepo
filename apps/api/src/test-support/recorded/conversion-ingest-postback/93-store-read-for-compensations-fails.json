@@ -71,6 +71,9 @@
       ],
       "rejectionReasons": [],
       "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
       "fx": []
     },
     "commands": [
@@ -198,7 +201,12 @@
           "merchant_id": 77
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }

@@ -67,20 +67,25 @@ jest.mock('src/utils/helper', () => ({
  * `upsertFromNetworkPostback` (AccessTrade, Optimise, Impact). Each step runs on
  * a real MongoDB replica set (`npm run test:mongo`; skipped unless
  * QA_LOCAL_MONGO_URI is a loopback URI) and is compared with a file under
- * `src/test-support/recorded/conversion-ingest-postback/`: the call, what it
- * answered or threw, the Nest log lines, the calls the stand-ins received, the
- * driver commands on every collection the service, its helpers and the
- * lifecycle touch, and the rows left behind.
+ * `src/test-support/recorded/conversion-ingest-postback/`.
+ *
+ * KEPT, per step: the call; what it answered or threw; the Nest log lines; the
+ * calls the stand-ins received, with their arguments; the driver commands on
+ * every collection of the step's database (none is left out); and the rows
+ * left behind (conversions, ledger lines, transitions, quarantines, outbox).
  *
  * REAL: the service, the conversion lifecycle (its legacy writer, the one
  * production runs today, and, for the `t` steps, its task-v2 writer, which
  * opens a MongoDB transaction), the helpers under `withdraw/` (cashback lock,
  * partner reversal line, purchase terms and upsize snapshots), the Shopee shop
  * stamp, the flagged programme hold service, and the mappers the controllers
- * call. STUBBED, with their calls recorded: analytics, notifications, the
- * provisional score, sponsor attribution, tracking taps, the partner order
- * notice log, the rejection reason queue, the revision fence and the exchange
- * rate lookup. The write fence is not reachable from a postback (only a
+ * call. STUBBED, with every call recorded: analytics, notifications, the
+ * provisional score (its calls and its `enabledForIngestion` switch), sponsor
+ * attribution, tracking taps, the partner order notice log, the rejection
+ * reason queue, the task-v2 transaction gate (`durableJournalRequired`,
+ * `assertReady`), the revision fence and the exchange rate lookup. The revision
+ * fence records the instant and whether a session was passed (a boolean, never
+ * the session). The write fence is not reachable from a postback (only a
  * scheduler run sets one), so it is not wired; Part 2 covers it.
  *
  * Transactions: the log keeps a command's `inTransaction: true` when the driver
@@ -88,15 +93,28 @@ jest.mock('src/utils/helper', () => ({
  * `abortTransaction` as rows with no collection (the shared summary drops
  * them). The task-v2 steps show the lifecycle's writes between those rows.
  *
+ * Commands: what a recording sees is what `summarizeMongoCommand` keeps
+ * (filter, update, limit, projection, a non-zero skip, upsert, multi). It drops
+ * `maxTimeMS`, `hint`, `collation`, `arrayFilters`, concerns, session fields
+ * and a generated insert `_id`. A sort is kept as ordered `[key, direction]`
+ * pairs: the driver sends a Map, which the shared summary would turn into `{}`,
+ * and a pair list keeps the order of a sort on two keys. A command the summary
+ * does not know is kept as `{ op, collection }`. The handshake, ping and
+ * session clean-up commands carry no collection and are not kept. `.lean()`
+ * never reaches the driver, so it is not visible.
+ *
+ * Ids: a fixed id (hex starting `0f`) keeps its hex. A generated id is numbered
+ * by its first appearance in the step (`generated-id-1`, `generated-id-2`), so
+ * two ids that swap places change the recording. Two hashes are forced to one
+ * word: the effect hash of a take-back line (it hashes a generated id) and the
+ * ambiguity key of a quarantine (see `normalizeIds`). Any other hash longer
+ * than an id keeps its last 16 hex digits.
+ *
  * A step's clock is 12:00 on 17 Nov 2026 in Bangkok plus its own number in
- * minutes. Every id is synthetic, hosts end in `example.test`, and the clock
- * and the environment variables are set per step and restored in `finally`.
- * A failed step does not stop the later steps of its test: every failure is
- * listed when the test ends. What a recording sees is what
- * `summarizeMongoCommand` keeps (filter, update, sort, limit, projection, a
- * non-zero skip, upsert, multi); it drops `maxTimeMS`, `hint`, `collation`,
- * `arrayFilters`, concerns, session fields and a generated insert `_id`.
- * `.lean()` never reaches the driver, so it is not visible.
+ * minutes (a letter suffix shares its number's clock). Every id is synthetic,
+ * hosts end in `example.test`, and the clock and the environment variables are
+ * set per step and restored in `finally`. A failed step does not stop the later
+ * steps of its test: every failure is listed when the test ends.
  */
 const RECORDED_NOW = new Date('2026-11-17T05:00:00.000Z');
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -184,6 +202,9 @@ describeLocalMongo(
       partnerNotices: [],
       rejectionReasons: [],
       revisionFence: [],
+      durableJournalRequired: [],
+      assertReady: [],
+      enabledForIngestion: [],
       fx: [],
     };
     let fxRate: number | null = 0.74;
@@ -232,6 +253,7 @@ describeLocalMongo(
       jest.setSystemTime(
         new Date(RECORDED_NOW.getTime() + parseInt(name, 10) * 60_000),
       );
+      generatedIds.clear();
       try {
         await replayRaw(name, call, run, prepare);
       } catch (error) {
@@ -630,11 +652,6 @@ describeLocalMongo(
       // The unique keys a duplicate conversion and a duplicate line meet.
       await models.conversions.createIndexes();
       await models.walletadjustments.createIndexes();
-      for (const [key, target] of Object.entries(models)) {
-        COLLECTIONS[target.collection.collectionName] = key;
-      }
-      COLLECTIONS.conversion_merchant_order_claims =
-        'conversion_merchant_order_claims';
 
       mockFxToUsd.mockImplementation(
         async (currency: string, amount: number) => {
@@ -661,12 +678,22 @@ describeLocalMongo(
           models.quarantines as never,
           models.outbox as never,
           {
-            durableJournalRequired: async () => durable,
-            assertReady: async () => undefined,
+            durableJournalRequired: async (...args: unknown[]) => {
+              calls.durableJournalRequired.push(args);
+              return durable;
+            },
+            assertReady: async (...args: unknown[]) => {
+              calls.assertReady.push(args);
+              return undefined;
+            },
           } as never,
           {
-            freezeMatchingInSession: async (at: unknown) => {
-              calls.revisionFence.push({ at });
+            // Whether a session was passed, never the session itself.
+            freezeMatchingInSession: async (at: unknown, session?: unknown) => {
+              calls.revisionFence.push({
+                at,
+                session: session !== undefined && session !== null,
+              });
               return 0;
             },
           } as never,
@@ -688,7 +715,7 @@ describeLocalMongo(
           { dispatch: record('notifications') } as never,
           models.activations as never,
           {
-            enabledForIngestion: () => true,
+            enabledForIngestion: record('enabledForIngestion', () => true),
             enqueuePersistedConversion: record('provisionalScore', () =>
               Promise.resolve(1),
             ),
@@ -1851,13 +1878,28 @@ const ROW_SETS = new Set([
   'quarantines',
   'outbox',
 ]);
-/** Collection name to the key in `models`, filled once the models exist. */
-const COLLECTIONS: Record<string, string> = {};
 
 /**
- * A fixed id keeps its hex; a generated one is the same word every run, in
- * an ObjectId, in a summarized `{ $oid }` and inside a string such as an
- * idempotency key.
+ * Generated ids met in the current step, in order of first appearance. The
+ * map is cleared when a step starts, and the effects of a step are read in a
+ * fixed order, so the same id gets the same number on every run.
+ */
+const generatedIds = new Map<string, number>();
+const generatedId = (hex: string) => {
+  const key = hex.toLowerCase();
+  let n = generatedIds.get(key);
+  if (n === undefined) {
+    n = generatedIds.size + 1;
+    generatedIds.set(key, n);
+  }
+  return `generated-id-${n}`;
+};
+
+/**
+ * A fixed id keeps its hex; a generated one is numbered by its first
+ * appearance in the step (`generated-id-1`, `generated-id-2`), in an
+ * ObjectId, in a summarized `{ $oid }` and inside a string such as an
+ * idempotency key, so two ids that swap places change the recording.
  */
 function normalizeIds(value: unknown): unknown {
   if (typeof value === 'string') {
@@ -1870,8 +1912,17 @@ function normalizeIds(value: unknown): unknown {
       const [, y, mo, d, h, mi, sec] = local.map(Number);
       return `local-stamp:${new Date(y, mo - 1, d, h, mi, sec).toISOString()}`;
     }
-    return value.replace(/[0-9a-f]{24}/g, (hex) =>
-      hex.startsWith('0f') ? hex : 'generated-id',
+    // A run of exactly 24 hex digits is an id. A longer run is a hash: each
+    // 24-digit part is blanked (the hash differs per run) and the rest kept, so
+    // a change to a hash recipe still shows in its tail.
+    return value.replace(/[0-9a-f]+/g, (run) =>
+      run.length === 24
+        ? run.startsWith('0f')
+          ? run
+          : generatedId(run)
+        : run.replace(/[0-9a-f]{24}/g, (hex) =>
+            hex.startsWith('0f') ? hex : 'generated-id',
+          ),
     );
   }
   if (Array.isArray(value)) return Array.from(value as unknown[], normalizeIds);
@@ -1880,17 +1931,24 @@ function normalizeIds(value: unknown): unknown {
     const bson = value as { _bsontype?: string; toHexString?: () => string };
     if (bson._bsontype === 'ObjectId' && bson.toHexString) {
       const hex = bson.toHexString();
-      return hex.startsWith('0f') ? `fixed:${hex}` : 'generated-id';
+      return hex.startsWith('0f') ? `fixed:${hex}` : generatedId(hex);
     }
     if (bson._bsontype) return value;
     const out: Record<string, unknown> = {};
     for (const [key, inner] of Object.entries(value)) {
-      // The effect hash of a take-back line and an ambiguity key hash a generated id.
-      out[key] =
-        (key === 'idempotency_effect_hash' || key === 'ambiguity_key') &&
-        typeof inner === 'string'
-          ? 'hash-of-generated-id'
-          : normalizeIds(inner);
+      // Two hashes are shown as one word. The effect hash of a take-back line
+      // hashes the order's generated id, so it differs on every run. The
+      // ambiguity key of a quarantine hashes only synthetic values, and two full
+      // runs with it unforced kept its value, but the recordings were not
+      // byte-identical (the key order of the quarantine's payload moves from run
+      // to run), and a 64-digit hash under a key named `key` is flagged by the
+      // secret scan at commit. So it stays forced; the word is used only for a
+      // 64-digit hex value, so a change to its shape still shows.
+      const hashed =
+        typeof inner === 'string' &&
+        (key === 'idempotency_effect_hash' ||
+          (key === 'ambiguity_key' && /^[0-9a-f]{64}$/.test(inner)));
+      out[key] = hashed ? 'hash-of-generated-id' : normalizeIds(inner);
     }
     return out;
   }
@@ -1956,6 +2014,14 @@ function loggerLines(): EffectSource {
 function plainCommand(value: unknown): unknown {
   if (Array.isArray(value)) return Array.from(value as unknown[], plainCommand);
   if (value instanceof Date) return value;
+  // The driver keeps a sort as a Map: kept as ordered [key, direction] pairs,
+  // so a sort on two keys records which one comes first.
+  if (value instanceof Map) {
+    return Array.from(value.entries(), ([key, inner]) => [
+      key,
+      plainCommand(inner),
+    ]);
+  }
   if (value && typeof value === 'object') {
     if ((value as { _bsontype?: string })._bsontype) return value;
     const owned = value as { toObject?: () => unknown };
@@ -1972,10 +2038,34 @@ function plainCommand(value: unknown): unknown {
 }
 
 /**
- * Driver commands on the watched collections during one step, summarized as
- * the shared log does, plus what it drops: `inTransaction: true` on a command
- * sent with `autocommit: false`, and `commitTransaction` and
- * `abortTransaction` as rows with no collection.
+ * Driver commands the connection sends that carry no collection data of
+ * their own: the handshake, health checks, authentication and session
+ * clean-up. Every other command on the step's database is recorded.
+ */
+const NO_COLLECTION_COMMANDS = new Set([
+  'hello',
+  'isMaster',
+  'ismaster',
+  'ping',
+  'endSessions',
+  'saslStart',
+  'saslContinue',
+  'buildInfo',
+  'buildinfo',
+  'connectionStatus',
+  'getParameter',
+  'listDatabases',
+]);
+
+/**
+ * Driver commands on every collection of the step's database during one
+ * step, summarized as the shared log does, plus what it drops:
+ * `inTransaction: true` on a command sent with `autocommit: false`, and
+ * `commitTransaction` and `abortTransaction` as rows with no collection. A
+ * command the shared summary does not know (a `distinct`, a `getMore`) is
+ * kept as `{ op, collection }`, so a move that starts to send one shows up.
+ * No collection is left out: a command on a collection no step seeds or reads
+ * is recorded all the same.
  */
 function commandLog(connection: () => Connection): EffectSource {
   const seen: unknown[] = [];
@@ -1994,12 +2084,20 @@ function commandLog(connection: () => Connection): EffectSource {
           seen.push({ op: event.commandName });
           return;
         }
+        if (NO_COLLECTION_COMMANDS.has(event.commandName)) return;
         const command = plainCommand(event.command) as Record<string, unknown>;
-        for (const row of summarizeMongoCommand(event.commandName, command)) {
-          const collection = (row as { collection?: unknown }).collection;
-          if (typeof collection !== 'string' || !(collection in COLLECTIONS)) {
-            continue;
+        if (command.$db !== connection().db?.databaseName) return;
+        let rows = summarizeMongoCommand(event.commandName, command);
+        if (rows.length === 0) {
+          const named =
+            event.commandName === 'getMore'
+              ? command.collection
+              : command[event.commandName];
+          if (typeof named === 'string') {
+            rows = [{ op: event.commandName, collection: named }];
           }
+        }
+        for (const row of rows) {
           seen.push(
             command.autocommit === false
               ? { ...(row as object), inTransaction: true }

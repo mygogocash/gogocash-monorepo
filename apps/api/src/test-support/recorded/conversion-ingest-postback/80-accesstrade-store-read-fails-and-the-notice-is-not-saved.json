@@ -44,6 +44,9 @@
       ],
       "rejectionReasons": [],
       "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
       "fx": []
     },
     "commands": [

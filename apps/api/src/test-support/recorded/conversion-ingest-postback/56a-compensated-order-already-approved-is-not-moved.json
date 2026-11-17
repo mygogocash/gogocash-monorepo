@@ -113,6 +113,11 @@
         ]
       ],
       "revisionFence": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [],
+      "enabledForIngestion": [],
       "fx": []
     },
     "commands": [
@@ -240,7 +245,12 @@
           "merchant_id": 77
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
@@ -348,7 +358,12 @@
           }
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "_id": 1,
           "createdAt": 1
@@ -406,15 +421,15 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-1",
+          "offer_id": 10,
+          "source": "involve",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "merchant_id": 77,
+          "provider_conversion_id": "7001",
+          "user_id": "fixed:0fa100000000000000000001",
           "conversion_id": 7001,
           "provider_account": "default",
-          "provider_conversion_id": "7001",
-          "merchant_id": 77,
-          "aff_sub1": "user_id:0fa100000000000000000001",
-          "source": "involve",
-          "user_id": "fixed:0fa100000000000000000001",
-          "offer_id": 10,
           "__v": 0,
           "adv_sub1": "ORDER-11111111",
           "base_payout": 0,
@@ -445,7 +460,7 @@
             "adv_sub1": "ORDER-11111111",
             "source": "involve_postback",
             "original_conversion_status": "pending",
-            "compensation_adjustment_id": "generated-id",
+            "compensation_adjustment_id": "generated-id-2",
             "compensated_at": "2026-11-14T05:00:00.000Z"
           },
           "sale_amount": 1250.5,
@@ -459,7 +474,7 @@
       ],
       "walletadjustments": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-2",
           "user_id": "fixed:0fa100000000000000000001",
           "type": "credit",
           "reward_kind": "compensation",
@@ -474,7 +489,7 @@
       "transitions": [],
       "quarantines": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-3",
           "ambiguity_key": "hash-of-generated-id",
           "__v": 0,
           "createdAt": "2026-11-17T05:56:00.000Z",

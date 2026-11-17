@@ -111,6 +111,11 @@
         ]
       ],
       "revisionFence": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [],
+      "enabledForIngestion": [],
       "fx": []
     },
     "commands": [
@@ -238,7 +243,12 @@
           "merchant_id": 98
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
@@ -386,15 +396,15 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-1",
+          "offer_id": 40,
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "merchant_id": 98,
+          "source": "involve",
+          "user_id": "fixed:0fa100000000000000000001",
           "conversion_id": 7001,
           "provider_account": "default",
           "provider_conversion_id": "7001",
-          "merchant_id": 98,
-          "aff_sub1": "user_id:0fa100000000000000000001",
-          "source": "involve",
-          "user_id": "fixed:0fa100000000000000000001",
-          "offer_id": 40,
           "__v": 0,
           "base_payout": 0,
           "bonus_payout": 0,

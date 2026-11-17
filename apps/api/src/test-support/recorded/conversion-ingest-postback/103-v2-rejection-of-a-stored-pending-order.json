@@ -100,6 +100,13 @@
         ]
       ],
       "revisionFence": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [
+        []
+      ],
+      "enabledForIngestion": [],
       "fx": []
     },
     "commands": [
@@ -227,7 +234,12 @@
           "merchant_id": 77
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
@@ -351,7 +363,7 @@
           "user_id": {
             "$oid": "0fa100000000000000000001"
           },
-          "idempotency_key": "partner-reversal:generated-id:1:take_back"
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back"
         },
         "limit": 1,
         "sort": null,
@@ -430,10 +442,10 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
-          "source": "involve",
-          "provider_account": "default",
+          "_id": "generated-id-1",
           "provider_conversion_id": "7001",
+          "provider_account": "default",
+          "source": "involve",
           "__v": 0,
           "aff_sub1": "user_id:0fa100000000000000000001",
           "base_payout": 0,
@@ -478,7 +490,7 @@
       "walletadjustments": [],
       "transitions": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-2",
           "transition_id": "conversion:involve:default:7001:transition:v1",
           "source": "involve",
           "provider_account": "default",
@@ -516,7 +528,7 @@
       ],
       "quarantines": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-3",
           "ambiguity_key": "hash-of-generated-id",
           "__v": 0,
           "createdAt": "2026-11-17T06:43:00.000Z",
@@ -551,7 +563,7 @@
       ],
       "outbox": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-4",
           "source_type": "affiliate_conversion",
           "source_event_id": "conversion:involve:default:7001:transition:v1",
           "aggregate_id": "involve:default:7001",

@@ -173,6 +173,13 @@
         ]
       ],
       "revisionFence": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [],
+      "enabledForIngestion": [
+        []
+      ],
       "fx": []
     },
     "commands": [
@@ -300,7 +307,12 @@
           "merchant_id": 77
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
@@ -534,7 +546,7 @@
         "collection": "conversions",
         "filter": {
           "_id": {
-            "$oid": "generated-id"
+            "$oid": "generated-id-1"
           },
           "upsize_window_matched": {
             "$exists": false
@@ -636,7 +648,7 @@
         "collection": "conversions",
         "filter": {
           "_id": {
-            "$oid": "generated-id"
+            "$oid": "generated-id-1"
           },
           "terms_fee_percent": {
             "$exists": false
@@ -662,15 +674,15 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
-          "provider_account": "default",
-          "merchant_id": 77,
-          "aff_sub1": "user_id:0fa100000000000000000001",
+          "_id": "generated-id-1",
+          "offer_id": 10,
+          "conversion_id": 7001,
           "source": "involve",
           "user_id": "fixed:0fa100000000000000000001",
-          "conversion_id": 7001,
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "merchant_id": 77,
           "provider_conversion_id": "7001",
-          "offer_id": 10,
+          "provider_account": "default",
           "__v": 0,
           "base_payout": 0,
           "bonus_payout": 0,

@@ -208,6 +208,13 @@
         ]
       ],
       "revisionFence": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [],
+      "enabledForIngestion": [
+        []
+      ],
       "fx": []
     },
     "commands": [
@@ -326,7 +333,12 @@
           "merchant_id": 77
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
@@ -627,7 +639,7 @@
         "collection": "conversions",
         "filter": {
           "_id": {
-            "$oid": "generated-id"
+            "$oid": "generated-id-1"
           },
           "terms_fee_percent": {
             "$exists": false
@@ -652,21 +664,21 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
-          "catalog_currency": "THB",
+          "_id": "generated-id-1",
           "attribution_source": "shop_detail_manual",
           "user_id": "fixed:0fa100000000000000000001",
           "conversion_id": 7001,
-          "source": "involve",
-          "activation_event_id": "fixed:0fb100000000000000000002",
-          "provider_account": "default",
-          "provider_conversion_id": "7001",
           "catalog_offer_source": "manual",
-          "aff_sub1": "user_id:0fa100000000000000000001",
-          "merchant_id": 77,
-          "offer_id": 10,
+          "activation_event_id": "fixed:0fb100000000000000000002",
           "catalog_max_cap": 200,
           "catalog_offer_id": 900001,
+          "provider_account": "default",
+          "merchant_id": 77,
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "source": "involve",
+          "catalog_currency": "THB",
+          "provider_conversion_id": "7001",
+          "offer_id": 10,
           "catalog_policy_version": 1,
           "__v": 0,
           "aff_sub2": "0fb100000000000000000002",

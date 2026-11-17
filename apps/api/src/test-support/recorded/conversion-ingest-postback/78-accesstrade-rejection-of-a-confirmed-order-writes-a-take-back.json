@@ -174,6 +174,9 @@
         ]
       ],
       "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
       "fx": []
     },
     "commands": [
@@ -265,7 +268,12 @@
           "merchant_id": 5101
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
@@ -373,7 +381,7 @@
           "user_id": {
             "$oid": "0fa100000000000000000001"
           },
-          "idempotency_key": "partner-reversal:generated-id:1:take_back"
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back"
         },
         "limit": 1,
         "sort": null,
@@ -417,7 +425,7 @@
           "user_id": {
             "$oid": "0fa100000000000000000001"
           },
-          "idempotency_key": "partner-reversal:generated-id:1:take_back"
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back"
         },
         "limit": 1,
         "sort": null,
@@ -437,7 +445,7 @@
           "partner_reversal": {
             "kind": "take_back",
             "conversion_object_id": {
-              "$oid": "generated-id"
+              "$oid": "generated-id-1"
             },
             "conversion_id": "8468497338076569",
             "source": "accesstrade",
@@ -448,7 +456,7 @@
           },
           "admin_id": "system:partner-reversal",
           "admin_name": "Partner notice (automatic)",
-          "idempotency_key": "partner-reversal:generated-id:1:take_back",
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back",
           "idempotency_effect_hash": "hash-of-generated-id",
           "createdAt": {
             "$date": "2026-11-17T06:18:00.000Z"
@@ -464,7 +472,7 @@
         "collection": "conversions",
         "filter": {
           "_id": {
-            "$oid": "generated-id"
+            "$oid": "generated-id-1"
           },
           "partner_reversal_open_at": {
             "$exists": false
@@ -491,10 +499,10 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
-          "provider_conversion_id": "AT-synthetic-1",
-          "provider_account": "default",
+          "_id": "generated-id-1",
           "source": "accesstrade",
+          "provider_account": "default",
+          "provider_conversion_id": "AT-synthetic-1",
           "__v": 0,
           "aff_sub1": "user_id:0fa100000000000000000001",
           "base_payout": 0,
@@ -540,7 +548,7 @@
       ],
       "walletadjustments": [
         {
-          "_id": "generated-id",
+          "_id": "generated-id-2",
           "user_id": "fixed:0fa100000000000000000001",
           "type": "debit",
           "amount": 17.15,
@@ -548,7 +556,7 @@
           "reason": "Synthetic AccessTrade Shop notice: Order was cancelled or returned",
           "partner_reversal": {
             "kind": "take_back",
-            "conversion_object_id": "generated-id",
+            "conversion_object_id": "generated-id-1",
             "conversion_id": "8468497338076569",
             "source": "accesstrade",
             "episode": 1,
@@ -558,7 +566,7 @@
           },
           "admin_id": "system:partner-reversal",
           "admin_name": "Partner notice (automatic)",
-          "idempotency_key": "partner-reversal:generated-id:1:take_back",
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back",
           "idempotency_effect_hash": "hash-of-generated-id",
           "createdAt": "2026-11-17T06:18:00.000Z",
           "updatedAt": "2026-11-17T06:18:00.000Z",

@@ -171,6 +171,13 @@
         ]
       ],
       "revisionFence": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [],
+      "enabledForIngestion": [
+        []
+      ],
       "fx": []
     },
     "commands": [
@@ -491,7 +498,7 @@
         "collection": "conversions",
         "filter": {
           "_id": {
-            "$oid": "generated-id"
+            "$oid": "generated-id-1"
           },
           "terms_fee_percent": {
             "$exists": false
@@ -517,12 +524,12 @@
     "rows": {
       "conversions": [
         {
-          "_id": "generated-id",
-          "source": "involve",
+          "_id": "generated-id-1",
           "merchant_id": 77,
           "conversion_id": 7001,
           "offer_id": 10,
           "provider_conversion_id": "7001",
+          "source": "involve",
           "provider_account": "default",
           "__v": 0,
           "base_payout": 0,

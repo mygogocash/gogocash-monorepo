@@ -98,9 +98,17 @@
       ],
       "revisionFence": [
         {
-          "at": "2026-11-15T05:00:00.000Z"
+          "at": "2026-11-15T05:00:00.000Z",
+          "session": true
         }
       ],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [
+        []
+      ],
+      "enabledForIngestion": [],
       "fx": []
     },
     "commands": [
@@ -228,7 +236,12 @@
           "merchant_id": 77
         },
         "limit": 1,
-        "sort": {},
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
         "projection": {
           "createdAt": 1
         }
