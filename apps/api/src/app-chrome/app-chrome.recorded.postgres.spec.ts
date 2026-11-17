@@ -1,5 +1,3 @@
-import { Kysely, PostgresDialect, sql } from 'kysely';
-
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { CountriesService } from 'src/countries/countries.service';
@@ -19,6 +17,10 @@ import {
 
 import { AppChromePort } from './app-chrome.port';
 import { PostgresAppChromeAdapter } from './app-chrome.postgres.adapter';
+import {
+  prismaOnPool,
+  type SpecPrismaClient,
+} from 'src/test-support/prisma-on-pool';
 import { AppChromeModule } from './app-chrome.module';
 import { AppChromeService } from './app-chrome.service';
 
@@ -103,7 +105,8 @@ const STEPS: Array<[string, RecordedRequest]> = [
 
 describeBoth('app chrome, recorded responses on PostgreSQL (#6589)', () => {
   let server: TestPostgres;
-  let db: Kysely<any>;
+  let pool: ReturnType<TestPostgres['newPool']>;
+  let prisma: SpecPrismaClient;
   let adapter: PostgresAppChromeAdapter | undefined;
   let schema: string;
 
@@ -111,11 +114,10 @@ describeBoth('app chrome, recorded responses on PostgreSQL (#6589)', () => {
   beforeAll(async () => {
     server = await startTestPostgres();
     schema = await server.createSchema('recorded');
-    db = new Kysely<any>({
-      dialect: new PostgresDialect({ pool: server.newPool(4) }),
-    });
-    await applyMigrationFile(db, '0001_market_app_chrome.sql', schema);
-    adapter = new PostgresAppChromeAdapter(db.withSchema(schema));
+    pool = server.newPool(4);
+    prisma = await prismaOnPool(pool);
+    await applyMigrationFile(pool, '0001_market_app_chrome.sql', schema);
+    adapter = new PostgresAppChromeAdapter(prisma, schema);
   }, 60_000);
 
   // The app is built before `adapter` exists, so the port it gets looks the
@@ -141,6 +143,7 @@ describeBoth('app chrome, recorded responses on PostgreSQL (#6589)', () => {
 
   // After the app's own afterAll has closed the app.
   afterAll(async () => {
+    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
@@ -153,10 +156,9 @@ describeBoth('app chrome, recorded responses on PostgreSQL (#6589)', () => {
   // The replay does write cells: the launch favourites seeded at boot and the
   // TH patch of step 09.
   it('the replay wrote its cells to PostgreSQL and none to MongoDB', async () => {
-    const result = await sql<{ count: string }>`
-      SELECT count(*)::text AS count
-      FROM ${sql.table(`${schema}.market_app_chrome`)}
-    `.execute(db);
+    const result = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM "${schema}".market_app_chrome`,
+    );
     expect(Number(result.rows[0].count)).toBeGreaterThanOrEqual(1);
     expect(
       await connection().collection('market_app_chrome').countDocuments({}),
