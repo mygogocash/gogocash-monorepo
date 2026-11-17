@@ -1,3 +1,4 @@
+import { raw, sqltag } from '@prisma/client/runtime/client';
 import type { ClientSession, Connection } from 'mongoose';
 import pg from 'pg';
 import type { Pool } from 'pg';
@@ -1129,6 +1130,528 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
       });
       expect(await count('legit-conflict')).toBe(1);
       expect(await valueOf('legit-conflict')).toBe(2);
+    });
+  });
+
+  /**
+   * #6408 N1b, from #6695's review: what a callback leaves behind when a
+   * statement passes the text guard. The probes are the review's: S1 to S14
+   * (session settings), E1 to E6 (transaction control), R1 (a hidden COMMIT
+   * AND CHAIN, then a real 40001) and W2 (a swallowed statement error).
+   */
+  describe('what passes the text guard does not outlive the run', () => {
+    const GUARD = /must not commit, roll back, or set a session parameter/;
+    const ENDED = /ended inside the transaction function/;
+
+    afterEach(() => {
+      setPostgresTransactionTextGuardForTests(true);
+    });
+
+    /** The backend a pool hands out next, and what its session holds. */
+    const sessionOf = async (pool: Pool) => {
+      const client = await pool.connect();
+      try {
+        const { rows } = await client.query(
+          `SELECT pg_backend_pid() AS pid,
+                  current_setting('lock_timeout') AS lock_timeout,
+                  current_setting('statement_timeout') AS statement_timeout,
+                  coalesce(current_setting('local.foo', true), '') AS local_foo,
+                  (SELECT coalesce(array_agg(name ORDER BY name), '{}')
+                     FROM pg_settings WHERE source = 'session') AS from_session`,
+        );
+        return rows[0] as {
+          pid: number;
+          lock_timeout: string;
+          statement_timeout: string;
+          local_foo: string;
+          from_session: string[];
+        };
+      } finally {
+        client.release();
+      }
+    };
+    const CLEAN = {
+      lock_timeout: '0',
+      statement_timeout: '0',
+      local_foo: '',
+      from_session: [],
+    };
+
+    /** The review's 14 spellings of a session setting, and the layer that stops each. */
+    const SESSION_SPELLINGS: ReadonlyArray<{
+      id: string;
+      stoppedBy: 'guard' | 'reset';
+      send: (client: PostgresTransactionClient) => Promise<unknown>;
+    }> = [
+      {
+        id: 'S1',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$queryRawUnsafe(
+            `SELECT "set_config"('lock_timeout', '1301ms', false)`,
+          ),
+      },
+      {
+        id: 'S2',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$queryRawUnsafe(
+            `SELECT pg_catalog."set_config"('lock_timeout', '1302ms', false)`,
+          ),
+      },
+      {
+        id: 'S3',
+        stoppedBy: 'guard',
+        send: (c) =>
+          c.$queryRawUnsafe(
+            `SELECT set_config('lock_timeout', '1303ms', /* /* */ */ false)`,
+          ),
+      },
+      {
+        id: 'S4',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$queryRawUnsafe(
+            `SELECT set_config('lock_timeout', '1304ms', false::boolean)`,
+          ),
+      },
+      {
+        id: 'S5',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$queryRawUnsafe(
+            'SELECT set_config($1, $2, $3)',
+            'lock_timeout',
+            '1305ms',
+            false,
+          ),
+      },
+      {
+        id: 'S6',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$queryRaw`SELECT set_config('lock_timeout', '1306ms', ${false})`,
+      },
+      {
+        id: 'S7',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$queryRaw(
+            sqltag`SELECT set_config('lock_timeout', '1307ms', ${false})`,
+          ),
+      },
+      {
+        id: 'S8',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$executeRawUnsafe(
+            `DO $$ BEGIN PERFORM set_config('lock_timeout', '1308ms', false); END $$`,
+          ),
+      },
+      {
+        id: 'S9',
+        stoppedBy: 'guard',
+        send: (c) =>
+          c.$executeRawUnsafe('SELECT 1; -- x\rSET lock_timeout = 1309'),
+      },
+      {
+        id: 'S10',
+        stoppedBy: 'guard',
+        send: (c) =>
+          c.$executeRawUnsafe(
+            "SELECT N'\\'; SET lock_timeout = 1310; SELECT ''''",
+          ),
+      },
+      {
+        id: 'S11',
+        stoppedBy: 'guard',
+        send: (c) => c.$executeRaw`${raw('SET lock_timeout = 1311')}`,
+      },
+      {
+        id: 'S12',
+        stoppedBy: 'guard',
+        send: (c) => c.$executeRawUnsafe("SET local.foo = 'bar'"),
+      },
+      {
+        id: 'S13',
+        stoppedBy: 'guard',
+        send: (c) => c.$executeRawUnsafe('\vSET lock_timeout = 1313'),
+      },
+      {
+        id: 'S14',
+        stoppedBy: 'reset',
+        send: (c) =>
+          c.$queryRawUnsafe(`SELECT set_config('lock_timeout', '1314ms', 'f')`),
+      },
+    ];
+
+    /** One run that sends `send` between two inserts and returns. */
+    const runSpelling = async (
+      pool: Pool,
+      port: PostgresTransactionAdapter,
+      key: string,
+      send: (client: PostgresTransactionClient) => Promise<unknown>,
+    ) => {
+      let pidInside = 0;
+      const outcome = await port
+        .run(async (tx) => {
+          const rows = await q(tx, 'SELECT pg_backend_pid() AS pid');
+          pidInside = Number(rows[0].pid);
+          await insert(tx, `${key}-before`);
+          await send(postgresClientOf(tx));
+          await insert(tx, `${key}-after`);
+          return 'applied';
+        })
+        .then(
+          (value) => value,
+          (error: unknown) =>
+            error instanceof Error ? error.message : String(error),
+        );
+      const { pid, ...session } = await sessionOf(pool);
+      return {
+        outcome,
+        committed: [await count(`${key}-before`), await count(`${key}-after`)],
+        sameBackend: pid === pidInside,
+        ...session,
+      };
+    };
+
+    it('with the text guard off, none of the 14 session spellings outlives a committed run', async () => {
+      setPostgresTransactionTextGuardForTests(false);
+      const pool = plainPool(1);
+      const port = new PostgresTransactionAdapter(pool);
+      for (const { id, send } of SESSION_SPELLINGS) {
+        expect({
+          id,
+          ...(await runSpelling(pool, port, `${id}-off`, send)),
+        }).toEqual({
+          id,
+          outcome: 'applied',
+          committed: [1, 1],
+          sameBackend: true,
+          ...CLEAN,
+        });
+      }
+    });
+
+    it('with the text guard on, the guard refuses six spellings and the reset clears the other eight', async () => {
+      const pool = plainPool(1);
+      const port = new PostgresTransactionAdapter(pool);
+      for (const { id, stoppedBy, send } of SESSION_SPELLINGS) {
+        const refused = stoppedBy === 'guard';
+        expect({
+          id,
+          ...(await runSpelling(pool, port, `${id}-on`, send)),
+        }).toEqual({
+          id,
+          outcome: refused ? expect.stringMatching(GUARD) : 'applied',
+          committed: refused ? [0, 0] : [1, 1],
+          sameBackend: true,
+          ...CLEAN,
+        });
+      }
+    });
+
+    /**
+     * What each form leaves committed: the server's reports catch the bypass,
+     * they do not undo it. A bare ROLLBACK is the text Prisma itself sends, so
+     * the callback's is spelled with a comment.
+     */
+    const CONTROL_FORMS: ReadonlyArray<{
+      form: string;
+      committed: [number, number];
+      fails?: true;
+    }> = [
+      { form: 'COMMIT', committed: [1, 1] },
+      { form: 'END', committed: [1, 1] },
+      { form: 'ROLLBACK -- by fn', committed: [0, 1] },
+      { form: 'ABORT', committed: [0, 1] },
+      { form: 'COMMIT AND CHAIN', committed: [1, 0] },
+      { form: 'ROLLBACK AND CHAIN', committed: [0, 0] },
+      { form: 'SAVEPOINT fn_point', committed: [0, 0] },
+      { form: 'START TRANSACTION', committed: [0, 0] },
+      { form: 'BEGIN', committed: [0, 0] },
+      // 55000 with prepared transactions off. PostgreSQL rolls back and
+      // reports no open transaction, but no command tag.
+      {
+        form: "PREPARE TRANSACTION 'fn_prepared'",
+        committed: [0, 1],
+        fails: true,
+      },
+      // The COMMIT tag arrives before the error that loses the result.
+      { form: 'COMMIT; SELECT 1/0', committed: [1, 1], fails: true },
+    ];
+
+    it.each(['returns', 'throws a retryable error'] as const)(
+      'with the text guard off, a callback that sends transaction control and %s is rejected once, and its connection is closed',
+      async (ending) => {
+        setPostgresTransactionTextGuardForTests(false);
+        for (const [
+          index,
+          { form, committed, fails },
+        ] of CONTROL_FORMS.entries()) {
+          const pool = plainPool(1);
+          const port = new PostgresTransactionAdapter(pool);
+          const key = `ctl-${ending.length}-${index}`;
+          let runs = 0;
+          const outcome = await port
+            .run(async (tx) => {
+              runs += 1;
+              await insert(tx, `${key}-before`);
+              const sent = postgresClientOf(tx).$executeRawUnsafe(form);
+              await (fails ? sent.catch(() => undefined) : sent);
+              await insert(tx, `${key}-after`);
+              if (ending !== 'returns') throw bareCommit('40001');
+              return 'slipped';
+            })
+            .then(
+              (value) => value,
+              (error: unknown) =>
+                error instanceof Error ? error.message : String(error),
+            );
+          expect({
+            form,
+            outcome,
+            runs,
+            committed: [
+              await count(`${key}-before`),
+              await count(`${key}-after`),
+            ],
+            pooled: pool.totalCount,
+          }).toEqual({
+            form,
+            outcome: expect.stringMatching(ENDED),
+            runs: 1,
+            committed,
+            pooled: 0,
+          });
+        }
+      },
+    );
+
+    it('does not run fn again when a hidden COMMIT AND CHAIN is followed by a real serialization failure (R1)', async () => {
+      setPostgresTransactionTextGuardForTests(false);
+      await reads.query(
+        `INSERT INTO ${table()} (key, value) VALUES ('r1-hot', 0)`,
+      );
+      const port = new PostgresTransactionAdapter(plainPool(1));
+      let runs = 0;
+      const outcome = await port
+        .run(async (tx) => {
+          runs += 1;
+          await q(
+            tx,
+            `INSERT INTO "${schema}".${LEDGER} (account, amount) VALUES ('r1', 100)`,
+          );
+          await postgresClientOf(tx).$executeRawUnsafe('COMMIT AND CHAIN');
+          await q(tx, `SELECT value FROM ${table()} WHERE key = 'r1-hot'`);
+          if (runs === 1) {
+            await reads.query(
+              `UPDATE ${table()} SET value = value + 1 WHERE key = 'r1-hot'`,
+            );
+          }
+          await q(
+            tx,
+            `UPDATE ${table()} SET value = value + 10 WHERE key = 'r1-hot'`,
+          );
+          return 'credited';
+        })
+        .then(
+          (value) => value,
+          (error: unknown) => error,
+        );
+      expect({
+        runs,
+        ledgerRows: await countLedger('r1'),
+        hotValue: await valueOf('r1-hot'),
+        message: outcome instanceof Error ? outcome.message : outcome,
+        causeState: sqlStateOf((outcome as { cause?: unknown }).cause),
+      }).toEqual({
+        runs: 1,
+        ledgerRows: 1,
+        hotValue: 1,
+        message: expect.stringMatching(ENDED),
+        causeState: '40001',
+      });
+    });
+
+    it('closes the connection after fn ended the transaction, so a session value fn committed is never handed out again', async () => {
+      setPostgresTransactionTextGuardForTests(false);
+      const pool = plainPool(1);
+      const port = new PostgresTransactionAdapter(pool);
+      const first = await sessionOf(pool);
+      await expect(
+        port.run(async (tx) => {
+          const client = postgresClientOf(tx);
+          await client.$queryRawUnsafe(
+            `SELECT set_config('lock_timeout', '1401ms', false)`,
+          );
+          await client.$executeRawUnsafe('COMMIT AND CHAIN');
+          return 'chained';
+        }),
+      ).rejects.toThrow(ENDED);
+      const afterChain = await sessionOf(pool);
+      await expect(
+        port.run(async (tx) => {
+          const client = postgresClientOf(tx);
+          await client.$executeRawUnsafe('COMMIT');
+          await client.$queryRawUnsafe(
+            `SELECT set_config('lock_timeout', '1402ms', false)`,
+          );
+          throw new Error('planned');
+        }),
+      ).rejects.toThrow(ENDED);
+      const afterThrow = await sessionOf(pool);
+      expect([
+        afterChain.pid === first.pid,
+        afterThrow.pid === afterChain.pid,
+      ]).toEqual([false, false]);
+      expect(afterChain).toMatchObject(CLEAN);
+      expect(afterThrow).toMatchObject(CLEAN);
+    });
+
+    it('sends RESET ALL once, after fn and before COMMIT, and nothing extra on a rollback', async () => {
+      const pool = plainPool(1);
+      const sent: string[] = [];
+      pool.on('connect', (client) => {
+        const query = client.query.bind(client);
+        client.query = ((...args: unknown[]) => {
+          sent.push(statementOf(args[0]));
+          return (query as (...a: unknown[]) => unknown)(...args);
+        }) as typeof client.query;
+      });
+      const port = new PostgresTransactionAdapter(pool);
+      const setup = [
+        'BEGIN',
+        'SET LOCAL TRANSACTION ISOLATION LEVEL REPEATABLE READ',
+        "SELECT SET_CONFIG('LOCK_TIMEOUT', $1, TRUE)",
+      ];
+      await port.run(async () => 'empty');
+      expect(sent).toEqual([...setup, 'RESET ALL', 'COMMIT']);
+      sent.length = 0;
+      await expect(
+        port.run(async () => {
+          throw new Error('planned');
+        }),
+      ).rejects.toThrow('planned');
+      expect(sent).toEqual([...setup, 'ROLLBACK']);
+    });
+
+    it('rejects with 25P02 and commits nothing when fn swallows a failed statement and returns (W2)', async () => {
+      const pool = plainPool(1);
+      const port = new PostgresTransactionAdapter(pool);
+      let runs = 0;
+      const outcome = await port
+        .run(async (tx) => {
+          runs += 1;
+          await insert(tx, 'w2-before');
+          await q(tx, 'SELECT 1/0').catch(() => undefined);
+          return 'swallowed';
+        })
+        .then(
+          (value) => value,
+          (error: unknown) => error,
+        );
+      expect(sqlStateOf(outcome)).toBe('25P02');
+      expect(runs).toBe(1);
+      expect(await count('w2-before')).toBe(0);
+      expect(pool.totalCount).toBe(1);
+    });
+
+    it.each([
+      ['a COMMIT after a nested comment (E1)', '/* /* */ */ COMMIT'],
+      ['a COMMIT after a vertical tab (E2)', 'SELECT 1;\vCOMMIT'],
+      [
+        'a COMMIT after a -- comment that a carriage return ends (E3)',
+        'SELECT 1; -- x\rCOMMIT',
+      ],
+      [
+        "a COMMIT after an N'' string ending in a backslash (E4)",
+        "SELECT N'\\'; COMMIT; SELECT ''''",
+      ],
+      ['a ROLLBACK after a nested comment (E6)', '/* /* */ */ ROLLBACK'],
+      ['a COMMIT after a leading -- comment', '-- x\nCOMMIT'],
+      ['SAVEPOINT', 'SAVEPOINT fn_point'],
+      ['RELEASE', 'RELEASE SAVEPOINT fn_point'],
+      ['BEGIN', 'BEGIN'],
+      ['START TRANSACTION', 'START TRANSACTION'],
+      ['END', 'END'],
+      ['ABORT', 'ABORT'],
+      ['PREPARE TRANSACTION', "PREPARE TRANSACTION 'fn_prepared'"],
+      [
+        'set_config with a nested call before false',
+        "SELECT set_config('lock_timeout', concat('1', 'ms'), false)",
+      ],
+      [
+        'a session SET of a name that starts with local.',
+        "SET local.foo = 'bar'",
+      ],
+    ])('refuses %s and commits nothing', async (name, statement) => {
+      const port = new PostgresTransactionAdapter(plainPool(1));
+      const key = `refused ${name}`;
+      await expect(
+        port.run(async (tx) => {
+          await insert(tx, `${key}-before`);
+          await postgresClientOf(tx).$executeRawUnsafe(statement);
+          await insert(tx, `${key}-after`);
+          throw new Error('planned');
+        }),
+      ).rejects.toThrow(GUARD);
+      expect(await count(`${key}-before`)).toBe(0);
+      expect(await count(`${key}-after`)).toBe(0);
+    });
+
+    it('refuses a COMMIT that a raw() value puts in a tagged template (E5), and commits nothing', async () => {
+      const port = new PostgresTransactionAdapter(plainPool(1));
+      await expect(
+        port.run(async (tx) => {
+          await insert(tx, 'raw-commit-before');
+          await postgresClientOf(tx).$executeRaw`${raw('COMMIT')}`;
+          await insert(tx, 'raw-commit-after');
+          throw new Error('planned');
+        }),
+      ).rejects.toThrow(GUARD);
+      expect(await count('raw-commit-before')).toBe(0);
+      expect(await count('raw-commit-after')).toBe(0);
+    });
+
+    it('allows quoted and commented commit words, DO blocks and SET LOCAL, and keeps SET LOCAL values while fn runs', async () => {
+      const pool = plainPool(1);
+      const port = new PostgresTransactionAdapter(pool);
+      const shown = await port.run(async (tx) => {
+        const c = postgresClientOf(tx);
+        await c.$queryRawUnsafe(
+          'SELECT $$; COMMIT$$ AS a, $q$ ; ROLLBACK; $q$ AS b',
+        );
+        await c.$queryRawUnsafe(
+          "SELECT E'it\\'s; COMMIT' AS a, 'it''s; COMMIT' AS b",
+        );
+        await c.$queryRawUnsafe("SELECT U&'d\\0061t; COMMIT' AS a");
+        await c.$queryRawUnsafe("SELECT N'a\\' || '; COMMIT' AS a");
+        await c.$queryRawUnsafe('SELECT /* a /* nested */ ; COMMIT */ 1 AS a');
+        await c.$queryRaw`SELECT ${'commit'}::text AS a`;
+        await c.$queryRaw`SELECT ${raw("'x; COMMIT'")}::text AS a`;
+        await c.$executeRawUnsafe('SELECT 1 AS begin; SELECT 2 AS "end"');
+        await c.$executeRawUnsafe('DO $$ BEGIN PERFORM 1; END $$');
+        await c.$queryRawUnsafe(
+          "SELECT set_config('app.list', concat('a,', 'b'), true)",
+        );
+        await c.$executeRawUnsafe("SET LOCAL local.foo = 'x'");
+        await c.$executeRawUnsafe("SET LOCAL lock_timeout = '4s'");
+        await c.$queryRawUnsafe(
+          "SELECT set_config('statement_timeout', '5s', true)",
+        );
+        return c.$queryRawUnsafe<Array<Record<string, string>>>(
+          `SELECT current_setting('lock_timeout') AS lock_timeout,
+                  current_setting('statement_timeout') AS statement_timeout,
+                  current_setting('local.foo') AS local_foo`,
+        );
+      });
+      expect(shown).toEqual([
+        { lock_timeout: '4s', statement_timeout: '5s', local_foo: 'x' },
+      ]);
+      expect(await sessionOf(pool)).toMatchObject(CLEAN);
+      expect(pool.totalCount).toBe(1);
     });
   });
 });
