@@ -80,13 +80,39 @@ describe('SponsorAttributionService', () => {
     expect(findOneAndUpdate).toHaveBeenCalledWith(
       { type: 'confirm', conversion_id: 'conv_1' },
       expect.objectContaining({
-        $setOnInsert: expect.objectContaining({
+        $setOnInsert: expect.objectContaining({ type: 'confirm' }),
+        $set: expect.objectContaining({
           billable: true,
-          type: 'confirm',
+          billable_reason: 'confirmed',
         }),
       }),
       expect.any(Object),
     );
+  });
+
+  it('never names one path in both $setOnInsert and $set, which MongoDB refuses (#6714)', async () => {
+    const { service, findOneAndUpdate } = build();
+    await service.observeConversion({
+      conversion_id: 'conv_1',
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${userId}`,
+      offer_id: 101,
+      merchant_id: 202,
+      datetime_conversion: new Date().toISOString(),
+    });
+    const update = findOneAndUpdate.mock.calls[0]?.[1] as {
+      $setOnInsert: Record<string, unknown>;
+      $set: Record<string, unknown>;
+    };
+    expect(Object.keys(update.$set).sort()).toEqual([
+      'billable',
+      'billable_reason',
+      'occurred_at',
+      'received_at',
+    ]);
+    expect(
+      Object.keys(update.$setOnInsert).filter((path) => path in update.$set),
+    ).toEqual([]);
   });
 
   it('confirm idempotent — duplicate key does not throw', async () => {

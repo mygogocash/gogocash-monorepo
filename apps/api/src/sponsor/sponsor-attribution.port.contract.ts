@@ -7,23 +7,27 @@ import type {
 } from './sponsor-attribution.port';
 
 /**
- * The contract every SponsorAttributionPort adapter keeps (#6397 Part 4).
+ * The contract every SponsorAttributionPort adapter keeps (#6397 Part 4,
+ * #6714).
  *
  * The newest click is the one returned, and another member's click is not.
- * The confirm upsert names billable in both operators, so the store refuses
- * it: one writer and two writers at once leave every existing row as it was.
- * A track upsert writes only its own conversion. A free-form field is not on
- * this port: meta_json is the partner-event port, and subid_map_json is the
- * go port. A store failure throws; it is never an empty click or a stored row.
+ * A confirm upsert stores one row per conversion. The first one stores every
+ * field it was given. A retry moves the two times and, when it is billable,
+ * sets the billable stamp; the fields stored on insert (the member, the click
+ * it joined, the order value) never change, and a retry that is not billable
+ * never takes the stamp away. Two writers at once leave one confirm row: each
+ * is 'stored', or 'raced' by the unique fence, and after the raced writer's
+ * patch the row is billable once. A track upsert writes only its own
+ * conversion. A free-form field is not on this port: meta_json is the
+ * partner-event port, and subid_map_json is the go port. A store failure
+ * throws; it is never an empty click or a stored row.
  *
  * Every condition of a filter has its own decoy: a row that meets every other
  * condition and misses that one alone. The last-click read has four (member,
- * type, billable reason, time bound), the confirm patch has two (conversion,
- * type) and the open upsert has two (conversion, type). A decoy that misses
- * two conditions at once would let a dropped condition pass. The confirm
- * upsert's own filter (type, conversion) has no decoy yet: the store refuses
- * its update before it reads the filter (#6714), so no test can tell a dropped
- * condition from a kept one. The fix for #6714 adds those decoys.
+ * type, billable reason, time bound), the confirm upsert has two (conversion,
+ * type), the confirm patch has two (conversion, type) and the open upsert has
+ * two (conversion, type). A decoy that misses two conditions at once would let
+ * a dropped condition pass.
  */
 export interface SponsorAttributionContractHarness {
   port(): SponsorAttributionPort;
@@ -62,6 +66,12 @@ export interface SponsorAttributionContractHarness {
     sponsorCampaignId: string;
   }): Promise<void>;
   storedEvents(): Promise<Array<Record<string, unknown>>>;
+  /**
+   * The kind of each stored field ('id', 'date', 'string', 'number',
+   * 'boolean' or 'null'), row by row in the order of `storedEvents`, which
+   * shows an id as its hex string.
+   */
+  storedKinds(): Promise<Array<Record<string, string>>>;
   brokenEvents(): SponsorAttributionPort;
   brokenCampaigns(): SponsorAttributionPort;
 }
@@ -81,6 +91,33 @@ const QUERY_AT = new Date('2026-11-17T05:00:00.000Z');
 const AUDIT = new Date('2026-11-10T00:00:00.000Z');
 /** After the wanted click (AT) and at or before the query time. */
 const DECOY_AT = new Date('2026-11-17T04:00:00.000Z');
+const OTHER_MISSION = '6397a1000000000000000004';
+const OTHER_LINK = '6397a1000000000000000006';
+/** A retry's receive time, apart from its conversion time (LATER). */
+const RETRY_RECEIVED_AT = new Date('2026-11-18T06:30:00.000Z');
+/** Rounds of the two-writer confirm race, each on a conversion of its own. */
+const RACE_ROUNDS = 20;
+
+/** Every field a new confirm row holds, with its kind. */
+const CONFIRM_ROW_KINDS: Readonly<Record<string, string>> = {
+  _id: 'id',
+  type: 'string',
+  conversion_id: 'string',
+  billable: 'boolean',
+  billable_reason: 'string',
+  occurred_at: 'date',
+  received_at: 'date',
+  user_id_internal: 'string',
+  sandbox: 'boolean',
+  link_id: 'id',
+  click_id: 'string',
+  quest_id: 'string',
+  mission_id: 'id',
+  sponsor_campaign_id: 'id',
+  gmv_satang: 'number',
+  createdAt: 'date',
+  updatedAt: 'date',
+};
 
 type ClickSeed = Parameters<SponsorAttributionContractHarness['seedClick']>[0];
 type EventSeed = Parameters<SponsorAttributionContractHarness['seedEvent']>[0];
@@ -302,118 +339,236 @@ export function describeSponsorAttributionPortContract(
       ).resolves.toBeNull();
     });
 
-    it('refuses a confirm upsert that sets billable twice, and leaves the other conversion', async () => {
-      await h.seedEvent({
-        id: '6397a1000000000000000021',
+    it('stores one confirm row for a new conversion, with every field it was given', async () => {
+      await expect(
+        h
+          .port()
+          .upsertConfirm(
+            fields({ receivedAt: QUERY_AT, gmvSatang: 115 }),
+            touch({ receivedAt: QUERY_AT }),
+          ),
+      ).resolves.toBe('stored');
+      const rows = await h.storedEvents();
+      expect(rows).toHaveLength(1);
+      expectExactPortRow(rows[0], Object.keys(CONFIRM_ROW_KINDS));
+      expect(rows[0]).toEqual({
+        _id: expect.any(String),
         type: 'confirm',
-        conversionId: 'conv-other',
-        billable: false,
-        billableReason: 'kept',
-        occurredAt: EARLIER,
-        receivedAt: EARLIER,
-        createdAt: AUDIT,
-        updatedAt: AUDIT,
-        userId: OTHER,
-        questId: 'quest-other',
-        missionId: MISSION,
-        sponsorCampaignId: OTHER_CAMPAIGN,
+        conversion_id: 'conv-1',
+        billable: true,
+        billable_reason: 'confirmed',
+        occurred_at: AT,
+        received_at: QUERY_AT,
+        user_id_internal: USER,
+        sandbox: false,
+        link_id: LINK,
+        click_id: 'clk_new',
+        quest_id: 'quest-a',
+        mission_id: MISSION,
+        sponsor_campaign_id: CAMPAIGN,
+        gmv_satang: 115,
+        createdAt: expect.any(Date),
+        updatedAt: expect.any(Date),
       });
-      await h.seedEvent({
-        id: '6397a1000000000000000022',
-        type: 'track',
-        conversionId: 'conv-1',
-        billable: false,
-        billableReason: 'pending_track',
-        occurredAt: EARLIER,
-        receivedAt: EARLIER,
-        createdAt: AUDIT,
-        updatedAt: AUDIT,
-        userId: USER,
-        questId: 'quest-a',
-        missionId: MISSION,
-        sponsorCampaignId: CAMPAIGN,
-      });
-      const before = await h.storedEvents();
+      await expect(h.storedKinds()).resolves.toEqual([CONFIRM_ROW_KINDS]);
+    });
+
+    // One decoy per condition of the confirm upsert's filter: the
+    // conversion's row with that one field changed. An upsert that no longer
+    // checks the condition matches the decoy and updates it instead.
+    it.each<[string, Partial<EventSeed>]>([
+      ['its type', { type: 'track' }],
+      ['its conversion', { conversionId: 'conv-other' }],
+    ])(
+      'upsertConfirm stores a new confirm and leaves a row that differs only in %s untouched',
+      async (_condition, change) => {
+        await h.seedEvent(
+          eventSeed({ id: '6397a1000000000000000061', ...change }),
+        );
+        const before = await h.storedEvents();
+        await expect(h.port().upsertConfirm(fields(), touch())).resolves.toBe(
+          'stored',
+        );
+        const after = await h.storedEvents();
+        expect(unchanged(before, after, '6397a1000000000000000061')).toBe(true);
+        expect(after).toHaveLength(2);
+        expect(confirmsOf(after, 'conv-1')).toHaveLength(1);
+      },
+    );
+
+    it('a retry of the same confirm keeps one row: what the insert stored stays, the times move and it stays billable', async () => {
+      // A decoy per condition of the filter, stored first with the lowest
+      // ids, so an upsert that stops checking one matches its decoy first.
+      await h.seedEvent(
+        eventSeed({ id: '6397a1000000000000000062', type: 'track' }),
+      );
+      await h.seedEvent(
+        eventSeed({
+          id: '6397a1000000000000000063',
+          conversionId: 'conv-other',
+        }),
+      );
       await expect(
         h.port().upsertConfirm(fields({ gmvSatang: 115 }), touch()),
-      ).rejects.toThrow(/billable/);
-      const after = await h.storedEvents();
-      expect(unchanged(before, after, '6397a1000000000000000021')).toBe(true);
-      expect(unchanged(before, after, '6397a1000000000000000022')).toBe(true);
-      expect(
-        after.some(
-          (item) => item.type === 'confirm' && item.conversion_id === 'conv-1',
+      ).resolves.toBe('stored');
+      const before = await h.storedEvents();
+      const [first] = confirmsOf(before, 'conv-1');
+      expect(first).toMatchObject({
+        billable: true,
+        billable_reason: 'confirmed',
+        occurred_at: AT,
+        received_at: AT,
+      });
+      // The retry joined another click and priced another order value: none
+      // of what the first confirm stored may change.
+      await expect(
+        h.port().upsertConfirm(
+          fields({
+            occurredAt: LATER,
+            receivedAt: RETRY_RECEIVED_AT,
+            userId: OTHER,
+            linkId: OTHER_LINK,
+            clickId: 'clk_retry',
+            questId: 'quest-retry',
+            missionId: OTHER_MISSION,
+            sponsorCampaignId: OTHER_CAMPAIGN,
+            gmvSatang: 999,
+          }),
+          touch({ occurredAt: LATER, receivedAt: RETRY_RECEIVED_AT }),
         ),
-      ).toBe(false);
+      ).resolves.toBe('stored');
+      const after = await h.storedEvents();
+      expect(unchanged(before, after, '6397a1000000000000000062')).toBe(true);
+      expect(unchanged(before, after, '6397a1000000000000000063')).toBe(true);
+      expect(after).toHaveLength(3);
+      const confirms = confirmsOf(after, 'conv-1');
+      expect(confirms).toHaveLength(1);
+      expect(confirms[0]).toEqual({
+        ...first,
+        occurred_at: LATER,
+        received_at: RETRY_RECEIVED_AT,
+        updatedAt: expect.any(Date),
+      });
     });
 
-    it('a second confirm is the same refusal and does not touch the stored row', async () => {
-      await h.seedEvent({
-        id: '6397a1000000000000000028',
-        type: 'confirm',
-        conversionId: 'conv-1',
-        billable: true,
-        billableReason: 'confirmed',
-        occurredAt: EARLIER,
-        receivedAt: EARLIER,
-        createdAt: AUDIT,
-        updatedAt: AUDIT,
-        userId: USER,
-        questId: 'quest-a',
-        missionId: MISSION,
-        sponsorCampaignId: CAMPAIGN,
+    it('a confirm that is not billable never takes the billable stamp off a stored confirm', async () => {
+      await expect(h.port().upsertConfirm(fields(), touch())).resolves.toBe(
+        'stored',
+      );
+      const [first] = confirmsOf(await h.storedEvents(), 'conv-1');
+      await expect(
+        h.port().upsertConfirm(
+          fields({
+            billable: false,
+            billableReason: 'pending_track',
+            occurredAt: LATER,
+            receivedAt: LATER,
+          }),
+          touch({ billable: false, occurredAt: LATER, receivedAt: LATER }),
+        ),
+      ).resolves.toBe('stored');
+      const confirms = confirmsOf(await h.storedEvents(), 'conv-1');
+      expect(confirms).toHaveLength(1);
+      expect(confirms[0]).toEqual({
+        ...first,
+        occurred_at: LATER,
+        received_at: LATER,
+        updatedAt: expect.any(Date),
       });
-      const before = await h.storedEvents();
-      const later = new Date('2026-11-18T05:00:00.000Z');
+      expect(confirms[0]).toMatchObject({
+        billable: true,
+        billable_reason: 'confirmed',
+      });
+    });
+
+    it('a confirm that is not billable stores billable false with its reason, and a billable retry stamps it', async () => {
       await expect(
         h
           .port()
           .upsertConfirm(
-            fields({ occurredAt: later, receivedAt: later }),
-            touch({ occurredAt: later, receivedAt: later }),
+            fields({ billable: false, billableReason: 'pending_track' }),
+            touch({ billable: false }),
           ),
-      ).rejects.toThrow(/billable/);
-      expect(
-        unchanged(before, await h.storedEvents(), '6397a1000000000000000028'),
-      ).toBe(true);
-    });
-
-    it('two writers of a confirm upsert both refuse, and the other conversion stays', async () => {
-      await h.seedEvent({
-        id: '6397a1000000000000000023',
-        type: 'confirm',
-        conversionId: 'conv-other',
-        billable: false,
-        billableReason: 'kept',
-        occurredAt: EARLIER,
-        receivedAt: EARLIER,
-        createdAt: AUDIT,
-        updatedAt: AUDIT,
-        userId: OTHER,
-        questId: 'quest-other',
-        missionId: MISSION,
-        sponsorCampaignId: OTHER_CAMPAIGN,
-      });
-      const before = await h.storedEvents();
-      const later = new Date('2026-11-18T05:00:00.000Z');
-      const [first, second] = await Promise.allSettled([
-        h.port().upsertConfirm(fields(), touch()),
+      ).resolves.toBe('stored');
+      expect(confirmsOf(await h.storedEvents(), 'conv-1')).toEqual([
+        expect.objectContaining({
+          billable: false,
+          billable_reason: 'pending_track',
+          occurred_at: AT,
+          received_at: AT,
+        }),
+      ]);
+      await expect(
         h
           .port()
           .upsertConfirm(
-            fields({ receivedAt: later, occurredAt: later }),
-            touch({ occurredAt: later, receivedAt: later }),
+            fields({ occurredAt: LATER, receivedAt: LATER }),
+            touch({ occurredAt: LATER, receivedAt: LATER }),
           ),
+      ).resolves.toBe('stored');
+      expect(confirmsOf(await h.storedEvents(), 'conv-1')).toEqual([
+        expect.objectContaining({
+          billable: true,
+          billable_reason: 'confirmed',
+          occurred_at: LATER,
+          received_at: LATER,
+        }),
       ]);
-      expect(first.status).toBe('rejected');
-      expect(second.status).toBe('rejected');
-      const after = await h.storedEvents();
-      expect(unchanged(before, after, '6397a1000000000000000023')).toBe(true);
-      expect(
-        after.some(
-          (item) => item.type === 'confirm' && item.conversion_id === 'conv-1',
-        ),
-      ).toBe(false);
+    });
+
+    it(`two writers at once leave one confirm row, billable once, in each of ${RACE_ROUNDS} rounds`, async () => {
+      // Two reads at once first, so each writer has a connection ready.
+      await Promise.all([h.storedEvents(), h.storedEvents()]);
+      let racedRounds = 0;
+      for (let round = 0; round < RACE_ROUNDS; round += 1) {
+        const conversionId = `conv-race-${round}`;
+        const writers = [
+          { fields: fields({ conversionId }), touch: touch() },
+          {
+            fields: fields({
+              conversionId,
+              clickId: 'clk_second',
+              occurredAt: LATER,
+              receivedAt: LATER,
+            }),
+            touch: touch({ occurredAt: LATER, receivedAt: LATER }),
+          },
+        ];
+        // Both writers start before either is awaited.
+        const results = await Promise.all(
+          writers.map((writer) =>
+            h.port().upsertConfirm(writer.fields, writer.touch),
+          ),
+        );
+        // What the service does with a billable writer the fence raced.
+        for (const [index, result] of results.entries()) {
+          if (result === 'raced' && writers[index]?.touch.billable) {
+            await h.port().patchConfirm(conversionId, writers[index].touch);
+          }
+        }
+        expect(results).toContain('stored');
+        expect(
+          results.filter((result) => result !== 'stored' && result !== 'raced'),
+        ).toEqual([]);
+        const rows = (await h.storedEvents()).filter(
+          (row) => row.conversion_id === conversionId,
+        );
+        expect(rows).toHaveLength(1);
+        expect(
+          rows.filter((row) => row.type === 'confirm' && row.billable === true),
+        ).toHaveLength(1);
+        if (results.includes('raced')) racedRounds += 1;
+      }
+      const confirms = (await h.storedEvents()).filter(
+        (row) => row.type === 'confirm',
+      );
+      expect(confirms).toHaveLength(RACE_ROUNDS);
+      // Both writers find no row, so the fence refuses the second insert
+      // (#6714 measured 200 of 200 rounds on MongoDB). A writer that lands
+      // after the first one stored matches its row instead: 'stored' twice,
+      // still one row. A round may do that, but a run in which no writer was
+      // ever raced has not tested the fence.
+      expect(racedRounds).toBeGreaterThan(0);
     });
 
     it('patches one confirm and leaves the other conversion untouched', async () => {
@@ -681,4 +836,13 @@ function unchanged(
   const left = before.find((item) => item._id === id);
   const right = after.find((item) => item._id === id);
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function confirmsOf(
+  rows: Array<Record<string, unknown>>,
+  conversionId: string,
+): Array<Record<string, unknown>> {
+  return rows.filter(
+    (row) => row.type === 'confirm' && row.conversion_id === conversionId,
+  );
 }

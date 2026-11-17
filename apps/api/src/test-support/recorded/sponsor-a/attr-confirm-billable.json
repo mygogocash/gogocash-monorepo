@@ -7,13 +7,44 @@
     "$undefined": true
   },
   "effects": {
-    "events": [],
-    "logs": [
-      [
-        "error",
-        "sponsor observeConversion failed: Updating the path 'billable' would create a conflict at 'billable'"
-      ]
+    "events": [
+      {
+        "op": "inserted",
+        "row": {
+          "type": "confirm",
+          "conversion_id": "conv-billable",
+          "billable": true,
+          "billable_reason": "confirmed",
+          "click_id": "clk_new",
+          "createdAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "gmv_satang": 115,
+          "link_id": {
+            "$oid": "6397b1000000000000000001"
+          },
+          "mission_id": {
+            "$oid": "6397b1000000000000000003"
+          },
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "quest_id": "quest-a",
+          "received_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "sandbox": false,
+          "sponsor_campaign_id": {
+            "$oid": "6397b1000000000000000005"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "user_id_internal": "user-6397-a"
+        }
+      }
     ],
+    "logs": [],
     "commands": [
       {
         "op": "find",
@@ -72,14 +103,6 @@
           "$setOnInsert": {
             "type": "confirm",
             "conversion_id": "conv-billable",
-            "billable": true,
-            "billable_reason": "confirmed",
-            "occurred_at": {
-              "$date": "2026-11-17T05:00:00.000Z"
-            },
-            "received_at": {
-              "$date": "2026-11-17T05:00:00.000Z"
-            },
             "user_id_internal": "user-6397-a",
             "sandbox": false,
             "link_id": {

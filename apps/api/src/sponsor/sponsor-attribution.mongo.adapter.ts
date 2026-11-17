@@ -19,9 +19,10 @@ import { SponsorCampaign } from './schemas/sponsor-campaign.schema';
  * `SponsorAttributionPort` on MongoDB (#6397 Part 4). Each call is the one
  * SponsorAttributionService sent before the move: the newest click, the
  * campaign's window and match fields, the confirm upsert, the billable
- * patch after a duplicate key, and the track or reject upsert. A duplicate
- * key on the confirm fence is the named result 'raced'. Any other store
- * error is rethrown.
+ * patch after a duplicate key, and the track or reject upsert. The confirm
+ * upsert's `$setOnInsert` no longer holds the paths its `$set` names, which
+ * MongoDB refused (#6714). A duplicate key on the confirm fence is the named
+ * result 'raced'. Any other store error is rethrown.
  */
 @Injectable()
 export class MongoSponsorAttributionAdapter extends SponsorAttributionPort {
@@ -83,12 +84,13 @@ export class MongoSponsorAttributionAdapter extends SponsorAttributionPort {
     fields: AttributionWriteFields,
     touch: ConfirmTouch,
   ): Promise<AttributionUpsertResult> {
+    const set = confirmTouch(touch);
     try {
       await this.eventModel.findOneAndUpdate(
         { type: 'confirm', conversion_id: fields.conversionId },
         {
-          $setOnInsert: storedFields(fields),
-          $set: confirmTouch(touch),
+          $setOnInsert: insertOnly(storedFields(fields), set),
+          $set: set,
         },
         { upsert: true, returnDocument: 'after' },
       );
@@ -128,6 +130,23 @@ function confirmTouch(touch: ConfirmTouch): Record<string, unknown> {
     occurred_at: touch.occurredAt,
     received_at: touch.receivedAt,
   };
+}
+
+/**
+ * The confirm insert's own fields: every stored field that `$set` does not
+ * name. MongoDB refuses an update that names one path in both `$setOnInsert`
+ * and `$set` (code 40, ConflictingUpdateOperators), so a path `$set` writes is
+ * written by `$set` alone, on the insert and on a match (#6714).
+ */
+function insertOnly(
+  stored: Record<string, unknown>,
+  set: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      ([path]) => !Object.prototype.hasOwnProperty.call(set, path),
+    ),
+  );
 }
 
 function storedFields(fields: AttributionWriteFields): Record<string, unknown> {
