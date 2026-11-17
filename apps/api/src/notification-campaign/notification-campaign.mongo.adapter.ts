@@ -1,3 +1,4 @@
+import type { NotificationCampaignScheduleReviewReason } from '@gogocash/contracts';
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
@@ -9,9 +10,12 @@ import {
 import {
   NotificationCampaignPort,
   type CampaignApproval,
+  type CampaignApprovalPin,
   type CampaignEdit,
+  type CampaignExplicitSendStart,
   type CampaignRetraction,
   type CampaignSendBack,
+  type CampaignSendStart,
   type CampaignSendStateRow,
   type CampaignSendWrite,
   type NewNotificationCampaign,
@@ -42,7 +46,12 @@ import {
  * (#6400 Part 22): the six `findOneAndUpdate` calls of the edit, the two
  * cancels, the approval, the send-back and the retraction, each with
  * `{ returnDocument: 'after' }` and `lean()` as the service sent them. The
- * clock is never read here: every time comes in as an argument.
+ * clock is never read here: every time comes in as an argument. For the two
+ * paths that start a send and the scheduler's marks (#6400 Part 23): the
+ * explicit send's claim, the schedule lease (sorted by `scheduled_at`), the
+ * claim of a leased campaign, and the two review marks (`updateOne`, answered
+ * `'applied'` or `'lost'` from `matchedCount`). The token, the times, the
+ * counts and the status all come in as arguments.
  */
 @Injectable()
 export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
@@ -324,6 +333,153 @@ export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
         { returnDocument: 'after' },
       )
       .lean()) as unknown as NotificationCampaignRow | null;
+  }
+
+  async claimForSend(
+    id: Types.ObjectId,
+    market: string,
+    fromStatuses: readonly string[],
+    expectedUpdatedAt: Date | undefined,
+    pin: CampaignApprovalPin,
+    start: CampaignExplicitSendStart,
+  ): Promise<NotificationCampaignRow | null> {
+    return (await this.campaignModel
+      .findOneAndUpdate(
+        {
+          _id: id,
+          market,
+          status: { $in: [...fromStatuses] },
+          // The version the sender loaded, when the loaded row has one.
+          ...(expectedUpdatedAt ? { updatedAt: expectedUpdatedAt } : {}),
+          approved_by: pin.approvedBy,
+          approved_content_hash: pin.approvedContentHash,
+        },
+        {
+          $set: {
+            status: start.status,
+            send_token: start.sendToken,
+            send_started_at: start.startedAt,
+            recipient_count: start.recipientCount,
+            dispatched_count: 0,
+            sent_at: start.sentAt,
+            cancelled_at: null,
+            // The rule it was sent under (D5, #4232).
+            approval_required: true,
+            ...(start.sentBy ? { sent_by: start.sentBy } : {}),
+            ...(start.audit ? { audience_audit: start.audit } : {}),
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()) as unknown as NotificationCampaignRow | null;
+  }
+
+  async leaseDueSchedule(
+    now: Date,
+    leaseToken: string,
+    leaseExpiresAt: Date,
+  ): Promise<NotificationCampaignRow | null> {
+    return (await this.campaignModel
+      .findOneAndUpdate(
+        {
+          status: 'scheduled',
+          scheduled_at: { $lte: now },
+          $or: [
+            { schedule_lease_expires_at: { $lte: now } },
+            { schedule_lease_expires_at: { $exists: false } },
+          ],
+        },
+        {
+          $set: {
+            schedule_lease_token: leaseToken,
+            schedule_lease_expires_at: leaseExpiresAt,
+          },
+          $inc: { schedule_attempts: 1 },
+        },
+        { returnDocument: 'after', sort: { scheduled_at: 1 } },
+      )
+      .lean()) as unknown as NotificationCampaignRow | null;
+  }
+
+  async claimScheduledSend(
+    id: Types.ObjectId,
+    leaseToken: string,
+    pin: CampaignApprovalPin,
+    start: CampaignSendStart,
+  ): Promise<NotificationCampaignRow | null> {
+    return (await this.campaignModel
+      .findOneAndUpdate(
+        {
+          _id: id,
+          status: 'scheduled',
+          schedule_lease_token: leaseToken,
+          approved_by: pin.approvedBy,
+          approved_content_hash: pin.approvedContentHash,
+        },
+        {
+          $set: {
+            status: start.status,
+            send_token: start.sendToken,
+            send_started_at: start.startedAt,
+            recipient_count: start.recipientCount,
+            dispatched_count: 0,
+            sent_at: start.sentAt,
+            // The rule it was sent under (D5, #4232).
+            approval_required: true,
+            ...(start.audit ? { audience_audit: start.audit } : {}),
+          },
+          $unset: {
+            schedule_lease_token: 1,
+            schedule_lease_expires_at: 1,
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()) as unknown as NotificationCampaignRow | null;
+  }
+
+  async markSendNeedsReview(
+    id: Types.ObjectId,
+    sendToken: string,
+    reason: NotificationCampaignScheduleReviewReason,
+    actualRecipientCount: number,
+  ): Promise<CampaignSendWrite> {
+    const result = await this.campaignModel.updateOne(
+      { _id: id, status: 'sending', send_token: sendToken },
+      {
+        $set: {
+          status: 'review_required',
+          schedule_review_reason: reason,
+          schedule_actual_recipient_count: actualRecipientCount,
+        },
+      },
+    );
+    return result?.matchedCount === 1 ? 'applied' : 'lost';
+  }
+
+  async markScheduleNeedsReview(
+    id: Types.ObjectId,
+    leaseToken: string,
+    reason: NotificationCampaignScheduleReviewReason,
+    actualRecipientCount?: number,
+  ): Promise<CampaignSendWrite> {
+    const result = await this.campaignModel.updateOne(
+      { _id: id, status: 'scheduled', schedule_lease_token: leaseToken },
+      {
+        $set: {
+          status: 'review_required',
+          schedule_review_reason: reason,
+          ...(actualRecipientCount === undefined
+            ? {}
+            : { schedule_actual_recipient_count: actualRecipientCount }),
+        },
+        $unset: {
+          schedule_lease_token: 1,
+          schedule_lease_expires_at: 1,
+        },
+      },
+    );
+    return result?.matchedCount === 1 ? 'applied' : 'lost';
   }
 }
 
