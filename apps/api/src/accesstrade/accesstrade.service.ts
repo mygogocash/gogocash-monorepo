@@ -14,19 +14,14 @@ import {
   capCurrencyGuardMode,
   type HeldCapCurrency,
   planCapCurrencyWrite,
-  reportHeldCapCurrencies,
-  settleCapCurrency,
   withCapCurrencyPlan,
 } from 'src/affiliate/cap-currency-guard';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import type { CatalogueActor } from 'src/affiliate/catalogue-visibility';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   flagManualMemberRateAfterPartnerSync,
-  manualFeeFlagPercent,
   PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import {
   buildManagedAffiliateSyncUpdate,
   keepStoredPayoutCap,
@@ -42,10 +37,8 @@ import {
   type CatalogueSyncOptions,
   type OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
-import { hideProgrammesMissingFromFeed } from 'src/affiliate/catalogue-visibility';
 import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   buildAccesstradeProvisioningAuth,
@@ -55,6 +48,7 @@ import {
   mapAccesstradeCampaignToOffer,
   mapAccesstradeConversionToConversionPayload,
 } from './accesstrade.mappers';
+import { AccesstradePort } from './accesstrade.port';
 
 /** #4969: who the Manual fee flag names when this catalogue sync raises it. */
 const ACCESSTRADE_SYNC_ACTOR: CatalogueActor = {
@@ -106,14 +100,12 @@ export class AccesstradeService {
   private provisioned: Provisioned | null = null;
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly port: AccesstradePort,
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    // #4969: the Manual fee flag's activity log and Fee Structure. Optional
-    // only for hand-built specs; accesstrade.module.spec asserts both.
+    // #4969: the Manual fee flag's activity log. Optional only for hand-built
+    // specs; accesstrade.module.spec asserts it. Fee Structure's fee is read
+    // through the port.
     @Optional() private readonly adminActivity?: AdminActivityService,
-    @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
     // #5438: the held-currency alert. Optional only for hand-built specs;
     // accesstrade.module.spec asserts the module imports it.
     @Optional() private readonly opsAlerts?: OpsAlertService,
@@ -308,7 +300,7 @@ export class AccesstradeService {
         }));
     const ids: number[] = [];
     // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
-    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualFeePercent = await this.port.manualFeePercent();
     // #5438: read once per run; the capped programs whose currency it kept.
     const guardMode = capCurrencyGuardMode();
     const heldCurrencies: HeldCapCurrency[] = [];
@@ -327,54 +319,48 @@ export class AccesstradeService {
       // #3112 S3: the daily run keeps each stored programme's max_cap.
       const update = options.keepPayoutCap ? keepStoredPayoutCap(built) : built;
       ids.push(offerId);
-      const filter = { source: 'accesstrade' as const, offer_id: offerId };
       // #4969: the Manual program this write refreshes, read only while the
       // switch is on, so an off run reads nothing more than before.
       const manualBefore =
         manualFeePercent === undefined
           ? null
-          : await this.offerModel
-              .findOne({ ...filter, fee_mode: 'manual' })
-              .select(
-                ['_id', 'brand_id', 'source', 'offer_id']
-                  .concat(PROGRAM_FEE_FLAG_FIELDS)
-                  .join(' '),
-              )
-              .lean()
-              .exec();
+          : await this.port.readManualFeeBefore(
+              offerId,
+              ['_id', 'brand_id', 'source', 'offer_id']
+                .concat(PROGRAM_FEE_FLAG_FIELDS)
+                .join(' '),
+            );
       // #5438: the stored program the currency guard reads, only while the
       // guard is not off, so an off run reads nothing more than before.
       const guardBefore =
         guardMode === 'off'
           ? null
-          : ((await this.offerModel
-              .findOne(filter)
-              .select(CAP_CURRENCY_GUARD_SELECT)
-              .lean()
-              .exec()) as unknown as Record<string, unknown> | null);
+          : await this.port.readOfferForSync(
+              offerId,
+              CAP_CURRENCY_GUARD_SELECT,
+            );
       const currency = planCapCurrencyWrite(
         guardMode,
         guardBefore,
         update.$set,
       );
-      const written = await this.offerModel.updateOne(
-        filter,
+      const written = await this.port.upsertProgramme(
+        offerId,
         withCapCurrencyPlan(update, currency),
-        { upsert: accesstradeProgrammeIntake(affiliated).insert },
+        accesstradeProgrammeIntake(affiliated).insert,
       );
       // A program the upsert inserted again (deleted since the guard read
       // it) was born with the partner's currency (`$setOnInsert`): there is
       // nothing to settle, and the row read is gone.
       const afterPatch = {
         ...currency.$set,
-        ...(written?.upsertedId == null
-          ? await settleCapCurrency(
-              this.offerModel,
+        ...(written.inserted
+          ? {}
+          : await this.port.settleHeldCurrency(
               currency,
               guardBefore,
               heldCurrencies,
-            )
-          : {}),
+            )),
       };
       // #4969: a new partner rate above a Manual rate is flagged for ops.
       await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
@@ -385,13 +371,11 @@ export class AccesstradeService {
         now,
       });
     }
-    await reportHeldCapCurrencies(this.adminActivity, this.opsAlerts, {
-      source: 'accesstrade',
+    // #5438 slice 3: the port marks each record reported once it is out.
+    await this.port.reportHeldCurrencies(this.adminActivity, this.opsAlerts, {
       actor: ACCESSTRADE_SYNC_ACTOR,
       held: heldCurrencies,
       now: new Date(),
-      // #5438 slice 3: marks each record reported once it is out.
-      offers: this.offerModel as never,
     });
     await this.hideEndedProgrammes(ids);
     return { upserted: ids.length };
@@ -416,19 +400,10 @@ export class AccesstradeService {
       );
       return;
     }
-    const candidates = (await this.offerModel
-      .find(
-        {
-          source: 'accesstrade',
-          ...ACTIVE_OFFER_FILTER,
-          tracking_liveness_skip_auto_hide: { $ne: true },
-          offer_id: { $nin: [...feedIds] },
-        },
-        'offer_id',
-      )
-      .limit(ACCESSTRADE_ENDED_CHECK_MAX)
-      .lean()) as Array<{ offer_id?: number }> | undefined;
-    const rows = Array.isArray(candidates) ? candidates : [];
+    const rows = await this.port.readEndedCandidates(
+      feedIds,
+      ACCESSTRADE_ENDED_CHECK_MAX,
+    );
     const endedIds: number[] = [];
     let stillListed = 0;
     let lookupFailed = 0;
@@ -455,17 +430,12 @@ export class AccesstradeService {
       return;
     }
     const now = new Date();
-    const hidden = await hideProgrammesMissingFromFeed({
-      offerModel: this.offerModel,
-      filter: {
-        source: 'accesstrade',
-        offer_id: { $in: endedIds },
-        tracking_liveness_skip_auto_hide: { $ne: true },
-      },
-      patch: unavailableAffiliateSyncPatch(now),
-      actor: ACCESSTRADE_ENDED_ACTOR,
+    const hidden = await this.port.hideEnded(
+      endedIds,
+      unavailableAffiliateSyncPatch(now),
+      ACCESSTRADE_ENDED_ACTOR,
       now,
-    });
+    );
     this.logger.log(
       `accesstrade_ended_check checked=${rows.length} ended=${endedIds.length} hidden=${hidden.length} still_listed=${stillListed} lookup_failed=${lookupFailed}`,
     );

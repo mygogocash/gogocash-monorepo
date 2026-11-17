@@ -1,3 +1,4 @@
+import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
 
 /**
@@ -58,10 +59,9 @@ function makeService(manualStored: Record<string, unknown> | null) {
     })),
   };
   const service = new AccesstradeService(
-    offerModel as never,
+    new MongoAccesstradeAdapter(offerModel as never, feeRateModel as never),
     {} as never,
     adminActivity as never,
-    feeRateModel as never,
   );
   jest
     .spyOn(

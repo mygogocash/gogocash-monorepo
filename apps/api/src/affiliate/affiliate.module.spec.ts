@@ -3,6 +3,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { AccesstradeAffiliateProvider } from 'src/accesstrade/accesstrade.provider';
 import { ImpactAffiliateProvider } from 'src/impact/impact.provider';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
 import {
@@ -17,6 +18,8 @@ import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 /** The Mongo connection the app's `MongooseModule.forRoot` makes global. */
@@ -207,6 +210,52 @@ describe('AffiliateModule', () => {
     };
     expect(impact.feeRateModel).toBe(feeRateStub);
     expect(impact.adminActivity?.constructor?.name).toBe(
+      'AdminActivityService',
+    );
+  });
+
+  /**
+   * #6398 Part 4: the AccessTrade provider in the registry is built on the one
+   * AccesstradeService that AccesstradeModule exports, which holds the Deeplink
+   * model and whose port adapter holds Offer and FeeRate: the three it injected
+   * itself before the move. AffiliateModule declares its own AccesstradeAffiliateProvider but
+   * registers none of them for it.
+   */
+  it('#6398 > the AccessTrade provider reaches Offer, Deeplink and FeeRate through the service and its port', async () => {
+    let builder = Test.createTestingModule({
+      imports: [
+        FakeConnectionModule,
+        FakeGlobalServicesModule,
+        AffiliateModule,
+      ],
+    });
+    const stubs = new Map<string, object>();
+    for (const token of modelTokensOf(AffiliateModule)) {
+      const stub = { token };
+      stubs.set(token, stub);
+      builder = builder.overrideProvider(token).useValue(stub);
+    }
+    const moduleRef = await builder.compile();
+
+    const accesstrade = moduleRef
+      .get<AffiliateNetworkProvider[]>(AFFILIATE_PROVIDERS)
+      .find((provider) => provider.source === 'accesstrade');
+    expect(accesstrade).toBeInstanceOf(AccesstradeAffiliateProvider);
+    const service = (
+      accesstrade as unknown as {
+        accesstradeService: {
+          port: Record<string, unknown>;
+          deeplinkModel: unknown;
+          adminActivity?: { constructor?: { name?: string } };
+        };
+      }
+    ).accesstradeService;
+    expect(service.port.offerModel).toBe(stubs.get(getModelToken(Offer.name)));
+    expect(service.deeplinkModel).toBe(stubs.get(getModelToken(Deeplink.name)));
+    expect(service.port.feeRateModel).toBe(
+      stubs.get(getModelToken(FeeRate.name)),
+    );
+    expect(service.adminActivity?.constructor?.name).toBe(
       'AdminActivityService',
     );
   });

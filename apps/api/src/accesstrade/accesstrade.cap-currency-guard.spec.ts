@@ -1,3 +1,4 @@
+import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
 
 /**
@@ -67,10 +68,9 @@ function makeService(stored: Record<string, unknown> | null) {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
   const service = new AccesstradeService(
-    offerModel as never,
+    new MongoAccesstradeAdapter(offerModel as never, undefined),
     {} as never,
     adminActivity as never,
-    undefined,
     opsAlerts as never,
   );
   jest
