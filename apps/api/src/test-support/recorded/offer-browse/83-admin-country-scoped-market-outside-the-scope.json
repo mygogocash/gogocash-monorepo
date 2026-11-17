@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin?category=Regional&market=VN&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-vUgLyl35pJazBVIFccApHtp6THo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 20,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "exact": []
+  }
+}

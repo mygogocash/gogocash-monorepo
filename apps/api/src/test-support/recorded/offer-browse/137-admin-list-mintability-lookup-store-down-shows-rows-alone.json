@@ -1,0 +1,270 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin?search=ledger&limit=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2923",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6b-R9docycP+ZAhs6EykmvRhGnjn18\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 3,
+      "total": 8,
+      "totalPages": 3,
+      "data": [
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000804",
+          "offer_id": 804,
+          "merchant_id": 1804,
+          "offer_name": "Ledger Q",
+          "offer_name_display": "Ledger A",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "datetime_created": "2026-10-03T00:00:00.000Z",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000803",
+          "offer_id": 803,
+          "merchant_id": 1803,
+          "offer_name": "Ledger Abe",
+          "offer_name_display": "Ledger M",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "datetime_created": "2026-10-03T00:00:00.000Z",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "64c000000000000000000802",
+          "offer_id": 802,
+          "merchant_id": 1802,
+          "offer_name": "Ledger Zed",
+          "offer_name_display": "Ledger M",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "categories": "General",
+          "datetime_created": "2026-10-03T00:00:00.000Z",
+          "competitor_rates": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_name_display": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "partner_display_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "categories": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "lookup_value": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "countries": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 3,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "partner_display_name": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "categories": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "countries": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ledger\",\"$options\":\"i\"}}]},\"sort\":{\"datetime_created\":-1,\"offer_name_display\":1,\"offer_name\":1},\"skip\":0,\"limit\":3}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ledger\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

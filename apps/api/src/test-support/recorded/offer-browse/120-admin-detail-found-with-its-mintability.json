@@ -1,0 +1,116 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/64c000000000000000000901"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "890",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"37a-BdjmD8prc5kd9AACuoKwXu4fl0E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64c000000000000000000901",
+      "offer_id": 901,
+      "merchant_id": 1901,
+      "offer_name": "Detail Found",
+      "offer_name_display": "Detail Found",
+      "source": "involve",
+      "status": "approved",
+      "disabled": false,
+      "partner_availability": "available",
+      "cashback_allowed": true,
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "categories": "Fashion",
+      "brand_id": "64c000000000000000009103",
+      "lookup_value": "detail-found",
+      "commission_store": 6,
+      "product_type": [
+        {
+          "name": "All",
+          "amount": 6,
+          "deeplink": "https://x.example/p"
+        }
+      ],
+      "custom_terms": "",
+      "note_to_user": "Recorded note",
+      "tracking_link": "https://track.example/detail",
+      "preview_url": "https://track.example/detail-preview",
+      "tracking_period_mode": "manual",
+      "tracking_days": 3,
+      "confirm_days": 45,
+      "competitor_rates": [
+        {
+          "platform": "shopback",
+          "net_rate_percent": 4,
+          "as_of": "2026-11-01",
+          "caveat": "none"
+        }
+      ],
+      "mintability": {
+        "can_mint": true,
+        "reason": "ok",
+        "product_authority": "preview_url_fallback"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64c000000000000000000901"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000000901"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000901\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000901\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1}}"
+    ]
+  }
+}

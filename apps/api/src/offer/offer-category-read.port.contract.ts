@@ -22,8 +22,10 @@ export interface OfferCategoryReadContractHarness {
   brokenPort(): OfferCategoryReadPort;
   /**
    * A port over a store whose reads each take longer than the summary read's
-   * time bound. Optional: a store that cannot be slowed (an in-memory fake)
-   * leaves it out, and the time-bound tests do not run.
+   * time bound, and holds at least three active rows named "Slow Same" (each
+   * longer than the by-name read's two seconds together). Optional: a store
+   * that cannot be slowed (an in-memory fake) leaves it out, and the
+   * time-bound tests do not run.
    */
   slowPort?(): OfferCategoryReadPort;
   isTimeLimitError?(error: unknown): boolean;
@@ -218,10 +220,107 @@ export function describeOfferCategoryReadPortContract(
       ]);
     });
 
+    describe('findActiveByName (the terms category the shop page follows, #6463 Part 10)', () => {
+      const idsOf = (rows: readonly Record<string, unknown>[]) =>
+        rows.map((row) => row._id as string).sort();
+
+      it('finds the shown categories whose whole trimmed name is the name, ignoring case, and no other', async () => {
+        await h.insertCategories([
+          category(1, 'Fashion'),
+          category(2, ' FASHION '),
+          category(3, 'fashion'),
+          // A legacy row: it predates the lifecycle field, so it reads as active.
+          { _id: h.idAt(4), name: 'FashIon' },
+          // Each decoy has the name and differs in one condition: the
+          // lifecycle, or the whole name.
+          category(5, 'FASHION', { lifecycle_status: 'retired' }),
+          category(6, 'fashion  ', { lifecycle_status: 'purging' }),
+          category(7, 'Fashion Week'),
+          category(8, 'Sea fashion'),
+          category(9, 'Fashionista'),
+          category(10, 'Footwear'),
+        ]);
+
+        for (const name of ['fashion', 'Fashion', '  FASHION ']) {
+          const rows = await h.port().findActiveByName(name);
+          assertPlainPortRows(rows);
+          expect(idsOf(rows)).toEqual([1, 2, 3, 4].map((n) => h.idAt(n)));
+        }
+      });
+
+      it('reads the name as plain text and never as a pattern', async () => {
+        await h.insertCategories([
+          category(1, 'Health+Beauty'),
+          // `Health+Beauty` read as a pattern matches these two, not row 1.
+          category(2, 'HealthhBeauty'),
+          category(3, 'HealthBeauty'),
+          category(4, 'a.c'),
+          // `a.c` read as a pattern matches these two as well as row 4.
+          category(5, 'abc'),
+          category(6, 'axc'),
+        ]);
+
+        expect(
+          idsOf(await h.port().findActiveByName(' Health+Beauty ')),
+        ).toEqual([h.idAt(1)]);
+        expect(idsOf(await h.port().findActiveByName('a.c'))).toEqual([
+          h.idAt(4),
+        ]);
+      });
+
+      it('returns the id, the name, the sort order and the creation date, and no other field', async () => {
+        await h.insertCategories([
+          category(1, 'Food', {
+            name_normalized: 'food',
+            icon_key: 'food',
+            revision: 3,
+            sort_order: 2,
+            image: 'https://cdn.example/food.png',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-02-01T00:00:00.000Z'),
+          }),
+        ]);
+
+        const rows = await h.port().findActiveByName('food');
+        assertPlainPortRows(rows);
+        expect(rows).toEqual([
+          {
+            _id: h.idAt(1),
+            name: 'Food',
+            sort_order: 2,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ]);
+      });
+
+      it('answers an empty list when no shown category has the name', async () => {
+        await h.insertCategories([
+          category(1, 'Food'),
+          category(2, 'Seafood', { lifecycle_status: 'retired' }),
+        ]);
+
+        expect(await h.port().findActiveByName('Travel')).toEqual([]);
+        expect(await h.port().findActiveByName('seafood')).toEqual([]);
+      });
+    });
+
     it('throws when the category store cannot be read', async () => {
       await expect(h.brokenPort().findActive('')).rejects.toThrow();
       await expect(h.brokenPort().findActive('food')).rejects.toThrow();
       await expect(h.brokenPort().findActiveForSummary('')).rejects.toThrow();
+      await expect(h.brokenPort().findActiveByName('food')).rejects.toThrow();
+    });
+
+    it('throws when a read by name passes its two second bound', async () => {
+      if (!h.slowPort || !h.isTimeLimitError) return;
+      // The slow store holds at least three rows named "Slow Same".
+      const [byName] = await Promise.allSettled([
+        h.slowPort().findActiveByName('slow same'),
+      ]);
+      expect(byName.status).toBe('rejected');
+      if (byName.status === 'rejected') {
+        expect(h.isTimeLimitError(byName.reason)).toBe(true);
+      }
     });
 
     it('throws when a summary read passes its time bound, and bounds no list read', async () => {

@@ -1,3 +1,6 @@
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+
+import { MongoAlertDigestsAdapter } from './alert-digests.mongo.adapter';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 
 /**
@@ -22,7 +25,14 @@ describe('OpsAlertRecipientsService', () => {
       const rows = admins.filter((a) => wanted.includes(String(a.role)));
       return { select: () => ({ lean: jest.fn().mockResolvedValue(rows) }) };
     });
-    const service = new OpsAlertRecipientsService({ find } as never);
+    const service = new OpsAlertRecipientsService(
+      new MongoAlertDigestsAdapter(
+        {} as never,
+        {} as never,
+        {} as never,
+        { find } as never,
+      ),
+    );
     return { service, find };
   }
 
@@ -114,7 +124,14 @@ describe('OpsAlertRecipientsService', () => {
     const find = jest.fn(() => {
       throw new Error('mongo down');
     });
-    const service = new OpsAlertRecipientsService({ find } as never);
+    const service = new OpsAlertRecipientsService(
+      new MongoAlertDigestsAdapter(
+        {} as never,
+        {} as never,
+        {} as never,
+        { find } as never,
+      ),
+    );
 
     await expect(
       service.recipientsFor('ops.withdrawal.requested', SHARED),
@@ -142,5 +159,74 @@ describe('OpsAlertRecipientsService', () => {
     expect(find).toHaveBeenCalledWith({
       role: { $in: ['superadmin', 'super_admin'] },
     });
+  });
+
+  describe('what it logs (#6401 Part 9)', () => {
+    it('logs nothing on any channel when it finds the admins, and never an address', async () => {
+      const { service } = build([
+        { email: 'boss@gogocash.co', role: 'super_admin' },
+        { email: 'ops@gogocash.co', role: 'admin' },
+      ]);
+      const capture = captureEveryLog();
+      try {
+        await service.recipientsFor('ops.withdrawal.requested', SHARED);
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+        expect(capture.dump()).not.toContain('boss@gogocash.co');
+        expect(capture.dump()).not.toContain('ops@gogocash.co');
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it.each<[string, () => unknown]>([
+      [
+        'the read throws at once',
+        () => {
+          throw new Error('mongo down');
+        },
+      ],
+      [
+        'the read rejects',
+        () => ({
+          select: () => ({
+            lean: async () => {
+              throw new Error('mongo down');
+            },
+          }),
+        }),
+      ],
+    ])(
+      'logs one warning with the reason when %s, and nothing else on any channel',
+      async (_label, find) => {
+        const service = new OpsAlertRecipientsService(
+          new MongoAlertDigestsAdapter(
+            {} as never,
+            {} as never,
+            {} as never,
+            { find } as never,
+          ),
+        );
+        const capture = captureEveryLog();
+        try {
+          await expect(
+            service.recipientsFor('ops.withdrawal.requested', SHARED),
+          ).resolves.toEqual([SHARED]);
+
+          expect(capture.calls).toEqual([
+            {
+              via: 'Logger.prototype.warn',
+              args: [
+                'Could not resolve role recipients for ops.withdrawal.requested; sending to the shared mailbox only: mongo down',
+              ],
+            },
+          ]);
+          expect(capture.writes).toEqual([]);
+        } finally {
+          capture.restore();
+        }
+      },
+    );
   });
 });

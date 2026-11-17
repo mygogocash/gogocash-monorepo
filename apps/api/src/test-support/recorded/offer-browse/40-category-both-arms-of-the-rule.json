@@ -1,0 +1,229 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer?category=Electronics&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1302",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"516-8QK/f0+qIg2piU9TVtNWmYFBjkE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 20,
+      "total": 3,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "64c000000000000000000401",
+          "offer_id": 401,
+          "merchant_id": 1401,
+          "source": "involve",
+          "offer_name": "Volt Mart",
+          "offer_name_display": "Volt Mart",
+          "categories": "Electronics, Gadgets",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000402",
+          "offer_id": 402,
+          "merchant_id": 1402,
+          "source": "involve",
+          "offer_name": "Amp Store",
+          "offer_name_display": "Amp Store",
+          "categories": "electronics",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000403",
+          "offer_id": 403,
+          "merchant_id": 1403,
+          "source": "involve",
+          "offer_name": "Bazaar One",
+          "offer_name_display": "Bazaar One",
+          "categories": "Marketplace",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "offer_display_tags": {
+            "brand_category_enabled": true,
+            "brand_category_label": "Electronics"
+          },
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "categories": {
+                    "$regex": "Electronics",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_display_tags.brand_category_enabled": true,
+                  "offer_display_tags.brand_category_label": {
+                    "$regex": "Electronics",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 20,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "lookup_value": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "is_platform": 1,
+          "offer_display_tags": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "extra_store": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Electronics",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Electronics",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Electronics\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Electronics\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"sort\":{\"_id\":1},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1,\"source\":1,\"offer_name\":1,\"offer_name_display\":1,\"lookup_value\":1,\"categories\":1,\"countries\":1,\"is_global\":1,\"is_platform\":1,\"offer_display_tags\":1,\"commission_store\":1,\"product_type\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"logo_asset\":1,\"banner_asset\":1,\"extra_store\":1,\"disabled\":1,\"status\":1,\"brand_id\":1,\"upsize_start_date\":1,\"upsize_end_date\":1,\"upsize_start_time\":1,\"upsize_end_time\":1,\"upsize_special_commission\":1,\"upsize_max_cap\":1,\"upsize_all_product_types\":1,\"upsize_product_types\":1},\"skip\":0,\"limit\":20}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Electronics\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Electronics\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

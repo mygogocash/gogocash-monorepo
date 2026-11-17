@@ -45,6 +45,7 @@ import {
   SchedulerHeartbeat,
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
+import { ALERT_DIGESTS_PORT_PROVIDER } from './alert-digests.mongo.adapter';
 import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
 import { ALERT_SWEEPS_PORT_PROVIDER } from './alert-sweeps.mongo.adapter';
 import { DAILY_REPORT_PORT_PROVIDER } from './daily-report.mongo.adapter';
@@ -222,6 +223,11 @@ import {
     // The adapter takes the Offer model registered above and reaches the
     // claims and the conversions by collection name through its connection.
     DAILY_REPORT_PORT_PROVIDER,
+    // #6401 Part 9: the digest reads (on-hold, overdue confirmation, payment
+    // overdue, the withdrawal SLA reminder) and the admins an ops alert is
+    // addressed to. The adapter takes the Conversion, Offer, Withdraw and
+    // UserAdmin models registered above.
+    ALERT_DIGESTS_PORT_PROVIDER,
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.

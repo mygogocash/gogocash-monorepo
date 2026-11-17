@@ -20,13 +20,15 @@ import { Category, CategorySchema } from './schemas/category.schema';
  *
  * The slow store is a view that sleeps one second for each row it reads, over
  * more rows than the summary read's five seconds allow, so `maxTimeMS` has to
- * stop the summary read and the unbounded list read runs to the end.
+ * stop the summary read and the unbounded list read runs to the end. Three of
+ * its rows share a name, so the by-name read's two seconds stop that read too.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const HEX_ID = /^[a-f0-9]{24}$/i;
 const SLOW_ROWS = 7;
+const SAME_NAME_ROWS = 3;
 const SLOW_MS_PER_ROW = 1_000;
 
 describeLocalMongo(
@@ -65,12 +67,19 @@ describeLocalMongo(
       );
       // The slow store reads its own rows, so the contract's reset of the
       // real store does not empty it.
-      await connection.collection('categories_slow_rows').insertMany(
-        Array.from({ length: SLOW_ROWS }, (_, index) => ({
+      await connection.collection('categories_slow_rows').insertMany([
+        ...Array.from({ length: SLOW_ROWS }, (_, index) => ({
           name: `Slow ${index}`,
           lifecycle_status: 'active',
         })),
-      );
+        // The by-name read keeps these three, and its two seconds are shorter
+        // than their three seconds of reading (#6463 Part 10). The raw
+        // collection has no unique name index, as the real one does.
+        ...Array.from({ length: SAME_NAME_ROWS }, () => ({
+          name: 'Slow Same',
+          lifecycle_status: 'active',
+        })),
+      ]);
       await createSlowView(
         connection,
         'categories_slow_rows',

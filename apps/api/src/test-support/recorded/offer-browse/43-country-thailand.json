@@ -1,0 +1,371 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer?category=Regional&country=TH&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1974",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b6-GIFa79rRo1avP5L2hbMg406FBsI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 20,
+      "total": 5,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "64c000000000000000000502",
+          "offer_id": 502,
+          "merchant_id": 1502,
+          "source": "involve",
+          "offer_name": "Global Mall",
+          "offer_name_display": "Global Mall",
+          "categories": "Regional",
+          "countries": "Vietnam",
+          "is_global": true,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000503",
+          "offer_id": 503,
+          "merchant_id": 1503,
+          "source": "involve",
+          "offer_name": "World Bazaar",
+          "offer_name_display": "World Bazaar",
+          "categories": "Regional",
+          "countries": "International",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000504",
+          "offer_id": 504,
+          "merchant_id": 1504,
+          "source": "involve",
+          "offer_name": "Planet Shop",
+          "offer_name_display": "Planet Shop",
+          "categories": "Regional",
+          "countries": "Global",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000505",
+          "offer_id": 505,
+          "merchant_id": 1505,
+          "source": "involve",
+          "offer_name": "Siam Mart",
+          "offer_name_display": "Siam Mart",
+          "categories": "Regional",
+          "countries": "Thailand",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        },
+        {
+          "_id": "64c000000000000000000506",
+          "offer_id": 506,
+          "merchant_id": 1506,
+          "source": "involve",
+          "offer_name": "Twin Mart",
+          "offer_name_display": "Twin Mart",
+          "categories": "Regional",
+          "countries": "Thailand, Vietnam",
+          "is_global": false,
+          "is_platform": false,
+          "product_type": [],
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": "",
+          "disabled": false,
+          "status": "approved"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "categories": {
+                    "$regex": "Regional",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_display_tags.brand_category_enabled": true,
+                  "offer_display_tags.brand_category_label": {
+                    "$regex": "Regional",
+                    "$options": "i"
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "TH",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "commission_store": 1,
+          "cashback_allowed": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "categories": {
+                    "$regex": "Regional",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_display_tags.brand_category_enabled": true,
+                  "offer_display_tags.brand_category_label": {
+                    "$regex": "Regional",
+                    "$options": "i"
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "is_global": true
+                },
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "TH",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 20,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "source": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "lookup_value": 1,
+          "categories": 1,
+          "countries": 1,
+          "is_global": 1,
+          "is_platform": 1,
+          "offer_display_tags": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "extra_store": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Regional",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Regional",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "$or": [
+                    {
+                      "is_global": true
+                    },
+                    {
+                      "countries_iso": {
+                        "$in": [
+                          "TH",
+                          "INTERNATIONAL",
+                          "GLOBAL"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Regional\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Regional\",\"$options\":\"i\"}}]},{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"TH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1,\"source\":1,\"brand_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"commission_store\":1,\"cashback_allowed\":1,\"consecutive_mint_failures\":1,\"mint_circuit_last_failure_at\":1}}",
+      "{\"find\":\"offers\",\"filter\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Regional\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Regional\",\"$options\":\"i\"}}]},{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"TH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"sort\":{\"_id\":1},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1,\"source\":1,\"offer_name\":1,\"offer_name_display\":1,\"lookup_value\":1,\"categories\":1,\"countries\":1,\"is_global\":1,\"is_platform\":1,\"offer_display_tags\":1,\"commission_store\":1,\"product_type\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"logo_asset\":1,\"banner_asset\":1,\"extra_store\":1,\"disabled\":1,\"status\":1,\"brand_id\":1,\"upsize_start_date\":1,\"upsize_end_date\":1,\"upsize_start_time\":1,\"upsize_end_time\":1,\"upsize_special_commission\":1,\"upsize_max_cap\":1,\"upsize_all_product_types\":1,\"upsize_product_types\":1},\"skip\":0,\"limit\":20}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Regional\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Regional\",\"$options\":\"i\"}}]},{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"TH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}
