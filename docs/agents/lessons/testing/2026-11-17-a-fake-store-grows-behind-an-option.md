@@ -1,0 +1,5 @@
+# A shared fake store grows behind an option, so the earlier ports still fail on a call they never sent
+
+- Lesson: When a new port needs more of the in-memory model than the shared fake answers (`skip`, `limit`, `findOne`, a document read, an `_id` given as text, `$type: 'number'`), add each piece behind one option that is off by default, and keep the default call log unchanged. An earlier port's fake spec relies on the fake having no `limit` or `skip`, so an adapter that adds one fails there instead of being ignored.
+- Why: #6463 Part 10's browse adapter pages with `skip` and `limit`, reads one offer with `findOne` and `findById`, and hands out a document converted by `toObject()`. Part 9's fake specs and its mutant for an added `.limit()` would have stopped failing if the fake answered these for every adapter. `fakeOfferStore({ browse: true })` adds them, answers an un-lean read with a document that is not a plain object, and casts only a top-level `_id` as Mongoose does.
+- Source: #6463 Part 10

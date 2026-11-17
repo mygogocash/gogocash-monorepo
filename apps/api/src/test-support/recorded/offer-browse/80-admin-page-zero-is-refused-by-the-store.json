@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin?search=ledger&limit=3&page=0"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-7meexfI2QtxrFi2V3e5Gs7vwexc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/admin?search=[redacted]&limit=[redacted]&page=[redacted]"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_name_display": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "partner_display_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "categories": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "lookup_value": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "countries": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 3,
+        "sort": {},
+        "projection": null,
+        "skip": -3
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ledger\",\"$options\":\"i\"}}]},\"sort\":{\"datetime_created\":-1,\"offer_name_display\":1,\"offer_name\":1},\"skip\":-3,\"limit\":3}"
+    ]
+  }
+}

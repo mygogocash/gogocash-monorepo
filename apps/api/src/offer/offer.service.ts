@@ -33,7 +33,7 @@ import {
 } from 'src/involve/schemas/deeplink.schema';
 import { isShopeeThLinkRow } from 'src/involve/involve-shopee-shop';
 import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
-import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
@@ -78,6 +78,11 @@ import {
 } from './safe-tracking-link';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
+import { OfferBrowseReadPort } from './offer-browse-read.port';
+import type {
+  OfferBrowseQuery,
+  OfferBrowseRow,
+} from './offer-browse-read.port';
 import { OfferCatalogueReadPort } from './offer-catalogue-read.port';
 import { OfferCategoryReadPort } from './offer-category-read.port';
 import { OfferStoragePort } from './offer-storage.port';
@@ -120,27 +125,15 @@ import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schem
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
-import { customerLiveOfferClauses } from './customer-live-offer-filter';
-import {
-  activeCategoryFilter,
-  offerCategoryClause,
-} from './offer-category-filters';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
-import {
-  ownTermsCategoryName,
-  pickedTermsCategoryId,
-  sameCategoryNameFilter,
-} from './category-terms';
+import { ownTermsCategoryName, pickedTermsCategoryId } from './category-terms';
 import {
   adminV2SummaryBlock,
   noSummaryPart,
 } from 'src/admin/summary/admin-v2-summary';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import {
-  countriesToIso2Tokens,
-  countryEligibilityClause,
-} from 'src/utils/country';
-import { parseMarketListFilter, toMarket } from 'src/utils/market';
+import { countriesToIso2Tokens } from 'src/utils/country';
+import { toMarket } from 'src/utils/market';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -228,7 +221,6 @@ import {
 } from './customer-offer-names';
 import {
   MARKET_DEDUPE_BRAND_SELECT,
-  MARKET_DEDUPE_SELECT,
   type MarketDedupeBrand,
   type MarketDedupeCandidate,
   selectMarketDuplicateLosers,
@@ -240,8 +232,6 @@ import {
   reasonFor,
 } from './mintability';
 import {
-  PUBLIC_OFFER_DETAIL_FIELDS,
-  PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
   pickPublicOfferListItem,
   toPublicProductTypeRows,
@@ -400,31 +390,6 @@ function commandOwnedOfferAssets(
   }
   return [...assets.values()];
 }
-
-// Selected for the tracking_period derivation only — never whitelisted into
-// the response (pickPublicOfferDetail filters them back out).
-const OFFER_DETAIL_DERIVATION_FIELDS = [
-  'validation_terms',
-  // Drives the confirm window in auto mode. Omitting it silently resolved
-  // confirm_days to the 30-day default here while the admin preview showed the
-  // partner value — the customer and the operator would read different promises.
-  'payment_terms',
-  'tracking_period_mode',
-  'tracking_mode',
-  'confirm_mode',
-  'tracking_days',
-  'confirm_days',
-  'flow_type',
-  'tracking_subtitle',
-  'confirm_subtitle',
-  // Fetched only to project competitor_rate_labels on detail. pickPublicOfferDetail
-  // still strips the raw array.
-  'competitor_rates',
-] as const;
-const PUBLIC_OFFER_DETAIL_SELECT = [
-  ...PUBLIC_OFFER_DETAIL_FIELDS,
-  ...OFFER_DETAIL_DERIVATION_FIELDS,
-].join(' ');
 
 const PUBLIC_COUPON_FIELDS = [
   '_id',
@@ -841,9 +806,6 @@ function parseProductTypeRows(value: unknown): any[] {
 const MY_OFFERS_DEFAULT_LIMIT = 10;
 const MY_OFFERS_MAX_LIMIT = 50;
 
-/** #4968: the shop detail's terms category read; a slow read names none. */
-const TERMS_CATEGORY_READ_MAX_TIME_MS = 2_000;
-
 /**
  * #3130 — `POST /offer/my-offers` lists the member's own links, and the
  * profile's My offers screen lets them copy one. A minted row's `deeplink` is
@@ -979,6 +941,15 @@ export class OfferService implements OnApplicationBootstrap {
   @Inject(OfferCatalogueReadPort)
   private readonly catalogueRead!: OfferCatalogueReadPort;
 
+  /**
+   * The browse list and its count, the market dedupe candidates, the
+   * mintability lookup and the two detail reads (#6463 Part 10).
+   * Property-injected like `categoryRead`. OfferModule provides the port, so
+   * a missing one fails boot.
+   */
+  @Inject(OfferBrowseReadPort)
+  private readonly browseRead!: OfferBrowseReadPort;
+
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
       return SEEDED_COUNTRY_CODES;
@@ -1011,14 +982,11 @@ export class OfferService implements OnApplicationBootstrap {
     if (!offers.length || !this.affiliateProviders) return offers;
     let liveIds: Set<string>;
     try {
-      const live = await this.offerModel
-        .find({
-          _id: { $in: offers.map((offer) => offer._id) },
-          ...ACTIVE_OFFER_FILTER,
-        })
-        .select('_id')
-        .lean();
-      liveIds = new Set(live.map((row) => String(row._id)));
+      liveIds = new Set(
+        await this.browseRead.findLiveOfferIds(
+          offers.map((offer) => String(offer._id)),
+        ),
+      );
     } catch {
       return offers;
     }
@@ -1082,7 +1050,6 @@ export class OfferService implements OnApplicationBootstrap {
       countrySet?: AdminCountrySet;
     } = {},
   ) {
-    const filter: any = {};
     let listCountry = country;
     if (
       admin &&
@@ -1106,122 +1073,33 @@ export class OfferService implements OnApplicationBootstrap {
       }
       if (countryClamp.kind === 'value') listCountry = countryClamp.value;
     }
-    if (search) {
-      const safeSearch = escapeRegexLiteral(search);
-      const trimmedSearch = search.trim();
-      const orConditions: Record<string, unknown>[] = [
-        { offer_name: { $regex: safeSearch, $options: 'i' } },
-        { offer_name_display: { $regex: safeSearch, $options: 'i' } },
-        ...(admin
-          ? [{ partner_display_name: { $regex: safeSearch, $options: 'i' } }]
-          : []),
-        { categories: { $regex: safeSearch, $options: 'i' } },
-        { lookup_value: { $regex: safeSearch, $options: 'i' } },
-        { countries: { $regex: safeSearch, $options: 'i' } },
-      ];
-      const numericOfferId = Number.parseInt(trimmedSearch, 10);
-      if (
-        trimmedSearch.length > 0 &&
-        String(numericOfferId) === trimmedSearch
-      ) {
-        orConditions.push({ offer_id: numericOfferId });
-      }
-      if (
-        Types.ObjectId.isValid(trimmedSearch) &&
-        trimmedSearch.length === 24
-      ) {
-        orConditions.push({ _id: new Types.ObjectId(trimmedSearch) });
-      }
-      filter.$or = orConditions;
-    }
-    if (categories) {
-      // #438 — match partner feed `categories` OR an enabled admin brand-category
-      // display override. Admin-assigned Electronics brands were invisible in
-      // customer category browse when only the display tag was set.
-      const categoryClause = offerCategoryClause(categories);
-      if (!Array.isArray(filter.$and)) {
-        filter.$and = [];
-      }
-      filter.$and.push(categoryClause);
-    }
-    // #1891 — the country filter matches the dual-written `countries_iso`
-    // tokens OR the legacy `countries` list. Both arms, never the indexed one
-    // alone: reading the derived field by itself before the backfill lands
-    // empties the catalogue rather than slowing it down. The app sends ISO-2
-    // while Involve offers store full names, and both spellings canonicalise
-    // through `toIso2Server`, folding in the International/Global markers so
-    // those offers still match every market (#728). See
-    // `countryEligibilityClause`.
-    const countryClause = countryEligibilityClause(listCountry);
-    if (countryClause) {
-      if (!Array.isArray(filter.$and)) {
-        filter.$and = [];
-      }
-      filter.$and.push(countryClause);
-    }
-    if (!admin) {
-      Object.assign(filter, customerLiveOfferClauses());
-    } else {
-      if (adminFilters.status) {
-        filter.status = adminFilters.status;
-      }
-      if (adminFilters.source) {
-        filter.source = adminFilters.source;
-      }
-      // #1890 — the shared admin market scope. An offer has no `market` of its
-      // own; it belongs to a market by the countries it lists, so this reads the
-      // indexed `countries_iso` multikey. The legacy `countries` regex OR arm is
-      // gone as of the #1891 contract phase: the backfill reached 262/262 rows,
-      // both shapes returned identical result sets on live data, and the arm was
-      // what kept the query off the index entirely (`keysExamined: 0`).
-      const scopeClause = countrySetInClause(adminFilters.countrySet ?? 'all');
-      if (scopeClause) {
-        if (!Array.isArray(filter.$and)) {
-          filter.$and = [];
-        }
-        filter.$and.push(scopeClause);
-      }
-      const marketFilter = parseMarketListFilter(adminFilters.market);
-      if (marketFilter) {
-        if (!Array.isArray(filter.$and)) {
-          filter.$and = [];
-        }
-        filter.$and.push({
-          // `International`/`Global` offers are sold in every market and must
-          // not vanish when one is selected (#728).
-          countries_iso: {
-            $in: [marketFilter, 'INTERNATIONAL', 'GLOBAL'],
-          },
-        });
-      }
-    }
+    // What the list holds (the search, the category, the country, and the live
+    // rule or the admin filters) is the port's to keep (#6463 Part 10).
+    const query: OfferBrowseQuery = {
+      scope: admin
+        ? {
+            kind: 'admin',
+            status: adminFilters.status,
+            source: adminFilters.source,
+            market: adminFilters.market,
+            countrySet: adminFilters.countrySet,
+          }
+        : { kind: 'public' },
+      search,
+      category: categories,
+      country: listCountry,
+    };
     // #2839 — one card per shop in a market. Excluded in the query, not the
     // page, so pagination and `total` agree. Rules: offer-market-dedupe.ts.
-    let listFilter = filter;
+    let excludeIds: string[] = [];
     if (!admin && listCountry) {
-      const losers = await this.findMarketDuplicateLosers(filter, listCountry);
-      if (losers.length) listFilter = { ...filter, _id: { $nin: losers } };
+      excludeIds = await this.findMarketDuplicateLosers(query, listCountry);
     }
-    let listQuery = this.offerModel.find(listFilter);
-    if (!admin) {
-      // Follow-up to #2842 — named fields only (`PUBLIC_OFFER_LIST_FIELDS`),
-      // so a field added to the Offer schema later stays private by default.
-      listQuery = listQuery.select(PUBLIC_OFFER_LIST_SELECT);
-    }
-    if (admin) {
-      listQuery = listQuery.sort({
-        datetime_created: -1,
-        offer_name_display: 1,
-        offer_name: 1,
-      });
-    } else {
-      // #2841 — unique key, so pages are stable; keeps the "All" insertion order (#437).
-      listQuery = listQuery.sort({ _id: 1 });
-    }
-    const data = await listQuery
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .exec();
+    const data = await this.browseRead.findPage(query, {
+      skip: (page - 1) * limit,
+      limit,
+      excludeIds,
+    });
     const rankedData =
       !admin && search
         ? await this.rankPublicSearchResults(search, data)
@@ -1239,7 +1117,7 @@ export class OfferService implements OnApplicationBootstrap {
       : tagged.map((offer) =>
           pickPublicOfferListItem(offer as unknown as Record<string, any>),
         );
-    const total = await this.offerModel.countDocuments(listFilter);
+    const total = await this.browseRead.countMatching(query, excludeIds);
     const totalPages = Math.ceil(total / limit);
     return { page, limit, total, totalPages, data: presentedData };
   }
@@ -1251,13 +1129,12 @@ export class OfferService implements OnApplicationBootstrap {
    * main-link picks, so a Brand's main link for the market is never hidden.
    */
   private async findMarketDuplicateLosers(
-    filter: Record<string, unknown>,
+    query: OfferBrowseQuery,
     country: string,
   ): Promise<string[]> {
-    const rows = (await this.offerModel
-      .find(filter)
-      .select(MARKET_DEDUPE_SELECT)
-      .lean()) as unknown as MarketDedupeCandidate[];
+    const rows = (await this.browseRead.findMarketDedupeCandidates(
+      query,
+    )) as unknown as MarketDedupeCandidate[];
     if (!Array.isArray(rows) || rows.length < 2) return [];
     const brandIds = [
       ...new Set(
@@ -1281,7 +1158,9 @@ export class OfferService implements OnApplicationBootstrap {
 
   private async rankPublicSearchResults(
     search: string,
-    offers: OfferDocument[],
+    offers: Array<
+      OfferBrowseRow & { offer_name?: string; offer_name_display?: string }
+    >,
   ) {
     const normalizedQuery = search.trim().toLowerCase();
     if (!normalizedQuery) {
@@ -1307,7 +1186,7 @@ export class OfferService implements OnApplicationBootstrap {
 
     const filtered = offers.filter((offer) => {
       const haystack =
-        `${offer.offer_name_display ?? ''} ${offer.offer_name ?? ''} ${offer.categories ?? ''}`.toLowerCase();
+        `${offer.offer_name_display ?? ''} ${offer.offer_name ?? ''} ${String(offer.categories ?? '')}`.toLowerCase();
       return !blacklist.some((entry) =>
         haystack.includes(String(entry.term).toLowerCase()),
       );
@@ -1445,23 +1324,9 @@ export class OfferService implements OnApplicationBootstrap {
     if (!Types.ObjectId.isValid(id)) {
       return null;
     }
-    const offer = await this.offerModel
-      .findOne({
-        _id: id,
-        ...ACTIVE_OFFER_FILTER,
-        // #2156 — paste-URL / `source: 'manual'` rows cannot mint. Shop
-        // detail must 404 them the same way the list already omits dead
-        // Involve inventory, or a cached/deeplinked id keeps sending
-        // members into a 100% failing activate.
-        source: { $ne: 'manual' },
-        // Wave A — refuse cards whose mint triple cannot resolve. A row can
-        // pass every other gate and still burn /deeplink/generate when
-        // offer_id / merchant_id are missing or non-positive.
-        offer_id: { $type: 'number', $gt: 0 },
-        merchant_id: { $type: 'number', $gt: 0 },
-      } as any)
-      .select(PUBLIC_OFFER_DETAIL_SELECT)
-      .lean();
+    // The shop page's rules (live, not manual, a usable offer id and merchant
+    // id) and its fields are the port's to keep (#6463 Part 10).
+    const offer = await this.browseRead.findPublicDetail(id);
     const [presentedOffer] = await this.withAutoBrandCardTags(
       await this.projectLinkedBrandPresentation([offer], CUSTOMER_NAME),
     );
@@ -1514,18 +1379,7 @@ export class OfferService implements OnApplicationBootstrap {
     const name = ownTermsCategoryName(offer);
     if (!name) return null;
     try {
-      const matches: Array<{
-        _id: unknown;
-        sort_order?: number | null;
-        createdAt?: Date;
-      }> = await this.categoryModel
-        .find({
-          ...activeCategoryFilter(''),
-          name: sameCategoryNameFilter(name),
-        })
-        .select('_id name sort_order createdAt')
-        .maxTimeMS(TERMS_CATEGORY_READ_MAX_TIME_MS)
-        .lean();
+      const matches = await this.categoryRead.findActiveByName(name);
       const [first] = [...matches].sort(compareCategoriesByDisplayOrder);
       return first ? String(first._id) : null;
     } catch (error) {
@@ -1543,11 +1397,14 @@ export class OfferService implements OnApplicationBootstrap {
     if (!Types.ObjectId.isValid(id)) {
       return null;
     }
-    const offer = await this.offerModel.findById(id).lean();
+    const offer = await this.browseRead.findAdminDetail(id);
     if (!offer) {
       return offer;
     }
-    assertOfferReadable(tokensFromOffer(offer), access.countrySet);
+    assertOfferReadable(
+      tokensFromOffer(offer as Parameters<typeof tokensFromOffer>[0]),
+      access.countrySet,
+    );
     // The brand edit screen fetches this route, not the list, so the badge there
     // depends on this call site carrying the field.
     const [withMintability] = await this.attachMintability([offer]);

@@ -1,7 +1,11 @@
 import { ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES } from '@gogocash/contracts';
+import { Types } from 'mongoose';
 
 import { WITHDRAW_KNOWN_STATUSES } from 'src/withdraw/withdraw-status';
 
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+
+import { MongoAlertDigestsAdapter } from './alert-digests.mongo.adapter';
 import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
 
 describe('WithdrawSlaReminderService', () => {
@@ -52,7 +56,12 @@ describe('WithdrawSlaReminderService', () => {
       return Promise.resolve({ status: 'sent' });
     });
     const service = new WithdrawSlaReminderService(
-      { find } as never,
+      new MongoAlertDigestsAdapter(
+        {} as never,
+        {} as never,
+        { find } as never,
+        {} as never,
+      ),
       { dispatch } as never,
     );
     return { service, find, dispatch };
@@ -352,7 +361,13 @@ describe('WithdrawSlaReminderService', () => {
     ).resolves.toEqual({ alerted: 2, status: 'sent' });
     expect(find.mock.calls[1][0]).toEqual({
       parent_withdraw_id: {
-        $in: ['6a9cf37806b605463f5437b1', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+        // The rows here carry text `_id`s. The port crosses an id as text, and
+        // the adapter sends the ObjectId it spells, which is what the service
+        // sent when it passed the `_id`s it had read from the store.
+        $in: [
+          new Types.ObjectId('6a9cf37806b605463f5437b1'),
+          new Types.ObjectId('bbbbbbbbbbbbbbbbbbbbbbbb'),
+        ],
       },
       mycashback_voided_at: null,
     });
@@ -423,7 +438,9 @@ describe('WithdrawSlaReminderService', () => {
       expect(dispatch).toHaveBeenCalledTimes(1);
       expect(dispatch.mock.calls[0][0].vars.amount).toBe('530.00');
       expect(find.mock.calls[1][0]).toEqual({
-        parent_withdraw_id: { $in: ['6a9cf37806b605463f5437b1'] },
+        parent_withdraw_id: {
+          $in: [new Types.ObjectId('6a9cf37806b605463f5437b1')],
+        },
         mycashback_voided_at: null,
       });
     });
@@ -553,5 +570,116 @@ describe('WithdrawSlaReminderService', () => {
         expect(dispatch).toHaveBeenCalledTimes(1);
       },
     );
+  });
+
+  describe('what it logs (#6401 Part 9)', () => {
+    const dueNow = new Date('2026-09-07T23:00:00.000Z');
+    const BANK = {
+      account_number: '123-4-56789-0',
+      account_name: 'Somchai Jaidee',
+      bank_name: 'Kasikorn',
+    };
+
+    function withFind(find: jest.Mock) {
+      const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+      const service = new WithdrawSlaReminderService(
+        new MongoAlertDigestsAdapter(
+          {} as never,
+          {} as never,
+          { find } as never,
+          {} as never,
+        ),
+        { dispatch } as never,
+      );
+      return { service, dispatch };
+    }
+
+    it('logs nothing on any channel when it sends, and never a bank detail or the member id', async () => {
+      const { service } = build([row({ ...BANK })]);
+      const capture = captureEveryLog();
+      try {
+        await expect(service.sweepAndAlert(dueNow)).resolves.toEqual({
+          alerted: 1,
+          status: 'sent',
+        });
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+        for (const secret of [
+          BANK.account_number,
+          BANK.account_name,
+          BANK.bank_name,
+          '695b433ae1e210338c1d2c38',
+        ]) {
+          expect(capture.dump()).not.toContain(secret);
+        }
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it('logs one error line with the stack when the first read fails, and nothing else on any channel', async () => {
+      const { service, dispatch } = withFind(
+        jest.fn(() => {
+          throw new Error('mongo down');
+        }),
+      );
+      const capture = captureEveryLog();
+      try {
+        await expect(service.sweepAndAlert(dueNow)).resolves.toEqual({
+          alerted: 0,
+          status: 'failed',
+        });
+
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.error',
+            args: [
+              'Withdraw SLA reminder sweep failed.',
+              expect.stringContaining('mongo down'),
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+        expect(dispatch).not.toHaveBeenCalled();
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it('sends no email at all, and logs one error line, when the halves cannot be read: an amount without its half would be wrong', async () => {
+      const find = jest
+        .fn()
+        .mockReturnValueOnce({
+          sort: () => ({ limit: () => ({ lean: async () => [row()] }) }),
+        })
+        .mockReturnValueOnce({
+          lean: async () => {
+            throw new Error('mongo down');
+          },
+        });
+      const { service, dispatch } = withFind(find);
+      const capture = captureEveryLog();
+      try {
+        await expect(service.sweepAndAlert(dueNow)).resolves.toEqual({
+          alerted: 0,
+          status: 'failed',
+        });
+
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(capture.calls).toEqual([
+          {
+            via: 'Logger.prototype.error',
+            args: [
+              'Withdraw SLA reminder sweep failed.',
+              expect.stringContaining('mongo down'),
+            ],
+          },
+        ]);
+        expect(capture.writes).toEqual([]);
+      } finally {
+        capture.restore();
+      }
+    });
   });
 });

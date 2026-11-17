@@ -41,6 +41,7 @@ import {
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
+import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
@@ -166,6 +167,9 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     // claim-brand options and the category summary counts (#6463 Part 9).
     OFFER_CATEGORY_READ_PORT_PROVIDER,
     OFFER_CATALOGUE_READ_PORT_PROVIDER,
+    // The browse list and its count, the market dedupe candidates, the
+    // mintability lookup, the shop page and the admin detail (#6463 Part 10).
+    OFFER_BROWSE_READ_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,

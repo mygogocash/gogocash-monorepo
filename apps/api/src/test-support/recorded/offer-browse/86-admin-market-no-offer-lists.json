@@ -1,0 +1,156 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin?search=ledger&market=ZZ&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-vUgLyl35pJazBVIFccApHtp6THo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 20,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "countries_iso": {
+                "$in": [
+                  "ZZ",
+                  "INTERNATIONAL",
+                  "GLOBAL"
+                ]
+              }
+            }
+          ],
+          "$or": [
+            {
+              "offer_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_name_display": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "partner_display_name": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "categories": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "lookup_value": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            },
+            {
+              "countries": {
+                "$regex": "ledger",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 20,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "countries_iso": {
+                    "$in": [
+                      "ZZ",
+                      "INTERNATIONAL",
+                      "GLOBAL"
+                    ]
+                  }
+                }
+              ],
+              "$or": [
+                {
+                  "offer_name": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "partner_display_name": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "categories": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "countries": {
+                    "$regex": "ledger",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"$and\":[{\"countries_iso\":{\"$in\":[\"ZZ\",\"INTERNATIONAL\",\"GLOBAL\"]}}],\"$or\":[{\"offer_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ledger\",\"$options\":\"i\"}}]},\"sort\":{\"datetime_created\":-1,\"offer_name_display\":1,\"offer_name\":1},\"skip\":0,\"limit\":20}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"countries_iso\":{\"$in\":[\"ZZ\",\"INTERNATIONAL\",\"GLOBAL\"]}}],\"$or\":[{\"offer_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"offer_name_display\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"partner_display_name\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"categories\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"lookup_value\":{\"$regex\":\"ledger\",\"$options\":\"i\"}},{\"countries\":{\"$regex\":\"ledger\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

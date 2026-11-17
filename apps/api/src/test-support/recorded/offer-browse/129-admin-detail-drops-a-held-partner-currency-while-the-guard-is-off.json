@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/64c000000000000000000921"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "430",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ae-fln477wmrBP5TNTM4482MVgTVvk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64c000000000000000000921",
+      "offer_id": 921,
+      "merchant_id": 1921,
+      "offer_name": "Held Currency",
+      "offer_name_display": "Held Currency",
+      "source": "involve",
+      "status": "approved",
+      "disabled": true,
+      "partner_availability": "available",
+      "cashback_allowed": true,
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "categories": "General",
+      "currency": "THB",
+      "mintability": {
+        "can_mint": false,
+        "reason": "disabled",
+        "product_authority": "preview_url_fallback"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64c000000000000000000921"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000000921"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000921\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000921\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1}}"
+    ]
+  }
+}

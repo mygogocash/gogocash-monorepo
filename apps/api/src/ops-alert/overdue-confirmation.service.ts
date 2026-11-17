@@ -1,19 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import {
   resolveTrackingPeriod,
   type TrackingPeriodFields,
 } from 'src/offer/tracking-period.util';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import {
-  INVOLVE_PAYMENT_OVERDUE_DAYS,
-  partnerPaymentOverdueMongoMatch,
-} from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
-import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+import { INVOLVE_PAYMENT_OVERDUE_DAYS } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
+import { AlertDigestsPort, type PendingConversion } from './alert-digests.port';
 import { OpsAlertService } from './ops-alert.service';
 import {
   bangkokDayKey,
@@ -33,20 +26,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 const MIN_WINDOW_DAYS = 1;
 
-interface PendingRow {
-  conversion_id?: unknown;
-  offer_id?: unknown;
-  offer_name?: unknown;
-  source?: unknown;
-  datetime_conversion?: unknown;
-}
-
-interface OfferRow extends TrackingPeriodFields {
-  offer_id?: unknown;
-  offer_name?: unknown;
-  offer_name_display?: unknown;
-}
-
 interface OfferWindow {
   readonly days: number;
   readonly shop: string;
@@ -58,13 +37,6 @@ interface OverdueRow {
   readonly conversionId: string;
   readonly purchasedAt: Date;
   readonly days: number;
-}
-
-interface PaymentOverdueRow {
-  conversion_id?: unknown;
-  offer_id?: unknown;
-  offer_name?: unknown;
-  partner_approved_at?: unknown;
 }
 
 export type OverdueConfirmationStatus =
@@ -100,10 +72,7 @@ export class OverdueConfirmationService {
   private readonly logger = new Logger(OverdueConfirmationService.name);
 
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
+    private readonly digests: AlertDigestsPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -115,27 +84,13 @@ export class OverdueConfirmationService {
     }
 
     try {
-      // No sort here: the pending set is sorted after the per-shop filter, so
-      // the database never has to sort the whole pending set in memory.
-      const pending = (await this.conversionModel
-        .find({
-          conversion_status: 'pending',
-          // A minted referral bonus waits as pending for its friend's order. It
-          // has no shop, so it is not a partner order to chase (#3484 S2a).
-          offer_name: { $ne: REFERRAL_BONUS_OFFER_NAME },
-          datetime_conversion: {
-            $type: 'date',
-            $lte: new Date(now.getTime() - MIN_WINDOW_DAYS * DAY_MS),
-          },
-        })
-        .select({
-          conversion_id: 1,
-          offer_id: 1,
-          offer_name: 1,
-          source: 1,
-          datetime_conversion: 1,
-        })
-        .lean()) as unknown as PendingRow[];
+      // No sort and no cap here: the pending set is sorted after the per-shop
+      // filter, so the database never has to sort the whole pending set in
+      // memory. A minted referral bonus waits as pending for its friend's order.
+      // It has no shop, so the port leaves it out (#3484 S2a).
+      const pending = await this.digests.overdueCandidateConversions(
+        new Date(now.getTime() - MIN_WINDOW_DAYS * DAY_MS),
+      );
 
       if (pending.length === 0) return { listed: 0, status: 'noop' };
 
@@ -225,22 +180,14 @@ export class OverdueConfirmationService {
       const approvedBy = new Date(
         now.getTime() - INVOLVE_PAYMENT_OVERDUE_DAYS * DAY_MS,
       );
-      const count = await this.conversionModel.countDocuments(
-        partnerPaymentOverdueMongoMatch(approvedBy) as never,
-      );
+      const count =
+        await this.digests.countPaymentOverdueConversions(approvedBy);
       if (count === 0) return { listed: 0, status: 'noop' };
 
-      const rows = (await this.conversionModel
-        .find(partnerPaymentOverdueMongoMatch(approvedBy) as never)
-        .select({
-          conversion_id: 1,
-          offer_id: 1,
-          offer_name: 1,
-          partner_approved_at: 1,
-        })
-        .sort({ partner_approved_at: 1 })
-        .limit(MAX_TABLE_ROWS)
-        .lean()) as unknown as PaymentOverdueRow[];
+      const rows = await this.digests.paymentOverdueConversions(
+        approvedBy,
+        MAX_TABLE_ROWS,
+      );
 
       const table = rows.map((row) => {
         const approvedAt =
@@ -295,7 +242,7 @@ export class OverdueConfirmationService {
   }
 
   private async offerWindows(
-    pending: readonly PendingRow[],
+    pending: readonly PendingConversion[],
   ): Promise<Map<number, OfferWindow>> {
     const offerIds = [
       ...new Set(
@@ -306,22 +253,7 @@ export class OverdueConfirmationService {
     ];
     const byId = new Map<number, OfferWindow>();
     if (offerIds.length === 0) return byId;
-    const rows = (await this.offerModel
-      .find({ offer_id: { $in: offerIds } })
-      .select({
-        offer_id: 1,
-        offer_name: 1,
-        offer_name_display: 1,
-        tracking_period_mode: 1,
-        tracking_mode: 1,
-        confirm_mode: 1,
-        tracking_days: 1,
-        confirm_days: 1,
-        validation_terms: 1,
-        payment_terms: 1,
-        flow_type: 1,
-      })
-      .lean()) as unknown as OfferRow[];
+    const rows = await this.digests.offerTrackingWindows(offerIds);
     for (const row of rows) {
       const offerId = Number(row.offer_id);
       if (!Number.isSafeInteger(offerId) || offerId <= 0) continue;

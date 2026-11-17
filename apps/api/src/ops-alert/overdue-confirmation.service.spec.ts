@@ -2,6 +2,9 @@ import {
   OverdueConfirmationService,
   promisedConfirmDays,
 } from './overdue-confirmation.service';
+import { captureEveryLog } from 'src/test-support/capture-every-log';
+
+import { MongoAlertDigestsAdapter } from './alert-digests.mongo.adapter';
 import { OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV } from './partner-order-notice';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import { partnerPaymentOverdueMongoMatch } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
@@ -74,8 +77,12 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
     };
     const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
     const service = new OverdueConfirmationService(
-      { find: conversionFind, ...conversionWrites } as never,
-      { find: offerFind } as never,
+      new MongoAlertDigestsAdapter(
+        { find: conversionFind, ...conversionWrites } as never,
+        { find: offerFind } as never,
+        {} as never,
+        {} as never,
+      ),
       { dispatch } as never,
     );
     return {
@@ -296,16 +303,20 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
     });
 
     const broken = new OverdueConfirmationService(
-      {
-        find: () => ({
-          select: () => ({
-            lean: async () => {
-              throw new Error('mongo down');
-            },
+      new MongoAlertDigestsAdapter(
+        {
+          find: () => ({
+            select: () => ({
+              lean: async () => {
+                throw new Error('mongo down');
+              },
+            }),
           }),
-        }),
-      } as never,
-      { find: jest.fn() } as never,
+        } as never,
+        { find: jest.fn() } as never,
+        {} as never,
+        {} as never,
+      ),
       { dispatch: jest.fn() } as never,
     );
     await expect(broken.sweepAndAlert(NOW)).resolves.toEqual({
@@ -332,6 +343,97 @@ describe('OverdueConfirmationService (#3133 F3)', () => {
       listed: 1,
       status: 'skipped',
     });
+  });
+
+  describe('what it logs (#6401 Part 9)', () => {
+    const MEMBER = '68bf99fed9667685c1637607';
+
+    it('logs nothing on any channel when it sends, and never the member', async () => {
+      process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+      const { service } = harness(
+        [
+          {
+            conversion_id: 'c1',
+            offer_id: 10,
+            datetime_conversion: daysAgo(61),
+            user_id: MEMBER,
+            aff_sub1: `user_id:${MEMBER}`,
+          },
+        ],
+        [SHOPEE],
+      );
+      const capture = captureEveryLog();
+      try {
+        await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
+          listed: 1,
+          status: 'sent',
+        });
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+        expect(capture.dump()).not.toContain(MEMBER);
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it.each<[string, boolean]>([
+      ['the pending read fails', false],
+      ['the offer read fails after the pending read', true],
+    ])(
+      'logs one error line with the stack when %s, and nothing else on any channel',
+      async (_label, pendingReads) => {
+        process.env[OVERDUE_CONFIRMATION_ALERT_ENABLED_ENV] = '1';
+        const down = async () => {
+          throw new Error('mongo down');
+        };
+        const conversionModel = {
+          find: () => ({
+            select: () => ({
+              lean: pendingReads
+                ? async () => [
+                    {
+                      conversion_id: 'c1',
+                      offer_id: 10,
+                      datetime_conversion: daysAgo(61),
+                    },
+                  ]
+                : down,
+            }),
+          }),
+        };
+        const offerModel = { find: () => ({ select: () => ({ lean: down }) }) };
+        const service = new OverdueConfirmationService(
+          new MongoAlertDigestsAdapter(
+            conversionModel as never,
+            offerModel as never,
+            {} as never,
+            {} as never,
+          ),
+          { dispatch: jest.fn() } as never,
+        );
+        const capture = captureEveryLog();
+        try {
+          await expect(service.sweepAndAlert(NOW)).resolves.toEqual({
+            listed: 0,
+            status: 'failed',
+          });
+
+          expect(capture.calls).toEqual([
+            {
+              via: 'Logger.prototype.error',
+              args: [
+                'Overdue confirmation digest failed.',
+                expect.stringContaining('mongo down'),
+              ],
+            },
+          ]);
+          expect(capture.writes).toEqual([]);
+        } finally {
+          capture.restore();
+        }
+      },
+    );
   });
 });
 
@@ -362,8 +464,12 @@ describe('OverdueConfirmationService payment overdue (#3107)', () => {
     };
     const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
     const service = new OverdueConfirmationService(
-      conversionModel as never,
-      {} as never,
+      new MongoAlertDigestsAdapter(
+        conversionModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       { dispatch } as never,
     );
     return { service, conversionModel, chain, dispatch };
@@ -473,5 +579,61 @@ describe('OverdueConfirmationService payment overdue (#3107)', () => {
       listed: 2,
       status: 'skipped',
     });
+  });
+
+  describe('what it logs (#6401 Part 9)', () => {
+    it('logs nothing on any channel when it sends', async () => {
+      const { service } = paymentHarness(PAYMENT_ROWS);
+      const capture = captureEveryLog();
+      try {
+        await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+          listed: 2,
+          status: 'sent',
+        });
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+      } finally {
+        capture.restore();
+      }
+    });
+
+    it.each<[string, boolean]>([
+      ['the count fails', true],
+      ['the list read fails after the count', false],
+    ])(
+      'logs one error line with the stack when %s, and nothing else on any channel',
+      async (_label, countFails) => {
+        const { service, conversionModel, chain } =
+          paymentHarness(PAYMENT_ROWS);
+        if (countFails) {
+          conversionModel.countDocuments.mockRejectedValue(
+            new Error('mongo down'),
+          );
+        } else {
+          chain.lean.mockRejectedValue(new Error('mongo down'));
+        }
+        const capture = captureEveryLog();
+        try {
+          await expect(service.sweepPaymentOverdue(NOW)).resolves.toEqual({
+            listed: 0,
+            status: 'failed',
+          });
+
+          expect(capture.calls).toEqual([
+            {
+              via: 'Logger.prototype.error',
+              args: [
+                'Payment overdue digest failed.',
+                expect.stringContaining('mongo down'),
+              ],
+            },
+          ]);
+          expect(capture.writes).toEqual([]);
+        } finally {
+          capture.restore();
+        }
+      },
+    );
   });
 });

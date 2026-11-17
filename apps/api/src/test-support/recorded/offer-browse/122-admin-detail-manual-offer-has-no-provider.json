@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/64c000000000000000000915"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "427",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ab-2KatxbBQW5OGTE4oBmC1fyw2HU4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "64c000000000000000000915",
+      "offer_id": 915,
+      "merchant_id": 1915,
+      "offer_name": "Hidden Manual",
+      "offer_name_display": "Hidden Manual",
+      "source": "manual",
+      "status": "approved",
+      "disabled": false,
+      "partner_availability": "available",
+      "cashback_allowed": true,
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "categories": "General",
+      "mintability": {
+        "can_mint": false,
+        "reason": "no_provider_for_source",
+        "product_authority": "preview_url_fallback"
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "64c000000000000000000915"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000000915"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"64c000000000000000000915\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000000915\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1}}"
+    ]
+  }
+}

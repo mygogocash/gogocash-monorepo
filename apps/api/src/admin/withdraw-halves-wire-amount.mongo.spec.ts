@@ -1,5 +1,6 @@
 import mongoose, { Connection, Model, Types } from 'mongoose';
 
+import { MongoAlertDigestsAdapter } from 'src/ops-alert/alert-digests.mongo.adapter';
 import { WithdrawSlaReminderService } from 'src/ops-alert/withdraw-sla-reminder.service';
 import {
   localMongoDatabaseUri,
@@ -173,7 +174,12 @@ describeLocalMongo(
       // The ops SLA reminder: one email per pending request, its wire amount.
       const dispatch = jest.fn().mockResolvedValue({ status: 'sent' as const });
       const reminder = new WithdrawSlaReminderService(
-        withdrawModel as never,
+        new MongoAlertDigestsAdapter(
+          {} as never,
+          {} as never,
+          withdrawModel as never,
+          {} as never,
+        ),
         { dispatch } as never,
       );
       await expect(reminder.sweepAndAlert(NOW)).resolves.toEqual({
