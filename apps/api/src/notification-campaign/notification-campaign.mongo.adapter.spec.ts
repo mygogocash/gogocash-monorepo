@@ -713,4 +713,323 @@ describe('MongoNotificationCampaignAdapter', () => {
       ).rejects.toBe(boom);
     });
   });
+
+  describe("the send's claims and the scheduler's marks (#6400 Part 23)", () => {
+    const id = new Types.ObjectId();
+    const at = new Date('2026-11-17T09:00:00.000Z');
+    const shown = new Date('2026-11-16T08:00:00.000Z');
+    const EDITABLE = ['draft', 'scheduled', 'review_required'];
+    const PIN = { approvedBy: 'admin-2', approvedContentHash: 'hash-1' };
+    const audit = { audience_count: 3, audited_at: at };
+    const start = {
+      status: 'sending' as const,
+      sendToken: 'send-1',
+      startedAt: at,
+      recipientCount: 3,
+      sentAt: null,
+    };
+
+    const findAnswering = (row: unknown) => {
+      const query = { lean: jest.fn(() => Promise.resolve(row)) };
+      return { query, model: { findOneAndUpdate: jest.fn(() => query) } };
+    };
+    const sentFind = (model: { findOneAndUpdate: jest.Mock }) => {
+      expect(model.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update, options, ...extra] = model.findOneAndUpdate.mock
+        .calls[0] as unknown[];
+      expect(extra).toEqual([]);
+      return { filter, update, options };
+    };
+    const updateAnswering = (matchedCount: number) => ({
+      updateOne: jest.fn(() => Promise.resolve({ matchedCount })),
+    });
+    const sentUpdate = (model: { updateOne: jest.Mock }) => {
+      expect(model.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update, ...extra] = model.updateOne.mock
+        .calls[0] as unknown[];
+      expect(extra).toEqual([]);
+      return { filter, update };
+    };
+
+    it('claims an explicit send with the old filter, update and options, sender and audit given', async () => {
+      const row = { _id: id };
+      const { model, query } = findAnswering(row);
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).claimForSend(
+          id,
+          'TH',
+          EDITABLE,
+          shown,
+          PIN,
+          { ...start, sentBy: 'sender-1', audit },
+        ),
+      ).resolves.toBe(row);
+      const { filter, update, options } = sentFind(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: EDITABLE },
+        updatedAt: shown,
+        approved_by: 'admin-2',
+        approved_content_hash: 'hash-1',
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          status: 'sending',
+          send_token: 'send-1',
+          send_started_at: at,
+          recipient_count: 3,
+          dispatched_count: 0,
+          sent_at: null,
+          cancelled_at: null,
+          approval_required: true,
+          sent_by: 'sender-1',
+          audience_audit: audit,
+        },
+      });
+      expect(options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('claims an explicit send with no updatedAt, no sent_by and no audience_audit key when none is given, and an empty send as sent', async () => {
+      const { model } = findAnswering(null);
+      await new MongoNotificationCampaignAdapter(model as never).claimForSend(
+        id,
+        'TH',
+        EDITABLE,
+        undefined,
+        PIN,
+        { ...start, status: 'sent', recipientCount: 0, sentAt: at },
+      );
+      const { filter, update } = sentFind(model);
+      expect(filter).toStrictEqual({
+        _id: id,
+        market: 'TH',
+        status: { $in: EDITABLE },
+        approved_by: 'admin-2',
+        approved_content_hash: 'hash-1',
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          status: 'sent',
+          send_token: 'send-1',
+          send_started_at: at,
+          recipient_count: 0,
+          dispatched_count: 0,
+          sent_at: at,
+          cancelled_at: null,
+          approval_required: true,
+        },
+      });
+    });
+
+    it('copies the statuses it is given into the filter, without keeping the caller array', async () => {
+      const { model } = findAnswering(null);
+      const statuses = ['draft'];
+      await new MongoNotificationCampaignAdapter(model as never).claimForSend(
+        id,
+        'TH',
+        statuses,
+        undefined,
+        PIN,
+        start,
+      );
+      const { filter } = sentFind(model);
+      const sent = (filter as { status: { $in: string[] } }).status.$in;
+      expect(sent).toEqual(['draft']);
+      expect(sent).not.toBe(statuses);
+    });
+
+    it('leases the earliest due schedule with the old filter, update, options and sort', async () => {
+      const row = { _id: id };
+      const { model, query } = findAnswering(row);
+      const ends = new Date(at.getTime() + 60_000);
+      await expect(
+        new MongoNotificationCampaignAdapter(model as never).leaseDueSchedule(
+          at,
+          'lease-1',
+          ends,
+        ),
+      ).resolves.toBe(row);
+      const { filter, update, options } = sentFind(model);
+      expect(filter).toStrictEqual({
+        status: 'scheduled',
+        scheduled_at: { $lte: at },
+        $or: [
+          { schedule_lease_expires_at: { $lte: at } },
+          { schedule_lease_expires_at: { $exists: false } },
+        ],
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          schedule_lease_token: 'lease-1',
+          schedule_lease_expires_at: ends,
+        },
+        $inc: { schedule_attempts: 1 },
+      });
+      expect(options).toStrictEqual({
+        returnDocument: 'after',
+        sort: { scheduled_at: 1 },
+      });
+      expect(query.lean).toHaveBeenCalledWith();
+    });
+
+    it('claims a leased schedule with the old filter, update and options, audit given and absent', async () => {
+      const row = { _id: id };
+      const { model, query } = findAnswering(row);
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+      await expect(
+        adapter.claimScheduledSend(id, 'lease-1', PIN, { ...start, audit }),
+      ).resolves.toBe(row);
+      const first = sentFind(model);
+      expect(first.filter).toStrictEqual({
+        _id: id,
+        status: 'scheduled',
+        schedule_lease_token: 'lease-1',
+        approved_by: 'admin-2',
+        approved_content_hash: 'hash-1',
+      });
+      expect(first.update).toStrictEqual({
+        $set: {
+          status: 'sending',
+          send_token: 'send-1',
+          send_started_at: at,
+          recipient_count: 3,
+          dispatched_count: 0,
+          sent_at: null,
+          approval_required: true,
+          audience_audit: audit,
+        },
+        $unset: { schedule_lease_token: 1, schedule_lease_expires_at: 1 },
+      });
+      expect(first.options).toStrictEqual({ returnDocument: 'after' });
+      expect(query.lean).toHaveBeenCalledWith();
+
+      model.findOneAndUpdate.mockClear();
+      await adapter.claimScheduledSend(id, 'lease-1', PIN, start);
+      const second = sentFind(model);
+      expect(second.update).toStrictEqual({
+        $set: {
+          status: 'sending',
+          send_token: 'send-1',
+          send_started_at: at,
+          recipient_count: 3,
+          dispatched_count: 0,
+          sent_at: null,
+          approval_required: true,
+        },
+        $unset: { schedule_lease_token: 1, schedule_lease_expires_at: 1 },
+      });
+    });
+
+    it('marks a started send for review with the old updateOne, and answers applied or lost from matchedCount', async () => {
+      const applied = updateAnswering(1);
+      await expect(
+        new MongoNotificationCampaignAdapter(
+          applied as never,
+        ).markSendNeedsReview(id, 'send-1', 'scheduler_error', 0),
+      ).resolves.toBe('applied');
+      const { filter, update } = sentUpdate(applied);
+      expect(filter).toStrictEqual({
+        _id: id,
+        status: 'sending',
+        send_token: 'send-1',
+      });
+      expect(update).toStrictEqual({
+        $set: {
+          status: 'review_required',
+          schedule_review_reason: 'scheduler_error',
+          schedule_actual_recipient_count: 0,
+        },
+      });
+      await expect(
+        new MongoNotificationCampaignAdapter(
+          updateAnswering(0) as never,
+        ).markSendNeedsReview(id, 'send-1', 'scheduler_error', 3),
+      ).resolves.toBe('lost');
+    });
+
+    it('marks a leased schedule for review with the old updateOne, the count only when given (0 included)', async () => {
+      const withCount = updateAnswering(1);
+      await expect(
+        new MongoNotificationCampaignAdapter(
+          withCount as never,
+        ).markScheduleNeedsReview(id, 'lease-1', 'audience_drift', 0),
+      ).resolves.toBe('applied');
+      const one = sentUpdate(withCount);
+      expect(one.filter).toStrictEqual({
+        _id: id,
+        status: 'scheduled',
+        schedule_lease_token: 'lease-1',
+      });
+      expect(one.update).toStrictEqual({
+        $set: {
+          status: 'review_required',
+          schedule_review_reason: 'audience_drift',
+          schedule_actual_recipient_count: 0,
+        },
+        $unset: { schedule_lease_token: 1, schedule_lease_expires_at: 1 },
+      });
+      const without = updateAnswering(0);
+      await expect(
+        new MongoNotificationCampaignAdapter(
+          without as never,
+        ).markScheduleNeedsReview(id, 'lease-1', 'missing_approval'),
+      ).resolves.toBe('lost');
+      expect(sentUpdate(without).update).toStrictEqual({
+        $set: {
+          status: 'review_required',
+          schedule_review_reason: 'missing_approval',
+        },
+        $unset: { schedule_lease_token: 1, schedule_lease_expires_at: 1 },
+      });
+    });
+
+    it('never reads the clock: every time written is the one given', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2030-01-01T00:00:00Z'));
+      try {
+        const { model } = findAnswering(null);
+        const adapter = new MongoNotificationCampaignAdapter({
+          ...model,
+          ...updateAnswering(0),
+        } as never);
+        await adapter.claimForSend(id, 'TH', EDITABLE, shown, PIN, start);
+        await adapter.leaseDueSchedule(at, 'l', at);
+        await adapter.claimScheduledSend(id, 'l', PIN, start);
+        await adapter.markSendNeedsReview(id, 't', 'scheduler_error', 1);
+        await adapter.markScheduleNeedsReview(id, 'l', 'audience_drift', 1);
+        expect(
+          JSON.stringify([
+            model.findOneAndUpdate.mock.calls,
+            (adapter as never as { campaignModel: { updateOne: jest.Mock } })
+              .campaignModel.updateOne.mock.calls,
+          ]),
+        ).not.toContain('2030');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('lets the store error through as the same object, from each of the five', async () => {
+      const boom = new Error('mongo unreachable');
+      const model = {
+        findOneAndUpdate: jest.fn(() => ({ lean: () => Promise.reject(boom) })),
+        updateOne: jest.fn(() => Promise.reject(boom)),
+      };
+      const adapter = new MongoNotificationCampaignAdapter(model as never);
+      await expect(
+        adapter.claimForSend(id, 'TH', EDITABLE, shown, PIN, start),
+      ).rejects.toBe(boom);
+      await expect(adapter.leaseDueSchedule(at, 'l', at)).rejects.toBe(boom);
+      await expect(
+        adapter.claimScheduledSend(id, 'l', PIN, start),
+      ).rejects.toBe(boom);
+      await expect(
+        adapter.markSendNeedsReview(id, 't', 'scheduler_error', 1),
+      ).rejects.toBe(boom);
+      await expect(
+        adapter.markScheduleNeedsReview(id, 'l', 'audience_drift'),
+      ).rejects.toBe(boom);
+    });
+  });
 });
