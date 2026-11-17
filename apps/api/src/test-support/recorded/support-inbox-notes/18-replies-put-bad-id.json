@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/customer-inbox/saved-replies/nope",
+    "body": {
+      "title": "Bad",
+      "body": "Not an id."
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-ON8ladg+ryTjSDd2TW1sqtL2W7M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Saved reply not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/saved-replies/nope"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": []
+  }
+}

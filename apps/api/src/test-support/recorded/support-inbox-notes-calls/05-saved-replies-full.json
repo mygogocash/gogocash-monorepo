@@ -1,0 +1,55 @@
+{
+  "call": {
+    "title": "One more",
+    "body": "Past the cap."
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "There are 100 saved replies. Delete one to add another.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "notes": [],
+    "replies": [],
+    "commands": [
+      {
+        "commandName": "aggregate",
+        "aggregate": "support_saved_replies",
+        "cursor": {},
+        "maxTimeMS": 5000,
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      }
+    ]
+  }
+}

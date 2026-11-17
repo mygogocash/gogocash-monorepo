@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/saved-replies"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-VvEwxQ8Z+xnsgyP+DKJRV7NkIhE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "6af93c500102030405000006",
+          "title": "Desk greeting",
+          "body": "Hello from the desk.",
+          "updatedAt": "2026-11-15T05:00:00.000Z",
+          "updatedByLabel": "recorder@gogocash.co"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "limit": 200,
+        "maxTimeMS": 5000,
+        "sort": {}
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [],
+    "activity": []
+  }
+}
