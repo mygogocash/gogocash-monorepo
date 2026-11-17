@@ -552,7 +552,8 @@ describe("MemberProfileEditPage > a failed save uses the error kit", () => {
     expect(
       within(nameBlock()).queryByRole("button", { name: "Try again" }),
     ).toBeNull();
-    expect(document.activeElement).not.toBe(document.body);
+    // The error line moves focus in an effect after the alert renders (#6507).
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.queryByText("Failed to save changes")).toBeNull();
     expect(screen.getByLabelText("Username")).toHaveValue("somchai.j");
