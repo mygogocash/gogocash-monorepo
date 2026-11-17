@@ -1,0 +1,79 @@
+{
+  "call": {
+    "method": "syncOffers",
+    "switch": null
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "upserted": 0
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "warn",
+        "message": "affiliate sync: impact catalogue refresh is off (IMPACT_CATALOGUE_REFRESH_ENABLED is not 1 or dry-run); returning upserted 0"
+      }
+    ],
+    "commands": [],
+    "activityCalls": [],
+    "offerRows": [
+      {
+        "source": "impact",
+        "offer_id": 910001,
+        "brand_id": "65b000000000000000000001",
+        "fee_mode": "manual",
+        "commission_store": 35,
+        "countries_iso": [
+          "TH"
+        ],
+        "sync_mode": "managed",
+        "commissions": [
+          {
+            "Commission": "35% - 45%"
+          }
+        ]
+      },
+      {
+        "source": "impact",
+        "offer_id": 910002,
+        "sync_mode": "managed",
+        "commissions": [
+          {
+            "Commission": "10%"
+          }
+        ]
+      },
+      {
+        "source": "impact",
+        "offer_id": 910003,
+        "sync_mode": "manual",
+        "commissions": [
+          {
+            "Commission": "7%"
+          }
+        ]
+      },
+      {
+        "source": "involve",
+        "offer_id": 910004,
+        "commissions": [
+          {
+            "Commission": "4%"
+          }
+        ]
+      },
+      {
+        "source": "impact",
+        "offer_id": 910005,
+        "commissions": [
+          {
+            "Commission": "2%"
+          }
+        ]
+      }
+    ],
+    "deeplinkRows": []
+  }
+}

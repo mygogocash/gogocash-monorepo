@@ -1,0 +1,45 @@
+{
+  "call": {
+    "method": "stampCachedLink",
+    "down": true
+  },
+  "output": {
+    "ok": true,
+    "value": "https://invl.me/out?aff_sub=user_id%3A64b000000000000000000001"
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "stubDropCalls": [],
+    "rows": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "flow": "involve_xtra_click",
+        "partner": "accesstrade",
+        "offer_id": 99,
+        "shop_id": "123",
+        "result": "success",
+        "expires_at": "2027-02-13T05:00:00.000Z"
+      },
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "flow": "sponsor_go",
+        "partner": "unknown",
+        "result": "success",
+        "expires_at": "2027-02-13T05:00:00.000Z"
+      }
+    ],
+    "dropRows": [
+      {
+        "_id": "2026-11-15",
+        "count": 28,
+        "updated_at": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "2026-11-16",
+        "count": 2,
+        "updated_at": "2026-11-15T17:30:00.000Z"
+      }
+    ]
+  }
+}

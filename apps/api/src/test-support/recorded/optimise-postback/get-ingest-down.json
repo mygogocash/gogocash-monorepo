@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/optimise/postback?token=recorded-optimise-postback&conversionId=OPT-100&productId=42&status=validated&conversionDate=2026-11-17T05:00:00.000Z"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "52",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"34-rlKccw1E+/fV8niQk4oFitDfPro\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "ingest": [
+      [
+        {
+          "conversion_id": 8093289455639135,
+          "provider_conversion_id": "OPT-100",
+          "source": "optimise",
+          "offer_id": 42,
+          "offer_name": "Optimise Offer 42",
+          "merchant_id": 42,
+          "conversion_status": "approved",
+          "affiliate_remarks": "",
+          "datetime_conversion": "2026-11-17T05:00:00.000Z",
+          "currency": "THB",
+          "sale_amount": 0,
+          "payout": 0,
+          "raw": {
+            "conversionId": "OPT-100",
+            "productId": "42",
+            "status": "validated",
+            "conversionDate": "2026-11-17T05:00:00.000Z",
+            "source": "optimise_pull"
+          }
+        },
+        "optimise"
+      ]
+    ]
+  }
+}

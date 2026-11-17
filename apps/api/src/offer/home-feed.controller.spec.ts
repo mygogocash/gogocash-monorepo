@@ -4,6 +4,7 @@ import {
   GUARDS_METADATA,
   METHOD_METADATA,
   MODULE_METADATA,
+  PARAMTYPES_METADATA,
   PATH_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
@@ -23,6 +24,11 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 import { InvolveCampaign } from 'src/involve-xtra/schemas/involve-campaign.schema';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { HomeFeedController } from './home-feed.controller';
+import {
+  HOME_FEED_PORT_PROVIDER,
+  MongoHomeFeedAdapter,
+} from './home-feed.mongo.adapter';
+import { HomeFeedPort } from './home-feed.port';
 import { HOME_FEED_ENABLED_ENV, HomeFeedService } from './home-feed.service';
 import { OfferController } from './offer.controller';
 import { OfferModule } from './offer.module';
@@ -78,13 +84,20 @@ describe('OfferModule registration', () => {
     const providers: unknown[] =
       Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OfferModule) ?? [];
     expect(providers).toEqual(
-      expect.arrayContaining([HomeFeedService, RateLimitGuard]),
+      expect.arrayContaining([
+        HomeFeedService,
+        HOME_FEED_PORT_PROVIDER,
+        RateLimitGuard,
+      ]),
     );
+    expect(Reflect.getMetadata(PARAMTYPES_METADATA, HomeFeedService)).toEqual([
+      HomeFeedPort,
+    ]);
   });
 
-  it('registers every model token the feed service injects', () => {
+  it('registers every model token the feed adapter injects', () => {
     const injected = (
-      (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, HomeFeedService) ??
+      (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, MongoHomeFeedAdapter) ??
         []) as { param: unknown }[]
     ).map((dep) => dep.param);
     expect(injected).toEqual(
@@ -127,6 +140,7 @@ describe('GET /offer/home-feed (HTTP, real OfferModule route order)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers,
       providers: [
+        HOME_FEED_PORT_PROVIDER,
         HomeFeedService,
         RateLimitGuard,
         { provide: OfferService, useValue: offerService },
