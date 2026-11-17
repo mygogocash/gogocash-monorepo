@@ -1,0 +1,167 @@
+{
+  "call": {
+    "function": "mirrorTopBrandExtraStoreFlags",
+    "memberOfferIds": [
+      " 665f0c0ffee0000000000a01 ",
+      "665f0c0ffee0000000000a01",
+      "665f0c0ffee0000000000a02"
+    ],
+    "seed": {
+      "offers": [
+        {
+          "id": "665f0c0ffee0000000000a01",
+          "name": "Offer A",
+          "extraStore": false
+        },
+        {
+          "id": "665f0c0ffee0000000000a02",
+          "name": "Offer B",
+          "extraStore": false
+        },
+        {
+          "id": "665f0c0ffee0000000000a03",
+          "name": "Offer C",
+          "extraStore": true
+        }
+      ]
+    }
+  },
+  "output": {
+    "resolved": true
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [],
+    "offerRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000a01"
+          },
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": "Offer A",
+          "extra_store": true,
+          "createdAt": {
+            "$date": "2026-11-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000a02"
+          },
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": "Offer B",
+          "extra_store": true,
+          "createdAt": {
+            "$date": "2026-11-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000000a03"
+          },
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": "Offer C",
+          "extra_store": false,
+          "createdAt": {
+            "$date": "2026-11-01T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "665f0c0ffee0000000000a01"
+              },
+              {
+                "$oid": "665f0c0ffee0000000000a02"
+              }
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "extra_store": true,
+            "updatedAt": {
+              "$date": "2026-12-14T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "extra_store": true,
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "665f0c0ffee0000000000a01"
+              },
+              {
+                "$oid": "665f0c0ffee0000000000a02"
+              }
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "extra_store": false,
+            "updatedAt": {
+              "$date": "2026-12-14T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# A recorded command that carries a subdocument array overflows the shared summary
+
+- Lesson: When a service sends an update whose `$set` holds an array of subdocuments, `summarizeMongoCommand` in `recorded-service-call.ts` walks the cast Mongoose subdocuments, which point back at their parent, and overflows the stack. In the spec's own command log, round-trip each command through `mongoose.mongo.BSON.deserialize(BSON.serialize(command))` before summarizing, so the summary reads what goes on the wire, and leave the shared harness alone. Read the first recording before trusting a set: a `RangeError` in a recorded output is this, not the code under test.
+- Why: A command listener that throws fails the write itself, so the first recordings of `syncOfferTopBrandMembership` read `RangeError: Maximum call stack size exceeded` for every step that upserted, and the whole set had to be thrown away and made again.
+- Source: #6463 Part 6 (`top-brand-membership.recorded.mongo.spec.ts`, `wireCommandLog`)
