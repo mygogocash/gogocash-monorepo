@@ -1,0 +1,185 @@
+{
+  "call": "getAdminCategoryListSummary:fash",
+  "output": {
+    "ok": true,
+    "value": {
+      "answer": {
+        "summary": {
+          "counts": {},
+          "totals": {},
+          "items": {
+            "64c000000000000000008002": {
+              "counts": {
+                "brands": 3,
+                "terms_brands": 2
+              }
+            }
+          },
+          "asOf": "2026-11-15T05:00:00.000Z"
+        }
+      },
+      "itemOrder": [
+        "64c000000000000000008002"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name": {
+            "$regex": "fash",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "sort_order": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Fashion",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Fashion",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "policy_category_id": "64c000000000000000008002"
+                    },
+                    {
+                      "policy_category_id": {
+                        "$in": [
+                          null,
+                          ""
+                        ]
+                      },
+                      "$or": [
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$regex": "^\\s*Fashion\\s*$",
+                            "$options": "i"
+                          }
+                        },
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$not": {
+                              "$regex": "\\S",
+                              "$options": ""
+                            }
+                          },
+                          "categories": {
+                            "$regex": "^\\s*Fashion\\s*$",
+                            "$options": "i"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}],\"name\":{\"$regex\":\"fash\",\"$options\":\"i\"}},\"projection\":{\"_id\":1,\"name\":1,\"sort_order\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Fashion\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Fashion\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"policy_category_id\":\"64c000000000000000008002\"},{\"policy_category_id\":{\"$in\":[null,\"\"]},\"$or\":[{\"offer_display_tags.brand_category_label\":{\"$regex\":\"^\\\\s*Fashion\\\\s*$\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_label\":{\"$not\":{\"$regex\":\"\\\\S\",\"$flags\":\"\"}},\"categories\":{\"$regex\":\"^\\\\s*Fashion\\\\s*$\",\"$options\":\"i\"}}]}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ]
+  }
+}

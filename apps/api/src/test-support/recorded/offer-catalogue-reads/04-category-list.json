@@ -1,0 +1,58 @@
+{
+  "call": "getCategoryList:",
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "64c000000000000000008002",
+        "name": "Fashion",
+        "icon_key": "fashion"
+      },
+      {
+        "_id": "64c000000000000000008001",
+        "name": "Food",
+        "icon_key": "food"
+      },
+      {
+        "_id": "64c000000000000000008007",
+        "name": "Health+Beauty"
+      },
+      {
+        "_id": "64c000000000000000008004",
+        "name": "Gadgets",
+        "icon_key": "electronics"
+      },
+      {
+        "_id": "64c000000000000000008003",
+        "name": "Travel",
+        "icon_key": "travel"
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}]}}"
+    ]
+  }
+}

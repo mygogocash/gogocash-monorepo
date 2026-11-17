@@ -11,6 +11,8 @@ import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.regi
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
+import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
+import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './offer.service';
 import { OfferService } from './offer.service';
@@ -344,6 +346,8 @@ describe('OfferService', () => {
       providers: [
         OfferService,
         OFFER_STORAGE_PORT_PROVIDER,
+        OFFER_CATEGORY_READ_PORT_PROVIDER,
+        OFFER_CATALOGUE_READ_PORT_PROVIDER,
         // Admin reads resolve mintability's provider half through this registry.
         // A stub returning null for every source is the honest default here:
         // these tests assert catalogue filtering, not affiliate dispatch, and a
@@ -4042,15 +4046,17 @@ describe('OfferService', () => {
         partner_availability: { $ne: 'unavailable' },
         cashback_allowed: { $ne: false },
       });
+      // The port hands the rows out with hex-string ids (#6463 Part 9): the
+      // JSON the route sends is the same as with ObjectIds.
       expect(result).toEqual([
         expect.objectContaining({
-          _id: offerA,
+          _id: offerA.toHexString(),
           extra_point: 50,
           quest_task_sort_order: 0,
           quest_task_wording: 'Make an order on A',
         }),
         expect.objectContaining({
-          _id: offerB,
+          _id: offerB.toHexString(),
           extra_point: 25,
           quest_task_sort_order: 1,
         }),
@@ -4196,7 +4202,7 @@ describe('OfferService', () => {
       });
       expect(result).toEqual([
         expect.objectContaining({
-          _id: offer,
+          _id: offer.toHexString(),
           extra_point: 75,
           quest_task_sort_order: 1,
         }),

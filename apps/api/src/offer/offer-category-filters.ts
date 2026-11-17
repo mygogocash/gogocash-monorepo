@@ -4,6 +4,28 @@ import { sameCategoryNameFilter } from './category-terms';
 import { customerLiveOfferClauses } from './customer-live-offer-filter';
 
 /**
+ * The category lists' one filter (#2842), shared with the summary (#4361) so
+ * its items are the list's rows: active or legacy categories, and a search as
+ * an escaped, case-insensitive part of the name, never trimmed. One definition
+ * for the category read port and for `OfferService.followedTermsCategoryId`.
+ */
+export function activeCategoryFilter(search: string): Record<string, unknown> {
+  const filter: Record<string, unknown> = {
+    $or: [
+      { lifecycle_status: 'active' },
+      { lifecycle_status: { $exists: false } },
+    ],
+  };
+  if (search) {
+    filter['name'] = {
+      $regex: escapeRegexLiteral(search),
+      $options: 'i',
+    };
+  }
+  return filter;
+}
+
+/**
  * #438: the catalogue browse's category rule (`GET /offer?category=`). A
  * programme is in a category when its partner feed `categories` contains the
  * name, or its shown GoGoCash brand-category label does, ignoring case. One

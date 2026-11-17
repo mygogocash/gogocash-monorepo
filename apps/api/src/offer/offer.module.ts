@@ -41,6 +41,8 @@ import {
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
+import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
+import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
@@ -160,6 +162,10 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     TOP_BRAND_MEMBERSHIP_PORT_PROVIDER,
     // Startup index backfill and the legacy offer_id_1 drop (#6463 Part 7).
     OFFER_STORAGE_PORT_PROVIDER,
+    // The category lists, the extra-store and extra-point lists, the
+    // claim-brand options and the category summary counts (#6463 Part 9).
+    OFFER_CATEGORY_READ_PORT_PROVIDER,
+    OFFER_CATALOGUE_READ_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,
