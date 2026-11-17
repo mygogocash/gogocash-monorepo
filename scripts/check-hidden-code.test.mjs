@@ -545,6 +545,18 @@ const SINKS = {
   "vm.runInContext": frag("vm.runIn", "Context(payload, sandbox)"),
   "vm.runInNewContext": frag("vm.runInNew", "Context(payload, sandbox)"),
   "vm.runInThisContext": frag("vm.runInThis", "Context(payload)"),
+  // F6 of the #6760 review: spellings the first list missed.
+  "an indirect eval": frag("(0,ev", "al)(payload)"),
+  "an optional-call eval": frag("ev", "al?.(payload)"),
+  "an ['eval'] call": frag("global['ev", "al'](payload)"),
+  "an ['eval'] optional call": frag("global['ev", "al']?.(payload)"),
+  "new on an identifier's .constructor": frag("new f.const", "ructor(payload)()"),
+  "vm.compileFunction": frag("vm.compileFunc", "tion(payload)"),
+  "Reflect.construct on Function": frag("Reflect.construct(Func", "tion, [payload])()"),
+  "a data: import": frag("import('da", "ta:text/javascript,' + payload)"),
+  "a data: import in double quotes": frag('import("da', 'ta:text/javascript," + payload)'),
+  "a data: import in backticks": frag("import(`da", "ta:text/javascript,` + payload)"),
+  "module._compile": frag("module._com", "pile(payload, 'x.js')"),
 };
 /** A file that reads the chain on line 1 and runs dynamic code on line 3. */
 const chainEval = (read, sink) =>
@@ -568,6 +580,7 @@ for (const [target, id] of [
   [".i", "QW3rtY"],
   ["['o']", "hhn12098"],
   ['["i"]', "hhn12098"],
+  [".ab", "hhn12098"],
 ]) {
   test(`check-hidden-code > given global${target} set to the id 8-${id} > then rule A names a marker`, () => {
     const found = scanText(SOURCE, lines(campaignMarker(target, id)));
@@ -585,6 +598,7 @@ for (const [why, text] of [
   ["only two characters follow 8-", campaignMarker(".o", "ab")],
   ["the id does not start with 8-", `${frag("glo", "bal")}.o='7-hhn12098';`],
   ["the property name is longer than a marker's", campaignMarker(".counter", "hhn12098")],
+  ["the property name has three characters", campaignMarker(".xyz", "hhn12098")],
   ["the word before the property only ends in global", `my${campaignMarker(".o", "hhn12098")}`],
 ]) {
   test(`check-hidden-code > given an assignment where ${why} > then rule A passes it`, () => {
@@ -602,6 +616,13 @@ for (const [why, text] of [
   ["upper-case hex digits", `${decoder("1E42")}return l})("x",1);`],
   ["spaces around the punctuation", `var ${"_$"}_1e42 = ( function (l,u){ return l })("x",1);`],
   ["no declaration keyword", `${"_$"}_1e42=(function(l,u){return l})("x",1);`],
+  ["no hex digits in the name", `${decoder("zzzz")}return l})("x",1);`],
+  ["letters past f in the name", `${decoder("zz9q")}return l})("x",1);`],
+  ["a three-character name", `${decoder("1e4")}return l})("x",1);`],
+  ["a five-character name", `${decoder("1e42f")}return l})("x",1);`],
+  ["a two-character name", `${decoder("1e")}return l})("x",1);`],
+  ["a six-character name", `${decoder("1e42f9")}return l})("x",1);`],
+  ["no parenthesis around the function", `var ${"_$"}_1e42=function(l,u){return l};`],
 ]) {
   test(`check-hidden-code > given a decoder with ${why} in a build config > then rule B still fails it`, () => {
     const found = scanText(CONFIG, lines(text));
@@ -625,10 +646,11 @@ test("check-hidden-code > given the DEL separator with spaces around its punctua
 });
 
 for (const [why, text] of [
-  ["the name has no hex digits", `${decoder("zzzz")}return l})("x",1);`],
-  ["the name has three hex digits", `${decoder("1e4")}return l})("x",1);`],
-  ["the name has five hex digits", `${decoder("1e42f")}return l})("x",1);`],
+  ["the name has one character", `${decoder("a")}return l})("x",1);`],
+  ["the name has seven characters", `${decoder("1e42f9a")}return l})("x",1);`],
+  ["the name is bound to something that is not a function", `var ${"_$"}_1e42=(load)("x");`],
   ["the character code is not 127", `var f=${frag("String.from", "CharCode(126)")};`],
+  ["the character code only starts with 127", `var f=${frag("String.from", "CharCode(1270)")};`],
 ]) {
   test(`check-hidden-code > given a build config where ${why} > then rule B passes it`, () => {
     assert.deepEqual(scanText(CONFIG, lines(text)), []);
@@ -811,6 +833,12 @@ for (const [why, rows] of [
   ["a name that only ends in Function", ["if (isFunction(handler)) handler();"]],
   ["a name that only contains eval", ["const out = retrieval(payload);"]],
   ["a call to new this.constructor", [frag("return new this.const", "ructor(payload);")]],
+  ["a call to new this.model.constructor", [frag("return new this.model.const", "ructor(payload);")]],
+  ["a call of Reflect.construct on another class", [frag("return Reflect.construct(Map", ", [payload]);")]],
+  ["a dynamic import of a module path", ["const handlers = await import('./handlers.js');"]],
+  ["a method named compile, with no underscore", ["const out = module.compile(payload);"]],
+  ["a name that only starts with compileFunction", [frag("const out = compileFunc", "tionBody(payload);")]],
+  ["an optional call on a name that only starts with eval", [frag("const out = evalu", "ate?.(payload);")]],
   ["a class constructor declaration", ["class Client {", "  constructor(url) {", "    this.url = url;", "  }", "}"]],
   [
     "a sentence ending in a period above a class constructor",
@@ -842,13 +870,223 @@ test("check-hidden-code > given the read in one file and the dynamic code in ano
   assert.deepEqual(scanText("apps/admin/src/run.ts", lines("const payload = load();", `${SINKS.eval};`)), []);
 });
 
+// ---- #6760 fix round 1: the NUL-byte bypass ------------------------------------
+//
+// The review of #6760 found a bypass that predates the PR. asText() took any file
+// holding a NUL byte for binary data and skipped it, so a loader-shaped
+// babel.config.js with one NUL in a leading comment raised no finding, under main's
+// scanner as well as this one, while node runs that file normally. A file that node
+// loads (a build config, or any .js, .ts or sibling) is never skipped as binary
+// now: a NUL in one is its own finding (NUL-IN-SOURCE) and the rest of the file is
+// scanned with the NULs removed. Real binaries stay skipped.
+//
+// The NUL is built at run time: a raw NUL byte in this file would make git call it
+// binary and the diff unreadable.
+const NUL = String.fromCharCode(0);
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+
+/** One fixture through every way the gate reads a tree: working tree, --staged, --ref, --each-ref and --dir. */
+function everyMode(relative, contents) {
+  const outcomes = [];
+  const root = repo();
+  try {
+    write(root, relative, contents);
+    track(root, relative);
+    outcomes.push(["the working tree", runChecker(root)]);
+    outcomes.push(["--staged", runChecker(root, "--staged")]);
+    commit(root, "fixture");
+    outcomes.push(["--ref", runChecker(root, "--ref", "HEAD")]);
+    outcomes.push(["--each-ref", runChecker(root, "--each-ref", "refs/heads/")]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  const dir = mkdtempSync(join(tmpdir(), "hidden-code-dir-"));
+  try {
+    write(dir, relative, contents);
+    outcomes.push(["--dir", runChecker(dir, "--dir", ".")]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return outcomes;
+}
+
+/** The reviewer's carrier: one NUL in a leading comment, then the re-shaped loader on line 7. */
+const NUL_CARRIER = `/*${NUL}*/\n${CLEAN_POSTCSS}${RESHAPED_CARRIER}\n`;
+
+test("check-hidden-code > given a loader-shaped build config with one NUL byte in a leading comment > then every mode fails it, as a NUL finding and as the three signatures", () => {
+  for (const [mode, result] of everyMode("apps/app/babel.config.js", NUL_CARRIER)) {
+    assert.equal(result.status, 1, `${mode}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /babel\.config\.js:1\s+NUL-IN-SOURCE\b/, mode);
+    for (const label of ["SIGNATURE marker", "SIGNATURE decoder", "SIGNATURE decoder-separator"]) {
+      assert.match(result.stdout, new RegExp(`babel\\.config\\.js:7\\s+${label}\\b`), `${mode}: ${label}`);
+    }
+  }
+});
+
+for (const file of ["assets/logo.png", "assets/brand.woff2", "assets/blob.dat"]) {
+  test(`check-hidden-code > given ${file}, a binary with NUL bytes that also holds the loader's text > then every mode passes it, because node does not load it`, () => {
+    const contents = Buffer.concat([PNG_MAGIC, Buffer.from(`\n${RESHAPED_CARRIER}\n`)]);
+    for (const [mode, result] of everyMode(file, contents)) {
+      assert.equal(result.status, 0, `${mode}: ${result.stdout}${result.stderr}`);
+    }
+  });
+}
+
+for (const extension of ["js", "cjs", "mjs", "ts", "cts", "mts", "jsx", "tsx", "JS"]) {
+  test(`check-hidden-code > given a NUL byte in a .${extension} file > then the gate fails it as a NUL finding instead of skipping it as binary`, () => {
+    const result = gateOn(`src/tool.${extension}`, `export const a = 1;\n// ${NUL}\n`);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, new RegExp(`tool\\.${extension}:2\\s+NUL-IN-SOURCE\\b`));
+  });
+}
+
+for (const [why, file, text, label] of [
+  [
+    "a chain host with a NUL inside its name, in a build config",
+    CONFIG,
+    `const rpc = "https://${HOSTS[1].slice(0, 4)}${NUL}${HOSTS[1].slice(4)}/";`,
+    "SIGNATURE chain-rpc-host",
+  ],
+  [
+    "the 17 Nov dead-drop sender with a NUL inside it, in ordinary source",
+    SOURCE,
+    `const from = "${NOVEMBER_SENDER.slice(0, 12)}${NUL}${NOVEMBER_SENDER.slice(12)}";`,
+    "SIGNATURE dead-drop-sender",
+  ],
+]) {
+  test(`check-hidden-code > given ${why} > then the NUL is its own finding and the signature is still found`, () => {
+    const found = scanText(file, lines(text));
+    assert.deepEqual(where(found, "NUL-IN-SOURCE"), [`${file}:1`], found.join("\n"));
+    assert.deepEqual(where(found, label), [`${file}:1`], found.join("\n"));
+  });
+}
+
+test("check-hidden-code > given several NUL bytes in a source file > then there is one NUL finding, at the first one, and it counts them", () => {
+  const found = scanText("src/tool.ts", `const a = 1;\nconst b = 2;\nconst c = "x${NUL}y";\nconst d = "p${NUL}q";\n`);
+  assert.deepEqual(where(found, "NUL-IN-SOURCE"), ["src/tool.ts:3"], found.join("\n"));
+  assert.equal(found.length, 1, found.join("\n"));
+  assert.match(found[0], /2 NUL bytes/);
+});
+
+// ---- F2 of the review: one or two edits to a field the operator picks ------------
+//
+// The campaign id and the decoder's name change from wave to wave, so a rule that
+// pins their exact shape is evaded by one or two edits. Rule A now needs only three
+// characters after 8-, and rule B takes a name of two to six characters (the
+// decoder tables above hold those cases).
+for (const [why, id] of [
+  ["an underscore after the third character", "hhn_12098"],
+  ["a hyphen after the third character", "hhn-12098"],
+  ["an underscore among the first three characters", "hh_n12098"],
+  ["a hyphen among the first three characters", "h-hn12098"],
+  ["a leading underscore", "_hhn12098"],
+  ["a dot in the middle", "hhn.12098"],
+]) {
+  test(`check-hidden-code > given a campaign id with ${why} > then rule A still names a marker`, () => {
+    const found = scanText(SOURCE, lines(campaignMarker(".o", id)));
+    assert.deepEqual(where(found, "SIGNATURE marker"), [`${SOURCE}:1`], found.join("\n"));
+  });
+}
+
+test("check-hidden-code > given the campaign marker with no closing quote after the id > then rule A still names a marker, because it stops reading at the id's third character", () => {
+  const found = scanText(SOURCE, lines(`${frag("glo", "bal")}.o='8-hhn12098`));
+  assert.deepEqual(where(found, "SIGNATURE marker"), [`${SOURCE}:1`], found.join("\n"));
+});
+
+// ---- F1 and F3 of the review: what rule E pairs, and in which scope ---------------
+//
+// A full-line // comment cannot run, so it is not a sink. Everything else about the
+// pair stays whole-file: the halves may be any distance apart, in either order.
+const BENIGN_RPC_SPEC = lines(
+  'import { rpcHelper } from "./rpc-helper";',
+  "",
+  'test("the helper reads the latest block over JSON-RPC", async () => {',
+  `  // The helper only parses the response: it must never ${frag("ev", "al(")} or build code from it.`,
+  `  const response = await rpcHelper({ method: "${READS[2]}", params: [] });`,
+  "  expect(response.result).toMatch(/^0x/);",
+  "});",
+);
+
+test("check-hidden-code > given a raw JSON-RPC helper spec whose only dynamic-code mention is a full-line comment > then rule E passes it", () => {
+  assert.deepEqual(scanText(SOURCE, BENIGN_RPC_SPEC), []);
+});
+
+test("check-hidden-code > given a full-line comment that names dynamic code above a real sink > then rule E names the real sink, not the comment", () => {
+  const found = scanText(SOURCE, lines(`const method = "${READS[0]}";`, `// never ${SINKS.eval}`, `${SINKS.eval};`));
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:3`], found.join("\n"));
+});
+
+test("check-hidden-code > given a // inside a string before a real sink on the same line > then rule E still names the sink, because only a full-line comment is skipped", () => {
+  const found = scanText(
+    SOURCE,
+    lines(`const method = "${READS[0]}";`, `const url = "https://node.example.invalid"; ${SINKS.eval};`),
+  );
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:2`], found.join("\n"));
+});
+
+test("check-hidden-code > given the chain read and the dynamic code 300 lines apart > then rule E still pairs them, because the pair is per file", () => {
+  const filler = Array.from({ length: 300 }, (_, i) => `const filler${i} = ${i};`);
+  const found = scanText(SOURCE, lines(`const method = "${READS[0]}";`, ...filler, `${SINKS.eval};`));
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:302`], found.join("\n"));
+  assert.match(found.join("\n"), /read at line 1\b/);
+});
+
+test("check-hidden-code > given the dynamic code before the chain read > then rule E still pairs them, because the order does not matter", () => {
+  const found = scanText(
+    SOURCE,
+    lines(`${SINKS.eval};`, "const payload = load();", `const method = "${READS[0]}";`),
+  );
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:1`], found.join("\n"));
+  assert.match(found.join("\n"), /read at line 3\b/);
+});
+
+// ---- F6 of the review: a call whose opening parenthesis is on the next line -------
+test("check-hidden-code > given eval with its opening parenthesis on the next line, in a file that reads the chain > then rule E fails it at the eval line", () => {
+  const found = scanText(
+    SOURCE,
+    lines(`const method = "${READS[0]}";`, frag("const run = ev", "al"), "(payload);"),
+  );
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:2`], found.join("\n"));
+});
+
+test("check-hidden-code > given an indirect eval with its opening parenthesis on the next line > then rule E fails it at the eval line", () => {
+  const found = scanText(
+    SOURCE,
+    lines(`const method = "${READS[0]}";`, frag("const run = (0, ev", "al)"), "(payload);"),
+  );
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:2`], found.join("\n"));
+});
+
+test("check-hidden-code > given eval whose optional call opens on the next line > then rule E fails it at the eval line", () => {
+  const found = scanText(
+    SOURCE,
+    lines(`const method = "${READS[0]}";`, frag("const run = ev", "al"), "?.(payload);"),
+  );
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:2`], found.join("\n"));
+});
+
+for (const [why, first, second] of [
+  ["a name that only starts with eval, above a line that opens a call", frag("const run = evalu", "ate"), "(payload);"],
+  ["a name that only ends in eval, above a line that opens a call", frag("const run = retri", "eval"), "(payload);"],
+  ["a line that ends in eval above a line that opens no call", frag("const run = ev", "al"), "  .name;"],
+  [
+    "a full-line comment that ends in eval above an immediately invoked function",
+    `// never call ${frag("ev", "al")}`,
+    "(async () => {})();",
+  ],
+]) {
+  test(`check-hidden-code > given a chain read next to ${why} > then rule E passes it`, () => {
+    assert.deepEqual(scanText(SOURCE, lines(`const method = "${READS[0]}";`, first, second)), []);
+  });
+}
+
 // The scanner and this file are scanned like any other, in the pre-commit hook,
 // the Docker build contexts and the hourly branch sweep.
 test("check-hidden-code > the scanner and this test file match none of the signature rules, even when named as a build config", () => {
   for (const name of ["check-hidden-code.mjs", "check-hidden-code.test.mjs"]) {
     const text = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
     for (const as of [`scripts/${name}`, `scripts/${name.replace(/\.mjs$/, ".config.mjs")}`]) {
-      const hits = scanText(as, text).filter((finding) => /\s(SIGNATURE|CHAIN-EVAL)\b/.test(finding));
+      const hits = scanText(as, text).filter((finding) => /\s(SIGNATURE|CHAIN-EVAL|NUL-IN-SOURCE)\b/.test(finding));
       assert.deepEqual(hits, [], `${as} matches its own rules`);
     }
   }

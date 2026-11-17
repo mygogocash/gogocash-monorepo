@@ -67,8 +67,9 @@ Do not roll back or redeploy any admin deployment built between 2026-09-09 and
 ## Indicators
 
 Quoted here for detection. None of these may appear in code. The scanner
-rejects each one, in any executable file or in build configs only, as the table
-at the end of this section says. Markdown such as this page is exempt.
+rejects the ones the table at the end of this section lists, in any executable
+file or in build configs only; the rest are for hunting and are not scanner
+rules. Prose such as this page is exempt.
 
 - A config line longer than 5,000 characters, or 3,089 spaces followed by code.
 - A campaign marker assigned on `global`: `global.o='8-NNNNN'`, `global.i='8-NNNNN'`
@@ -125,22 +126,39 @@ points at `file:line`.
 
 | Label | Matches | Where |
 | --- | --- | --- |
-| `SIGNATURE marker` | `global.o='8-...'` or `global.i='8-...'` with 3 or more letters or digits after `8-` | any executable file |
+| `SIGNATURE marker` | `global.o='8-...'` or `global.i='8-...'` (a bracket target too) with at least 3 characters that are not quotes after `8-`; the closing quote is not needed | any executable file |
 | `SIGNATURE dead-drop-sender` | either sender substring above, in any case | any executable file |
-| `SIGNATURE decoder` | `var _$_<4 hex>=(function(` | build-config files |
+| `SIGNATURE decoder` | `_$_` plus 2 to 6 word characters, assigned `function(` or `(function(`, as in `var _$_<4 hex>=(function(` | build-config files |
 | `SIGNATURE decoder-separator` | `String.fromCharCode(127)` | build-config files |
 | `SIGNATURE chain-rpc-host` | the six hosts above | build-config files |
-| `CHAIN-EVAL` | a raw chain read (`eth_getBlockByNumber`, `eth_getTransactionByHash`, `eth_blockNumber` or `eth_call`) and dynamic code (`eval(`, `new Function(` or a bare `Function(`, a call through `.constructor` or `["constructor"]`, `vm.runIn...`) in the same file, each probe on a single line | any executable file |
+| `CHAIN-EVAL` | a raw chain read (`eth_getBlockByNumber`, `eth_getTransactionByHash`, `eth_blockNumber` or `eth_call`) and dynamic code in the same file, each probe on a single line. Dynamic code is `eval(`, an indirect or optional call of eval (`(0,eval)(x)`, `eval?.(x)`, or an `eval` whose `(` opens the next line), a call through `["eval"]`, `new Function(` or a bare `Function(`, a call through `.constructor` or `["constructor"]` (but not `new this.constructor(`), `vm.runIn...`, `vm.compileFunction(`, `Reflect.construct(Function`, `import("data:...")` and `module._compile(`. A full-line `//` comment is not dynamic code | any executable file |
+| `NUL-IN-SOURCE` | a NUL byte in a file node loads as code. Node runs such a file normally, so it is a finding and the rest of the file is still scanned, with the NULs removed | build configs and every `.js`, `.cjs`, `.mjs`, `.ts`, `.cts`, `.mts`, `.jsx` and `.tsx` file |
 
 Build-config files are `*.config.{js,cjs,mjs,ts,mts,cts}` and
 `.*rc.{js,cjs,mjs,ts,mts,cts}`. The carrier itself is encrypted, so the
 whitespace rules stay the main catch. These rules catch a carrier re-shaped to
 drop the whitespace (the marker and the decoder are plain text) and an unpacked
 copy (the sender, the hosts and the RPC reads are). A config that lists one of
-these hosts, or a file outside Markdown that spells a sender, fails the gate:
-build the string from fragments in source, or keep it in Markdown. The separator
-`?.?`, the XOR key and the globals `_p_t` and `ix` are listed for hunting; they
-are not scanner rules.
+these hosts, or a file that is not prose (the scanner exempts `.md`,
+`.markdown`, `.mdown`, `.txt`, `.csv`, `.tsv` and `.log`) that spells a sender,
+fails the gate: build the string from fragments in source, read a host from an
+environment variable, or keep the text in prose. The separator `?.?`, the XOR
+key and the globals `_p_t` and `ix` are listed for hunting; they are not scanner
+rules.
+
+Limits. A rewrite of the part a rule names evades that rule: another wave number
+in place of the `8`, the DEL separator spelled another way, an arrow-function
+decoder, a line break inside the decoder's opening, a marker planted through an
+alias of `global`, a read or a sink assembled at run time. The rules are
+independent and the whitespace rules need none of them, so a carrier has to get
+past all of them at once; an exhaustive search of the one- and two-edit variants
+of the 17 Nov carrier, as a build config, found none that does. A file is not
+read at all when it is over 8 MB, has a binary extension, or holds a NUL byte and
+has no JS or TS extension. The last case still hides invisible Unicode in a
+Markdown agent instruction file (a `CLAUDE.md` with one NUL byte and a run of tag
+characters scanned clean on 17 Nov 2026) and a whole extensionless script with a
+node shebang (the marker plus one NUL scanned clean the same day); both gaps are
+open.
 
 ## What the repository enforces
 
