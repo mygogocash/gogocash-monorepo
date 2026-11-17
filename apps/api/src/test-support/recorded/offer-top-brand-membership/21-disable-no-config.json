@@ -1,0 +1,63 @@
+{
+  "call": {
+    "function": "syncOfferTopBrandMembership",
+    "offerId": "665f0c0ffee0000000000a01",
+    "enabled": false,
+    "seed": {}
+  },
+  "output": {
+    "resolved": true
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-12-06T05:00:00.000Z"
+            }
+          },
+          "$pull": {
+            "brands": {
+              "offerId": "665f0c0ffee0000000000a01"
+            },
+            "brandsDesktop": {
+              "offerId": "665f0c0ffee0000000000a01"
+            },
+            "brandsMobile": {
+              "offerId": "665f0c0ffee0000000000a01"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

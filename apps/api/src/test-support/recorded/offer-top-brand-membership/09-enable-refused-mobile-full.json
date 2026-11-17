@@ -1,0 +1,199 @@
+{
+  "call": {
+    "function": "syncOfferTopBrandMembership",
+    "offerId": "665f0c0ffee0000000000a01",
+    "enabled": true,
+    "seed": {
+      "configs": [
+        {
+          "id": "665f0c0ffee0000000000c01",
+          "market": "TH",
+          "brands": [
+            {
+              "offerId": "665f0c0ffee00000000b0000",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0001",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "665f0c0ffee00000000b0000",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "665f0c0ffee00000000b0000",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0001",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0002",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0003",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0004",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0005",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0006",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0007",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0008",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0009",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b000a",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b000b",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b000c",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b000d",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b000e",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b000f",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0010",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0011",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0012",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0013",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0014",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0015",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0016",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0017",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0018",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b0019",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b001a",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b001b",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b001c",
+              "cashback": ""
+            },
+            {
+              "offerId": "665f0c0ffee00000000b001d",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "output": {
+    "threw": {
+      "name": "BadRequestException",
+      "message": "Top brands is limited to 30 offers. Remove one from Top brands setup before enabling Top Brand.",
+      "status": 400
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "configRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

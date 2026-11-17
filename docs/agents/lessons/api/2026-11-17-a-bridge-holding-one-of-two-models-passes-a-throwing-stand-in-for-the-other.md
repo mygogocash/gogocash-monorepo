@@ -1,0 +1,5 @@
+# A bridge that holds one of an adapter's two models passes a throwing stand-in for the other
+
+- Lesson: When an old helper takes one model and the port's adapter needs two (`TopBrandConfig` for the lists, `Offer` for the flag), keep the helper's exported name and signature as a thin bridge. It wraps the model it is given in the adapter and hands the adapter a `Proxy` whose every property read throws "holds no <Model> model" for the other. Callers outside the module see no change, and a slip fails by name instead of as a bare `TypeError`. The rules move to port-taking functions with new names, and the bridge dies when the caller's own Part moves it onto the port.
+- Why: `AdminService` calls `syncOfferTopBrandMembership(this.topBrandConfigModel, ...)` and `mirrorTopBrandExtraStoreFlags(this.offerModel, ...)` and belongs to #6402, so a Part of #6463 cannot edit it. Splitting the port in two to fit the callers would have changed the one port the Plan names.
+- Source: #6463 Part 6 (`top-brand-membership.ts`)

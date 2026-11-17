@@ -2,6 +2,13 @@ import {
   TRACKING_TAPS_COLLECTION,
   TrackingTapsFailedTapsReader,
 } from './failed-taps.reader';
+import { MongoTapReportsAdapter } from './tap-reports.mongo.adapter';
+
+/** The reader on the real adapter over a stand-in for the Offer model. */
+const readerOn = (offerModel: unknown) =>
+  new TrackingTapsFailedTapsReader(
+    new MongoTapReportsAdapter(offerModel as never, {} as never),
+  );
 
 const WINDOW = {
   from: new Date('2026-09-26T17:00:00.000Z'),
@@ -21,10 +28,10 @@ function harness(opts: {
   const find = jest.fn(() => ({
     select: () => ({ lean: () => ({ exec: async () => opts.offers ?? [] }) }),
   }));
-  const reader = new TrackingTapsFailedTapsReader({
+  const reader = readerOn({
     db: { collection },
     find,
-  } as never);
+  });
   return { reader, collection, findOne, aggregate, find };
 }
 
@@ -141,9 +148,9 @@ describe('TrackingTapsFailedTapsReader.droppedTaps (#3109)', () => {
     const findOne = jest.fn().mockResolvedValue(row);
     const collection = jest.fn(() => ({ findOne }));
     return {
-      reader: new TrackingTapsFailedTapsReader({
+      reader: readerOn({
         db: { collection },
-      } as never),
+      }),
       collection,
       findOne,
     };
@@ -173,9 +180,9 @@ describe('TrackingTapsFailedTapsReader.droppedTaps (#3109)', () => {
 
   it('lets a failed read reach the report, which prints "Could not be read"', async () => {
     const findOne = jest.fn().mockRejectedValue(new Error('mongo down'));
-    const r = new TrackingTapsFailedTapsReader({
+    const r = readerOn({
       db: { collection: () => ({ findOne }) },
-    } as never);
+    });
     await expect(r.droppedTaps(WINDOW.from)).rejects.toThrow('mongo down');
   });
 });
