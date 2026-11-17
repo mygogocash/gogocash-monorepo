@@ -520,7 +520,7 @@
 
 {"file":"apps/api/src/sponsor/schemas/sponsor-link.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"SponsorLink","count":1}]}
 
-{"file":"apps/api/src/sponsor/sponsor-attribution.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"SponsorAttributionService.observeConversionInner","count":2},{"kind":"upsert","enclosing":"SponsorAttributionService.observeConversionInner","count":3}]}
+{"file":"apps/api/src/sponsor/sponsor-attribution.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSponsorAttributionAdapter.upsertConfirm","count":1},{"kind":"find-and-update","enclosing":"MongoSponsorAttributionAdapter.upsertOpen","count":1},{"kind":"upsert","enclosing":"MongoSponsorAttributionAdapter.upsertConfirm","count":2},{"kind":"upsert","enclosing":"MongoSponsorAttributionAdapter.upsertOpen","count":1}]}
 
 {"file":"apps/api/src/sponsor/sponsor-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateSponsorIndexes","ordinal":1,"via":"collection()","target":"required.collection"}]}
 

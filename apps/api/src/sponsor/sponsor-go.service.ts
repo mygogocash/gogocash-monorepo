@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import * as crypto from 'node:crypto';
 
 import {
   GoneException,
@@ -8,8 +8,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AffiliateTrackingService } from 'src/affiliate/affiliate-tracking.service';
@@ -20,21 +19,11 @@ import {
 import type { TapClient } from 'src/tracking-tap/tap-client';
 
 import {
-  AttributionEvent,
-  type AttributionEventDocument,
-} from './schemas/attribution-event.schema';
-import {
-  SponsorCampaign,
-  type SponsorCampaignDocument,
-} from './schemas/sponsor-campaign.schema';
-import {
-  SponsorLink,
-  type SponsorLinkDocument,
-} from './schemas/sponsor-link.schema';
-import {
-  SponsoredMission,
-  type SponsoredMissionDocument,
-} from './schemas/sponsored-mission.schema';
+  SponsorGoPort,
+  type SponsorGoCampaign,
+  type SponsorGoLink,
+  type SponsorGoMission,
+} from './sponsor-go.port';
 import {
   overlayClickId,
   resolveSubidMap,
@@ -44,7 +33,7 @@ import {
 import { isSponsorKillAllEnabled } from './sponsor-flags';
 
 function newClickId(): string {
-  return `clk_${randomBytes(12).toString('base64url')}`;
+  return `clk_${crypto.randomBytes(12).toString('base64url')}`;
 }
 
 export type SponsorGoRedirectResult = {
@@ -64,14 +53,7 @@ export class SponsorGoService {
   private readonly logger = new Logger(SponsorGoService.name);
 
   constructor(
-    @InjectModel(SponsorLink.name)
-    private readonly linkModel: Model<SponsorLinkDocument>,
-    @InjectModel(SponsoredMission.name)
-    private readonly missionModel: Model<SponsoredMissionDocument>,
-    @InjectModel(SponsorCampaign.name)
-    private readonly campaignModel: Model<SponsorCampaignDocument>,
-    @InjectModel(AttributionEvent.name)
-    private readonly eventModel: Model<AttributionEventDocument>,
+    private readonly links: SponsorGoPort,
     private readonly tracking: AffiliateTrackingService,
     // #2873 — optional: unwired means "not recorded", never a failed redirect.
     @Optional() private readonly trackingTaps?: TrackingTapService,
@@ -113,12 +95,12 @@ export class SponsorGoService {
         message: 'Sponsor inventory is globally paused',
       });
     }
-    const link = await this.linkModel.findOne({ code, is_active: true }).exec();
+    const link = await this.links.findActiveLink(code);
     if (!link) {
       throw new NotFoundException('Sponsor link not found or revoked');
     }
 
-    const mission = await this.missionModel.findById(link.mission_id).exec();
+    const mission = await this.links.findMission(link.missionId);
     if (!mission) {
       throw new NotFoundException('Sponsored mission not found');
     }
@@ -129,9 +111,7 @@ export class SponsorGoService {
       });
     }
 
-    const campaign = await this.campaignModel
-      .findById(mission.campaign_id)
-      .exec();
+    const campaign = await this.links.findCampaign(mission.campaignId);
     if (!campaign) {
       throw new NotFoundException('Sponsor campaign not found');
     }
@@ -139,21 +119,21 @@ export class SponsorGoService {
     const clickId = newClickId();
     let location: string;
 
-    if (link.destination_kind === 'saas_redirect') {
-      const dest = new URL(mission.destination_url);
+    if (link.destinationKind === 'saas_redirect') {
+      const dest = new URL(mission.destinationUrl);
       dest.searchParams.set('click_id', clickId);
-      dest.searchParams.set('quest_id', campaign.quest_id);
-      dest.searchParams.set('mission_id', String(mission._id));
-      dest.searchParams.set('sponsor_campaign_id', String(campaign._id));
+      dest.searchParams.set('quest_id', campaign.questId);
+      dest.searchParams.set('mission_id', mission.id);
+      dest.searchParams.set('sponsor_campaign_id', campaign.id);
       location = dest.toString();
     } else {
       // #2873 — one tap row per mint attempt, success or failure.
       const tap: TrackingTapContext = {
         flow: 'sponsor_go',
-        partner: String(link.affiliate_network || campaign.source || 'unknown'),
+        partner: String(link.affiliateNetwork || campaign.source || 'unknown'),
         userId,
-        offerId: campaign.offer_id ?? null,
-        merchantId: campaign.merchant_id ?? null,
+        offerId: campaign.offerId ?? null,
+        merchantId: campaign.merchantId ?? null,
         startedAtMs: Date.now(),
         client,
         // #3109 — the row's id, chosen now so the redirect can carry it.
@@ -179,37 +159,33 @@ export class SponsorGoService {
 
     // Persist click only after a successful redirect target exists.
     const now = new Date();
-    await this.eventModel.create({
-      link_id: link._id,
-      type: 'click',
-      quest_id: campaign.quest_id,
-      mission_id: mission._id,
-      sponsor_campaign_id: campaign._id,
-      click_id: clickId,
-      user_id_internal: userId,
-      user_ref: actorKeyForUserId(userId),
-      billable: false,
-      billable_reason: 'click',
-      occurred_at: now,
-      received_at: now,
-      sandbox: false,
+    await this.links.insertClick({
+      linkId: link.id,
+      questId: campaign.questId,
+      missionId: mission.id,
+      sponsorCampaignId: campaign.id,
+      clickId,
+      userId,
+      userRef: actorKeyForUserId(userId),
+      occurredAt: now,
+      receivedAt: now,
     });
 
     return { location, click_id: clickId };
   }
 
   private async mintAndOverlay(
-    link: SponsorLinkDocument,
-    campaign: SponsorCampaignDocument,
-    mission: SponsoredMissionDocument,
+    link: SponsorGoLink,
+    campaign: SponsorGoCampaign,
+    mission: SponsorGoMission,
     userId: string,
     clickId: string,
     code: string,
   ): Promise<string> {
-    const source = link.affiliate_network || campaign.source;
-    const offerId = campaign.offer_id;
-    const merchantId = campaign.merchant_id;
-    const deeplink = campaign.deeplink || mission.destination_url;
+    const source = link.affiliateNetwork || campaign.source;
+    const offerId = campaign.offerId;
+    const merchantId = campaign.merchantId;
+    const deeplink = campaign.deeplink || mission.destinationUrl;
     if (
       !source ||
       !Number.isSafeInteger(offerId) ||
@@ -266,10 +242,8 @@ export class SponsorGoService {
     }
   }
 
-  private resolveMapFromLink(
-    link: SponsorLinkDocument,
-  ): SponsorSubidMap | null {
-    const snap = link.subid_map_json;
+  private resolveMapFromLink(link: SponsorGoLink): SponsorSubidMap | null {
+    const snap = link.subidMap;
     if (
       snap &&
       typeof snap.click_id_param === 'string' &&
@@ -284,6 +258,6 @@ export class SponsorGoService {
         notes: typeof snap.notes === 'string' ? snap.notes : '',
       };
     }
-    return resolveSubidMap(link.affiliate_network);
+    return resolveSubidMap(link.affiliateNetwork);
   }
 }

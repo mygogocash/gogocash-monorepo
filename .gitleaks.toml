@@ -139,6 +139,10 @@ paths = [
   # a sha256 of the member, the offer id and the order id. generic-api-key matches
   # that hex because the field name contains "key". It is not a credential.
   '''(^|/)apps/api/src/test-support/recorded/offer-member/13-missing-order-saved\.json$''',
+  # #6397 Part 4. Recorded partner events store fixture idempotency ids
+  # (idem-6397-*). generic-api-key matches because the field name contains "key".
+  # The values are test ids, not credentials.
+  '''(^|/)apps/api/src/test-support/recorded/sponsor-a/.*\.json$''',
 ]
 
 regexes = [

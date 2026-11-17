@@ -1,0 +1,14 @@
+{
+  "call": {
+    "call": "observeConversion",
+    "case": "synthetic"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": []
+  }
+}

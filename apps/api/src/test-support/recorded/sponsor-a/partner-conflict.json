@@ -1,0 +1,36 @@
+{
+  "call": {
+    "route": "POST /v1/partner/events"
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "error": "idempotency_conflict"
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": {
+            "$in": [
+              "trial_started",
+              "activated",
+              "paid_converted"
+            ]
+          },
+          "idempotency_key": "idem-6397-conflict"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}
