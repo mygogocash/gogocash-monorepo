@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/conversion/7001",
+    "body": {
+      "page": 1,
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-zRZHJCjhYbROpmhGCBR0hTZe0cU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2026-11-15T06:12:00.000Z",
+      "path": "/involve/conversion/7001"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "POST /involve/conversion/7001 <U+2192> 404: User not found"
+      }
+    ],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000099"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {}
+  }
+}
