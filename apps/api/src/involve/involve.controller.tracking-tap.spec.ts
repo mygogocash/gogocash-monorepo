@@ -25,9 +25,7 @@ describe('InvolveController tracking taps (#2873)', () => {
   ) {
     const tapModel = { create } as never;
     const taps = new TrackingTapService(
-      new MongoTrackingTapAdapter(tapModel),
-      new MongoTrackingTapDropCountAdapter(tapModel),
-      {
+      new MongoTrackingTapAdapter(tapModel, {
         findOne: () => ({
           select: () => ({
             maxTimeMS: () => ({
@@ -35,7 +33,8 @@ describe('InvolveController tracking taps (#2873)', () => {
             }),
           }),
         }),
-      } as never,
+      } as never),
+      new MongoTrackingTapDropCountAdapter(tapModel),
     );
     const controller = new InvolveController(
       service as never,

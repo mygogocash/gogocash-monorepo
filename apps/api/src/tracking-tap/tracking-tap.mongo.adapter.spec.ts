@@ -41,6 +41,10 @@ function query(answer: unknown) {
   return { chain, steps };
 }
 
+/** The tap-log tests never touch the offer model. */
+const adapterOf = (tapModel: never) =>
+  new MongoTrackingTapAdapter(tapModel, {} as never);
+
 describe('MongoTrackingTapAdapter (#6398)', () => {
   it('recordTap sends the row to create, as given', async () => {
     const create = jest.fn().mockResolvedValue({});
@@ -53,7 +57,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
       expires_at: SINCE,
       user_id: MEMBER,
     };
-    await new MongoTrackingTapAdapter({ create } as never).recordTap(row);
+    await adapterOf({ create } as never).recordTap(row);
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0]).toHaveLength(1);
     expect(create.mock.calls[0][0]).toBe(row);
@@ -62,7 +66,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
   it('latestSuccessfulTapId filters on member, offer, partner, flow, success and the window, newest first, id only, under 500 ms', async () => {
     const { chain, steps } = query({ _id: TAP });
     const findOne = jest.fn(() => chain);
-    const answer = await new MongoTrackingTapAdapter({
+    const answer = await adapterOf({
       findOne,
     } as never).latestSuccessfulTapId(WINDOW);
     expect(answer).toBe(TAP);
@@ -85,7 +89,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
   it('latestSuccessfulTapId answers null when no row matches', async () => {
     const { chain } = query(null);
     await expect(
-      new MongoTrackingTapAdapter({
+      adapterOf({
         findOne: () => chain,
       } as never).latestSuccessfulTapId(WINDOW),
     ).resolves.toBeNull();
@@ -94,7 +98,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
   it('latestTapResult filters on member, offer, partner, flow and the window with no result, newest first, result only, under 500 ms', async () => {
     const { chain, steps } = query({ result: 'failure' });
     const findOne = jest.fn(() => chain);
-    const answer = await new MongoTrackingTapAdapter({
+    const answer = await adapterOf({
       findOne,
     } as never).latestTapResult(WINDOW);
     expect(answer).toBe('failure');
@@ -116,7 +120,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
   it('latestTapResult answers null when no row matches', async () => {
     const { chain } = query(null);
     await expect(
-      new MongoTrackingTapAdapter({
+      adapterOf({
         findOne: () => chain,
       } as never).latestTapResult(WINDOW),
     ).resolves.toBeNull();
@@ -126,7 +130,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
     const row = { _id: TAP, result: 'success' };
     const { chain, steps } = query(row);
     const findById = jest.fn(() => chain);
-    const answer = await new MongoTrackingTapAdapter({
+    const answer = await adapterOf({
       findById,
     } as never).findTapForLink(TAP.toHexString());
     expect(answer).toBe(row);
@@ -151,7 +155,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
       retention_version: 3,
     });
     const findById = jest.fn(() => chain);
-    const adapter = new MongoTrackingTapAdapter({ findById } as never);
+    const adapter = adapterOf({ findById } as never);
     await expect(adapter.findRetentionState(TAP)).resolves.toEqual({
       orders,
       hold: true,
@@ -168,7 +172,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
   it('findRetentionState answers null for a missing row', async () => {
     const { chain } = query(null);
     await expect(
-      new MongoTrackingTapAdapter({
+      adapterOf({
         findById: () => chain,
       } as never).findRetentionState(TAP),
     ).resolves.toBeNull();
@@ -182,7 +186,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
       result: unknown = { matchedCount: 1 },
     ) => {
       const updateOne = jest.fn().mockResolvedValue(result);
-      const answer = await new MongoTrackingTapAdapter({
+      const answer = await adapterOf({
         updateOne,
       } as never).replaceRetention(write);
       return { updateOne, answer };
@@ -271,7 +275,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
 
   it('holdTap sets the hold flag and unsets the deadline on one row, with no options', async () => {
     const updateOne = jest.fn().mockResolvedValue({});
-    await new MongoTrackingTapAdapter({ updateOne } as never).holdTap(TAP);
+    await adapterOf({ updateOne } as never).holdTap(TAP);
     expect(updateOne).toHaveBeenCalledTimes(1);
     expect(updateOne.mock.calls[0]).toEqual([
       { _id: TAP },
@@ -284,7 +288,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
     const { chain, steps } = query(rows);
     const find = jest.fn(() => chain);
     await expect(
-      new MongoTrackingTapAdapter({ find } as never).listForMember(MEMBER),
+      adapterOf({ find } as never).listForMember(MEMBER),
     ).resolves.toBe(rows);
     expect(find).toHaveBeenCalledWith({ user_id: MEMBER });
     expect(steps).toEqual([
@@ -298,9 +302,39 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
       .fn()
       .mockResolvedValueOnce({ deletedCount: 4 })
       .mockResolvedValueOnce({});
-    const adapter = new MongoTrackingTapAdapter({ deleteMany } as never);
+    const adapter = adapterOf({ deleteMany } as never);
     await expect(adapter.deleteAllForMember(MEMBER)).resolves.toBe(4);
     await expect(adapter.deleteAllForMember(MEMBER)).resolves.toBe(0);
     expect(deleteMany.mock.calls[0]).toEqual([{ user_id: MEMBER }]);
+  });
+
+  it('readOfferCountries sends the source filter, the projection and the time limit, and answers countries_iso as stored', async () => {
+    const lean = jest.fn().mockResolvedValue({ countries_iso: ['TH', 7] });
+    const maxTimeMS = jest.fn(() => ({ lean }));
+    const select = jest.fn(() => ({ maxTimeMS }));
+    const findOne = jest.fn(() => ({ select }));
+    const adapter = new MongoTrackingTapAdapter(
+      {} as never,
+      {
+        findOne,
+      } as never,
+    );
+
+    expect(await adapter.readOfferCountries('involve', 4242)).toEqual([
+      'TH',
+      7,
+    ]);
+    expect(findOne).toHaveBeenCalledWith({
+      $or: [{ source: 'involve' }, { source: { $exists: false } }],
+      offer_id: 4242,
+    });
+    expect(select).toHaveBeenCalledWith('countries_iso');
+    expect(maxTimeMS).toHaveBeenCalledWith(1500);
+
+    await adapter.readOfferCountries('sponsor', 7);
+    expect(findOne).toHaveBeenLastCalledWith({
+      source: 'sponsor',
+      offer_id: 7,
+    });
   });
 });

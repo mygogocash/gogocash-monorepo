@@ -643,15 +643,14 @@ describe('GototrackService detection and activation', () => {
       const create = jest.fn().mockResolvedValue({});
       const tapModel = { create } as never;
       const taps = new TrackingTapService(
-        new MongoTrackingTapAdapter(tapModel),
-        new MongoTrackingTapDropCountAdapter(tapModel),
-        {
+        new MongoTrackingTapAdapter(tapModel, {
           findOne: () => ({
             select: () => ({
               maxTimeMS: () => ({ lean: () => Promise.resolve(null) }),
             }),
           }),
-        } as never,
+        } as never),
+        new MongoTrackingTapDropCountAdapter(tapModel),
       );
       const { activationEventModel, service } = makeService(taps);
 

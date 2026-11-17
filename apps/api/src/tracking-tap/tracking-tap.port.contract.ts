@@ -23,6 +23,8 @@ export interface TrackingTapContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** Stores rows outside the port: legacy rows, or rows in a given retention state. */
   seed(rows: Array<Record<string, unknown>>): Promise<void>;
+  /** Stores offer rows outside the port, as the offer module stores them. */
+  seedOffers(rows: Array<Record<string, unknown>>): Promise<void>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): TrackingTapPort;
 }
@@ -504,6 +506,59 @@ export function describeTrackingTapPortContract(
       it('throws when the store fails', async () => {
         await expect(
           h.brokenPort().listForMember(MEMBER),
+        ).rejects.toBeDefined();
+      });
+    });
+
+    describe('readOfferCountries', () => {
+      it("answers the offer's countries as stored, unchecked", async () => {
+        await h.seedOffers([
+          { offer_id: 4242, source: 'involve', countries_iso: ['TH', 'vn', 7] },
+        ]);
+        expect(await h.port().readOfferCountries('involve', 4242)).toEqual([
+          'TH',
+          'vn',
+          7,
+        ]);
+      });
+
+      it('answers null for an offer that is not stored', async () => {
+        await h.seedOffers([{ offer_id: 1, countries_iso: ['TH'] }]);
+        expect(await h.port().readOfferCountries('involve', 4242)).toBeNull();
+      });
+
+      it('answers undefined for an offer stored without countries', async () => {
+        await h.seedOffers([{ offer_id: 4242, source: 'involve' }]);
+        expect(
+          await h.port().readOfferCountries('involve', 4242),
+        ).toBeUndefined();
+      });
+
+      it("ignores another source's offer with the same id", async () => {
+        await h.seedOffers([
+          { offer_id: 4242, source: 'sponsor', countries_iso: ['VN'] },
+          { offer_id: 4242, source: 'involve', countries_iso: ['TH'] },
+        ]);
+        expect(await h.port().readOfferCountries('involve', 4242)).toEqual([
+          'TH',
+        ]);
+        expect(await h.port().readOfferCountries('sponsor', 4242)).toEqual([
+          'VN',
+        ]);
+        expect(await h.port().readOfferCountries('gototrack', 4242)).toBeNull();
+      });
+
+      it('reads an offer stored without a source as an Involve offer only', async () => {
+        await h.seedOffers([{ offer_id: 4343, countries_iso: ['VN'] }]);
+        expect(await h.port().readOfferCountries('involve', 4343)).toEqual([
+          'VN',
+        ]);
+        expect(await h.port().readOfferCountries('sponsor', 4343)).toBeNull();
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(
+          h.brokenPort().readOfferCountries('involve', 4242),
         ).rejects.toBeDefined();
       });
     });
