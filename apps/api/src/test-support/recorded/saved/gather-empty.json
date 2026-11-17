@@ -1,0 +1,31 @@
+{
+  "call": {
+    "service": "SavedItemsMemberDataService",
+    "method": "gatherForUser",
+    "userId": "639700000000000000000018"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "savedItems": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "saved_items",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000018"
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

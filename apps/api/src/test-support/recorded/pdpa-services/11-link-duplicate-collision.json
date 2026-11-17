@@ -1,0 +1,132 @@
+{
+  "call": {
+    "method": "linkConsentToUser",
+    "duplicate": "other-tuple"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 11000
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "errors": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "pdpa-consent",
+        "filter": {
+          "consentId": "install-abc",
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "method": "ACCOUNT_LINK"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "_id": {
+              "$oid": "7c864ffbf6a6643e4032879e"
+            },
+            "consentId": "install-abc",
+            "userId": {
+              "$oid": "665f0c0ffee0000000000001"
+            },
+            "method": "ACCOUNT_LINK",
+            "purposes": [
+              {
+                "__parentArray": {
+                  "$circular": true
+                },
+                "__index": 0,
+                "$__": {
+                  "activePaths": {
+                    "paths": {
+                      "granted": "modify",
+                      "purposeCode": "modify"
+                    },
+                    "states": {
+                      "require": {},
+                      "modify": {
+                        "purposeCode": true,
+                        "granted": true
+                      }
+                    }
+                  }
+                },
+                "_doc": {
+                  "purposeCode": "ACCOUNT_LINK",
+                  "granted": true
+                }
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {
+          "_id": {
+            "$oid": "7c864ffbf6a6643e4032879e"
+          },
+          "consentId": "install-abc",
+          "userId": {
+            "$oid": "665f0c0ffee0000000000001"
+          },
+          "method": "ACCOUNT_LINK"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "analytics": [],
+    "email": [],
+    "storage": []
+  }
+}

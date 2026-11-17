@@ -89,6 +89,67 @@ describeLocalMongo(
       brokenPort: () => new MongoPosthogPersonDeletionAdapter(broken),
     }));
 
+    // The registry reads every erased id at start and every 5 minutes: the read
+    // must be answered from the unique index alone, not by fetching documents.
+    it('listErasedDistinctIds and isErased are answered from the unique distinct_id index (explain: no documents examined, no in-memory sort)', async () => {
+      await deletions.deleteMany({});
+      await deletions.collection.insertMany(
+        ['a', 'b', 'c', 'd', 'e'].map((id, i) => ({
+          distinct_id: `explain-${id}`,
+          status: 'pending',
+          attempts: 0,
+          available_at: new Date(),
+          requested_at: new Date(i),
+        })),
+      );
+      const adapter = new MongoPosthogPersonDeletionAdapter(deletions);
+
+      // The query objects the adapter really builds, explained afterwards.
+      const queries: Array<{
+        clone: () => { explain: (v: string) => Promise<unknown> };
+      }> = [];
+      const realFind = deletions.find.bind(deletions);
+      const realFindOne = deletions.findOne.bind(deletions);
+      jest.spyOn(deletions, 'find').mockImplementation(((...args: never[]) => {
+        const q = (realFind as (...a: unknown[]) => unknown)(...args);
+        queries.push(q as never);
+        return q;
+      }) as never);
+      jest.spyOn(deletions, 'findOne').mockImplementation(((
+        ...args: never[]
+      ) => {
+        const q = (realFindOne as (...a: unknown[]) => unknown)(...args);
+        queries.push(q as never);
+        return q;
+      }) as never);
+      try {
+        await adapter.listErasedDistinctIds(3);
+        await adapter.isErased('explain-c');
+      } finally {
+        jest.restoreAllMocks();
+      }
+      expect(queries).toHaveLength(2);
+
+      const stats = async (q: (typeof queries)[number]) => {
+        const plan = (await q.clone().explain('executionStats')) as {
+          executionStats: { totalDocsExamined: number };
+          queryPlanner: { winningPlan: unknown };
+        };
+        return {
+          docs: plan.executionStats.totalDocsExamined,
+          winning: JSON.stringify(plan.queryPlanner.winningPlan),
+        };
+      };
+      for (const q of queries) {
+        const { docs, winning } = await stats(q);
+        expect(docs).toBe(0);
+        expect(winning).toContain('IXSCAN');
+        expect(winning).toContain('uniq_posthog_person_deletion_distinct_id');
+        expect(winning).not.toContain('"SORT"');
+        expect(winning).not.toContain('FETCH');
+      }
+    });
+
     it('keeps the posthog_person_deletions collection and its two indexes', async () => {
       expect(deletions.collection.name).toBe('posthog_person_deletions');
       expect(await deletions.collection.indexes()).toEqual(

@@ -32,8 +32,8 @@ import { LineNotifyTransport } from './line-notify.transport';
 import { NotificationSkipCounterService } from './notification-skip-counter.service';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { isPushEnabled, isPushRolloutAllowed } from './push-enabled';
-import { NotificationDelivery } from './schemas/notification-delivery.schema';
-import { NotificationPreference } from './schemas/notification-preference.schema';
+import { NotificationDeliveryPort } from './notification-delivery.port';
+import { NotificationPreferencePort } from './notification-preference.port';
 
 export type NotificationDispatchStatus =
   | 'sent'
@@ -111,15 +111,6 @@ const LINE_TRANSACTIONAL_CATEGORIES: ReadonlySet<string> = new Set([
   'security',
 ]);
 
-function isDuplicateKeyError(err: unknown): boolean {
-  return (
-    !!err &&
-    typeof err === 'object' &&
-    'code' in err &&
-    (err as { code?: number }).code === 11000
-  );
-}
-
 /**
  * Fan-out point for user-facing notifications.
  *
@@ -145,10 +136,8 @@ export class NotificationService {
 
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(NotificationPreference.name)
-    private readonly preferenceModel: Model<NotificationPreference>,
-    @InjectModel(NotificationDelivery.name)
-    private readonly deliveryModel: Model<NotificationDelivery>,
+    private readonly preferences: NotificationPreferencePort,
+    private readonly deliveries: NotificationDeliveryPort,
     private readonly emailService: EmailService,
     private readonly branded: BrandedEmailRenderer,
     /**
@@ -383,24 +372,19 @@ export class NotificationService {
       return;
     }
 
-    try {
-      await this.deliveryModel.create({
-        user_id: new Types.ObjectId(userId),
-        event_key: input.event,
-        channel: NOTIFICATION_ACTIVITY_CHANNEL,
-        idempotency_key: `${input.event}:${NOTIFICATION_ACTIVITY_CHANNEL}:${occurrenceId}`,
-        status: 'sent',
-        sent_at: new Date(),
-        // Stored so the list can re-render this sentence later, in whatever
-        // language the member is reading then. Mongoose strips anything the
-        // subdocument does not declare.
-        vars: input.vars ?? {},
-      });
-    } catch (err) {
-      // A retried occurrence loses the insert. The member already has the row.
-      if (isDuplicateKeyError(err)) return;
-      throw err;
-    }
+    // A retried occurrence loses the insert and the port answers `duplicate`.
+    // The member already has the row. Any other failure is thrown.
+    await this.deliveries.recordActivity({
+      userId: new Types.ObjectId(userId),
+      eventKey: input.event,
+      channel: NOTIFICATION_ACTIVITY_CHANNEL,
+      idempotencyKey: `${input.event}:${NOTIFICATION_ACTIVITY_CHANNEL}:${occurrenceId}`,
+      sentAt: new Date(),
+      // Stored so the list can re-render this sentence later, in whatever
+      // language the member is reading then. The store strips anything the
+      // subdocument does not declare.
+      vars: input.vars ?? {},
+    });
   }
 
   /**
@@ -489,9 +473,7 @@ export class NotificationService {
     const userObjectId = new Types.ObjectId(userId);
 
     if (!definition.alwaysSend) {
-      const preference = (await this.preferenceModel
-        .findOne({ user_id: userObjectId })
-        .lean()) as { push_enabled?: boolean } | null;
+      const preference = await this.preferences.findByUser(userObjectId);
       // Absence of a preference row is absence of consent.
       if (preference?.push_enabled !== true) {
         this.noteSkip(input.event, 'push', 'opted_out');
@@ -510,22 +492,17 @@ export class NotificationService {
     }
 
     const idempotencyKey = `${input.event}:push:${occurrenceId}`;
-    try {
-      await this.deliveryModel.create({
-        user_id: userObjectId,
-        event_key: input.event,
-        channel: 'push',
-        idempotency_key: idempotencyKey,
-        status: 'claimed',
-      });
-    } catch (err) {
-      // Claimed by a concurrent pass, or already sent. Either way this
-      // occurrence has been handled; the retry outbox owns any replay.
-      if (isDuplicateKeyError(err)) {
-        this.noteSkip(input.event, 'push', 'duplicate');
-        return;
-      }
-      throw err;
+    const pushClaim = await this.deliveries.claimOccurrence({
+      userId: userObjectId,
+      eventKey: input.event,
+      channel: 'push',
+      idempotencyKey,
+    });
+    // Claimed by a concurrent pass, or already sent. Either way this
+    // occurrence has been handled; the retry outbox owns any replay.
+    if (pushClaim === 'duplicate') {
+      this.noteSkip(input.event, 'push', 'duplicate');
+      return;
     }
 
     const summary = await this.pushDispatcher.dispatchToUser({
@@ -549,14 +526,11 @@ export class NotificationService {
     // The claim is never released, matching email: a duplicate money push is
     // worse than a missing one. Transient per-device failures are already queued
     // in `push_outbox`, which carries its own attempt counter.
-    await this.deliveryModel.updateOne(
-      { idempotency_key: idempotencyKey },
-      {
-        $set:
-          summary.sent > 0
-            ? { status: 'sent', sent_at: new Date() }
-            : { status: 'failed' },
-      },
+    await this.deliveries.settleAfterSend(
+      idempotencyKey,
+      summary.sent > 0
+        ? { status: 'sent', sentAt: new Date() }
+        : { status: 'failed' },
     );
 
     if (summary.sent === 0 && summary.attempted > 0) {
@@ -622,9 +596,7 @@ export class NotificationService {
     if (!EXACT_OBJECT_ID_HEX.test(userId)) return;
     const userObjectId = new Types.ObjectId(userId);
 
-    const preference = (await this.preferenceModel
-      .findOne({ user_id: userObjectId })
-      .lean()) as { line_enabled?: boolean } | null;
+    const preference = await this.preferences.findByUser(userObjectId);
     if (preference?.line_enabled !== true) {
       this.noteSkip(input.event, 'line', 'opted_out');
       return;
@@ -642,20 +614,15 @@ export class NotificationService {
     }
 
     const idempotencyKey = `${input.event}:line:${occurrenceId}`;
-    try {
-      await this.deliveryModel.create({
-        user_id: userObjectId,
-        event_key: input.event,
-        channel: 'line',
-        idempotency_key: idempotencyKey,
-        status: 'claimed',
-      });
-    } catch (err) {
-      if (isDuplicateKeyError(err)) {
-        this.noteSkip(input.event, 'line', 'duplicate');
-        return;
-      }
-      throw err;
+    const lineClaim = await this.deliveries.claimOccurrence({
+      userId: userObjectId,
+      eventKey: input.event,
+      channel: 'line',
+      idempotencyKey,
+    });
+    if (lineClaim === 'duplicate') {
+      this.noteSkip(input.event, 'line', 'duplicate');
+      return;
     }
 
     // Same copy as the email, in the member's language, without the email's
@@ -668,13 +635,9 @@ export class NotificationService {
     const text = `${rendered.subject}\n\n${rendered.lines.join('\n')}`;
     const sent = await this.lineNotify.pushText(lineUserId, text);
 
-    await this.deliveryModel.updateOne(
-      { idempotency_key: idempotencyKey },
-      {
-        $set: sent
-          ? { status: 'sent', sent_at: new Date() }
-          : { status: 'failed' },
-      },
+    await this.deliveries.settleAfterSend(
+      idempotencyKey,
+      sent ? { status: 'sent', sentAt: new Date() } : { status: 'failed' },
     );
   }
 
@@ -719,9 +682,7 @@ export class NotificationService {
     }
 
     if (!definition.alwaysSend) {
-      const preference = (await this.preferenceModel
-        .findOne({ user_id: userObjectId })
-        .lean()) as { email_enabled?: boolean } | null;
+      const preference = await this.preferences.findByUser(userObjectId);
       if (preference?.email_enabled !== true) {
         this.noteSkip(input.event, 'email', 'opted_out');
         return { status: 'skipped_opted_out' };
@@ -751,20 +712,15 @@ export class NotificationService {
       );
       return { status: 'skipped_undeliverable' };
     }
-    try {
-      await this.deliveryModel.create({
-        user_id: userObjectId,
-        event_key: input.event,
-        channel: 'email',
-        idempotency_key: idempotencyKey,
-        status: 'claimed',
-      });
-    } catch (err) {
-      if (isDuplicateKeyError(err)) {
-        this.noteSkip(input.event, 'email', 'duplicate');
-        return { status: 'skipped_duplicate' };
-      }
-      throw err;
+    const emailClaim = await this.deliveries.claimOccurrence({
+      userId: userObjectId,
+      eventKey: input.event,
+      channel: 'email',
+      idempotencyKey,
+    });
+    if (emailClaim === 'duplicate') {
+      this.noteSkip(input.event, 'email', 'duplicate');
+      return { status: 'skipped_duplicate' };
     }
 
     // Legacy user documents predate `User.locale` and carry no value, so the
@@ -812,10 +768,10 @@ export class NotificationService {
       // `network` and `provider_error` may still have been delivered; see
       // `EmailProviderErrorKind` before replaying one.
       const kind = emailFailureKind(error);
-      await this.deliveryModel.updateOne(
-        { idempotency_key: idempotencyKey },
-        { $set: { status: 'failed', provider_error_kind: kind } },
-      );
+      await this.deliveries.settleAfterSend(idempotencyKey, {
+        status: 'failed',
+        providerErrorKind: kind,
+      });
       this.logger.error(
         `Notification transport rejected event ${input.event} (${kind}).`,
       );
@@ -827,16 +783,11 @@ export class NotificationService {
     // manual-replay signal, which would email the member twice. The row stays
     // `claimed`, which nothing replays.
     try {
-      await this.deliveryModel.updateOne(
-        { idempotency_key: idempotencyKey },
-        {
-          $set: {
-            status: 'sent',
-            provider_message_id: providerMessageId,
-            sent_at: new Date(),
-          },
-        },
-      );
+      await this.deliveries.settleAfterSend(idempotencyKey, {
+        status: 'sent',
+        providerMessageId,
+        sentAt: new Date(),
+      });
     } catch (error) {
       this.logger.error(
         `Notification sent but not recorded for event ${input.event}: ${
@@ -865,17 +816,15 @@ export class NotificationService {
     reason: EmailUndeliverableReason,
   ): Promise<void> {
     try {
-      await this.deliveryModel.create({
-        user_id: userObjectId,
-        event_key: input.event,
+      // A second skip of the same occurrence answers `duplicate`: nothing to do.
+      await this.deliveries.recordUndeliverableSkip({
+        userId: userObjectId,
+        eventKey: input.event,
         channel: 'email',
-        idempotency_key: `${idempotencyKey}:undeliverable`,
-        status: 'skipped',
-        skip_reason: 'undeliverable',
-        undeliverable_reason: reason,
+        idempotencyKey: `${idempotencyKey}:undeliverable`,
+        undeliverableReason: reason,
       });
     } catch (error) {
-      if (isDuplicateKeyError(error)) return;
       this.logger.error(
         `Notification skipped for event ${input.event} (undeliverable address) but not recorded: ${
           error instanceof Error ? error.name : 'unknown error'

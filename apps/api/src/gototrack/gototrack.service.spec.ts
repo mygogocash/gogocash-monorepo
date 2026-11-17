@@ -1,6 +1,8 @@
 import { HttpException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-drop-count.mongo.adapter';
+import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { GototrackService, withActivationSubId } from './gototrack.service';
 import type { ActivationRequestDto } from './dto/activation-request.dto';
@@ -639,8 +641,10 @@ describe('GototrackService detection and activation', () => {
     process.env.TRACKING_TAP_ID_SLOT_ENABLED = '1';
     try {
       const create = jest.fn().mockResolvedValue({});
+      const tapModel = { create } as never;
       const taps = new TrackingTapService(
-        { create } as never,
+        new MongoTrackingTapAdapter(tapModel),
+        new MongoTrackingTapDropCountAdapter(tapModel),
         {
           findOne: () => ({
             select: () => ({

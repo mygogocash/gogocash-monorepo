@@ -9,9 +9,6 @@ import {
   OnApplicationShutdown,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-
 import {
   isLegacyCronConfigured,
   isSchedulerLockEnabled,
@@ -20,9 +17,11 @@ import {
 import {
   type WriteFence,
   registerSchedulerFenceSource,
-  schedulerLockFence,
 } from './scheduler-fence';
-import { SchedulerLock } from './scheduler-lock.schema';
+import {
+  SchedulerLockPort,
+  type SchedulerLockSnapshot,
+} from './scheduler-lock.port';
 
 export const SCHEDULER_LOCK_KEY = 'legacy-scheduler:v1';
 const SCHEDULER_LOCK_TTL_MS = 60_000;
@@ -97,8 +96,7 @@ export class SchedulerLockService
   private readonly lostListeners = new Set<() => void>();
 
   constructor(
-    @InjectModel(SchedulerLock.name)
-    private readonly lockModel: Model<SchedulerLock>,
+    private readonly lock: SchedulerLockPort,
     @Optional()
     @Inject(SCHEDULER_LOCK_OPTIONS)
     options?: SchedulerLockOptions,
@@ -135,45 +133,17 @@ export class SchedulerLockService
    */
   async tryAcquire(): Promise<boolean> {
     const askedAt = performance.now();
-    const taken = await this.lockModel
-      .findOneAndUpdate(
-        {
-          _id: this.lockKey,
-          $or: [
-            { owner_token: this.ownerToken },
-            { $expr: { $lte: ['$expires_at', '$$NOW'] } },
-          ],
-        },
-        this.takePipeline(),
-        { returnDocument: 'after', lean: true, updatePipeline: true },
-      )
-      .maxTimeMS(this.callTimeoutMs)
-      .exec();
+    const taken = await this.lock.compareAndTake(this.takeInput());
     if (taken) return this.holdsAs(taken, askedAt);
-    if (await this.recordExists()) return false;
-    try {
-      // The record is absent: create it with the same pipeline, so the first
-      // expiry is `$$NOW + ttl` too. The filter matches only a record with no
-      // owner, so an existing one cannot match; the upsert then tries to insert
-      // the same `_id` and the loser gets E11000, which means "not taken".
-      const created = await this.lockModel
-        .findOneAndUpdate(
-          { _id: this.lockKey, owner_token: { $exists: false } },
-          this.takePipeline(),
-          {
-            upsert: true,
-            returnDocument: 'after',
-            lean: true,
-            updatePipeline: true,
-          },
-        )
-        .maxTimeMS(this.callTimeoutMs)
-        .exec();
-      return created ? this.holdsAs(created, askedAt) : false;
-    } catch (error) {
-      if ((error as { code?: number })?.code === 11000) return false;
-      throw error;
+    if (await this.lock.recordExists(this.lockKey, this.callTimeoutMs)) {
+      return false;
     }
+    // The record is absent: create it with the same pipeline, so the first
+    // expiry is `$$NOW + ttl` too. A duplicate key means another writer
+    // inserted the same `_id` first, which means "not taken".
+    const created = await this.lock.createIfAbsent(this.takeInput());
+    if (created === 'duplicate' || !created) return false;
+    return this.holdsAs(created, askedAt);
   }
 
   /**
@@ -183,15 +153,8 @@ export class SchedulerLockService
    */
   async renew(): Promise<boolean> {
     const askedAt = performance.now();
-    const renewed = await this.lockModel
-      .updateOne(
-        { _id: this.lockKey, owner_token: this.ownerToken },
-        [{ $set: { expires_at: { $add: ['$$NOW', this.ttlMs] } } }],
-        { updatePipeline: true },
-      )
-      .maxTimeMS(this.callTimeoutMs)
-      .exec();
-    if (renewed.matchedCount !== 1) {
+    const renewed = await this.lock.renew(this.takeInput());
+    if (!renewed) {
       this.markLost();
       return false;
     }
@@ -204,16 +167,14 @@ export class SchedulerLockService
    * the counter keeps rising for the next owner. A stale owner matches nothing.
    */
   async release(): Promise<boolean> {
-    const released = await this.lockModel
-      .updateOne(
-        { _id: this.lockKey, owner_token: this.ownerToken },
-        { $set: { expires_at: new Date(0) } },
-      )
-      .maxTimeMS(this.callTimeoutMs)
-      .exec();
+    const released = await this.lock.release({
+      lockKey: this.lockKey,
+      ownerToken: this.ownerToken,
+      callTimeoutMs: this.callTimeoutMs,
+    });
     this.counter = null;
     this.localExpiresAt = 0;
-    return released.matchedCount === 1;
+    return released;
   }
 
   /**
@@ -317,7 +278,7 @@ export class SchedulerLockService
   private heldFence(): WriteFence | null {
     const counter = this.fencingToken;
     if (counter === null || this.incarnation === null) return null;
-    return schedulerLockFence(this.lockModel, {
+    return this.lock.heldFence({
       lockKey: this.lockKey,
       ownerToken: this.ownerToken,
       counter,
@@ -326,39 +287,17 @@ export class SchedulerLockService
     });
   }
 
-  /** Same owner keeps the counter; a different owner raises it by one. */
-  private takePipeline() {
-    return [
-      {
-        $set: {
-          counter: {
-            $cond: [
-              { $eq: ['$owner_token', this.ownerToken] },
-              '$counter',
-              { $add: [{ $ifNull: ['$counter', 0] }, 1] },
-            ],
-          },
-          owner_token: this.ownerToken,
-          expires_at: { $add: ['$$NOW', this.ttlMs] },
-          // Set once, when the record is made; every later take keeps it.
-          incarnation: {
-            $ifNull: ['$incarnation', { $literal: randomUUID() }],
-          },
-        },
-      },
-    ];
-  }
-
-  private async recordExists(): Promise<boolean> {
-    return (
-      (await this.lockModel
-        .exists({ _id: this.lockKey })
-        .maxTimeMS(this.callTimeoutMs)) !== null
-    );
+  private takeInput() {
+    return {
+      lockKey: this.lockKey,
+      ownerToken: this.ownerToken,
+      ttlMs: this.ttlMs,
+      callTimeoutMs: this.callTimeoutMs,
+    };
   }
 
   /** `askedAt` is performance.now() taken before the request was sent. */
-  private holdsAs(record: SchedulerLock, askedAt: number): boolean {
+  private holdsAs(record: SchedulerLockSnapshot, askedAt: number): boolean {
     if (record.owner_token !== this.ownerToken) return false;
     this.counter = record.counter;
     this.incarnation = record.incarnation ?? null;

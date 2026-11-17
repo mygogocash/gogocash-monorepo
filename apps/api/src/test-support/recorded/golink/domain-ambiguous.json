@@ -1,0 +1,141 @@
+{
+  "call": {
+    "service": "GolinkResolveService",
+    "method": "resolve",
+    "url": "https://www.lazada.co.th/",
+    "country": "TH"
+  },
+  "output": {
+    "status": "matched",
+    "reason": "catalog_match",
+    "brand_token": "lazada",
+    "was_short_link": false,
+    "offer": {
+      "_id": "639700000000000000000014",
+      "offer_id": 5031,
+      "merchant_id": 103877,
+      "source": "involve",
+      "offer_name": "Lazada",
+      "offer_name_display": "Lazada",
+      "lookup_value": "lazada",
+      "commission_store": "7%",
+      "isXtra": false
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "offer_name": {
+                    "$options": "i",
+                    "$regex": "lazada"
+                  }
+                },
+                {
+                  "offer_name_display": {
+                    "$options": "i",
+                    "$regex": "lazada"
+                  }
+                },
+                {
+                  "lookup_value": {
+                    "$options": "i",
+                    "$regex": "lazada"
+                  }
+                }
+              ]
+            }
+          ],
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "lookup_value": 1,
+          "merchant_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "product_type": 1,
+          "source": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "merchant_domains": {
+            "$in": [
+              "lazada.co.th",
+              "www.lazada.co.th"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "lookup_value": 1,
+          "merchant_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "product_type": 1,
+          "source": 1
+        }
+      }
+    ]
+  }
+}

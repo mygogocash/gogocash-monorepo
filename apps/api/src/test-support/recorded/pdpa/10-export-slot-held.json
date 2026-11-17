@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/pdpa/data-export",
+    "body": {
+      "locale": "en"
+    },
+    "headers": {
+      "x-recorded-sub": "665f1c2e9b3a7d0012345678"
+    }
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-9xO5CleMVP0o7dCBCTuViOw4NXg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 429,
+      "message": "A data export is already being prepared. Check your email, or try again in a few minutes.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/pdpa/data-export"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "consent": [],
+    "requests": [],
+    "claims": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "data-export-claim",
+        "filter": {
+          "_id": {
+            "$oid": "665f1c2e9b3a7d0012345678"
+          },
+          "claimedAt": {
+            "$lt": {
+              "$date": "2026-11-15T04:45:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "claimedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "token": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "pdpa-consent",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-request",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "data-export-claim",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ],
+    "email": [],
+    "storage": [],
+    "analytics": []
+  }
+}

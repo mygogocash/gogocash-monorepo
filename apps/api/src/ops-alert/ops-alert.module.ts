@@ -2,6 +2,11 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { POSTHOG_PERSON_DELETION_PORT_PROVIDER } from 'src/analytics/posthog-person-deletion.mongo.adapter';
+import {
+  PosthogPersonDeletion,
+  PosthogPersonDeletionSchema,
+} from 'src/analytics/schemas/posthog-person-deletion.schema';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationSkipCounterModule } from 'src/notification/notification-skip-counter.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
@@ -40,6 +45,11 @@ import {
   SchedulerHeartbeat,
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
+import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
+import { PARTNER_ORDER_NOTICE_PORT_PROVIDER } from './partner-order-notice.mongo.adapter';
+import { SCHEDULER_HEALTH_PORT_PROVIDER } from './scheduler-health.mongo.adapter';
+import { SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER } from './shop-orders-watch-runs.mongo.adapter';
+import { UNTAGGED_ORDER_ALERT_SETTINGS_PORT_PROVIDER } from './untagged-order-alert-settings.mongo.adapter';
 import { ScheduledFlowHealthService } from './scheduled-flow-health.service';
 import {
   ScheduledFlowHealth,
@@ -55,6 +65,7 @@ import {
   SchedulerLock,
   SchedulerLockSchema,
 } from 'src/common/scheduler-lock/scheduler-lock.schema';
+import { SCHEDULER_LOCK_PORT_PROVIDER } from 'src/common/scheduler-lock/scheduler-lock.mongo.adapter';
 import { SchedulerLockService } from 'src/common/scheduler-lock/scheduler-lock.service';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
@@ -150,6 +161,14 @@ import {
       // #3133 F2: one saved record per shop orders watch day. Its only index
       // is `_id` (`autoIndex` is off), so there is no migration.
       { name: ShopOrdersWatchRun.name, schema: ShopOrdersWatchRunSchema },
+      // #6645: the privacy-deletion queue, read in counts for the daily
+      // report. Registered here, with its port below, rather than importing
+      // AnalyticsModule: that brings PdpaModule and its member models in, and
+      // this module must not be able to resolve a User.
+      {
+        name: PosthogPersonDeletion.name,
+        schema: PosthogPersonDeletionSchema,
+      },
       // #4955 — admin-editable untagged alert level / on-off (env fallback).
       {
         name: UntaggedOrderAlertSettings.name,
@@ -173,13 +192,24 @@ import {
     // through the Offer model's connection by collection name, so no new
     // model is registered here and TrackingTapModule is not imported.
     { provide: FAILED_TAPS_READER, useClass: TrackingTapsFailedTapsReader },
+    // #6645: read only. The adapter is stateless, so a second registration of
+    // it here beside AnalyticsModule's own is harmless. This module binds the
+    // MongoDB adapter itself: when the port gets a Postgres adapter, switch
+    // this provider and the model above together with the analytics module.
+    POSTHOG_PERSON_DELETION_PORT_PROVIDER,
     OpsDailyReportService,
     OpsDailyReportCron,
     WithdrawSlaReminderService,
     WithdrawSlaReminderCron,
+    SCHEDULER_HEALTH_PORT_PROVIDER,
+    ALERT_LEDGER_PORT_PROVIDER,
+    PARTNER_ORDER_NOTICE_PORT_PROVIDER,
+    UNTAGGED_ORDER_ALERT_SETTINGS_PORT_PROVIDER,
+    SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER,
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.
+    SCHEDULER_LOCK_PORT_PROVIDER,
     SchedulerLockService,
     SchedulerHeartbeatWatchdogService,
     SchedulerHeartbeatWatchdogCron,

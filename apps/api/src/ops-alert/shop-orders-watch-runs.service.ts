@@ -1,6 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
@@ -9,13 +7,13 @@ import {
   type ProgrammeWatchCounts,
   type ShopOrdersWatchWindows,
 } from './shop-orders-watch';
-import {
-  ShopOrdersWatchRun,
-  type ShopOrdersWatchRunMode,
-  type ShopOrdersWatchRunStatus,
-  type ShopOrdersWatchTapReadReason,
-  type ShopOrdersWatchVerdict,
+import type {
+  ShopOrdersWatchRunMode,
+  ShopOrdersWatchRunStatus,
+  ShopOrdersWatchTapReadReason,
+  ShopOrdersWatchVerdict,
 } from './schemas/shop-orders-watch-run.schema';
+import { ShopOrdersWatchRunsPort } from './shop-orders-watch-runs.port';
 import { conversionsPerTapPercent } from './taps-vs-conversions-weekly';
 
 /** Days of runs kept. A save removes the days older than this, by `_id`. */
@@ -23,10 +21,6 @@ export const SHOP_ORDERS_WATCH_RUN_RETENTION_DAYS = 90;
 /** Judged shops stored per run, flagged first. The rest are counted, not kept. */
 export const SHOP_ORDERS_WATCH_RUN_MAX_SHOPS = 100;
 
-/** Newest runs the read lists. */
-const LIST_LIMIT = 30;
-/** Bounds each read, so a slow one fails the page instead of hanging it. */
-const READ_MAX_MS = 3000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** One judged programme with its verdict and scores, as the watch ranked it. */
@@ -193,10 +187,7 @@ function detailOf(stored: StoredRun) {
 export class ShopOrdersWatchRunsService {
   private readonly logger = new Logger(ShopOrdersWatchRunsService.name);
 
-  constructor(
-    @InjectModel(ShopOrdersWatchRun.name)
-    private readonly runModel: Model<ShopOrdersWatchRun>,
-  ) {}
+  constructor(private readonly runs: ShopOrdersWatchRunsPort) {}
 
   /**
    * Saves the run for its Bangkok day, then removes the days past retention.
@@ -220,30 +211,24 @@ export class ShopOrdersWatchRunsService {
           drop: round2(row.dropShare),
           z: round2(row.z),
         }));
-      await this.runModel
-        .replaceOne(
-          { _id: day },
-          {
-            _id: day,
-            ran_at: record.ranAt,
-            mode: record.mode,
-            status: record.status,
-            ...(record.tapReadReason
-              ? { tap_read_reason: record.tapReadReason }
-              : {}),
-            baseline_start: record.windows.baselineStart,
-            recent_start: record.windows.recentStart,
-            recent_end: record.windows.recentEnd,
-            programmes: record.programmes,
-            judged: record.rows.length,
-            flagged: verdictCount(record.rows, 'flagged'),
-            near_misses: verdictCount(record.rows, 'near_miss'),
-            shops,
-            shops_left_out: record.rows.length - shops.length,
-          },
-          { upsert: true },
-        )
-        .exec();
+      await this.runs.replaceDay({
+        _id: day,
+        ran_at: record.ranAt,
+        mode: record.mode,
+        status: record.status,
+        ...(record.tapReadReason
+          ? { tap_read_reason: record.tapReadReason }
+          : {}),
+        baseline_start: record.windows.baselineStart,
+        recent_start: record.windows.recentStart,
+        recent_end: record.windows.recentEnd,
+        programmes: record.programmes,
+        judged: record.rows.length,
+        flagged: verdictCount(record.rows, 'flagged'),
+        near_misses: verdictCount(record.rows, 'near_miss'),
+        shops,
+        shops_left_out: record.rows.length - shops.length,
+      });
     } catch (error) {
       this.logger.warn(
         `shop_orders_watch_run not saved day=${day} name=${errorName(error)}`,
@@ -256,7 +241,7 @@ export class ShopOrdersWatchRunsService {
       ),
     );
     try {
-      await this.runModel.deleteMany({ _id: { $lt: before } }).exec();
+      await this.runs.deleteOlderThan(before);
     } catch (error) {
       this.logger.warn(
         `shop_orders_watch_run old runs not removed before=${before} name=${errorName(error)}`,
@@ -269,22 +254,12 @@ export class ShopOrdersWatchRunsService {
    * for, else the newest. `run` is null when there is no such day.
    */
   async read(day?: string) {
-    const listed = (await this.runModel
-      .find({}, { shops: 0 })
-      .sort({ _id: -1 })
-      .limit(LIST_LIMIT)
-      .maxTimeMS(READ_MAX_MS)
-      .lean()
-      .exec()) as unknown as StoredRun[];
+    const listed = (await this.runs.listNewest()) as unknown as StoredRun[];
     const target = day ?? (listed[0] ? String(listed[0]._id) : undefined);
     const stored =
       target === undefined
         ? null
-        : ((await this.runModel
-            .findOne({ _id: target })
-            .maxTimeMS(READ_MAX_MS)
-            .lean()
-            .exec()) as unknown as StoredRun | null);
+        : ((await this.runs.findDay(target)) as unknown as StoredRun | null);
     return {
       retention_days: SHOP_ORDERS_WATCH_RUN_RETENTION_DAYS,
       runs: listed.map(summaryOf),

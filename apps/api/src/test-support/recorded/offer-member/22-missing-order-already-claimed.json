@@ -1,0 +1,288 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/saveMissingOrder",
+    "body": {
+      "offer_id": "655577aa0000000000000000",
+      "orderId": "ORD-2002",
+      "purchaseDate": "10-11-2026",
+      "note": "Recorded claim.",
+      "amount": "1,250.50"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-k4po/vrvQdfLe1c9MSiUxO05oKQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "You already filed a claim for this order.",
+      "code": "MISSING_ORDER_ALREADY_CLAIMED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/saveMissingOrder"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/offer/saveMissingOrder::edge-unverified",
+          "$expr": {
+            "$lt": [
+              {
+                "$size": {
+                  "$filter": {
+                    "input": {
+                      "$ifNull": [
+                        "$hits",
+                        []
+                      ]
+                    },
+                    "as": "h",
+                    "cond": {
+                      "$gt": [
+                        "$$h",
+                        1794718740000
+                      ]
+                    }
+                  }
+                }
+              },
+              10
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "hits": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$hits",
+                          []
+                        ]
+                      },
+                      "as": "h",
+                      "cond": {
+                        "$gt": [
+                          "$$h",
+                          1794718740000
+                        ]
+                      }
+                    }
+                  },
+                  [
+                    1794718800000
+                  ]
+                ]
+              },
+              "expiresAt": {
+                "$date": "2026-11-15T06:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {
+          "_id": "/offer/saveMissingOrder::edge-unverified"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "rate_limit_hits",
+        "document": {
+          "hits": [
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655577aa0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655577a10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "username": 1,
+          "name": 1,
+          "email": 1,
+          "mobile": 1,
+          "phone": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "^\\s*ORD-2002\\s*$",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "^\\s*ORD-2002\\s*$",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          },
+          "status": {
+            "$ne": "rejected"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-2002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-2002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-2002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-2002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-2002\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655577a10000000000000000"
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1
+        }
+      }
+    ],
+    "favoriteoffers": [],
+    "missionorders": [],
+    "rate_limit_hits": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "/offer/saveMissingOrder::edge-unverified",
+          "hits": [
+            1794718800000
+          ],
+          "expiresAt": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}

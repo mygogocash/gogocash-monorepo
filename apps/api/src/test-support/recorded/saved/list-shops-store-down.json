@@ -1,0 +1,58 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "listShops",
+    "userId": "639700000000000000000013",
+    "query": {},
+    "now": "2026-11-17T05:00:00.000Z"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "saved_items_down",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "639700000000000000000013"
+              },
+              "kind": "shop"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "saved_items_down",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000013"
+          },
+          "kind": "shop"
+        },
+        "limit": 100,
+        "sort": {},
+        "projection": {
+          "ref": 1,
+          "createdAt": 1
+        }
+      }
+    ]
+  }
+}

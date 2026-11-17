@@ -1,0 +1,31 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "unsaveShop",
+    "userId": "639700000000000000000011",
+    "shopId": 303
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.saved_items_down is a view, not a collection"
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "saved_items_down",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000011"
+          },
+          "kind": "shop",
+          "ref": "303"
+        },
+        "limit": 1
+      }
+    ]
+  }
+}

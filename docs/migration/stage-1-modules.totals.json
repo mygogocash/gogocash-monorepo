@@ -1,0 +1,202 @@
+{
+  "definitions": {
+    "module folder": "The folder of the file that holds the call, under `apps/api/src`, as in \"By module\" of `call-sites.md` (`admin/brand-grouping` is its own folder, not part of `admin`).",
+    "model": "The type the file shows for the receiver where there is one (`Model<Offer>` or `@InjectModel(Offer.name)` is `Offer`), otherwise the receiver final name (`conversionModel`). Two names can be one model: a model held as `offerModel` in a file with no type, and as `Model<Offer>` in another, are two rows here.",
+    "calls passing a session": "As in `call-sites.md`: a model call that names a session in its arguments or query chain.",
+    "files": "Files of the folder with at least one model call.",
+    "moved calls": "Calls in a file named `*.mongo.adapter.ts`: an adapter behind a port, so already moved. An adapter file is recognised by its name only. Every other call is remaining work, including a direct call left in a folder that is on the lint list.",
+    "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
+  },
+  "counts": {
+    "model calls": 2701,
+    "model calls that pass a session": 467,
+    "module folders": 101,
+    "distinct models": 212,
+    "files with a model call": 297
+  },
+  "options": {
+    "rows": [
+      {
+        "option": "a. All remaining calls",
+        "scope": "Every call not yet in an adapter file",
+        "calls": 2484,
+        "passingSession": 455,
+        "lockedCalls": 718,
+        "lockedPercent": "28.9",
+        "parts": [
+          "418.2",
+          "431.1",
+          "929.9"
+        ]
+      },
+      {
+        "option": "b1. Remaining, not in locked files",
+        "scope": "Calls in files that no founderLocked glob matches",
+        "calls": 1766,
+        "passingSession": 303,
+        "lockedCalls": 0,
+        "lockedPercent": "0.0",
+        "parts": [
+          "295.2",
+          "304.3",
+          "656.5"
+        ]
+      },
+      {
+        "option": "b2. Remaining, in locked files",
+        "scope": "Calls in files that a founderLocked glob matches",
+        "calls": 718,
+        "passingSession": 152,
+        "lockedCalls": 718,
+        "lockedPercent": "100.0",
+        "parts": [
+          "123.0",
+          "126.8",
+          "273.4"
+        ]
+      },
+      {
+        "option": "c1. Remaining, in folders with no session call",
+        "scope": "Folders whose calls (moved ones too) pass no session",
+        "calls": 652,
+        "passingSession": 0,
+        "lockedCalls": 13,
+        "lockedPercent": "2.0",
+        "parts": [
+          "97.6",
+          "100.6",
+          "217.0"
+        ]
+      },
+      {
+        "option": "c2. Remaining, in folders with a session call",
+        "scope": "Folders with at least one call that passes a session",
+        "calls": 1832,
+        "passingSession": 455,
+        "lockedCalls": 705,
+        "lockedPercent": "38.5",
+        "parts": [
+          "320.6",
+          "330.5",
+          "713.0"
+        ]
+      }
+    ],
+    "units": [
+      {
+        "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
+        "units": 463,
+        "partsWithout": [
+          "165.5",
+          "281.3"
+        ],
+        "partsWith": [
+          "387.8",
+          "636.6"
+        ],
+        "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
+      },
+      {
+        "unit": "d2. One port per model name across the API, four plain modules",
+        "units": 176,
+        "partsWithout": [
+          "62.9",
+          "106.9"
+        ],
+        "partsWith": [
+          "147.4",
+          "242.0"
+        ],
+        "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
+      },
+      {
+        "unit": "d3. One port per (folder, model) pair, money module in the band",
+        "units": 463,
+        "partsWithout": [
+          "165.5",
+          "520.9"
+        ],
+        "partsWith": [
+          "387.8",
+          "1032.5"
+        ],
+        "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
+      },
+      {
+        "unit": "d4. One port per model name across the API, money module in the band",
+        "units": 176,
+        "partsWithout": [
+          "62.9",
+          "198.0"
+        ],
+        "partsWith": [
+          "147.4",
+          "392.5"
+        ],
+        "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
+      }
+    ],
+    "callsPerModel": [
+      {
+        "folder": "withdraw",
+        "calls": 199,
+        "models": 20,
+        "ratio": "9.9"
+      },
+      {
+        "folder": "point",
+        "calls": 186,
+        "models": 16,
+        "ratio": "11.6"
+      },
+      {
+        "folder": "admin",
+        "calls": 149,
+        "models": 23,
+        "ratio": "6.5"
+      },
+      {
+        "folder": "involve",
+        "calls": 126,
+        "models": 14,
+        "ratio": "9.0"
+      },
+      {
+        "folder": "policy",
+        "calls": 126,
+        "models": 10,
+        "ratio": "12.6"
+      },
+      {
+        "folder": "user",
+        "calls": 122,
+        "models": 25,
+        "ratio": "4.9"
+      },
+      {
+        "folder": "offer",
+        "calls": 106,
+        "models": 25,
+        "ratio": "4.2"
+      },
+      {
+        "folder": "support-inbox",
+        "calls": 106,
+        "models": 9,
+        "ratio": "11.8"
+      },
+      {
+        "folder": "quest-task-engine",
+        "calls": 103,
+        "models": 18,
+        "ratio": "5.7"
+      },
+      {
+        "folder": "brand",
+        "calls": 100,
+        "models": 11,
+        "ratio": "9.1"
+      }
+    ]
+  }
+}

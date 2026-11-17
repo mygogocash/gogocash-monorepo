@@ -16,7 +16,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { inspect } from 'node:util';
 
-import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 
 import {
@@ -28,6 +27,7 @@ import {
   startTestPostgres,
   TEST_SCHEMA_PREFIX,
 } from './local-postgres';
+import { prismaOnPool } from './prisma-on-pool';
 
 const HOST = 'db.example.invalid';
 const USER = 'fake_user';
@@ -129,7 +129,7 @@ describe('redactedDriverError on server errors', () => {
     ['57014', undefined],
     ['22021', undefined],
   ])(
-    'code %s: keeps the code and the constraint, and no identifier',
+    'code %s: keeps the code, the severity and the constraint, and drops detail',
     (code, constraint) => {
       const result = redactedDriverError(
         'a statement failed',
@@ -137,11 +137,13 @@ describe('redactedDriverError on server errors', () => {
       );
       expectNoSecrets(printable(result), SECRETS);
       expect((result as { code?: string }).code).toBe(code);
+      expect((result as { severity?: string }).severity).toBe('ERROR');
       expect((result as { constraint?: string }).constraint).toBe(constraint);
       expect((result as { sqlstateClass?: string }).sqlstateClass).toBe(
         code.slice(0, 2),
       );
       expect(causeOf(result)).toBeUndefined();
+      expect((result as { detail?: string }).detail).toBeUndefined();
       for (const field of [
         'detail',
         'hint',
@@ -150,12 +152,25 @@ describe('redactedDriverError on server errors', () => {
         'table',
         'column',
         'routine',
-        'severity',
       ]) {
         expect(field in result).toBe(false);
       }
     },
   );
+
+  it('keeps a fixed severity word and drops any other severity', () => {
+    const kept = redactedDriverError(
+      'a statement failed',
+      Object.assign(serverError('23505'), { severity: 'WARNING' }),
+    );
+    expect((kept as { severity?: string }).severity).toBe('WARNING');
+    const dropped = redactedDriverError(
+      'a statement failed',
+      Object.assign(serverError('23505'), { severity: `${HOST} SECRET` }),
+    );
+    expect((dropped as { severity?: string }).severity).toBeUndefined();
+    expectNoSecrets(printable(dropped), SECRETS);
+  });
 
   it('drops a constraint name or a code that does not look like one', () => {
     const odd = Object.assign(serverError('42501'), {
@@ -958,12 +973,17 @@ describeServer('external mode against a throwaway stand-in server', () => {
           ['missing role', badRole, '22023', undefined],
         ];
 
-        const kyselyPool = server.newPool(2);
-        const db = new Kysely<unknown>({
-          dialect: new PostgresDialect({ pool: kyselyPool }),
-        });
+        // The Prisma client over `@prisma/adapter-pg` on the helper's pool.
+        const prismaPool = server.newPool(2);
+        const prisma = await prismaOnPool(prismaPool);
 
         const failures: Array<[string, Error, string, string | undefined]> = [];
+        // Prisma wraps the driver's error: its own `code` is `P2010`, the
+        // SQLSTATE is in `meta.driverAdapterError.cause.originalCode` and the
+        // constraint in `.cause.constraint.index`.
+        const prismaFailures: Array<
+          [string, Error, string, string | undefined]
+        > = [];
         const catchError = (work: Promise<unknown>): Promise<Error> =>
           work.then(
             () => new Error('the statement worked'),
@@ -1004,22 +1024,57 @@ describeServer('external mode against a throwaway stand-in server', () => {
             code,
             constraint,
           ]);
-          failures.push([
-            `Kysely, ${label}`,
-            await catchError(sql.raw(text).execute(db)),
+          prismaFailures.push([
+            `Prisma raw statement, ${label}`,
+            await catchError(prisma.$queryRawUnsafe(text)),
             code,
             constraint,
           ]);
-          // A transaction in Kysely: the failure inside it, not only outside.
-          failures.push([
-            `Kysely transaction, ${label}`,
+          // A transaction in Prisma: the failure inside it, not only outside.
+          prismaFailures.push([
+            `Prisma transaction, ${label}`,
             await catchError(
-              db.transaction().execute((trx) => sql.raw(text).execute(trx)),
+              prisma.$transaction((tx) => tx.$queryRawUnsafe(text), {
+                maxWait: 5_000,
+                timeout: 10_000,
+              }),
             ),
             code,
             constraint,
           ]);
         }
+
+        // Prisma's own `kind: 'postgres'` field names the driver family. The
+        // stand-in's database is called `postgres` too, so that field alone is
+        // taken out before the search; any other `postgres` still fails it.
+        const withoutDriverKind = (text: string): string =>
+          text.replace(/kind: 'postgres'|"kind":"postgres"/g, '');
+        for (const [label, error, code, constraint] of prismaFailures) {
+          expectNoSecrets(withoutDriverKind(printable(error)), everything);
+          const driver = (
+            error as {
+              meta?: {
+                driverAdapterError?: {
+                  cause?: {
+                    originalCode?: string;
+                    constraint?: { index?: string };
+                  };
+                };
+              };
+            }
+          ).meta?.driverAdapterError?.cause;
+          expect([label, (error as { code?: string }).code]).toEqual([
+            label,
+            'P2010',
+          ]);
+          expect([label, driver?.originalCode]).toEqual([label, code]);
+          expect([label, driver?.constraint?.index]).toEqual([
+            label,
+            constraint,
+          ]);
+          expect(causeOf(error)).toBeUndefined();
+        }
+        expect(prismaFailures).toHaveLength(cases.length * 2);
 
         for (const [label, error, code, constraint] of failures) {
           const text = printable(error);
@@ -1034,7 +1089,7 @@ describeServer('external mode against a throwaway stand-in server', () => {
           ]).toEqual([label, constraint]);
           expect(causeOf(error)).toBeUndefined();
         }
-        expect(failures).toHaveLength(cases.length * 6);
+        expect(failures).toHaveLength(cases.length * 4);
 
         // A pool with a live client, and the client, print as labels.
         const client = await pool.connect();
@@ -1044,7 +1099,7 @@ describeServer('external mode against a throwaway stand-in server', () => {
             inspect(client, { depth: 8, showHidden: true }),
             JSON.stringify(pool),
             JSON.stringify(client),
-            inspect(kyselyPool, { depth: 8 }),
+            inspect(prismaPool, { depth: 8 }),
           ].join('\n');
           for (const part of Object.values(standIn)) {
             expect(shown).not.toContain(part);
@@ -1075,7 +1130,7 @@ describeServer('external mode against a throwaway stand-in server', () => {
         for (const part of Object.values(standIn)) {
           expect(publicText).not.toContain(part);
         }
-        await db.destroy();
+        await prisma.$disconnect();
       } finally {
         await server.stop();
       }

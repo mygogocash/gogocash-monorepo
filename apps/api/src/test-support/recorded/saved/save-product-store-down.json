@@ -1,0 +1,35 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "saveProduct",
+    "userId": "639700000000000000000014",
+    "ref": "earbuds"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "saved_items_down",
+        "filter": {
+          "user_id": {
+            "$oid": "639700000000000000000014"
+          },
+          "kind": "product",
+          "ref": "earbuds"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

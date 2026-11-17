@@ -1,12 +1,12 @@
 {
   "counts": {
-    "rows": 178,
-    "apiScripts": 146,
+    "rows": 179,
+    "apiScripts": 147,
     "rootScripts": 32,
-    "keepAndPort": 178,
+    "keepAndPort": 179,
     "keepAndPortReadOnly": 53,
-    "keepAndPortWriting": 125,
-    "keepAndPortWritingOnlyThroughImports": 55,
+    "keepAndPortWriting": 126,
+    "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
     "ask": 0
   },
@@ -1604,6 +1604,20 @@
       "reason": "Named by: API source or test, document, list, skill."
     },
     {
+      "file": "apps/api/scripts/posthog-deletion-drain.ts",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": true,
+      "callers": [
+        "API source or test",
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, document."
+    },
+    {
       "file": "apps/api/scripts/purge-identity-document-fields.ts",
       "writes": true,
       "writesBecause": [
@@ -2083,11 +2097,12 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
+        "document",
         "knowledge page",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, knowledge page, package script."
+      "reason": "Named by: another script, document, knowledge page, package script."
     },
     {
       "file": "scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs",
@@ -2201,13 +2216,14 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "another script",
         "document",
         "package script",
         "skill"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, document, package script, skill."
+      "reason": "Named by: API source or test, another script, document, package script, skill."
     },
     {
       "file": "scripts/mongo-test-replset.test.mjs",

@@ -33,6 +33,9 @@ const PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES = new Set([
 // process's cache plus the upstream read that fills it.
 const PER_REPLICA_CACHE_SCHEDULE_FILES = new Set([
   'involve/involve-token-prewarm.cron.ts',
+  // The erased-member set (#6645): this process's memory, read only, needed by
+  // every instance that sends analytics, whatever its CRON_ENABLED.
+  'analytics/erased-member-registry.ts',
 ]);
 // Liveness watchdogs: schedules whose PURPOSE is to run on the services that
 // do NOT own the crons (the CRON_ENABLED=false web service must notice a dead

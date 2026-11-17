@@ -1,0 +1,144 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/customer-inbox/saved-replies/6af93c500102030405000006",
+    "body": {
+      "title": "Desk greeting",
+      "body": "Updated desk line."
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-iIbLM/GdVC1eRqAQZsAG98qP8hg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af93c500102030405000006",
+      "title": "Desk greeting",
+      "body": "Updated desk line.",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "updatedByLabel": "recorder@gogocash.co"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_member_notes",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "support_saved_replies",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_activity_events",
+        "sort": {}
+      },
+      {
+        "commandName": "findAndModify",
+        "findAndModify": "support_saved_replies",
+        "new": true,
+        "query": {
+          "_id": {
+            "$oid": "6af93c500102030405000006"
+          }
+        },
+        "remove": false,
+        "update": {
+          "$set": {
+            "body": "Updated desk line.",
+            "title": "Desk greeting",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updated_by_admin_id": "recorder-admin",
+            "updated_by_label": "recorder@gogocash.co"
+          }
+        },
+        "upsert": false
+      },
+      {
+        "commandName": "insert",
+        "documents": [
+          {
+            "__v": 0,
+            "_id": {
+              "$oid": "6af93c500102030405000008"
+            },
+            "action": "support_inbox.saved_reply_updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@gogocash.co",
+            "actor_type": "admin",
+            "entity_id": "6af93c500102030405000006",
+            "entity_type": "support_saved_reply",
+            "metadata": {
+              "body_length": 18,
+              "title_length": 13
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "summary": "Changed a customer inbox saved reply"
+          }
+        ],
+        "insert": "admin_activity_events",
+        "ordered": true
+      }
+    ],
+    "warnings": [],
+    "notes": [],
+    "replies": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000006"
+          },
+          "title": "Desk greeting",
+          "body": "Updated desk line.",
+          "updated_by_admin_id": "recorder-admin",
+          "updated_by_label": "recorder@gogocash.co",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000008"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.saved_reply_updated",
+          "entity_type": "support_saved_reply",
+          "entity_id": "6af93c500102030405000006",
+          "summary": "Changed a customer inbox saved reply",
+          "metadata": {
+            "title_length": 13,
+            "body_length": 18
+          }
+        }
+      }
+    ]
+  }
+}

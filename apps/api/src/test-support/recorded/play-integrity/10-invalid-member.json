@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/play-integrity/challenge",
+    "body": {
+      "action": "withdraw.create"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-DqTyKWgLRAx2mq0J7BAxHsKjSok\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your session has expired. Please sign in again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/play-integrity/challenge"
+    }
+  },
+  "effects": {
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

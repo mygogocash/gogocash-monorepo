@@ -1,4 +1,5 @@
 import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
+import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
 import { OpsAlertService } from './ops-alert.service';
 import {
   INVOLVE_NOTICE_SILENCE_AFTER_MS,
@@ -122,7 +123,7 @@ describe('InvolveNoticeSilenceService (#3133 C1)', () => {
     };
     const sendEmail = jest.fn().mockResolvedValue({ providerMessageId: 'm1' });
     const opsAlerts = new OpsAlertService(
-      deliveryModel as never,
+      new MongoAlertLedgerAdapter(deliveryModel as never),
       { sendEmail } as never,
       { renderOpsAlert: jest.fn().mockResolvedValue('<html></html>') } as never,
       {

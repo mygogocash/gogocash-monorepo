@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoPlayIntegrityAdapter } from './play-integrity.mongo.adapter';
 import {
   PlayIntegrityVerdictRecorder,
   type PlayIntegrityVerdictEntry,
@@ -52,7 +53,9 @@ describe('PlayIntegrityVerdictRecorder', () => {
 
   function makeRecorder(create: jest.Mock = jest.fn().mockResolvedValue({})) {
     return {
-      recorder: new PlayIntegrityVerdictRecorder({ create } as never),
+      recorder: new PlayIntegrityVerdictRecorder(
+        new MongoPlayIntegrityAdapter({} as never, { create } as never),
+      ),
       create,
     };
   }

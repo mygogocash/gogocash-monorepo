@@ -7,6 +7,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoPdpaExportAdapter } from './pdpa-export.mongo.adapter';
 import { PdpaExportService } from './pdpa-export.service';
 import type { PdpaDataBundle } from './pdpa-gather.service';
 import {
@@ -116,8 +117,7 @@ describeLocalMongo(
       const gatherForUser = jest.fn(async () => bundle());
       const sendEmail = jest.fn(async () => ({ providerMessageId: 'msg-1' }));
       const service = new PdpaExportService(
-        requestModel as never,
-        claimModel as never,
+        new MongoPdpaExportAdapter(requestModel, claimModel),
         { gatherForUser } as never,
         { sendEmail } as never,
         {} as never,

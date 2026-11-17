@@ -1,0 +1,23 @@
+{
+  "call": {
+    "service": "SavedItemsService",
+    "method": "saveShop",
+    "userId": "not-an-id",
+    "shopId": 2422275
+  },
+  "output": {
+    "ok": false,
+    "name": "UnauthorizedException",
+    "status": 401,
+    "response": {
+      "message": "Your session has expired. Please sign in again.",
+      "error": "Unauthorized",
+      "statusCode": 401
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "savedItems": [],
+    "commands": []
+  }
+}

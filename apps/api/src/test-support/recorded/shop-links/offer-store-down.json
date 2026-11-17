@@ -1,0 +1,72 @@
+{
+  "call": {
+    "service": "ShopLinksMemberService",
+    "method": "liveShopsFor",
+    "case": "offer-down",
+    "source": "involve",
+    "offer_id": 5031,
+    "merchant_id": 103877
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "shops": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers_down",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "merchant_id": 103877,
+          "offer_id": 5031,
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "disabled": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "merchant_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_availability": 1,
+          "source": 1,
+          "status": 1
+        }
+      }
+    ]
+  }
+}
