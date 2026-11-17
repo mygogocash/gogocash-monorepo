@@ -12,13 +12,10 @@ import {
 import { User } from '../user/schemas/user.schema';
 
 import {
-  SupportThread,
-  type SupportThreadDocument,
-} from './schemas/support-thread.schema';
-import {
   supportCopyLocale,
   type SupportCopyLocale,
 } from './support-copy-locale';
+import { SupportWakePushPort } from './support-wake-push.port';
 
 /**
  * Text-free "you have a reply" wake push for a staff reply on an in-app
@@ -87,8 +84,9 @@ export class SupportWakePushService {
   private readonly logger = new Logger(SupportWakePushService.name);
 
   constructor(
-    @InjectModel(SupportThread.name)
-    private readonly threads: Model<SupportThreadDocument>,
+    private readonly wakePushPort: SupportWakePushPort,
+    // The member read for the rollout check stays on the model. #6399 owns
+    // moving `User`.
     @InjectModel(User.name)
     private readonly users: Model<User>,
     private readonly preferences: NotificationPreferenceService,
@@ -149,18 +147,12 @@ export class SupportWakePushService {
 
     // Coalesce: claim the member's push slot atomically, so a burst of staff
     // replies (or two admins answering at once) sends one push.
-    const cutoff = new Date(now.getTime() - SUPPORT_WAKE_PUSH_COALESCE_MS);
-    const claimed = await this.threads.updateOne(
-      {
-        _id: thread._id,
-        $or: [
-          { last_member_push_at: null },
-          { last_member_push_at: { $lte: cutoff } },
-        ],
-      },
-      { $set: { last_member_push_at: now } },
-    );
-    if (!claimed.matchedCount) return 'skipped_coalesced';
+    const claimed = await this.wakePushPort.claimMemberPushSlot({
+      threadId: String(thread._id),
+      at: now,
+      notAfter: new Date(now.getTime() - SUPPORT_WAKE_PUSH_COALESCE_MS),
+    });
+    if (!claimed) return 'skipped_coalesced';
 
     const summary = await this.dispatcher.dispatchToUser({
       userId,

@@ -1,0 +1,47 @@
+{
+  "call": {
+    "thread": {
+      "_id": "64b0000000000000000000c1",
+      "channel": "in_app",
+      "channel_user_id": "64b0000000000000000000a3",
+      "gogocash_user_id": "64b0000000000000000000a3"
+    },
+    "messageId": "msg-12",
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "ok": true,
+    "value": "skipped_rollout"
+  },
+  "effects": {
+    "logs": [
+      [
+        "support.wake_push result=skipped_rollout"
+      ]
+    ],
+    "warnings": [],
+    "thread": [],
+    "trace": [
+      {
+        "stub": "preferences.getPreferences",
+        "userId": "64b0000000000000000000a3"
+      },
+      {
+        "driver": {
+          "commandName": "find",
+          "filter": {
+            "_id": {
+              "$oid": "64b0000000000000000000a3"
+            }
+          },
+          "find": "users",
+          "limit": 1,
+          "projection": {
+            "market": 1
+          },
+          "singleBatch": true
+        }
+      }
+    ]
+  }
+}
