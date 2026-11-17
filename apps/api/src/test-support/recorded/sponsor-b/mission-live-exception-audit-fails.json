@@ -1,0 +1,116 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions/:id/live",
+    "exception": true,
+    "audit": "store down"
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "audit store down"
+  },
+  "effects": {
+    "rows": {
+      "campaigns": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "account_id": {
+              "$oid": "6397d10000000000000000a1"
+            },
+            "quest_id": "quest-a",
+            "month": "2026-11",
+            "sku": "spark",
+            "slot_fee_satang": 500000,
+            "cpa_type": "fixed_thb",
+            "cpa_value_satang": 2500,
+            "attr_window_days": 7,
+            "multiplier_cap": 3,
+            "margin_worksheet_url": "https://example.test/margin",
+            "status": "pending_payment",
+            "slot_exception_unpaid_live": true,
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "actor_type": "admin",
+        "actor_id": "admin-7",
+        "actor_label": "Kunanon",
+        "action": "sponsor_live_unpaid_exception",
+        "entity_type": "sponsored_mission",
+        "entity_id": "6397d10000000000000000b1",
+        "summary": "sponsor_live_unpaid_exception actor=admin-7 mission=6397d10000000000000000b1 campaign=6397d10000000000000000c1",
+        "metadata": {
+          "campaign_id": "6397d10000000000000000c1",
+          "slot_exception_unpaid_live": true
+        }
+      }
+    ],
+    "logs": [
+      [
+        "Logger.prototype.warn",
+        "sponsor_live_unpaid_exception actor=admin-7 mission=6397d10000000000000000b1 campaign=6397d10000000000000000c1"
+      ],
+      [
+        "Logger.prototype.error",
+        "Failed to append sponsor live-exception audit: audit store down"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "update": {
+          "$set": {
+            "slot_exception_unpaid_live": true,
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { Global, Module, type Type } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import {
   Test,
@@ -119,17 +119,19 @@ class FakeLegalModule {}
 
 /**
  * Boots the four transaction modules together, with Mongo models and the
- * connection stood in. `adjust` can replace the pool provider.
+ * connection stood in. `adjust` can replace the pool provider. `modules`
+ * boots some of them only (the check-in claim boots its own module).
  */
 export function compileTransactionModules(
   adjust?: (builder: TestingModuleBuilder) => TestingModuleBuilder,
+  modules: readonly Type<unknown>[] = TRANSACTION_MODULES,
 ): Promise<TestingModule> {
   let builder = Test.createTestingModule({
     imports: [
       FakeConnectionModule,
       FakeAnalyticsModule,
       FakeLegalModule,
-      ...TRANSACTION_MODULES,
+      ...modules,
     ],
   });
   for (const model of MODELS) {

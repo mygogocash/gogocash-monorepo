@@ -1,0 +1,104 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions",
+    "optionals": "present"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "campaign_id": "6397d10000000000000000c1",
+      "merchant_id": "m-1",
+      "saas_app_id": "s-1",
+      "title_th": "Title TH",
+      "title_en": "Title",
+      "description_th": "Details TH",
+      "cta_label_th": "Shop now",
+      "creative_url": "https://cdn.example/c.webp",
+      "destination_url": "https://saas.example/signup",
+      "multiplier": 2,
+      "sponsored_badge_required": false,
+      "placement": "quest_board",
+      "status": "draft",
+      "_id": "generated",
+      "createdAt": "2026-11-17T08:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "rows": {
+      "missions": [
+        {
+          "op": "inserted",
+          "row": {
+            "campaign_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "merchant_id": "m-1",
+            "saas_app_id": "s-1",
+            "title_th": "Title TH",
+            "title_en": "Title",
+            "description_th": "Details TH",
+            "cta_label_th": "Shop now",
+            "creative_url": "https://cdn.example/c.webp",
+            "destination_url": "https://saas.example/signup",
+            "multiplier": 2,
+            "sponsored_badge_required": false,
+            "placement": "quest_board",
+            "status": "draft",
+            "createdAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "sponsored_missions",
+        "document": {
+          "campaign_id": {
+            "$oid": "6397d10000000000000000c1"
+          },
+          "merchant_id": "m-1",
+          "saas_app_id": "s-1",
+          "title_th": "Title TH",
+          "title_en": "Title",
+          "description_th": "Details TH",
+          "cta_label_th": "Shop now",
+          "creative_url": "https://cdn.example/c.webp",
+          "destination_url": "https://saas.example/signup",
+          "multiplier": 2,
+          "sponsored_badge_required": false,
+          "placement": "quest_board",
+          "status": "draft",
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}

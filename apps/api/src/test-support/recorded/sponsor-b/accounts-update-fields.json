@@ -1,0 +1,94 @@
+{
+  "call": {
+    "route": "PATCH /admin/sponsors/accounts/:id",
+    "fields": "all"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "_id": "6397d10000000000000000a1",
+      "legal_name": "New Name",
+      "tax_id": "0105500000001",
+      "billing_email": "new@acme.test",
+      "partner_type": "ecom",
+      "status": "active",
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "__v": 0,
+      "legal_name_th": "New name TH",
+      "billing_phone": "0812345678",
+      "merchant_catalog_id": "mc-1",
+      "saas_app_id": "app-9"
+    }
+  },
+  "effects": {
+    "rows": {
+      "accounts": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000a1"
+            },
+            "legal_name": "New Name",
+            "tax_id": "0105500000001",
+            "billing_email": "new@acme.test",
+            "partner_type": "ecom",
+            "status": "active",
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            },
+            "billing_phone": "0812345678",
+            "legal_name_th": "New name TH",
+            "merchant_catalog_id": "mc-1",
+            "saas_app_id": "app-9"
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsor_accounts",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "active",
+            "legal_name": "New Name",
+            "legal_name_th": "New name TH",
+            "billing_email": "new@acme.test",
+            "billing_phone": "0812345678",
+            "merchant_catalog_id": "mc-1",
+            "saas_app_id": "app-9",
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

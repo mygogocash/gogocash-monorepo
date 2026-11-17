@@ -1,0 +1,23 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions/:id/live",
+    "exception": true,
+    "user": "absent"
+  },
+  "output": {
+    "ok": false,
+    "name": "UnauthorizedException",
+    "status": 401,
+    "response": {
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "error": "Unauthorized",
+      "statusCode": 401
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}

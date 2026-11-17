@@ -7,12 +7,14 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
-import { POINT_PORT_PROVIDER } from 'src/point/point.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import {
+  DAILY_CHECKIN_STORE_PORT_PROVIDER,
+  POINT_STORE_PORT_PROVIDER,
+} from './daily-checkin-store.providers';
 import { DailyCheckinController } from './daily-checkin.controller';
-import { DAILY_CHECKIN_PORT_PROVIDER } from './daily-checkin.mongo.adapter';
 import { DailyCheckinService } from './daily-checkin.service';
 import {
   DailyCheckinFence,
@@ -36,6 +38,10 @@ import {
  * reads to refuse a deleted member. The PDPA side lives in
  * `DailyCheckinDataModule`, so PdpaModule and UserModule never mount the
  * routes.
+ *
+ * The claim's three ports (the transaction, the check-in rows and the Point
+ * row) follow `DATA_STORE` together: MongoDB unless it is `postgres`, then
+ * all three on the one Postgres pool (`daily-checkin-store.providers.ts`).
  */
 @Module({
   imports: [
@@ -52,8 +58,8 @@ import {
   controllers: [DailyCheckinController],
   providers: [
     DailyCheckinService,
-    DAILY_CHECKIN_PORT_PROVIDER,
-    POINT_PORT_PROVIDER,
+    DAILY_CHECKIN_STORE_PORT_PROVIDER,
+    POINT_STORE_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     FirebaseAuthGuard,
     RateLimitGuard,

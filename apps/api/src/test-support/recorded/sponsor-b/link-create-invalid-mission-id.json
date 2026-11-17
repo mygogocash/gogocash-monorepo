@@ -1,0 +1,22 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/links",
+    "mission_id": "nope"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid mission_id",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}

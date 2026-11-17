@@ -1,0 +1,35 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/campaigns",
+    "cpa_type": "bogus"
+  },
+  "output": {
+    "ok": false,
+    "name": "ValidationError",
+    "paths": {
+      "cpa_type": {
+        "kind": "enum",
+        "message": "`bogus` is not a valid enum value for path `cpa_type`."
+      }
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}
