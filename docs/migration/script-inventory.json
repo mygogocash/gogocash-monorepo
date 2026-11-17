@@ -1,11 +1,11 @@
 {
   "counts": {
-    "rows": 179,
+    "rows": 181,
     "apiScripts": 147,
-    "rootScripts": 32,
-    "keepAndPort": 179,
-    "keepAndPortReadOnly": 53,
-    "keepAndPortWriting": 126,
+    "rootScripts": 34,
+    "keepAndPort": 181,
+    "keepAndPortReadOnly": 54,
+    "keepAndPortWriting": 127,
     "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
     "ask": 0
@@ -2147,6 +2147,28 @@
       "callers": [],
       "verdict": "keep-and-port",
       "reason": "A test: it follows involve-partner-row-contamination-audit.cjs."
+    },
+    {
+      "file": "scripts/migration/freeze-runner.mjs",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
+    },
+    {
+      "file": "scripts/migration/freeze-runner.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows freeze-runner.mjs."
     },
     {
       "file": "scripts/migration/mongo-readonly-drill.mjs",

@@ -3,7 +3,20 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { Model } from 'mongoose';
+import { MongoOfferCashbackAllowedAdapter } from './offer-cashback-allowed.mongo.adapter';
+import type { OfferCashbackAllowedPort } from './offer-cashback-allowed.port';
 import type { Offer, OfferSource } from './schemas/offer.schema';
+
+/**
+ * The reads below go through `OfferCashbackAllowedPort`. Callers outside the
+ * offer module still pass the model they already hold (#6398, #6403). Building
+ * the adapter does not read; an invalid id still returns before that.
+ */
+function cashbackReads(
+  offerModel: Pick<Model<Offer>, 'exists'>,
+): OfferCashbackAllowedPort {
+  return new MongoOfferCashbackAllowedAdapter(offerModel as Model<Offer>);
+}
 
 /**
  * #2874 / #3118: whether the partner lets us run cashback on a programme.
@@ -85,13 +98,9 @@ export async function assertInvolveProgrammeAllowsCashback(
   offerModel: Pick<Model<Offer>, 'exists'>,
   offerId: number,
 ): Promise<void> {
-  const flagged = await offerModel.exists({
-    offer_id: offerId,
-    source: { $in: ['involve', null] },
-    cashback_allowed: false,
-  });
-  if (flagged === null) return;
-  throw cashbackNotAllowedRefusal();
+  if (await cashbackReads(offerModel).existsFlaggedInvolveProgramme(offerId)) {
+    throw cashbackNotAllowedRefusal();
+  }
 }
 
 /**
@@ -113,10 +122,8 @@ export async function assertInvolveCardAllowsCashback(
   offerId: number,
 ): Promise<void> {
   await assertInvolveProgrammeAllowsCashback(offerModel, offerId);
-  const wrapped = await offerModel.distinct('provider_offer_id', {
-    offer_id: offerId,
-    source: { $in: ['involve', null] },
-  });
+  const wrapped =
+    await cashbackReads(offerModel).distinctInvolveProviderOfferIds(offerId);
   for (const programmeId of wrappedProgrammeIds(wrapped, offerId)) {
     await assertInvolveProgrammeAllowsCashback(offerModel, programmeId);
   }
@@ -149,12 +156,7 @@ export async function involveProgrammeForbidsCashback(
   offerModel: Pick<Model<Offer>, 'exists'>,
   programmeId: number,
 ): Promise<boolean> {
-  const flagged = await offerModel.exists({
-    source: { $in: ['involve', null] },
-    cashback_allowed: false,
-    $or: [{ offer_id: programmeId }, { provider_offer_id: programmeId }],
-  });
-  return flagged !== null;
+  return cashbackReads(offerModel).existsInvolveProgrammeForbidden(programmeId);
 }
 
 /**
@@ -197,12 +199,10 @@ export async function programmeForbidsCashbackFor(
         ? Number(offerId)
         : Number.NaN;
   if (!Number.isSafeInteger(id) || id <= 0) return false;
-  const flagged = await offerModel.exists({
-    offer_id: id,
-    source: { $in: source === 'involve' ? ['involve', null] : [source] },
-    cashback_allowed: false,
-  });
-  return flagged !== null;
+  return cashbackReads(offerModel).existsProgrammeForbiddenForSource(
+    source,
+    id,
+  );
 }
 
 /** The 422 every path answers with for a flagged programme (#2874, #3118). */

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
+import { OFFER_CASHBACK_ALLOWED_PORT_PROVIDER } from './offer-cashback-allowed.mongo.adapter';
 import { OfferService } from './offer.service';
 import { OfferController } from './offer.controller';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -165,6 +167,8 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     TasksService,
     HOME_FEED_PORT_PROVIDER,
     HomeFeedService,
+    OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
+    BRAND_NAME_LOOKUP_PORT_PROVIDER,
   ],
   // ShareModule's shop cards read through findOne, so a smart link is gated
   // exactly like `GET /offer/:id`. TopBrandMembershipPort is exported for

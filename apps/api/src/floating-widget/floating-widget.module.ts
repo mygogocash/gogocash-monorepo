@@ -9,6 +9,7 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 
@@ -27,6 +28,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     // AuthAdminGuard verifies with JWT_ADMIN_SECRET explicitly; JwtModule
     // supplies its JwtService.
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
