@@ -5,15 +5,15 @@ import { TrackingTapMemberDataService } from './tracking-tap-member-data.service
 const USER = '64b000000000000000000001';
 const TAPPED = new Date('2026-09-26T10:00:00.000Z');
 
-function makeService(rows: Record<string, unknown>[] = [], deletedCount = 0) {
-  const lean = jest.fn().mockResolvedValue(rows);
-  const sort = jest.fn(() => ({ lean }));
-  const tapModel = {
-    find: jest.fn(() => ({ sort })),
-    deleteMany: jest.fn().mockResolvedValue({ deletedCount }),
+function makeService(rows: Record<string, unknown>[] = [], deleted = 0) {
+  // The port answers oldest first and the count it deleted, as the adapter's
+  // contract says: the sort and the missing count are the adapter's.
+  const tapPort = {
+    listForMember: jest.fn().mockResolvedValue(rows),
+    deleteAllForMember: jest.fn().mockResolvedValue(deleted),
   };
-  const service = new TrackingTapMemberDataService(tapModel as never);
-  return { service, tapModel, sort };
+  const service = new TrackingTapMemberDataService(tapPort as never);
+  return { service, tapPort };
 }
 
 const storedFailure = () => ({
@@ -38,13 +38,20 @@ const storedFailure = () => ({
 });
 
 describe('TrackingTapMemberDataService.gatherForUser (PDPA export, #2873)', () => {
-  it("reads the member's taps by ObjectId, oldest first", async () => {
-    const { service, tapModel, sort } = makeService();
+  it("reads the member's taps by ObjectId, in the order the port answers them", async () => {
+    const { service, tapPort } = makeService([
+      { ...storedFailure(), flow: 'involve_xtra_click' },
+      storedFailure(),
+    ]);
     await service.gatherForUser(USER);
-    expect(tapModel.find).toHaveBeenCalledWith({
-      user_id: new Types.ObjectId(USER),
-    });
-    expect(sort).toHaveBeenCalledWith({ occurred_at: 1 });
+    expect(tapPort.listForMember).toHaveBeenCalledWith(
+      new Types.ObjectId(USER),
+    );
+    const { trackingTaps } = await service.gatherForUser(USER);
+    expect(trackingTaps.map((row) => row.flow)).toEqual([
+      'involve_xtra_click',
+      'affiliate_tracking_link',
+    ]);
   });
 
   it('exports the allowlisted tap fields only', async () => {
@@ -96,25 +103,25 @@ describe('TrackingTapMemberDataService.gatherForUser (PDPA export, #2873)', () =
   });
 
   it('given a malformed member id > then it returns nothing without a query', async () => {
-    const { service, tapModel } = makeService();
+    const { service, tapPort } = makeService();
     await expect(service.gatherForUser('not-an-id')).resolves.toEqual({
       trackingTaps: [],
     });
-    expect(tapModel.find).not.toHaveBeenCalled();
+    expect(tapPort.listForMember).not.toHaveBeenCalled();
   });
 });
 
 describe('TrackingTapMemberDataService.purgeForUser (account erasure, #2873)', () => {
   it('deletes every tap row of the member by user_id', async () => {
-    const { service, tapModel } = makeService([], 4);
+    const { service, tapPort } = makeService([], 4);
     const userId = new Types.ObjectId(USER);
     await expect(service.purgeForUser(userId)).resolves.toEqual({ taps: 4 });
-    expect(tapModel.deleteMany).toHaveBeenCalledWith({ user_id: userId });
+    expect(tapPort.deleteAllForMember).toHaveBeenCalledWith(userId);
   });
 
   it('given a store failure > then it propagates so erasure retries next run', async () => {
-    const { service, tapModel } = makeService();
-    tapModel.deleteMany.mockRejectedValueOnce(new Error('mongo down'));
+    const { service, tapPort } = makeService();
+    tapPort.deleteAllForMember.mockRejectedValueOnce(new Error('mongo down'));
     await expect(
       service.purgeForUser(new Types.ObjectId(USER)),
     ).rejects.toThrow('mongo down');

@@ -272,7 +272,6 @@
     "jsonwebtoken": "^9.0.3",
     "jsqr": "^1.4.0",
     "jwks-rsa": "^4.1.0",
-    "kysely": "0.29.8",
     "mime-types": "^3.0.1",
     "mongodb": "^7.6.0",
     "mongoose": "^9.11.4",
