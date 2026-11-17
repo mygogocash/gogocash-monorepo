@@ -29,15 +29,15 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2694 | 467 | - | - | - |
-| Moved, in adapter files | 300 | 12 | - | - | - |
-| Remaining | 2394 | 455 | 404.7 | 417.2 | 900.0 |
+| All model calls | 2693 | 467 | - | - | - |
+| Moved, in adapter files | 304 | 12 | - | - | - |
+| Remaining | 2389 | 455 | 404.0 | 416.4 | 898.3 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
-| Remaining, not in locked files | 1676 | 303 | 281.8 | 290.4 | 626.5 |
+| Remaining, not in locked files | 1671 | 303 | 281.0 | 289.7 | 624.9 |
 | Remaining, in folders on the lint list | 166 | 1 | 24.9 | 25.7 | 55.5 |
-| Remaining, in folders not on the lint list | 2228 | 454 | 379.8 | 391.5 | 844.5 |
+| Remaining, in folders not on the lint list | 2223 | 454 | 379.1 | 390.7 | 842.8 |
 
-Totals: 2694 model calls in 101 folders, 300 moved (in adapter files), 2394 remaining, 455 of them passing a session, 718 remaining in locked files, 166 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 404.7, 417.2, 900.0.
+Totals: 2693 model calls in 101 folders, 304 moved (in adapter files), 2389 remaining, 455 of them passing a session, 718 remaining in locked files, 166 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 404.0, 416.4, 898.3.
 
 Also: 212 distinct model names in 298 files.
 
@@ -50,10 +50,10 @@ The same remaining calls and the same three rates as above, cut the ways the opt
 
 | Option | Scope | Calls | Passing a session | In locked files | Locked share (percent) | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a. All remaining calls | Every call not yet in an adapter file | 2394 | 455 | 718 | 30.0 | 404.7 | 417.2 | 900.0 |
-| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1676 | 303 | 0 | 0.0 | 281.8 | 290.4 | 626.5 |
+| a. All remaining calls | Every call not yet in an adapter file | 2389 | 455 | 718 | 30.1 | 404.0 | 416.4 | 898.3 |
+| b1. Remaining, not in locked files | Calls in files that no founderLocked glob matches | 1671 | 303 | 0 | 0.0 | 281.0 | 289.7 | 624.9 |
 | b2. Remaining, in locked files | Calls in files that a founderLocked glob matches | 718 | 152 | 718 | 100.0 | 123.0 | 126.8 | 273.4 |
-| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 576 | 0 | 13 | 2.3 | 86.2 | 88.8 | 191.7 |
+| c1. Remaining, in folders with no session call | Folders whose calls (moved ones too) pass no session | 571 | 0 | 13 | 2.3 | 85.5 | 88.1 | 190.0 |
 | c2. Remaining, in folders with a session call | Folders with at least one call that passes a session | 1818 | 455 | 705 | 38.8 | 318.6 | 328.3 | 708.3 |
 
 Per-unit alternatives for row a. A unit is a model, with its port, adapter and contract suite. The lines per unit are not the session ratio or the three rates, so these Parts are a range and are not comparable to row a to the tenth.
@@ -67,9 +67,9 @@ Per-unit alternatives for row a. A unit is a model, with its port, adapter and c
 
 | Unit | Units still to move | Parts without contract suites (low to high) | Parts with contract suites (low to high) |
 | --- | --- | --- | --- |
-| d1. One port per (folder, model) pair still to move, four plain modules | 445 | 159.1 to 270.3 | 372.7 to 611.9 |
+| d1. One port per (folder, model) pair still to move, four plain modules | 443 | 158.4 to 269.1 | 371.0 to 609.1 |
 | d2. One port per model name across the API, four plain modules | 169 | 60.4 to 102.7 | 141.5 to 232.4 |
-| d3. One port per (folder, model) pair, money module in the band | 445 | 159.1 to 500.6 | 372.7 to 992.4 |
+| d3. One port per (folder, model) pair, money module in the band | 443 | 158.4 to 498.4 | 371.0 to 987.9 |
 | d4. One port per model name across the API, money module in the band | 169 | 60.4 to 190.1 | 141.5 to 376.9 |
 
 Calls per model, the ten folders with the most remaining calls (remaining calls over distinct models still called outside an adapter file):
@@ -163,12 +163,12 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/gogopass | 5 | 0 | 5 | 0 | 3 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
 | countries | 5 | 4 | 1 | 0 | 2 | 2 | no | partly (1 direct calls left) | 0.1 | 0.2 | 0.3 |  |
 | email/resend-webhook | 5 | 2 | 3 | 0 | 3 | 2 | no | no | 0.4 | 0.5 | 1.0 |  |
-| impact | 5 | 0 | 5 | 0 | 2 | 1 | no | no | 0.7 | 0.8 | 1.7 |  |
 | member-sign-in | 5 | 5 | 0 | 0 | 1 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | optimise | 5 | 5 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | problem-report | 5 | 5 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/commission-management | 4 | 0 | 4 | 0 | 1 | 1 | no | no | 0.6 | 0.6 | 1.3 |  |
 | admin/tracking-links | 4 | 0 | 4 | 0 | 3 | 1 | no | no | 0.6 | 0.6 | 1.3 |  |
+| impact | 4 | 4 | 0 | 0 | 2 | 1 | no | yes | 0.0 | 0.0 | 0.0 |  |
 | admin/brand-match | 3 | 0 | 3 | 0 | 2 | 1 | no | no | 0.4 | 0.5 | 1.0 |  |
 | admin/find-campaign | 3 | 0 | 3 | 0 | 2 | 1 | no | no | 0.4 | 0.5 | 1.0 |  |
 | admin/partner-lists | 3 | 0 | 3 | 2 | 1 | 1 | no | no | 0.7 | 0.7 | 1.5 |  |
@@ -667,8 +667,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | email/resend-webhook | NotificationDelivery | 2 | 0 |
 | email/resend-webhook | ResendWebhookEvent | 2 | 0 |
 | email/resend-webhook | OpsAlertDelivery | 1 | 0 |
-| impact | Offer | 4 | 0 |
-| impact | Deeplink | 1 | 0 |
 | member-sign-in | MemberSignInEvent | 5 | 0 |
 | optimise | Deeplink | 3 | 0 |
 | optimise | Offer | 2 | 0 |
@@ -678,6 +676,8 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/tracking-links | Deeplink | 2 | 0 |
 | admin/tracking-links | Offer | 1 | 0 |
 | admin/tracking-links | User | 1 | 0 |
+| impact | Offer | 3 | 0 |
+| impact | Deeplink | 1 | 0 |
 | admin/brand-match | Offer | 2 | 0 |
 | admin/brand-match | Brand | 1 | 0 |
 | admin/find-campaign | Offer | 2 | 0 |
