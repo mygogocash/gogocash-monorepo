@@ -58,28 +58,9 @@ function harness(
   };
   let dueLeaseClaimed = false;
 
-  const campaignModel = {
-    findOneAndUpdate: jest.fn(
-      (filter: Record<string, unknown>, update: Record<string, unknown>) => ({
-        lean: () => {
-          if (
-            filter.status === 'scheduled' &&
-            !('schedule_lease_token' in filter)
-          ) {
-            if (dueLeaseClaimed) return Promise.resolve(null);
-            dueLeaseClaimed = true;
-          }
-          return Promise.resolve(
-            options.claimWins === false
-              ? null
-              : { ...stored, ...(update.$set as Record<string, unknown>) },
-          );
-        },
-      }),
-    ),
-    updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-    ...(options.auditDb ? { db: { db: options.auditDb } } : {}),
-  };
+  // The model is only the audit's raw database handle now (#6400 Part 23):
+  // every write goes through the campaign port.
+  const campaignModel = options.auditDb ? { db: { db: options.auditDb } } : {};
 
   // The six compare-and-set writes of the admin's state changes (#6400 Part
   // 22). Like the stored campaign, each answers the row after the write, or
@@ -98,6 +79,17 @@ function harness(
         ? null
         : { ...stored, ...set },
     );
+  /** The fields a claim sets from the start it is given. */
+  const startSet = (start: Record<string, unknown>) => ({
+    status: start.status,
+    send_token: start.sendToken,
+    send_started_at: start.startedAt,
+    recipient_count: start.recipientCount,
+    dispatched_count: 0,
+    sent_at: start.sentAt,
+    approval_required: true,
+    ...(start.audit ? { audience_audit: start.audit } : {}),
+  });
   const adminWrites = () => ({
     saveEdits: jest.fn(
       (
@@ -178,6 +170,52 @@ function harness(
   // the shared contract.
   const campaigns = {
     ...adminWrites(),
+    // The two paths that start a send and the scheduler's marks (#6400 Part
+    // 23). Like the old model double they answer the stored campaign with the
+    // fields the claim sets (no status check: the service refuses a status
+    // before it claims), or `null` when the claim is lost (`claimWins:
+    // false`). The lease answers once, so a second poll finds nothing due.
+    // What the adapter sends for each is pinned in
+    // `notification-campaign.mongo.adapter.spec.ts` and the shared contract.
+    claimForSend: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _market: string,
+        _statuses: readonly string[],
+        _expectedUpdatedAt: Date | undefined,
+        _pin: { approvedBy: string; approvedContentHash: string },
+        start: Record<string, unknown>,
+      ) =>
+        answer(undefined, {
+          ...startSet(start),
+          cancelled_at: null,
+          ...(start.sentBy ? { sent_by: start.sentBy } : {}),
+        }),
+    ),
+    leaseDueSchedule: jest.fn(
+      (_now: Date, leaseToken: string, leaseExpiresAt: Date) => {
+        if (dueLeaseClaimed) return Promise.resolve(null);
+        dueLeaseClaimed = true;
+        return answer(undefined, {
+          schedule_lease_token: leaseToken,
+          schedule_lease_expires_at: leaseExpiresAt,
+        });
+      },
+    ),
+    claimScheduledSend: jest.fn(
+      (
+        _id: Types.ObjectId,
+        _leaseToken: string,
+        _pin: { approvedBy: string; approvedContentHash: string },
+        start: Record<string, unknown>,
+      ) => answer(undefined, startSet(start)),
+    ),
+    markSendNeedsReview: jest.fn(() =>
+      Promise.resolve<'applied' | 'lost'>('applied'),
+    ),
+    markScheduleNeedsReview: jest.fn(() =>
+      Promise.resolve<'applied' | 'lost'>('applied'),
+    ),
     ensureIndexes: jest.fn(() =>
       options.indexError
         ? Promise.reject(options.indexError)
@@ -595,7 +633,7 @@ describe('admin geo scope on writes', () => {
       h.service.send(String(CAMPAIGN_ID), dto, REGION_TH_LA, 'VN', 'sender-1'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(h.campaigns.findInMarket).not.toHaveBeenCalled();
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   });
 
@@ -708,8 +746,9 @@ describe('send', () => {
     });
     expect(h.campaigns.ensureIndexes).not.toHaveBeenCalled();
     expect(h.userModel.countDocuments).not.toHaveBeenCalled();
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+    expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
+    expect(h.campaigns.markSendNeedsReview).not.toHaveBeenCalled();
+    expect(h.campaigns.markScheduleNeedsReview).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   });
 
@@ -723,7 +762,7 @@ describe('send', () => {
       status: 409,
       message: 'This campaign is already sending.',
     });
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   });
 
@@ -759,8 +798,9 @@ describe('send', () => {
           },
         });
         expect(h.userModel.countDocuments).not.toHaveBeenCalled();
-        expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
-        expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+        expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
+        expect(h.campaigns.markSendNeedsReview).not.toHaveBeenCalled();
+        expect(h.campaigns.markScheduleNeedsReview).not.toHaveBeenCalled();
         expect(h.enqueued).toHaveLength(0);
       } finally {
         delete process.env.CAMPAIGN_INBOX_ENABLED;
@@ -955,15 +995,11 @@ describe('scheduled send', () => {
 
     expect(h.enqueued).toHaveLength(1);
     expect(h.enqueued[0]).toMatchObject({ batchNumber: 1 });
-    expect(h.campaignModel.findOneAndUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'scheduled',
-        schedule_lease_token: expect.any(String),
-      }),
-      expect.objectContaining({
-        $set: expect.objectContaining({ status: 'sending' }),
-      }),
-      expect.anything(),
+    expect(h.campaigns.claimScheduledSend).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      expect.any(String),
+      { approvedBy: 'approver-1', approvedContentHash: expect.any(String) },
+      expect.objectContaining({ status: 'sending', recipientCount: 3 }),
     );
   });
 
@@ -980,15 +1016,11 @@ describe('scheduled send', () => {
     await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
 
     expect(h.enqueued).toHaveLength(0);
-    expect(h.campaignModel.updateOne).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'scheduled' }),
-      expect.objectContaining({
-        $set: expect.objectContaining({
-          status: 'review_required',
-          schedule_review_reason: 'audience_drift',
-          schedule_actual_recipient_count: 4,
-        }),
-      }),
+    expect(h.campaigns.markScheduleNeedsReview).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      expect.any(String),
+      'audience_drift',
+      4,
     );
   });
 
@@ -1001,14 +1033,11 @@ describe('scheduled send', () => {
     await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
 
     expect(h.enqueued).toHaveLength(0);
-    expect(h.campaignModel.updateOne).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        $set: expect.objectContaining({
-          status: 'review_required',
-          schedule_review_reason: 'missing_approval',
-        }),
-      }),
+    expect(h.campaigns.markScheduleNeedsReview).toHaveBeenCalledWith(
+      CAMPAIGN_ID,
+      expect.any(String),
+      'missing_approval',
+      undefined,
     );
   });
 
@@ -1233,7 +1262,7 @@ describe('ensureIndexes', () => {
       h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH'),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(h.enqueued).toHaveLength(0);
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
   });
 
   it('clears the cache on a failure, so the next call asks again, and rethrows the failure itself', async () => {
@@ -1260,7 +1289,7 @@ describe('ensureIndexes', () => {
       h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH'),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(h.enqueued).toHaveLength(0);
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
   });
 });
 
@@ -1596,18 +1625,23 @@ describe('send — inbox guards', () => {
 
     expect(campaign.status).toBe('sending');
     expect(h.updates.ensureIndexes).toHaveBeenCalled();
-    const [filter, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+    const [, , , version, pin, start] = h.campaigns.claimForSend.mock
+      .calls[0] as unknown as [
+      unknown,
+      unknown,
+      unknown,
+      Date | undefined,
       Record<string, unknown>,
-      { $set: Record<string, unknown> },
+      Record<string, unknown>,
     ];
-    expect(filter).toMatchObject({
-      updatedAt: SERVICE_UPDATE.updatedAt,
-      approved_by: 'approver-1',
-      approved_content_hash: campaignApprovalHash(approvedClaim),
+    expect(version).toBe(SERVICE_UPDATE.updatedAt);
+    expect(pin).toEqual({
+      approvedBy: 'approver-1',
+      approvedContentHash: campaignApprovalHash(approvedClaim),
     });
-    expect(update.$set).toMatchObject({
-      sent_by: 'sender-1',
-      audience_audit: expect.objectContaining({
+    expect(start).toMatchObject({
+      sentBy: 'sender-1',
+      audit: expect.objectContaining({
         audience_count: 3,
         counts_match: true,
       }),
@@ -1809,11 +1843,8 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
         status: 'sending',
         approval_required: true,
       });
-      const [, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-        unknown,
-        { $set: Record<string, unknown> },
-      ];
-      expect(update.$set).toMatchObject({ approval_required: true });
+      // The stamp itself is pinned in the adapter spec and the contract.
+      expect(h.campaigns.claimForSend).toHaveBeenCalledTimes(1);
     });
 
     it('when a due schedule starts', async () => {
@@ -1830,13 +1861,8 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
 
       await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
 
-      const transition = (
-        h.campaignModel.findOneAndUpdate.mock.calls as unknown as [
-          Record<string, unknown>,
-          { $set: Record<string, unknown> },
-        ][]
-      ).find(([filter]) => 'schedule_lease_token' in filter);
-      expect(transition?.[1].$set).toMatchObject({ approval_required: true });
+      // The stamp itself is pinned in the adapter spec and the contract.
+      expect(h.campaigns.claimScheduledSend).toHaveBeenCalledTimes(1);
     });
 
     it.each(['draft', 'scheduled', 'review_required'])(
@@ -1900,7 +1926,7 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
             'A second admin must approve this campaign before it is sent.',
         }),
       });
-      expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
       expect(h.enqueued).toHaveLength(0);
     },
   );
@@ -1929,14 +1955,12 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
       h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'author-1'),
     ).resolves.toMatchObject({ status: 'sending' });
 
-    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-      Record<string, unknown>,
-      unknown,
-    ];
-    expect(filter).toMatchObject({
-      updatedAt: VERSION,
-      approved_by: 'approver-1',
-      approved_content_hash: campaign.approved_content_hash,
+    const [, , , version, pin] = h.campaigns.claimForSend.mock
+      .calls[0] as unknown as [unknown, unknown, unknown, Date, unknown];
+    expect(version).toBe(VERSION);
+    expect(pin).toEqual({
+      approvedBy: 'approver-1',
+      approvedContentHash: campaign.approved_content_hash,
     });
     expect(h.updates.ensureIndexes).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(1);
@@ -1957,14 +1981,11 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
       await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
 
       expect(h.enqueued).toHaveLength(0);
-      expect(h.campaignModel.updateOne).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'scheduled' }),
-        expect.objectContaining({
-          $set: expect.objectContaining({
-            status: 'review_required',
-            schedule_review_reason: 'approval_required',
-          }),
-        }),
+      expect(h.campaigns.markScheduleNeedsReview).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        expect.any(String),
+        'approval_required',
+        3,
       );
     });
 
@@ -1975,16 +1996,15 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
       await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
 
       expect(h.enqueued).toHaveLength(1);
-      const transition = (
-        h.campaignModel.findOneAndUpdate.mock.calls as unknown as [
-          Record<string, unknown>,
-        ][]
-      ).find(([filter]) => 'schedule_lease_token' in filter);
-      expect(transition?.[0]).toMatchObject({
-        status: 'scheduled',
-        approved_by: 'approver-1',
-        approved_content_hash: campaign.approved_content_hash,
-      });
+      expect(h.campaigns.claimScheduledSend).toHaveBeenCalledWith(
+        CAMPAIGN_ID,
+        expect.any(String),
+        {
+          approvedBy: 'approver-1',
+          approvedContentHash: campaign.approved_content_hash,
+        },
+        expect.anything(),
+      );
     });
   });
 });
@@ -2033,7 +2053,7 @@ describe('send — approval pinned to the approved content', () => {
       409,
       'APPROVAL_REQUIRED',
     );
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   });
 
@@ -2059,19 +2079,28 @@ describe('send — approval pinned to the approved content', () => {
       copy: { en: { title: 'Earn 50% back', body: 'This week' } },
       updated_by: 'author-1',
     };
-    h.campaignModel.findOneAndUpdate.mockImplementation(((
-      filter: Record<string, unknown>,
-    ) => ({
-      lean: () =>
-        Promise.resolve(
-          matchesMongoFilter(
-            { ...filter, status: live.status, market: live.market },
-            live,
-          )
-            ? live
-            : null,
-        ),
-    })) as never);
+    h.campaigns.claimForSend.mockImplementation(((
+      id: Types.ObjectId,
+      _market: string,
+      _statuses: readonly string[],
+      version: Date | undefined,
+      pin: { approvedBy: string; approvedContentHash: string },
+    ) =>
+      Promise.resolve(
+        matchesMongoFilter(
+          {
+            _id: id,
+            ...(version ? { updatedAt: version } : {}),
+            approved_by: pin.approvedBy,
+            approved_content_hash: pin.approvedContentHash,
+            status: live.status,
+            market: live.market,
+          },
+          live,
+        )
+          ? live
+          : null,
+      )) as never);
 
     await expectCode(
       h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
@@ -2123,8 +2152,9 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
   function expectNothingStarted(h: ReturnType<typeof harness>) {
     expect(h.userModel.countDocuments).not.toHaveBeenCalled();
     expect(h.campaigns.ensureIndexes).not.toHaveBeenCalled();
-    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+    expect(h.campaigns.claimForSend).not.toHaveBeenCalled();
+    expect(h.campaigns.markSendNeedsReview).not.toHaveBeenCalled();
+    expect(h.campaigns.markScheduleNeedsReview).not.toHaveBeenCalled();
     expect(h.outbox.enqueueBatch).not.toHaveBeenCalled();
     expect(h.enqueued).toHaveLength(0);
   }
@@ -2141,11 +2171,9 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
 
     await expect(send(h, SHOWN)).resolves.toMatchObject({ status: 'sending' });
 
-    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-      Record<string, unknown>,
-      unknown,
-    ];
-    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+    const [, , , version] = h.campaigns.claimForSend.mock
+      .calls[0] as unknown as [unknown, unknown, unknown, Date];
+    expect(version.toISOString()).toBe(SHOWN);
     expect(h.enqueued).toHaveLength(1);
   });
 
@@ -2178,12 +2206,10 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
 
     await expect(send(h)).resolves.toMatchObject({ status: 'sending' });
 
-    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-      Record<string, unknown>,
-      unknown,
-    ];
+    const [, , , version] = h.campaigns.claimForSend.mock
+      .calls[0] as unknown as [unknown, unknown, unknown, Date];
     // Still pinned to the version this request loaded.
-    expect(filter.updatedAt).toBe(LATER.updatedAt);
+    expect(version).toBe(LATER.updatedAt);
     expect(h.enqueued).toHaveLength(1);
   });
 
@@ -2194,24 +2220,23 @@ describe('send: pinned to the version the sender saw (#5265)', () => {
     });
     // The load saw 00:00 (matching the pin); the writer's save then moved the
     // document to 00:05 before the transition ran.
-    h.campaignModel.findOneAndUpdate.mockImplementation(((
-      filter: Record<string, unknown>,
-    ) => ({
-      lean: () =>
-        Promise.resolve(
-          filter.updatedAt instanceof Date &&
-            filter.updatedAt.getTime() === LATER.updatedAt.getTime()
-            ? { ...LATER, _id: CAMPAIGN_ID, status: 'sending' }
-            : null,
-        ),
-    })) as never);
+    h.campaigns.claimForSend.mockImplementation(((
+      _id: Types.ObjectId,
+      _market: string,
+      _statuses: readonly string[],
+      version: Date | undefined,
+    ) =>
+      Promise.resolve(
+        version instanceof Date &&
+          version.getTime() === LATER.updatedAt.getTime()
+          ? { ...LATER, _id: CAMPAIGN_ID, status: 'sending' }
+          : null,
+      )) as never);
 
     await expectCode(send(h, SHOWN), 409, 'CAMPAIGN_CHANGED');
-    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
-      Record<string, unknown>,
-      unknown,
-    ];
-    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+    const [, , , version] = h.campaigns.claimForSend.mock
+      .calls[0] as unknown as [unknown, unknown, unknown, Date];
+    expect(version.toISOString()).toBe(SHOWN);
     expect(h.enqueued).toHaveLength(0);
   });
 
@@ -2443,7 +2468,7 @@ describe('approve — pinned to the version the approver saw', () => {
       'CAMPAIGN_CHANGED',
     );
     expect(h.campaigns.approve).not.toHaveBeenCalled();
-    expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+    expect(h.campaigns.markScheduleNeedsReview).not.toHaveBeenCalled();
   });
 
   it('keeps today’s behaviour when no pin is sent', async () => {
@@ -2928,11 +2953,9 @@ describe('scheduled send — inbox gates', () => {
   };
 
   const reviewReason = (h: ReturnType<typeof harness>) => {
-    const calls = h.campaignModel.updateOne.mock.calls as unknown[][];
-    return (
-      calls[calls.length - 1]?.[1] as
-        { $set?: Record<string, unknown> } | undefined
-    )?.$set?.schedule_review_reason;
+    const calls = h.campaigns.markScheduleNeedsReview.mock
+      .calls as unknown as unknown[][];
+    return calls[calls.length - 1]?.[2];
   };
 
   it('parks a due inbox schedule for review while the inbox flag is off', async () => {
@@ -2964,6 +2987,31 @@ describe('scheduled send — inbox gates', () => {
     });
     await h.service.processDueSchedules(now);
     expect(h.enqueued).toHaveLength(1);
+  });
+
+  it('marks a started send for review under its own send token when the first batch cannot be queued', async () => {
+    process.env.CAMPAIGN_INBOX_ENABLED = '1';
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin(scheduled),
+    });
+    h.outbox.enqueueBatch.mockRejectedValueOnce(new Error('queue down'));
+    await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
+    const [claimId, , , start] = h.campaigns.claimScheduledSend.mock
+      .calls[0] as unknown as [
+      Types.ObjectId,
+      unknown,
+      unknown,
+      { sendToken: string },
+    ];
+    expect(h.campaigns.markSendNeedsReview).toHaveBeenCalledTimes(1);
+    expect(h.campaigns.markSendNeedsReview).toHaveBeenCalledWith(
+      claimId,
+      start.sendToken,
+      'scheduler_error',
+      3,
+    );
+    expect(h.campaigns.markScheduleNeedsReview).not.toHaveBeenCalled();
   });
 });
 

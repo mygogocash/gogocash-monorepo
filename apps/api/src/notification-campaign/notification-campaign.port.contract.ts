@@ -8,8 +8,8 @@ import type { NotificationCampaignPort } from './notification-campaign.port';
 
 /**
  * The contract every `NotificationCampaignPort` adapter keeps (#6400 Parts 7,
- * 9, 19, 21 and 22). The MongoDB adapter runs it now; a later adapter runs the same
- * suite. Part 19 adds what `CampaignOutboxConsumerService` did on the
+ * 9, 19, 21, 22 and 23). The MongoDB adapter runs it now; a later adapter runs
+ * the same suite. Part 19 adds what `CampaignOutboxConsumerService` did on the
  * campaign: the send-state read, the dispatched-count add and the
  * compare-and-set that marks the campaign sent. Every token here is synthetic.
  */
@@ -1689,6 +1689,951 @@ export function describeNotificationCampaignPortContract(
         it('throws on a database failure', async () => {
           await expect(
             h.brokenPort().retract(new Types.ObjectId(), 'TH', retraction),
+          ).rejects.toThrow();
+        });
+      });
+    });
+
+    describe("the two paths that start a send and the scheduler's marks (#6400 Part 23)", () => {
+      const EDITABLE = ['draft', 'scheduled', 'review_required'];
+      const NOT_EDITABLE = ['sending', 'sent', 'cancelled'];
+      const stamp = new Date('2026-11-01T00:00:00.000Z');
+      const at = new Date('2026-11-17T09:00:00.000Z');
+      const leaseEnds = new Date(at.getTime() + 60_000);
+      const PIN = { approvedBy: 'admin-2', approvedContentHash: 'hash-1' };
+      const audit = {
+        audience_count: 12,
+        counts_match: true,
+        audited_at: at,
+      };
+      const startOf = (overrides: Record<string, unknown> = {}) => ({
+        status: 'sending' as 'sending' | 'sent',
+        sendToken: 'send-new',
+        startedAt: at,
+        recipientCount: 12,
+        sentAt: null as Date | null,
+        ...overrides,
+      });
+
+      /** A campaign with every field the five writes read, set or remove. */
+      const full = (
+        id: Types.ObjectId,
+        overrides: Record<string, unknown> = {},
+      ) => ({
+        _id: id,
+        name: 'Songkran',
+        market: 'TH',
+        status: 'scheduled',
+        copy: { en: { title: 'T', body: 'B' } },
+        audience: { markets: ['TH'] },
+        channels: ['push'],
+        path: '/wallet',
+        scheduled_at: new Date('2026-11-17T08:00:00.000Z'),
+        scheduled_recipient_count: 4,
+        schedule_attempts: 2,
+        schedule_actual_recipient_count: 5,
+        schedule_review_reason: 'audience_drift',
+        schedule_lease_token: 'lease-1',
+        schedule_lease_expires_at: new Date('2026-11-17T08:30:00.000Z'),
+        send_token: 'send-old',
+        send_started_at: new Date('2026-11-02T00:00:00.000Z'),
+        sent_at: new Date('2026-11-02T01:00:00.000Z'),
+        cancelled_at: new Date('2026-11-02T02:00:00.000Z'),
+        recipient_count: 3,
+        dispatched_count: 7,
+        sent_by: 'old-sender',
+        audience_audit: { audience_count: 1 },
+        created_by: 'writer-1',
+        updated_by: 'writer-1',
+        approval_required: false,
+        approved_by: 'admin-2',
+        approved_at: new Date('2026-11-03T00:00:00.000Z'),
+        approved_content_hash: 'hash-1',
+        send_back: { note: 'fix', by: 'admin-3', at: stamp },
+        retracted_at: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+        ...overrides,
+      });
+
+      const storeFull = async (
+        overrides: Record<string, unknown> = {},
+        id = new Types.ObjectId(),
+      ) => {
+        const row = full(id, overrides);
+        await h.store(row);
+        return { id, before: row as Record<string, unknown> };
+      };
+
+      /**
+       * The stored campaign after a write is the one from before, with exactly
+       * `set` written and exactly `removed` gone, apart from the `updatedAt`
+       * stamp, which moves forward. A row that was answered is the stored one.
+       */
+      const expectChanged = async (
+        id: Types.ObjectId,
+        before: Record<string, unknown>,
+        set: Record<string, unknown>,
+        removed: string[],
+        row?: unknown,
+      ) => {
+        const after = (await h.stored(id)) as Record<string, unknown>;
+        const expected: Record<string, unknown> = { ...before, ...set };
+        for (const key of removed) delete expected[key];
+        const { updatedAt, ...rest } = after;
+        const { updatedAt: _before, ...expectedRest } = expected;
+        expect(rest).toEqual(expectedRest);
+        expect((updatedAt as Date).getTime()).toBeGreaterThan(stamp.getTime());
+        if (row !== undefined) {
+          expectPlainRow(row as never);
+          expect(row).toEqual(after);
+        }
+      };
+
+      const expectUntouched = async (
+        id: Types.ObjectId,
+        before: Record<string, unknown>,
+      ) => {
+        expect(await h.stored(id)).toEqual(before);
+      };
+
+      /** What a full claim writes, for the start given. */
+      const sendSet = (
+        start: ReturnType<typeof startOf>,
+        extra: Record<string, unknown> = {},
+      ) => ({
+        status: start.status,
+        send_token: start.sendToken,
+        send_started_at: start.startedAt,
+        recipient_count: start.recipientCount,
+        dispatched_count: 0,
+        sent_at: start.sentAt,
+        approval_required: true,
+        ...extra,
+      });
+
+      describe('claimForSend', () => {
+        const claim = (
+          id: Types.ObjectId,
+          overrides: {
+            market?: string;
+            statuses?: readonly string[];
+            version?: Date | undefined;
+            pin?: typeof PIN;
+            start?: Record<string, unknown>;
+          } = {},
+        ) =>
+          h
+            .port()
+            .claimForSend(
+              id,
+              overrides.market ?? 'TH',
+              overrides.statuses ?? EDITABLE,
+              'version' in overrides ? overrides.version : stamp,
+              overrides.pin ?? PIN,
+              startOf(overrides.start) as never,
+            );
+        const sentSet = (extra: Record<string, unknown> = {}) =>
+          sendSet(startOf(), { cancelled_at: null, ...extra });
+
+        it.each(EDITABLE)(
+          'claims from %s: sets the send fields, the sender and the audit, nulls cancelled_at, leaves the rest',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            const row = await claim(id, {
+              start: { sentBy: 'sender-1', audit },
+            });
+            await expectChanged(
+              id,
+              before,
+              sentSet({ sent_by: 'sender-1', audience_audit: audit }),
+              [],
+              row,
+            );
+          },
+        );
+
+        it('claims an empty send as sent, with the finish time it was given', async () => {
+          const { id, before } = await storeFull({ status: 'draft' });
+          const row = await claim(id, {
+            start: {
+              status: 'sent',
+              recipientCount: 0,
+              sentAt: at,
+              sentBy: 'sender-1',
+            },
+          });
+          await expectChanged(
+            id,
+            before,
+            sendSet(
+              startOf({ status: 'sent', recipientCount: 0, sentAt: at }),
+              {
+                cancelled_at: null,
+                sent_by: 'sender-1',
+              },
+            ),
+            [],
+            row,
+          );
+        });
+
+        it('with no sender and no audit given, leaves the stored sent_by and audience_audit as they were', async () => {
+          const { id, before } = await storeFull({ status: 'draft' });
+          const row = await claim(id);
+          await expectChanged(id, before, sentSet(), [], row);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.sent_by).toBe('old-sender');
+          expect(after.audience_audit).toEqual({ audience_count: 1 });
+        });
+
+        it('with only a sender given, writes sent_by and not the audit; with only an audit, the audit and not sent_by', async () => {
+          const one = await storeFull({ status: 'draft' });
+          await claim(one.id, { start: { sentBy: 'sender-1' } });
+          await expectChanged(
+            one.id,
+            one.before,
+            sentSet({ sent_by: 'sender-1' }),
+            [],
+          );
+          const two = await storeFull({ status: 'draft' });
+          await claim(two.id, { start: { audit } });
+          await expectChanged(
+            two.id,
+            two.before,
+            sentSet({ audience_audit: audit }),
+            [],
+          );
+        });
+
+        it('with no version given, claims whatever version is stored, also a row with no updatedAt', async () => {
+          const { id, before } = await storeFull({
+            updatedAt: new Date('2026-11-09T00:00:00.000Z'),
+          });
+          const row = await claim(id, { version: undefined });
+          await expectChanged(id, before, sentSet(), [], row);
+          const bare = new Types.ObjectId();
+          const legacy = full(bare);
+          delete (legacy as Record<string, unknown>).updatedAt;
+          await h.store(legacy);
+          await expect(
+            claim(bare, { version: undefined }),
+          ).resolves.toMatchObject({ _id: bare, status: 'sending' });
+        });
+
+        it('answers null and writes nothing for a version that is not the stored one, even 1 ms off', async () => {
+          const { id, before } = await storeFull();
+          for (const wrong of [
+            new Date(stamp.getTime() - 1),
+            new Date(stamp.getTime() + 1),
+            new Date('2020-01-01T00:00:00Z'),
+          ]) {
+            await expect(claim(id, { version: wrong })).resolves.toBeNull();
+          }
+          await expectUntouched(id, before);
+        });
+
+        it.each(NOT_EDITABLE)(
+          'answers null and writes nothing from %s',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(claim(id)).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing for another market and for an unknown id', async () => {
+          const { id, before } = await storeFull({ market: 'VN' });
+          await expect(claim(id)).resolves.toBeNull();
+          await expect(claim(new Types.ObjectId())).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing when the approver is not the stored one', async () => {
+          const { id, before } = await storeFull();
+          await expect(
+            claim(id, { pin: { ...PIN, approvedBy: 'admin-9' } }),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing when the content hash is not the stored one', async () => {
+          const { id, before } = await storeFull();
+          await expect(
+            claim(id, { pin: { ...PIN, approvedContentHash: 'hash-9' } }),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing for a campaign with no approval, whatever empty pin the caller sends', async () => {
+          const id = new Types.ObjectId();
+          const row = full(id);
+          delete (row as Record<string, unknown>).approved_by;
+          delete (row as Record<string, unknown>).approved_content_hash;
+          await h.store(row);
+          await expect(
+            claim(id, { pin: { approvedBy: '', approvedContentHash: '' } }),
+          ).resolves.toBeNull();
+          await expectUntouched(id, row as Record<string, unknown>);
+        });
+
+        it('twenty sends at once on one approved campaign: exactly one answers the row, 19 null, and the stored send_token is the winner', async () => {
+          const { id } = await storeFull({ status: 'draft' });
+          const tokens = Array.from({ length: 20 }, (_, n) => `send-${n}`);
+          const rows = await Promise.all(
+            tokens.map((sendToken) =>
+              claim(id, { start: { sendToken, sentBy: sendToken } }),
+            ),
+          );
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          expect(rows.filter((row) => row === null)).toHaveLength(19);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(tokens).toContain(after.send_token);
+          expect(after.sent_by).toBe(after.send_token);
+          expect(won[0]?.send_token).toBe(after.send_token);
+          expect(after.status).toBe('sending');
+        });
+
+        it('a send racing a cancel: exactly one wins, and the campaign is never both sending and cancelled', async () => {
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull({
+              status: 'scheduled',
+              cancelled_at: null,
+            });
+            const [claimed, cancelled] = await Promise.all([
+              claim(id),
+              h.port().cancelUnsent(id, 'TH', EDITABLE, at),
+            ]);
+            expect(
+              [claimed, cancelled].filter((row) => row !== null),
+            ).toHaveLength(1);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            if (claimed) {
+              expect(after.status).toBe('sending');
+              expect(after.send_token).toBe('send-new');
+              expect(after.cancelled_at).toBeNull();
+            } else {
+              expect(after.status).toBe('cancelled');
+              expect(after.cancelled_at).toEqual(at);
+              expect(after.send_token).toBe('send-old');
+            }
+          }
+        });
+
+        it('a send racing an edit: exactly one wins, and a sending campaign was never edited after the claim', async () => {
+          const edit = {
+            name: 'Edited',
+            copy: { en: { title: 'N', body: 'n' } },
+            audience: { markets: ['TH'] },
+            channels: ['push'],
+            path: '/new',
+            status: 'draft' as const,
+            scheduled_at: null,
+          };
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull({ status: 'scheduled' });
+            const [claimed, edited] = await Promise.all([
+              claim(id),
+              h.port().saveEdits(id, 'TH', EDITABLE, edit),
+            ]);
+            expect(
+              [claimed, edited].filter((row) => row !== null),
+            ).toHaveLength(1);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            if (claimed) {
+              expect(after.status).toBe('sending');
+              expect(after.name).toBe('Songkran');
+              expect(after.approved_by).toBe('admin-2');
+              expect(after.send_token).toBe('send-new');
+            } else {
+              expect(after.status).toBe('draft');
+              expect(after.name).toBe('Edited');
+              expect('approved_by' in after).toBe(false);
+              expect(after.send_token).toBe('send-old');
+            }
+          }
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .claimForSend(
+                new Types.ObjectId(),
+                'TH',
+                EDITABLE,
+                stamp,
+                PIN,
+                startOf() as never,
+              ),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('leaseDueSchedule', () => {
+        const lease = (token = 'lease-new', now = at) =>
+          h
+            .port()
+            .leaseDueSchedule(now, token, new Date(now.getTime() + 60_000));
+        const leaseSet = (token = 'lease-new', attempts = 3) => ({
+          schedule_lease_token: token,
+          schedule_lease_expires_at: leaseEnds,
+          schedule_attempts: attempts,
+        });
+        /** A due campaign that never held a lease: the two lease fields absent. */
+        const storeDue = async (
+          overrides: Record<string, unknown> = {},
+          id = new Types.ObjectId(),
+        ) => {
+          const row = full(id, overrides) as Record<string, unknown>;
+          delete row.schedule_lease_token;
+          delete row.schedule_lease_expires_at;
+          await h.store(row as never);
+          return { id, before: row };
+        };
+
+        it('leases a due campaign that never held a lease: sets the token and the expiry it was given, adds 1 to the attempts, leaves the rest, answers the row after the write', async () => {
+          const { id, before } = await storeDue();
+          const row = await lease();
+          await expectChanged(id, before, leaseSet(), [], row);
+          expect(row?.schedule_attempts).toBe(3);
+        });
+
+        it('starts the attempts from 1 for a campaign with no counter', async () => {
+          const id = new Types.ObjectId();
+          const row = full(id) as Record<string, unknown>;
+          delete row.schedule_lease_token;
+          delete row.schedule_lease_expires_at;
+          delete row.schedule_attempts;
+          await h.store(row as never);
+          const leased = await lease();
+          await expectChanged(id, row, leaseSet('lease-new', 1), [], leased);
+        });
+
+        it('takes a lease that expired, also one that expires this very moment, and replaces its token', async () => {
+          for (const ended of [
+            new Date(at.getTime() - 1),
+            at,
+            new Date('2026-01-01T00:00:00Z'),
+          ]) {
+            await h.reset();
+            const { id, before } = await storeFull({
+              schedule_lease_expires_at: ended,
+            });
+            const row = await lease('lease-b');
+            await expectChanged(id, before, leaseSet('lease-b'), [], row);
+          }
+        });
+
+        it('does not take a live lease: answers null and writes nothing', async () => {
+          const { id, before } = await storeFull({
+            schedule_lease_expires_at: new Date(at.getTime() + 1),
+          });
+          await expect(lease('lease-b')).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('does not take a lease whose stored expiry is null, as before', async () => {
+          const { id, before } = await storeFull({
+            schedule_lease_expires_at: null,
+          });
+          await expect(lease('lease-b')).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('takes a campaign due this very moment and not one due a millisecond later', async () => {
+          const later = await storeDue({
+            scheduled_at: new Date(at.getTime() + 1),
+          });
+          await expect(lease()).resolves.toBeNull();
+          await expectUntouched(later.id, later.before);
+          const exact = await storeDue({ scheduled_at: at });
+          await expect(lease()).resolves.toMatchObject({ _id: exact.id });
+        });
+
+        it.each(['draft', 'review_required', 'sending', 'sent', 'cancelled'])(
+          'answers null and writes nothing for a due campaign that is %s',
+          async (status) => {
+            const { id, before } = await storeDue({ status });
+            await expect(lease()).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing for a scheduled campaign with no scheduled_at or a null one', async () => {
+          const none = new Types.ObjectId();
+          const row = full(none) as Record<string, unknown>;
+          delete row.scheduled_at;
+          delete row.schedule_lease_token;
+          delete row.schedule_lease_expires_at;
+          await h.store(row as never);
+          const nulled = await storeDue({ scheduled_at: null });
+          await expect(lease()).resolves.toBeNull();
+          await expectUntouched(none, row);
+          await expectUntouched(nulled.id, nulled.before);
+        });
+
+        it('answers null when nothing is stored', async () => {
+          await expect(lease()).resolves.toBeNull();
+        });
+
+        it('leases the campaign scheduled earliest first, one per call, then null', async () => {
+          const second = await storeDue({
+            scheduled_at: new Date('2026-11-17T07:00:00.000Z'),
+          });
+          const third = await storeDue({
+            scheduled_at: new Date('2026-11-17T08:00:00.000Z'),
+          });
+          const first = await storeDue({
+            scheduled_at: new Date('2026-11-16T23:00:00.000Z'),
+          });
+          const order = [
+            await lease('lease-1'),
+            await lease('lease-2'),
+            await lease('lease-3'),
+          ];
+          expect(order.map((row) => row?._id)).toEqual([
+            first.id,
+            second.id,
+            third.id,
+          ]);
+          await expect(lease('lease-4')).resolves.toBeNull();
+        });
+
+        it('twenty callers at once with ONE due campaign: exactly one gets it, and the stored lease is theirs', async () => {
+          const { id } = await storeDue();
+          const tokens = Array.from({ length: 20 }, (_, n) => `lease-${n}`);
+          const rows = await Promise.all(tokens.map((token) => lease(token)));
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(tokens).toContain(after.schedule_lease_token);
+          expect(won[0]?.schedule_lease_token).toBe(after.schedule_lease_token);
+          expect(after.schedule_attempts).toBe(3);
+        });
+
+        it('twenty callers at once with THREE due campaigns: each is leased by exactly one caller, and every answer is the stored lease of its own caller', async () => {
+          const ids = [];
+          for (let n = 0; n < 3; n += 1) {
+            ids.push(
+              (
+                await storeDue({
+                  scheduled_at: new Date(`2026-11-17T0${n}:00:00.000Z`),
+                })
+              ).id,
+            );
+          }
+          const tokens = Array.from({ length: 20 }, (_, n) => `lease-${n}`);
+          const rows = await Promise.all(tokens.map((token) => lease(token)));
+          const won = rows.flatMap((row, n) =>
+            row ? [{ row, token: tokens[n] }] : [],
+          );
+          expect(won).toHaveLength(3);
+          expect(rows.filter((row) => row === null)).toHaveLength(17);
+          expect(new Set(won.map(({ row }) => String(row._id)))).toEqual(
+            new Set(ids.map(String)),
+          );
+          for (const { row, token } of won) {
+            const after = (await h.stored(row._id)) as Record<string, unknown>;
+            expect(row.schedule_lease_token).toBe(token);
+            expect(after.schedule_lease_token).toBe(token);
+            expect(after.schedule_attempts).toBe(3);
+          }
+        });
+
+        it('a lease that expired can be taken again by a second caller, and the first caller then loses its claim', async () => {
+          const { id } = await storeDue();
+          await expect(lease('lease-a')).resolves.toMatchObject({ _id: id });
+          await expect(lease('lease-b')).resolves.toBeNull();
+          const later = new Date(at.getTime() + 60_000);
+          await expect(lease('lease-b', later)).resolves.toMatchObject({
+            _id: id,
+            schedule_lease_token: 'lease-b',
+            schedule_attempts: 4,
+          });
+          await expect(
+            h.port().claimScheduledSend(id, 'lease-a', PIN, startOf() as never),
+          ).resolves.toBeNull();
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h.brokenPort().leaseDueSchedule(at, 'lease-new', leaseEnds),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('claimScheduledSend', () => {
+        const claim = (
+          id: Types.ObjectId,
+          overrides: {
+            token?: string;
+            pin?: typeof PIN;
+            start?: Record<string, unknown>;
+          } = {},
+        ) =>
+          h
+            .port()
+            .claimScheduledSend(
+              id,
+              overrides.token ?? 'lease-1',
+              overrides.pin ?? PIN,
+              startOf(overrides.start) as never,
+            );
+        const LEASE_FIELDS = [
+          'schedule_lease_token',
+          'schedule_lease_expires_at',
+        ];
+
+        it('claims a leased scheduled campaign: sets the send fields and the audit, removes the lease, leaves the rest (no sender, cancelled_at untouched)', async () => {
+          const { id, before } = await storeFull();
+          const row = await claim(id, { start: { audit } });
+          await expectChanged(
+            id,
+            before,
+            sendSet(startOf(), { audience_audit: audit }),
+            LEASE_FIELDS,
+            row,
+          );
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.sent_by).toBe('old-sender');
+          expect(after.cancelled_at).toEqual(before.cancelled_at);
+        });
+
+        it('without an audit, leaves the stored audience_audit as it was', async () => {
+          const { id, before } = await storeFull();
+          const row = await claim(id);
+          await expectChanged(
+            id,
+            before,
+            sendSet(startOf()),
+            LEASE_FIELDS,
+            row,
+          );
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.audience_audit).toEqual({ audience_count: 1 });
+        });
+
+        it('claims an empty send as sent, with the finish time it was given', async () => {
+          const { id, before } = await storeFull();
+          const start = startOf({
+            status: 'sent',
+            recipientCount: 0,
+            sentAt: at,
+          });
+          const row = await claim(id, { start });
+          await expectChanged(id, before, sendSet(start), LEASE_FIELDS, row);
+        });
+
+        it('answers null and writes nothing for a stale lease token, another campaign’s token and a campaign with no lease', async () => {
+          const { id, before } = await storeFull();
+          await expect(claim(id, { token: 'lease-0' })).resolves.toBeNull();
+          await expect(claim(id, { token: '' })).resolves.toBeNull();
+          await expectUntouched(id, before);
+          const bare = new Types.ObjectId();
+          const row = full(bare) as Record<string, unknown>;
+          delete row.schedule_lease_token;
+          delete row.schedule_lease_expires_at;
+          await h.store(row as never);
+          await expect(claim(bare)).resolves.toBeNull();
+          await expectUntouched(bare, row);
+        });
+
+        it.each(['draft', 'review_required', 'sending', 'sent', 'cancelled'])(
+          'answers null and writes nothing from %s, even with the right lease token',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(claim(id)).resolves.toBeNull();
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers null and writes nothing when the approver is not the stored one', async () => {
+          const { id, before } = await storeFull();
+          await expect(
+            claim(id, { pin: { ...PIN, approvedBy: 'admin-9' } }),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('answers null and writes nothing when the content hash is not the stored one', async () => {
+          const { id, before } = await storeFull();
+          await expect(
+            claim(id, { pin: { ...PIN, approvedContentHash: 'hash-9' } }),
+          ).resolves.toBeNull();
+          await expectUntouched(id, before);
+        });
+
+        it('answers null for an unknown id', async () => {
+          await storeFull();
+          await expect(claim(new Types.ObjectId())).resolves.toBeNull();
+        });
+
+        it('twenty claims at once with the same lease: exactly one answers the row, 19 null, and the stored send_token is the winner', async () => {
+          const { id } = await storeFull();
+          const tokens = Array.from({ length: 20 }, (_, n) => `send-${n}`);
+          const rows = await Promise.all(
+            tokens.map((sendToken) => claim(id, { start: { sendToken } })),
+          );
+          const won = rows.filter((row) => row !== null);
+          expect(won).toHaveLength(1);
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(won[0]?.send_token).toBe(after.send_token);
+          expect(tokens).toContain(after.send_token);
+          expect('schedule_lease_token' in after).toBe(false);
+        });
+
+        it('a claim racing the cancel of a leased schedule: exactly one wins, never a sending campaign that was also cancelled', async () => {
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull({ cancelled_at: null });
+            const [claimed, cancelled] = await Promise.all([
+              claim(id),
+              h.port().cancelUnsent(id, 'TH', EDITABLE, at),
+            ]);
+            expect(
+              [claimed, cancelled].filter((row) => row !== null),
+            ).toHaveLength(1);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            expect(after.status).toBe(claimed ? 'sending' : 'cancelled');
+            if (!claimed) expect(after.send_token).toBe('send-old');
+          }
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .claimScheduledSend(
+                new Types.ObjectId(),
+                'lease-1',
+                PIN,
+                startOf() as never,
+              ),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('markSendNeedsReview', () => {
+        const mark = (
+          id: Types.ObjectId,
+          token = 'send-old',
+          count = 6,
+          reason = 'scheduler_error',
+        ) => h.port().markSendNeedsReview(id, token, reason as never, count);
+
+        it('marks a sending campaign under its token: sets the status, the reason and the count, leaves the rest, answers applied', async () => {
+          const { id, before } = await storeFull({ status: 'sending' });
+          await expect(mark(id)).resolves.toBe('applied');
+          await expectChanged(
+            id,
+            before,
+            {
+              status: 'review_required',
+              schedule_review_reason: 'scheduler_error',
+              schedule_actual_recipient_count: 6,
+            },
+            [],
+          );
+        });
+
+        it('writes a count of 0 as 0', async () => {
+          const { id } = await storeFull({ status: 'sending' });
+          await expect(mark(id, 'send-old', 0)).resolves.toBe('applied');
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.schedule_actual_recipient_count).toBe(0);
+        });
+
+        it.each(['draft', 'scheduled', 'review_required', 'sent', 'cancelled'])(
+          'answers lost and writes nothing from %s',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(mark(id)).resolves.toBe('lost');
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers lost and writes nothing for another token, a campaign with no token and an unknown id', async () => {
+          const { id, before } = await storeFull({ status: 'sending' });
+          await expect(mark(id, 'send-other')).resolves.toBe('lost');
+          await expectUntouched(id, before);
+          const bare = new Types.ObjectId();
+          const row = full(bare, { status: 'sending' }) as Record<
+            string,
+            unknown
+          >;
+          delete row.send_token;
+          await h.store(row as never);
+          await expect(mark(bare)).resolves.toBe('lost');
+          await expect(mark(bare, '')).resolves.toBe('lost');
+          await expectUntouched(bare, row);
+          await expect(mark(new Types.ObjectId())).resolves.toBe('lost');
+        });
+
+        it('twenty marks at once: exactly one is applied, the rest lost', async () => {
+          const { id } = await storeFull({ status: 'sending' });
+          const answers = await Promise.all(
+            Array.from({ length: 20 }, (_, n) => mark(id, 'send-old', n)),
+          );
+          expect(answers.filter((one) => one === 'applied')).toHaveLength(1);
+          expect(answers.filter((one) => one === 'lost')).toHaveLength(19);
+        });
+
+        it('a mark racing the finish of the same send: exactly one wins, and the campaign is one whole state', async () => {
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull({ status: 'sending' });
+            const [marked, finished] = await Promise.all([
+              mark(id),
+              h.port().finishSending(id, 'send-old', at),
+            ]);
+            expect(
+              [marked, finished].filter((one) => one === 'applied'),
+            ).toHaveLength(1);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            if (marked === 'applied') {
+              expect(after.status).toBe('review_required');
+              expect(after.sent_at).toEqual(
+                new Date('2026-11-02T01:00:00.000Z'),
+              );
+            } else {
+              expect(after.status).toBe('sent');
+              expect(after.sent_at).toEqual(at);
+              expect(after.schedule_review_reason).toBe('audience_drift');
+            }
+          }
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .markSendNeedsReview(
+                new Types.ObjectId(),
+                'send-old',
+                'scheduler_error',
+                1,
+              ),
+          ).rejects.toThrow();
+        });
+      });
+
+      describe('markScheduleNeedsReview', () => {
+        const mark = (
+          id: Types.ObjectId,
+          token = 'lease-1',
+          count?: number,
+          reason = 'audience_drift',
+        ) =>
+          h.port().markScheduleNeedsReview(id, token, reason as never, count);
+        const LEASE_FIELDS = [
+          'schedule_lease_token',
+          'schedule_lease_expires_at',
+        ];
+
+        it('marks a leased scheduled campaign: sets the status, the reason and the given count, removes the lease, leaves the rest, answers applied', async () => {
+          const { id, before } = await storeFull();
+          await expect(mark(id, 'lease-1', 5, 'audience_drift')).resolves.toBe(
+            'applied',
+          );
+          await expectChanged(
+            id,
+            before,
+            {
+              status: 'review_required',
+              schedule_review_reason: 'audience_drift',
+              schedule_actual_recipient_count: 5,
+            },
+            LEASE_FIELDS,
+          );
+        });
+
+        it('writes a given count of 0 as 0', async () => {
+          const { id } = await storeFull();
+          await expect(mark(id, 'lease-1', 0)).resolves.toBe('applied');
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.schedule_actual_recipient_count).toBe(0);
+        });
+
+        it('with no count given, leaves the stored schedule_actual_recipient_count as it was', async () => {
+          const { id, before } = await storeFull();
+          await expect(
+            mark(id, 'lease-1', undefined, 'missing_approval'),
+          ).resolves.toBe('applied');
+          await expectChanged(
+            id,
+            before,
+            {
+              status: 'review_required',
+              schedule_review_reason: 'missing_approval',
+            },
+            LEASE_FIELDS,
+          );
+          const after = (await h.stored(id)) as Record<string, unknown>;
+          expect(after.schedule_actual_recipient_count).toBe(5);
+        });
+
+        it.each(['draft', 'review_required', 'sending', 'sent', 'cancelled'])(
+          'answers lost and writes nothing from %s, even with the right lease token',
+          async (status) => {
+            const { id, before } = await storeFull({ status });
+            await expect(mark(id)).resolves.toBe('lost');
+            await expectUntouched(id, before);
+          },
+        );
+
+        it('answers lost and writes nothing for a stale token, a campaign with no lease and an unknown id', async () => {
+          const { id, before } = await storeFull();
+          await expect(mark(id, 'lease-0')).resolves.toBe('lost');
+          await expect(mark(id, '')).resolves.toBe('lost');
+          await expectUntouched(id, before);
+          const bare = new Types.ObjectId();
+          const row = full(bare) as Record<string, unknown>;
+          delete row.schedule_lease_token;
+          delete row.schedule_lease_expires_at;
+          await h.store(row as never);
+          await expect(mark(bare)).resolves.toBe('lost');
+          await expectUntouched(bare, row);
+          await expect(mark(new Types.ObjectId())).resolves.toBe('lost');
+        });
+
+        it('twenty marks at once: exactly one is applied, the rest lost', async () => {
+          const { id } = await storeFull();
+          const answers = await Promise.all(
+            Array.from({ length: 20 }, (_, n) => mark(id, 'lease-1', n)),
+          );
+          expect(answers.filter((one) => one === 'applied')).toHaveLength(1);
+          expect(answers.filter((one) => one === 'lost')).toHaveLength(19);
+        });
+
+        it('a mark racing the claim of the same lease: exactly one wins, and the campaign is one whole state', async () => {
+          for (let round = 0; round < 10; round += 1) {
+            const { id } = await storeFull();
+            const [marked, claimed] = await Promise.all([
+              mark(id),
+              h
+                .port()
+                .claimScheduledSend(id, 'lease-1', PIN, startOf() as never),
+            ]);
+            expect(
+              [marked === 'applied', claimed !== null].filter(Boolean),
+            ).toHaveLength(1);
+            const after = (await h.stored(id)) as Record<string, unknown>;
+            expect(after.status).toBe(
+              marked === 'applied' ? 'review_required' : 'sending',
+            );
+            expect('schedule_lease_token' in after).toBe(false);
+          }
+        });
+
+        it('throws on a database failure', async () => {
+          await expect(
+            h
+              .brokenPort()
+              .markScheduleNeedsReview(
+                new Types.ObjectId(),
+                'lease-1',
+                'audience_drift',
+              ),
           ).rejects.toThrow();
         });
       });
