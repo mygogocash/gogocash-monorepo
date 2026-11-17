@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 import {
   BadRequestException,
   ConflictException,
@@ -5,21 +7,11 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { Model, Types } from 'mongoose';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
+import { Types } from 'mongoose';
 
 import { SponsorPartnerEventDto } from './dto/sponsor-partner-event.dto';
-import {
-  AttributionEvent,
-  type AttributionEventDocument,
-} from './schemas/attribution-event.schema';
-import {
-  SponsorCampaign,
-  type SponsorCampaignDocument,
-} from './schemas/sponsor-campaign.schema';
 import {
   SPONSOR_PARTNER_BEARER_TOKEN_ENV,
   SPONSOR_PARTNER_BEARER_TOKEN_SANDBOX_ENV,
@@ -33,6 +25,11 @@ import {
   saasEventRequiresSy7,
   type SaasAttributionEventType,
 } from './sponsor.contract';
+import {
+  SponsorPartnerEventsPort,
+  type PartnerEventSnapshot,
+} from './sponsor-partner-events.port';
+
 import {
   SponsorPartnerSignatureError,
   verifySponsorPartnerSignature,
@@ -67,21 +64,12 @@ function bearerTokenEquals(
   return secureStringEqual(expected, authorization.trim());
 }
 
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code: unknown }).code === 11000
-  );
-}
-
-function asObjectId(value: string, field: string): Types.ObjectId {
+function requireObjectId(value: string, field: string): string {
   const trimmed = value.trim();
   if (!Types.ObjectId.isValid(trimmed)) {
     throw new BadRequestException({ error: `invalid_${field}` });
   }
-  return new Types.ObjectId(trimmed);
+  return trimmed;
 }
 
 /**
@@ -93,12 +81,7 @@ function asObjectId(value: string, field: string): Types.ObjectId {
  */
 @Injectable()
 export class SponsorPartnerEventsService {
-  constructor(
-    @InjectModel(AttributionEvent.name)
-    private readonly eventModel: Model<AttributionEventDocument>,
-    @InjectModel(SponsorCampaign.name)
-    private readonly campaignModel: Model<SponsorCampaignDocument>,
-  ) {}
+  constructor(private readonly events: SponsorPartnerEventsPort) {}
 
   async handle(input: {
     authorization?: string;
@@ -128,12 +111,7 @@ export class SponsorPartnerEventsService {
 
     const dto = this.parsePayload(input.payload);
     const bodyHash = createHash('sha256').update(input.rawBody).digest('hex');
-    const existing = await this.eventModel
-      .findOne({
-        type: { $in: ['trial_started', 'activated', 'paid_converted'] },
-        idempotency_key: dto.idempotency_key,
-      })
-      .exec();
+    const existing = await this.events.findByIdempotency(dto.idempotency_key);
     if (existing) {
       return this.replayOrConflict(existing, bodyHash);
     }
@@ -143,8 +121,8 @@ export class SponsorPartnerEventsService {
       throw new BadRequestException({ error: 'invalid_occurred_at' });
     }
 
-    const missionId = asObjectId(dto.mission_id, 'mission_id');
-    const campaignId = asObjectId(
+    const missionId = requireObjectId(dto.mission_id, 'mission_id');
+    const campaignId = requireObjectId(
       dto.sponsor_campaign_id,
       'sponsor_campaign_id',
     );
@@ -178,58 +156,47 @@ export class SponsorPartnerEventsService {
         ? 'funnel_trial'
         : 'not_billable';
 
-    const metaJson: Record<string, unknown> = {
+    const meta: Record<string, unknown> = {
       [BODY_SHA256_META_KEY]: bodyHash,
     };
     if (dto.meta && typeof dto.meta === 'object') {
       const { key_action, plan, source } = dto.meta;
-      if (typeof key_action === 'string') metaJson.key_action = key_action;
-      if (typeof plan === 'string') metaJson.plan = plan;
-      if (typeof source === 'string') metaJson.source = source;
+      if (typeof key_action === 'string') meta.key_action = key_action;
+      if (typeof plan === 'string') meta.plan = plan;
+      if (typeof source === 'string') meta.source = source;
     }
 
     const receivedAt = new Date();
-    const doc = {
+    const created = await this.events.insertEvent({
       type: eventType,
-      quest_id: dto.quest_id.trim(),
-      mission_id: missionId,
-      sponsor_campaign_id: campaignId,
-      ...(dto.click_id ? { click_id: dto.click_id.trim() } : {}),
-      ...(clickJoin?.link_id ? { link_id: clickJoin.link_id } : {}),
-      idempotency_key: dto.idempotency_key,
-      ...(dto.user_ref ? { user_ref: dto.user_ref } : {}),
-      ...(clickJoin?.user_id_internal
-        ? { user_id_internal: clickJoin.user_id_internal }
-        : {}),
-      signature_valid: true,
+      questId: dto.quest_id.trim(),
+      missionId,
+      sponsorCampaignId: campaignId,
+      clickId: dto.click_id ? dto.click_id.trim() : null,
+      linkId: clickJoin?.linkId ?? null,
+      idempotencyKey: dto.idempotency_key,
+      userRef: dto.user_ref ? dto.user_ref : null,
+      userId: clickJoin?.userId ?? null,
       billable,
-      billable_reason: billableReason,
-      occurred_at: occurredAt,
-      received_at: receivedAt,
-      meta_json: metaJson,
+      billableReason,
+      occurredAt,
+      receivedAt,
+      meta,
       sandbox: credential.sandbox,
-      // Never invent GMV for SaaS partner events.
-    };
-
-    try {
-      const created = await this.eventModel.create(doc);
-      return {
-        event_id: String(created._id),
-        billable,
-        reason: billableReason,
-        sandbox: credential.sandbox,
-      };
-    } catch (error) {
-      if (!isDuplicateKey(error)) throw error;
-      const raced = await this.eventModel
-        .findOne({
-          type: { $in: ['trial_started', 'activated', 'paid_converted'] },
-          idempotency_key: dto.idempotency_key,
-        })
-        .exec();
-      if (!raced) throw error;
+    });
+    if (created === 'duplicate') {
+      const raced = await this.events.findByIdempotency(dto.idempotency_key);
+      if (!raced) {
+        throw new Error('partner event duplicate key had no row');
+      }
       return this.replayOrConflict(raced, bodyHash);
     }
+    return {
+      event_id: created.id,
+      billable,
+      reason: billableReason,
+      sandbox: credential.sandbox,
+    };
   }
 
   private resolveCredential(
@@ -308,28 +275,20 @@ export class SponsorPartnerEventsService {
   }
 
   private replayOrConflict(
-    existing: AttributionEventDocument,
+    existing: PartnerEventSnapshot,
     bodyHash: string,
   ): SponsorPartnerEventResult {
     const prior =
-      existing.meta_json &&
-      typeof existing.meta_json === 'object' &&
-      typeof (existing.meta_json as Record<string, unknown>)[
-        BODY_SHA256_META_KEY
-      ] === 'string'
-        ? String(
-            (existing.meta_json as Record<string, unknown>)[
-              BODY_SHA256_META_KEY
-            ],
-          )
+      existing.meta && typeof existing.meta[BODY_SHA256_META_KEY] === 'string'
+        ? String(existing.meta[BODY_SHA256_META_KEY])
         : '';
     if (!prior || prior !== bodyHash) {
       throw new ConflictException({ error: 'idempotency_conflict' });
     }
     return {
-      event_id: String(existing._id),
+      event_id: existing.id,
       billable: existing.billable === true,
-      reason: existing.billable_reason ?? 'replay',
+      reason: existing.billableReason ?? 'replay',
       sandbox: existing.sandbox === true,
       duplicate: true,
     };
@@ -338,53 +297,40 @@ export class SponsorPartnerEventsService {
   private async findClickJoin(input: {
     clickId?: string;
     questId: string;
-    missionId: Types.ObjectId;
-    campaignId: Types.ObjectId;
+    missionId: string;
+    campaignId: string;
     occurredAt: Date;
   }): Promise<{
-    link_id?: Types.ObjectId;
-    user_id_internal?: string;
+    linkId: string | null;
+    userId: string | null;
   } | null> {
     const clickId = input.clickId?.trim();
     if (!clickId) return null;
 
-    const click = await this.eventModel
-      .findOne({
-        type: 'click',
-        click_id: clickId,
-        quest_id: input.questId,
-        mission_id: input.missionId,
-        sponsor_campaign_id: input.campaignId,
-        occurred_at: { $lte: input.occurredAt },
-      })
-      .sort({ occurred_at: -1 })
-      .lean()
-      .exec();
+    const click = await this.events.findClick({
+      clickId,
+      questId: input.questId,
+      missionId: input.missionId,
+      campaignId: input.campaignId,
+      occurredAt: input.occurredAt,
+    });
     if (!click) return null;
 
     let windowDays = DEFAULT_SPONSOR_ATTR_WINDOW_DAYS;
-    const campaign = await this.campaignModel
-      .findById(input.campaignId)
-      .select('attr_window_days')
-      .lean()
-      .exec();
-    if (
-      campaign &&
-      typeof campaign.attr_window_days === 'number' &&
-      campaign.attr_window_days >= 1
-    ) {
-      windowDays = campaign.attr_window_days;
+    const days = await this.events.findAttrWindowDays(input.campaignId);
+    if (typeof days === 'number' && days >= 1) {
+      windowDays = days;
     }
 
     const windowMs = windowDays * 24 * 60 * 60 * 1000;
-    const clickAt = new Date(click.occurred_at).getTime();
+    const clickAt = new Date(click.occurredAt).getTime();
     if (input.occurredAt.getTime() - clickAt > windowMs) {
       return null;
     }
 
     return {
-      link_id: click.link_id,
-      user_id_internal: click.user_id_internal,
+      linkId: click.linkId,
+      userId: click.userId,
     };
   }
 }

@@ -1,0 +1,20 @@
+{
+  "call": {
+    "route": "POST /v1/partner/events"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Partner event raw body is required.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": []
+  }
+}

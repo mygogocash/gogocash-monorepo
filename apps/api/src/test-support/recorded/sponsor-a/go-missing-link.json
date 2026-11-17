@@ -1,0 +1,33 @@
+{
+  "call": {
+    "route": "GET /go/:code",
+    "code": "missing"
+  },
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "Sponsor link not found or revoked",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_links",
+        "filter": {
+          "code": "missing",
+          "is_active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

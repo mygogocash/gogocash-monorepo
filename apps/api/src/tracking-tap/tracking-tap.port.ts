@@ -128,6 +128,18 @@ export abstract class TrackingTapPort {
    */
   abstract holdTap(tapId: Types.ObjectId): Promise<void>;
 
+  /**
+   * The `countries_iso` of one programme's offer in the `offers` collection,
+   * as stored and unchecked (the caller validates it), or `null` when no offer
+   * matches. `partner` names the offer's source: `involve` also matches an
+   * offer stored with no source, any other partner matches its own source
+   * only. Reads under a 1.5 second time limit.
+   */
+  abstract readOfferCountries(
+    partner: string,
+    offerId: number,
+  ): Promise<unknown>;
+
   /** Every tap row of one member, oldest first, as stored. Empty when there are none. */
   abstract listForMember(
     userId: Types.ObjectId,

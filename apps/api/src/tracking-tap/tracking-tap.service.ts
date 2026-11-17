@@ -1,8 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, type Model, Types } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   TrackingTapFlow,
   TrackingTapResult,
@@ -27,8 +25,6 @@ import { TrackingTapPort, type NewTrackingTap } from './tracking-tap.port';
  */
 export const TRACKING_TAP_MAX_IN_FLIGHT = 200;
 
-/** Country lookups are an indexed findOne on `{source, offer_id}`; cap them. */
-const COUNTRY_LOOKUP_MAX_TIME_MS = 1_500;
 const COUNTRY_CACHE_TTL_MS = 10 * 60 * 1000;
 const COUNTRY_CACHE_MAX_ENTRIES = 1_000;
 const DROP_WARN_INTERVAL_MS = 60_000;
@@ -171,8 +167,6 @@ export class TrackingTapService {
   constructor(
     private readonly taps: TrackingTapPort,
     private readonly dropCounts: TrackingTapDropCountPort,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
   ) {}
 
   recordSuccess(context: TrackingTapContext): void {
@@ -556,17 +550,9 @@ export class TrackingTapService {
       return cached.countries;
     }
     try {
-      const sourceFilter: Record<string, unknown> =
-        partner === 'involve'
-          ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
-          : { source: partner };
-      const offer = (await this.offerModel
-        .findOne({ ...sourceFilter, offer_id: offerId })
-        .select('countries_iso')
-        .maxTimeMS(COUNTRY_LOOKUP_MAX_TIME_MS)
-        .lean()) as { countries_iso?: unknown } | null;
-      const countries = Array.isArray(offer?.countries_iso)
-        ? offer.countries_iso.filter(
+      const stored = await this.taps.readOfferCountries(partner, offerId);
+      const countries = Array.isArray(stored)
+        ? stored.filter(
             (c): c is string => typeof c === 'string' && /^[A-Z]{2}$/.test(c),
           )
         : undefined;
