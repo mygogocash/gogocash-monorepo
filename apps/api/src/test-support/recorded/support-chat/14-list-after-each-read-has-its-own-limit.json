@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?after=MTc5NDcxODc5MjAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMDQ&limit=2&locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "738",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e2-xymj5IMiPi8Es1wsWIIEUk3Otsw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "64b200000000000000000002",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:51.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 2"
+        },
+        {
+          "id": "64b200000000000000000003",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:52.000Z",
+          "delivery": "seen",
+          "body": "Seeded message 3"
+        },
+        {
+          "id": "64b200000000000000000006",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:54.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 6"
+        },
+        {
+          "id": "64b200000000000000000008",
+          "author": "support",
+          "kind": "auto_reply",
+          "created_at": "2026-11-15T04:59:56.000Z",
+          "delivery": "sent",
+          "body": "Thanks — your message is with our team.",
+          "system_code": "ack"
+        }
+      ],
+      "next_before": null,
+      "latest": "MTc5NDcxODc5NjAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMDg"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"$or\":[{\"createdAt\":{\"$gt\":{\"$date\":\"2026-11-15T04:59:52.000Z\"}}},{\"createdAt\":{\"$date\":\"2026-11-15T04:59:52.000Z\"},\"_id\":{\"$gt\":{\"$oid\":\"64b200000000000000000004\"}}}],\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":1,\"_id\":1},\"limit\":2}",
+      "{\"find\":\"support_messages\",\"filter\":{\"$or\":[{\"createdAt\":{\"$lt\":{\"$date\":\"2026-11-15T04:59:52.000Z\"}}},{\"createdAt\":{\"$date\":\"2026-11-15T04:59:52.000Z\"},\"_id\":{\"$lt\":{\"$oid\":\"64b200000000000000000004\"}}}],\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]},\"createdAt\":{\"$gte\":{\"$date\":\"2026-11-15T04:59:50.000Z\"}}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"limit\":2}"
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-sFLK/8sjgMrh1kYj+DqhkgxEm1I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Support chat is not available right now.",
+      "code": "SUPPORT_CHAT_DISABLED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /support/chat/messages → 404: Support chat is not available right now."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

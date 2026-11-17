@@ -238,7 +238,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'support-inbox/support-chat.service.ts',
     call: '11000',
     ticket: '#6468',
-    why: 'Member chat reads a duplicate key when two sends claim the same provider message. A later part of #6468 moves that read into the chat adapter.',
+    why: 'Member chat reads a duplicate key when an auto-reply insert repeats an earlier one (insertAutoReply). The member send reads its duplicate in the chat adapter since Part 4; Part 5 of #6468 moves this read too.',
   },
   {
     file: 'support-inbox/support-chat.service.ts',

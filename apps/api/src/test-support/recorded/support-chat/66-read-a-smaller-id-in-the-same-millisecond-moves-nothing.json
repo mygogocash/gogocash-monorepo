@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/read",
+    "body": {
+      "through": "MTc5NDcxODc5OTAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMGQ"
+    }
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"$or\":[{\"member_last_read_at\":null},{\"member_last_read_at\":{\"$lt\":{\"$date\":\"2026-11-15T04:59:59.000Z\"}}}],\"_id\":{\"$oid\":\"64b100000000000000000001\"},\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"u\":{\"$set\":{\"member_last_read_at\":{\"$date\":\"2026-11-15T04:59:59.000Z\"},\"member_last_read_id\":{\"$oid\":\"64b20000000000000000000d\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64b100000000000000000001\"},\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\",\"member_last_read_at\":{\"$date\":\"2026-11-15T04:59:59.000Z\"},\"member_last_read_id\":{\"$lt\":{\"$oid\":\"64b20000000000000000000d\"}}},\"u\":{\"$set\":{\"member_last_read_id\":{\"$oid\":\"64b20000000000000000000d\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

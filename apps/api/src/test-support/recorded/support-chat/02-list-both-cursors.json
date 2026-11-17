@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?before=MTc5NDcxODc5NjAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMDg&after=MTc5NDcxODc5NjAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMDg"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-e3RVG/mqi3IvCSyQ/s6XqjVWvvc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Use either before or after.",
+      "code": "CURSOR_CONFLICT",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages?before=[redacted]&after=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /support/chat/messages?before=[redacted]&after=[redacted] → 400: Use either before or after."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}
