@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/my-offers",
+    "body": {
+      "page": 1,
+      "limit": 3
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "117",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"75-diT2gnX2odQmmcz95ygQjP/4OIA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/my-offers"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 3,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6556fe410000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"}},\"sort\":{\"_id\":-1},\"skip\":0,\"limit\":3}"
+    ],
+    "favoriteoffers": []
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?limit=4&locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-length": "740",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e4-Bl04eJl6dzPg96ey2XsYAoGibcM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "64b20000000000000000000d",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:59.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 13"
+        },
+        {
+          "id": "64b20000000000000000000e",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:59.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 14"
+        },
+        {
+          "id": "64b20000000000000000000f",
+          "author": "me",
+          "kind": "text",
+          "created_at": "2026-11-15T04:59:59.500Z",
+          "delivery": "sent",
+          "body": "Seeded message 15"
+        },
+        {
+          "id": "64b200000000000000000010",
+          "author": "support",
+          "kind": "text",
+          "created_at": "2026-11-15T05:00:00.000Z",
+          "delivery": "sent",
+          "body": "Seeded message 16"
+        }
+      ],
+      "next_before": "MTc5NDcxODc5OTAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMGQ",
+      "latest": "MTc5NDcxODgwMDAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMTA"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"limit\":5}"
+    ]
+  }
+}

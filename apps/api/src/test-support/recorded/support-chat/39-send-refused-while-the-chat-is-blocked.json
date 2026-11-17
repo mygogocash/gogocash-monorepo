@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "00000000-0000-4000-8000-000000000027",
+      "kind": "text",
+      "body": "Hello?"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-emPgMFmTHAtuGV7v/C22fyknr3Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Support chat is paused for this account.",
+      "code": "SUPPORT_CHAT_PAUSED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/messages → 403: Support chat is paused for this account."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64b000000000000000000001\"}},\"projection\":{\"locale\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"in_app:64b000000000000000000001:00000000-0000-4000-8000-000000000027\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

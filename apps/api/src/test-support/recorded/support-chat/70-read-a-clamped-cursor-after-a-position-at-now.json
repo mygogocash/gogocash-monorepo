@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/read",
+    "body": {
+      "through": "MTc5NDcyMjQwMDAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMTA"
+    }
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "logs": [],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b100000000000000000001"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64b000000000000000000001",
+          "gogocash_user_id": {
+            "$oid": "64b000000000000000000001"
+          },
+          "linked_how": "app_session",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:59:00.000Z"
+          },
+          "messaging_window_ends_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T04:59:00.000Z"
+          },
+          "member_last_read_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "member_last_read_id": null,
+          "staff_last_read_at": {
+            "$date": "2026-11-15T04:59:52.000Z"
+          },
+          "last_auto_ack_at": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"$or\":[{\"member_last_read_at\":null},{\"member_last_read_at\":{\"$lt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}],\"_id\":{\"$oid\":\"64b100000000000000000001\"},\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"u\":{\"$set\":{\"member_last_read_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"member_last_read_id\":null,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64b100000000000000000001\"},\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\",\"member_last_read_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"member_last_read_id\":{\"$ne\":null}},\"u\":{\"$set\":{\"member_last_read_id\":null,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

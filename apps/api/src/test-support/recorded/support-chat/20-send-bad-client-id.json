@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "not-a-uuid",
+      "kind": "text",
+      "body": "Hi"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-zlgIItGtJwVeGMxfi04J/BtNdDo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "client_message_id must be a UUID",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/messages → 400: Bad Request Exception"
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

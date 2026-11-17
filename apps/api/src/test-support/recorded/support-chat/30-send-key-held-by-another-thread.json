@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "00000000-0000-4000-8000-00000000001e",
+      "kind": "text",
+      "body": "Held elsewhere"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-vRKRyPEWyKCpr7y/+LzZaWH0A5E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This message id was already used for a different message.",
+      "code": "IDEMPOTENCY_KEY_REUSED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/messages → 409: This message id was already used for a different message."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64b000000000000000000001\"}},\"projection\":{\"locale\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"in_app:64b000000000000000000001:00000000-0000-4000-8000-00000000001e\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

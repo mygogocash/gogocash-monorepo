@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/favorite/6556fe4a0000000000000000",
+    "body": {}
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "141",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8d-wzUFLNH+k6PkmfgGkRB+iCxzcIE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/favorite/6556fe4a0000000000000000"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": {
+            "$oid": "6556fe4a0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"favoriteoffers\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe410000000000000000\"},\"offer_id\":{\"$oid\":\"6556fe4a0000000000000000\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "favoriteoffers": []
+  }
+}

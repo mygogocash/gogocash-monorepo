@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/import-offer",
+    "body": {
+      "offer_id": 5200
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-KORqksXWndpKiKW5U9url8tSJxo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:15:00.000Z",
+      "path": "/involve/import-offer"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "POST /involve/import-offer <U+2192> 500: store down"
+      }
+    ],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

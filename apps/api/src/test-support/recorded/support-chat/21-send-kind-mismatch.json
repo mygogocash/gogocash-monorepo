@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "00000000-0000-4000-8000-000000000015",
+      "kind": "topic"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-dGCW7325/lvfcHdtaUDA712npuo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The message fields do not match its kind.",
+      "code": "KIND_FIELDS_MISMATCH",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/messages → 400: The message fields do not match its kind."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

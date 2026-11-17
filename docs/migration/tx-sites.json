@@ -9,7 +9,7 @@
     "opening": 55,
     "wrapper": 45,
     "wrapper-caller": 92,
-    "unresolved": 45
+    "unresolved": 47
   },
   "wrappers": [
     {
@@ -2649,27 +2649,27 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.quarantine",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "cleanupModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.cleanups.quarantine"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.release",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "cleanupModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.cleanups.release"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",

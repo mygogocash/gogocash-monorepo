@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "00000000-0000-4000-8000-000000000018",
+      "kind": "text",
+      "body": "Hi",
+      "attachment_ids": [
+        "abc"
+      ]
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-5xAwA/i+94BGBW11aZfgq42puaU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Images are not available in support chat yet.",
+      "code": "ATTACHMENTS_DISABLED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/messages → 404: Images are not available in support chat yet."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

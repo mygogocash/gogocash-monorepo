@@ -1,0 +1,5 @@
+# An aborted catalogue sync keeps its commercial-change audit row
+
+- Lesson: In the transactional path of `GET /involve`, `auditPartnerSyncCommercialChange` appends its `admin_activity_events` row while the integrity transaction is open but without its session. A sync that aborts therefore leaves the audit row for an offer write that rolled back. Keep that on purpose in the Part 9 and Part 10 moves (or change it as its own decision), and do not "fix" it inside a move.
+- Why: Step 61 of the Involve admin recordings shows `update offers` inside the transaction, then an `insert admin_activity_events` that is not in a transaction, then `abortTransaction`; the rows effect lists the audit row and no offer change. By contrast, the sweep's offer writes are inside the transaction, and the baseline write, the hide audit rows and the alerts run after the commit (steps 57 and 58).
+- Source: #6465 (Part 1, `apps/api/src/test-support/recorded/involve-admin/61-catalogue-enforced-store-down-aborts.json`)

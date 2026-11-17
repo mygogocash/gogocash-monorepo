@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?before=not-a-cursor!"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-kSRiov14ynlp7+8hDVbTxjPFz/o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The page cursor is invalid.",
+      "code": "INVALID_CURSOR",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages?before=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /support/chat/messages?before=[redacted] → 400: The page cursor is invalid."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}
