@@ -1,22 +1,33 @@
+import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+import { conversionOfferJoin } from 'src/withdraw/conversion-offer-identity.util';
+import {
+  QUEST_REWARD_OFFER_NAME,
+  REFERRAL_BONUS_OFFER_NAME,
+} from 'src/withdraw/synthetic-payout-conversion';
 
+import { legacyPurchasePointKey } from './legacy-reward-identity';
 import type { TasksPort } from './tasks.port';
 
 /**
- * The contract every `TasksPort` adapter keeps (#6401 Part 10a). The MongoDB
- * adapter runs it on a fake in CI and on a real replica set; a Postgres adapter
- * runs the same suite.
+ * The contract every `TasksPort` adapter keeps (#6401 Parts 10a and 10b). The
+ * MongoDB adapter runs it on a fake in CI and on a real replica set; a
+ * Postgres adapter runs the same suite.
  *
  * Every filter predicate has a decoy: a row that meets every other condition
  * and differs in that one alone, stored before the wanted row, so a read with
- * the predicate dropped would find the decoy first. Each spelling the status
- * pattern lists (`approved` and `paid`) has rows that only it can match. The
- * write is checked for the row it may change (only its own fields) and for
- * every row it must leave alone. A store failure rejects with an error whose
- * message is not the unfinished-port sentinel, and each failure test first
- * asks the healthy port the same question, so the red run, which points the
- * port at a stub that throws the sentinel, fails on an assertion. Data is
- * synthetic.
+ * the predicate dropped would find the decoy first. Where a read answers one
+ * row (`findOne`), each decoy is also stored alone, so the answer does not
+ * hang on the order a store returns rows in. Each branch of a disjunction (the
+ * status spellings, the member's id or tag, the window or the hold, the quest
+ * kinds and distribution modes) has a row that only it can match. Each write
+ * is checked for the row it may change (only its own fields) and for every row
+ * it must leave alone, and a write guarded by what was read is checked against
+ * a second holder: a later write from a read that another write has since
+ * overtaken. A store failure rejects with an error whose message is not the
+ * unfinished-port sentinel, and each failure test first asks the healthy port
+ * the same question, so the red run, which points the port at a stub that
+ * throws the sentinel, fails on an assertion. Data is synthetic.
  */
 const UNBUILT_PORT_SENTINEL = 'tasks port is not built';
 
@@ -36,10 +47,45 @@ export interface TasksContractHarness {
   storeTransitions(rows: Row[]): Promise<void>;
   /** The conversion with this hex id as stored, read outside the port, or null. */
   storedConversion(hexId: string): Promise<Row | null>;
+  /** Every conversion as stored, read outside the port, in no promised order. */
+  storedConversions(): Promise<Row[]>;
+  /** Sets these fields on a stored conversion outside the port, as a postback would. */
+  changeConversion(hexId: string, fields: Row): Promise<void>;
+  /**
+   * Quests, written outside the port in this order; `_id` is hex text, stored
+   * as the store's own id.
+   */
+  storeQuests(rows: Row[]): Promise<void>;
+  /** The quest with this hex id as stored, read outside the port, or null. */
+  storedQuest(hexId: string): Promise<Row | null>;
+  /**
+   * The quest with this hex id as the store's quest record presents it, with
+   * the record's casts and defaults applied (on MongoDB, the hydrated
+   * document's `toObject()`), read outside the port, or null.
+   */
+  questRecord(hexId: string): Promise<Row | null>;
+  /**
+   * Special-point manifests, written outside the port in this order;
+   * `quest_id` and each recipient's `user_id` are hex text, stored as the
+   * store's own ids.
+   */
+  storeManifests(rows: Row[]): Promise<void>;
+  /** The manifest stored under this key, read outside the port, or null. */
+  storedManifest(manifestKey: string): Promise<Row | null>;
+  /** Members (`_id` hex text, stored as the store's id), outside the port. */
+  storeMembers(rows: Row[]): Promise<void>;
+  /** Partner offers, written outside the port. */
+  storeOffers(rows: Row[]): Promise<void>;
+  /** Fee rate rows, written outside the port. */
+  storeFeeRates(rows: Row[]): Promise<void>;
+  /** Every referral payout as stored, read outside the port. */
+  storedReferralPayouts(): Promise<Row[]>;
   /** The store's own id for a 24-digit hex text. */
   idOf(hexId: string): unknown;
   /** The update stamp the store writes on a conversion it updates, if it keeps one. */
   updateStampField: string | null;
+  /** The update stamp the store writes on a quest it updates, if it keeps one. */
+  questUpdateStampField: string | null;
   /** A port over a store whose every read and write fails. */
   brokenPort(): TasksPort;
 }
@@ -93,6 +139,163 @@ const ADDRESS = {
   provider_account: 'th',
   provider_conversion_id: 'p-9001',
 };
+
+/** The purchase points' window: bought at or after FROM and before UNTIL. */
+const FROM = new Date('2026-11-15T05:00:00.000Z');
+const UNTIL = new Date('2026-12-15T05:00:00.000Z');
+const IN_WINDOW = new Date('2026-12-01T05:00:00.000Z');
+/** A member id the purchases name; `memberHex(n)` is row n's member. */
+const memberHex = (n: number): string => hex(600 + n);
+
+/**
+ * A purchase ready for its points: approved, unpaid, reconciled, in the
+ * window, with the payout key the purchase writer derives from its identity.
+ */
+const purchaseRow = (n: number, over: Row = {}, omit: string[] = []): Row => {
+  const identity: Row = {
+    _id: hex(100 + n),
+    conversion_id: 8000 + n,
+    source: 'involve',
+    provider_account: 'th',
+    provider_conversion_id: `p-${8000 + n}`,
+  };
+  const merged: Row = {
+    ...identity,
+    offer_id: 101,
+    offer_name: 'Shop Alpha',
+    user_id: memberHex(n),
+    aff_sub1: `user_id:${memberHex(n)}`,
+    conversion_status: 'approved',
+    currency: 'THB',
+    sale_amount: 250,
+    payout: 20,
+    datetime_conversion: IN_WINDOW,
+    legacy_point_reconciliation_status: 'ready',
+    legacy_point_reconciliation_version: 1,
+    legacy_point_payout_key: legacyPurchasePointKey(identity),
+    ...over,
+  };
+  for (const key of omit) delete merged[key];
+  return merged;
+};
+
+/** A pending conversion the partner pull asks about. */
+const pendingRow = (n: number, over: Row = {}, omit: string[] = []): Row => {
+  const merged: Row = {
+    _id: hex(300 + n),
+    conversion_id: 9300 + n,
+    source: 'involve',
+    offer_id: 101,
+    offer_name: 'Shop Alpha',
+    conversion_status: 'pending',
+    ...over,
+  };
+  for (const key of omit) delete merged[key];
+  return merged;
+};
+
+const NOW = new Date('2026-12-15T05:00:00.000Z');
+const CHECKSUM = 'a'.repeat(64);
+
+/** A quest whose special-point round is due at NOW. */
+const questRow = (n: number, over: Row = {}, omit: string[] = []): Row => {
+  const merged: Row = {
+    _id: hex(200 + n),
+    campaign_revision: 1,
+    config_revision: 1,
+    reward_model: 'legacy_v1',
+    quest_type: 'ggq',
+    timezone: 'Asia/Bangkok',
+    audience: { kind: 'all', tier_ids: [] },
+    reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+    tasks: [],
+    start_date: new Date('2026-11-01T00:00:00.000Z'),
+    end_date: new Date('2026-11-30T23:59:59.000Z'),
+    status: 'close',
+    reward_status: false,
+    reward_distribution_mode: 'campaign_end',
+    reward_distribution_delay_days: 0,
+    reward_distribution_scheduled_at: null,
+    rewards: [],
+    facebook_page: '',
+    facebook_post: '',
+    line: '',
+    legacy_payout_reconciliation_status: 'ready',
+    legacy_payout_reconciliation_version: 1,
+    legacy_payout_config_checksum: CHECKSUM,
+    ...over,
+  };
+  for (const key of omit) delete merged[key];
+  return merged;
+};
+
+const manifestKey = (n: number): string =>
+  `legacy:quest:${hex(200 + n)}:manifest:special-next-round`;
+
+/** A special-point manifest for quest n, ready to pay. */
+const manifestRow = (n: number, over: Row = {}): Row => ({
+  manifest_key: manifestKey(n),
+  quest_id: hex(200 + n),
+  reward_type: 'special-next-round',
+  reconciliation_version: 1,
+  status: 'ready',
+  recipients: [
+    {
+      user_id: memberHex(n),
+      payout_key: `legacy:quest:${hex(200 + n)}:special-next-round:user:${memberHex(n)}`,
+      amount: 150,
+    },
+  ],
+  manifest_hash: 'b'.repeat(64),
+  quest_config_checksum: CHECKSUM,
+  ...over,
+});
+
+/** The fence a round that read manifest n holds. */
+const fenceOf = (n: number, over: Partial<Record<string, string>> = {}) => ({
+  manifest_key: manifestKey(n),
+  manifest_hash: 'b'.repeat(64),
+  quest_config_checksum: CHECKSUM,
+  ...over,
+});
+
+/** A ledger stand-in that credits each payout key once, and counts every ask. */
+function ledger() {
+  const credited = new Map<string, number>();
+  const asks: unknown[][] = [];
+  return {
+    credited,
+    asks,
+    pointService: {
+      hasOtherPurchaseCredit: async () => false,
+      addPointsToUser: async (...args: unknown[]) => {
+        asks.push(args);
+        const key = String(args[4]);
+        if (!credited.has(key)) credited.set(key, Number(args[1]));
+        return {};
+      },
+    },
+  };
+}
+
+/** Only `Date` is faked, at `at`: the driver's timers run as usual. */
+function fakeDateAt(at: Date): void {
+  jest.useFakeTimers({
+    now: at,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+}
 
 async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
   const pending = run();
@@ -362,7 +565,10 @@ export function describeTasksPortContract(
         });
       });
 
-      it('two sweeps writing one row at once leave it as one write would', async () => {
+      // #6776 review F1: two identical writes to an unchanged row cannot show
+      // the guard, since either order leaves the same row. This test shows only
+      // that the write is idempotent; the race below shows the guard.
+      it('writing the same word twice at once leaves the row as one write would (the write is idempotent)', async () => {
         await h.storeConversions([conversionRow(1), conversionRow(2)]);
         const before = await h.storedConversion(hex(2));
         const decoyBefore = await h.storedConversion(hex(1));
@@ -372,6 +578,27 @@ export function describeTasksPortContract(
         expect(withoutStamp(await h.storedConversion(hex(2)))).toEqual(
           withoutStamp({ ...before, partner_status: 'paid' }),
         );
+        expect(await h.storedConversion(hex(1))).toEqual(decoyBefore);
+      });
+
+      it('two sweeps that both read a row as paid write nothing once a postback has moved it, though both write at once', async () => {
+        await h.storeConversions([conversionRow(1), conversionRow(2)]);
+        // Both reads are in before either sweep writes.
+        const reads = await Promise.all([
+          answered(h.port().nonCanonicalApprovedConversion(h.idOf(hex(2)))),
+          answered(h.port().nonCanonicalApprovedConversion(h.idOf(hex(2)))),
+        ]);
+        expect(reads.map((row) => row?.conversion_status)).toEqual([
+          'paid',
+          'paid',
+        ]);
+        await h.changeConversion(hex(2), { conversion_status: 'rejected' });
+        const before = await h.storedConversion(hex(2));
+        const decoyBefore = await h.storedConversion(hex(1));
+
+        await Promise.all([keep(2, 'paid'), keep(2, 'paid')]);
+
+        expect(await h.storedConversion(hex(2))).toEqual(before);
         expect(await h.storedConversion(hex(1))).toEqual(decoyBefore);
       });
 
@@ -439,6 +666,1000 @@ export function describeTasksPortContract(
         );
         await expectStoreFailure(() =>
           h.brokenPort().conversionTransitions(ADDRESS),
+        );
+      });
+    });
+
+    describe('purchasesDueForPoints', () => {
+      /** Each row differs from a ready purchase in one condition alone. */
+      const decoys: Array<[string, Row]> = [
+        ['a pending status', purchaseRow(1, { conversion_status: 'pending' })],
+        [
+          'a capitalised Approved',
+          purchaseRow(2, { conversion_status: 'Approved' }),
+        ],
+        ['a padded paid', purchaseRow(3, { conversion_status: ' paid' })],
+        ['points already added', purchaseRow(4, { add_point: true })],
+        ['a payout of 0', purchaseRow(5, { payout: 0 })],
+        ['a payout stored as text', purchaseRow(6, { payout: '20' })],
+        [
+          'a reconciliation already completed',
+          purchaseRow(7, { legacy_point_reconciliation_status: 'completed' }),
+        ],
+        [
+          'reconciliation version 2',
+          purchaseRow(8, { legacy_point_reconciliation_version: 2 }),
+        ],
+        [
+          'an empty payout key',
+          purchaseRow(9, { legacy_point_payout_key: '' }),
+        ],
+        ['no payout key', purchaseRow(10, {}, ['legacy_point_payout_key'])],
+        [
+          'a payout key that is not text',
+          purchaseRow(11, { legacy_point_payout_key: 7 }),
+        ],
+        [
+          'a quest reward flag',
+          purchaseRow(12, { quest_synthetic_reward: true }),
+        ],
+        [
+          'a quest reward name',
+          purchaseRow(13, { offer_name: QUEST_REWARD_OFFER_NAME }),
+        ],
+        [
+          'a referral bonus name',
+          purchaseRow(14, { offer_name: REFERRAL_BONUS_OFFER_NAME }),
+        ],
+        [
+          'no member id and a tag that names none',
+          purchaseRow(15, { aff_sub1: 'campaign:summer' }, ['user_id']),
+        ],
+        [
+          'a null member id and no tag',
+          purchaseRow(16, { user_id: null }, ['aff_sub1']),
+        ],
+        [
+          'a purchase just before the window, never held',
+          purchaseRow(17, {
+            datetime_conversion: new Date(FROM.getTime() - 1),
+          }),
+        ],
+        [
+          'a purchase at the window end',
+          purchaseRow(18, { datetime_conversion: UNTIL }),
+        ],
+        [
+          'no purchase date, never held',
+          purchaseRow(19, {}, ['datetime_conversion']),
+        ],
+      ];
+      /** Each row matches through one branch of a disjunction, or a bound. */
+      const wanted: Array<[string, Row]> = [
+        ['an approved purchase', purchaseRow(31)],
+        ['the paid spelling', purchaseRow(32, { conversion_status: 'paid' })],
+        ['a member named by the tag alone', purchaseRow(33, {}, ['user_id'])],
+        ['a member named by the id alone', purchaseRow(34, {}, ['aff_sub1'])],
+        [
+          'a purchase at the window start',
+          purchaseRow(35, { datetime_conversion: FROM }),
+        ],
+        [
+          'a hold long before the window',
+          purchaseRow(36, {
+            datetime_conversion: new Date('2026-08-01T05:00:00.000Z'),
+            purchase_points_held_at: new Date('2026-08-02T05:00:00.000Z'),
+          }),
+        ],
+        [
+          'a hold with no purchase date',
+          purchaseRow(
+            37,
+            { purchase_points_held_at: new Date('2026-08-02T05:00:00.000Z') },
+            ['datetime_conversion'],
+          ),
+        ],
+        ['points marked not added', purchaseRow(38, { add_point: false })],
+        [
+          'a quest reward flag of false',
+          purchaseRow(39, { quest_synthetic_reward: false }),
+        ],
+      ];
+      const idOfRow = (row: Row): string => String(row._id);
+
+      it('lists every purchase ready for its points, and only those', async () => {
+        await h.storeConversions([
+          ...decoys.map(([, row]) => row),
+          ...wanted.map(([, row]) => row),
+        ]);
+
+        const rows = await answered(
+          h.port().purchasesDueForPoints(FROM, UNTIL),
+        );
+
+        expectPlainRow(rows);
+        expect(rows.map(idOfRow).sort()).toEqual(
+          wanted.map(([, row]) => idOfRow(row)).sort(),
+        );
+      });
+
+      it.each(decoys)('leaves out %s', async (_label, row) => {
+        await h.storeConversions([row]);
+
+        await expect(
+          h.port().purchasesDueForPoints(FROM, UNTIL),
+        ).resolves.toEqual([]);
+      });
+
+      it.each(wanted)('lists %s', async (_label, row) => {
+        await h.storeConversions([row]);
+
+        const rows = await answered(
+          h.port().purchasesDueForPoints(FROM, UNTIL),
+        );
+
+        expect(rows.map(idOfRow)).toEqual([idOfRow(row)]);
+      });
+
+      it('returns each purchase as stored: every field and value', async () => {
+        await h.storeConversions([
+          purchaseRow(1, { conversion_status: 'pending' }),
+          purchaseRow(31, {
+            provider_payload: { order: 'A-1', lines: [1, 2] },
+            tags: ['first', 'second'],
+            partner_status: null,
+            legacy_point_amount: 120,
+            createdAt: IN_WINDOW,
+          }),
+        ]);
+
+        const rows = await answered(
+          h.port().purchasesDueForPoints(FROM, UNTIL),
+        );
+
+        expect(rows).toHaveLength(1);
+        expectPlainRow(rows[0]);
+        expect(rows[0]).toEqual(await h.storedConversion(hex(131)));
+        expect(String(rows[0].user_id)).toBe(memberHex(31));
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(
+          h.port().purchasesDueForPoints(FROM, UNTIL),
+        ).resolves.toEqual([]);
+        await expectStoreFailure(() =>
+          h.brokenPort().purchasesDueForPoints(FROM, UNTIL),
+        );
+      });
+    });
+
+    describe('awardPurchasePoints', () => {
+      const T1 = new Date('2026-12-15T05:00:00.000Z');
+      const T2 = new Date('2026-12-15T06:00:00.000Z');
+      const openMember = (n: number, over: Row = {}): Row => ({
+        _id: memberHex(n),
+        wallet_frozen: false,
+        disabled: false,
+        ...over,
+      });
+
+      /** The purchase with this row number, as the scan hands it over. */
+      async function scanned(n: number): Promise<Row & { _id: unknown }> {
+        const rows = await answered(
+          h.port().purchasesDueForPoints(FROM, UNTIL),
+        );
+        const row = rows.find((each) => idOfRow(each) === hex(100 + n));
+        expect(row).toBeDefined();
+        return row!;
+      }
+      const idOfRow = (row: Row): string => String(row._id);
+
+      it("pays an open member's ready purchase once through the caller's ledger, and completes it in this store, and no other purchase", async () => {
+        await h.storeMembers([openMember(31), openMember(1)]);
+        await h.storeConversions([purchaseRow(1), purchaseRow(31)]);
+        const other = await h.storedConversion(hex(101));
+        const book = ledger();
+
+        const outcome = await answered(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: book.pointService as never,
+            thbPerUsd: 35,
+          }),
+        );
+
+        const key = String(purchaseRow(31).legacy_point_payout_key);
+        expect(outcome).toEqual({ payout_key: key, amount: 250 });
+        expect([...book.credited]).toEqual([[key, 250]]);
+        expect(book.asks).toEqual([[memberHex(31), 250, 8031, undefined, key]]);
+        expect(await h.storedConversion(hex(131))).toMatchObject({
+          add_point: true,
+          legacy_point_reconciliation_status: 'completed',
+          legacy_point_amount: 250,
+        });
+        expect(
+          (await h.storedConversion(hex(131)))?.legacy_point_completed_at,
+        ).toBeInstanceOf(Date);
+        expect(await h.storedConversion(hex(101))).toEqual(other);
+      });
+
+      it("holds a frozen member's purchase in this store, and credits nothing", async () => {
+        await h.storeMembers([openMember(31, { wallet_frozen: true })]);
+        await h.storeConversions([purchaseRow(31)]);
+        const book = ledger();
+
+        const outcome = await answered(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: book.pointService as never,
+            thbPerUsd: 35,
+          }),
+        );
+
+        expect(outcome).toMatchObject({
+          skipped: 'member_on_hold',
+          hold_reason: 'frozen',
+          hold_recorded: true,
+          member_id: memberHex(31),
+        });
+        expect(book.asks).toEqual([]);
+        const row = await h.storedConversion(hex(131));
+        expect(row?.purchase_points_held_at).toBeInstanceOf(Date);
+        expect(row?.purchase_points_hold_reason).toBe('frozen');
+        expect(row?.add_point).toBeUndefined();
+        expect(row?.legacy_point_reconciliation_status).toBe('ready');
+      });
+
+      it("freezes a dollar purchase's amount at the caller's rate before it pays", async () => {
+        await h.storeMembers([openMember(31)]);
+        await h.storeConversions([
+          purchaseRow(31, { currency: 'USD', sale_amount: 10 }),
+        ]);
+        const book = ledger();
+
+        const outcome = await answered(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: book.pointService as never,
+            thbPerUsd: 35,
+          }),
+        );
+
+        expect(outcome).toMatchObject({ amount: 350 });
+        expect(await h.storedConversion(hex(131))).toMatchObject({
+          legacy_point_amount: 350,
+          add_point: true,
+        });
+      });
+
+      it('keeps the first completion when a second holder awards a purchase it read before the first completed', async () => {
+        await h.storeMembers([openMember(31)]);
+        await h.storeConversions([
+          purchaseRow(31, { legacy_point_amount: 250 }),
+        ]);
+        // Both holders read the purchase before either awards it.
+        const firstRead = await scanned(31);
+        const secondRead = await scanned(31);
+        const book = ledger();
+        const key = String(purchaseRow(31).legacy_point_payout_key);
+
+        fakeDateAt(T1);
+        try {
+          await expect(
+            h.port().awardPurchasePoints(firstRead, {
+              pointService: book.pointService as never,
+              thbPerUsd: 35,
+            }),
+          ).resolves.toEqual({ payout_key: key, amount: 250 });
+          jest.setSystemTime(T2);
+          await expect(
+            h.port().awardPurchasePoints(secondRead, {
+              pointService: book.pointService as never,
+              thbPerUsd: 35,
+            }),
+          ).resolves.toEqual({ payout_key: key, amount: 250 });
+        } finally {
+          jest.useRealTimers();
+        }
+
+        expect(book.asks).toHaveLength(2);
+        expect([...book.credited]).toEqual([[key, 250]]);
+        expect(await h.storedConversion(hex(131))).toMatchObject({
+          add_point: true,
+          legacy_point_reconciliation_status: 'completed',
+          legacy_point_completed_at: T1,
+        });
+      });
+
+      it("runs the caller's inviter bonus after the completion, and records its answer on this store's row", async () => {
+        await h.storeMembers([openMember(31)]);
+        await h.storeConversions([purchaseRow(31)]);
+        const book = ledger();
+        const bonus = jest.fn(async () => ({ status: 'no_referrer' }));
+
+        await answered(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: book.pointService as never,
+            thbPerUsd: 35,
+            referralBonus: bonus,
+          }),
+        );
+
+        expect(bonus).toHaveBeenCalledTimes(1);
+        expect(bonus.mock.calls[0]).toEqual([
+          expect.objectContaining({
+            refereeUserId: memberHex(31),
+            sourceConversionId: 8031,
+          }),
+        ]);
+        expect(await h.storedConversion(hex(131))).toMatchObject({
+          add_point: true,
+          referral_bonus_dispatch_status: 'settled',
+          referral_bonus_dispatch_outcome: 'no_referrer',
+        });
+      });
+
+      it('throws when the store fails', async () => {
+        await h.storeMembers([openMember(31)]);
+        await h.storeConversions([purchaseRow(31)]);
+        const row = await scanned(31);
+        await expect(
+          h.port().awardPurchasePoints(row, {
+            pointService: ledger().pointService as never,
+            thbPerUsd: 35,
+          }),
+        ).resolves.toMatchObject({ amount: 250 });
+        await expectStoreFailure(() =>
+          h.brokenPort().awardPurchasePoints(row, {
+            pointService: ledger().pointService as never,
+            thbPerUsd: 35,
+          }),
+        );
+      });
+    });
+
+    describe('offerMaxCaps', () => {
+      const partner = (offerId: number): Row => ({
+        source: 'involve',
+        offer_id: offerId,
+      });
+      const manual: Row = { catalog_offer_source: 'manual', offer_id: 999 };
+      const keyOf = (offerId: number): string =>
+        conversionOfferJoin(partner(offerId))!.key;
+
+      it('reads the cap fields of each partner offer the batch joins, keyed by its join key, and only those', async () => {
+        await h.storeOffers([
+          // Stored first: an offer only the manual row names.
+          { offer_id: 999, source: 'involve', offer_name: 'Omega', max_cap: 5 },
+          {
+            offer_id: 101,
+            source: 'involve',
+            offer_name: 'Alpha',
+            max_cap: 500,
+            upsize_max_cap: 900,
+          },
+          {
+            offer_id: 202,
+            source: 'involve',
+            offer_name: 'Beta',
+            max_cap: 300,
+          },
+        ]);
+        const warn = jest.fn();
+
+        const index = await answered(
+          h.port().offerMaxCaps([partner(101), partner(202), manual], warn),
+        );
+
+        expect(warn).not.toHaveBeenCalled();
+        expect([...(index ?? new Map()).keys()].sort()).toEqual(
+          [keyOf(101), keyOf(202)].sort(),
+        );
+        expect(index?.get(keyOf(101))).toEqual({
+          max_cap: 500,
+          upsize_max_cap: 900,
+        });
+        expect(index?.get(keyOf(202))).toEqual({ max_cap: 300 });
+      });
+
+      it('answers an empty index for a batch with no partner offer, reading nothing', async () => {
+        const warn = jest.fn();
+
+        const index = await answered(
+          h.brokenPort().offerMaxCaps([manual], warn),
+        );
+
+        expect(index).toBeInstanceOf(Map);
+        expect(index?.size).toBe(0);
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('never throws: when the store fails it warns once, naming the error class, and answers undefined', async () => {
+        const healthyWarn = jest.fn();
+        await expect(
+          h.port().offerMaxCaps([partner(101)], healthyWarn),
+        ).resolves.toBeInstanceOf(Map);
+        expect(healthyWarn).not.toHaveBeenCalled();
+        const warn = jest.fn();
+
+        await expect(
+          h.brokenPort().offerMaxCaps([partner(101)], warn),
+        ).resolves.toBeUndefined();
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toMatch(
+          /^Offer Max cap lookup failed; partner referral bonuses wait for the sweep: [A-Za-z]+$/,
+        );
+        expect(warn.mock.calls[0][0]).not.toContain(UNBUILT_PORT_SENTINEL);
+      });
+    });
+
+    describe('referralBonusPercent', () => {
+      it("answers the settings reader's inviter percent when there is one, reading no store", async () => {
+        const percent = h
+          .brokenPort()
+          .referralBonusPercent(async () => ({ inviter_reward_percent: 12 }));
+
+        await expect(answered(percent())).resolves.toBe(12);
+      });
+
+      it("answers the stored fee rate's referral percent with no settings reader, read each time", async () => {
+        const percent = h.port().referralBonusPercent(undefined);
+        await h.storeFeeRates([
+          { system: 30, max_cap: 500, referral_bonus_percent: 17 },
+        ]);
+        await expect(answered(percent())).resolves.toBe(17);
+
+        await h.reset();
+        await h.storeFeeRates([
+          { system: 30, max_cap: 500, referral_bonus_percent: 19 },
+        ]);
+        await expect(answered(percent())).resolves.toBe(19);
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(
+          answered(h.port().referralBonusPercent(undefined)()),
+        ).resolves.toBe(REFERRAL_BONUS_DEFAULT_PERCENT);
+        await expectStoreFailure(() =>
+          h.brokenPort().referralBonusPercent(undefined)(),
+        );
+      });
+    });
+
+    describe('referralBonusHook', () => {
+      const FRIEND = hex(701);
+      const INVITER = hex(702);
+      const KEY = 'legacy:purchase:conversion:involve:th:p-8131';
+      const input = () =>
+        ({
+          refereeUserId: FRIEND,
+          refereeSameAs: [FRIEND],
+          sourceRawPayout: 20,
+          sourceMaxCap: () => 500,
+          sourceDatetimeConversion: IN_WINDOW,
+          sourceFirstStoredAt: IN_WINDOW,
+          sourcePurchaseTerms: null,
+          sourceCurrency: 'THB',
+          sourceConversionId: 8131,
+          sourcePayoutKey: KEY,
+          sourceApprovedAt: IN_WINDOW,
+        }) as never;
+      const noCallbacks = {
+        rewardSettings: undefined,
+        notify: undefined,
+        onAttributed: undefined,
+      };
+
+      it("pays the inviter of a referred, eligible friend over this store's members, fee rates, payouts and conversions", async () => {
+        await h.storeFeeRates([
+          { system: 30, max_cap: 500, referral_bonus_percent: 15 },
+        ]);
+        await h.storeMembers([
+          { _id: INVITER, username: 'inviter' },
+          {
+            _id: FRIEND,
+            username: 'friend',
+            referred_by: INVITER,
+            referral_bonus_eligible: true,
+          },
+        ]);
+
+        const result = (await answered(
+          h.port().referralBonusHook(noCallbacks)(input()),
+        )) as Row;
+
+        expect(result).toMatchObject({ status: 'paid' });
+        const payouts = await h.storedReferralPayouts();
+        expect(payouts).toHaveLength(1);
+        expect(payouts[0]).toMatchObject({
+          source_conversion_id: 8131,
+          source_payout_key: KEY,
+          idempotency_key: result.idempotency_key,
+        });
+        expect(String(payouts[0].referrer_id)).toBe(INVITER);
+        expect(String(payouts[0].referee_id)).toBe(FRIEND);
+        const credits = (await h.storedConversions()).filter(
+          (row) => row.offer_name === REFERRAL_BONUS_OFFER_NAME,
+        );
+        expect(credits).toHaveLength(1);
+        expect(String(credits[0].user_id)).toBe(INVITER);
+        expect(credits[0].referral_bonus_payout_key).toBe(
+          result.idempotency_key,
+        );
+      });
+
+      it.each([
+        ['no_referrer', 'a friend nobody invited', {}],
+        [
+          'ineligible',
+          'a friend stamped not eligible',
+          { referred_by: INVITER, referral_bonus_eligible: false },
+        ],
+      ])(
+        'answers %s for %s in this store, and writes nothing',
+        async (status, _label, friend) => {
+          await h.storeFeeRates([
+            { system: 30, max_cap: 500, referral_bonus_percent: 15 },
+          ]);
+          await h.storeMembers([
+            { _id: INVITER, username: 'inviter' },
+            { _id: FRIEND, username: 'friend', ...friend },
+          ]);
+
+          await expect(
+            answered(h.port().referralBonusHook(noCallbacks)(input())),
+          ).resolves.toEqual({ status });
+          expect(await h.storedReferralPayouts()).toEqual([]);
+          expect(await h.storedConversions()).toEqual([]);
+        },
+      );
+
+      it('throws when the store fails', async () => {
+        await expect(
+          answered(h.port().referralBonusHook(noCallbacks)(input())),
+        ).resolves.toEqual({ status: 'no_referrer' });
+        await expectStoreFailure(() =>
+          h.brokenPort().referralBonusHook(noCallbacks)(input()),
+        );
+      });
+    });
+
+    describe('pendingPartnerConversionIds', () => {
+      const decoys: Array<[string, Row]> = [
+        [
+          'an approved status',
+          pendingRow(1, { conversion_status: 'approved' }),
+        ],
+        [
+          'a capitalised Pending',
+          pendingRow(2, { conversion_status: 'Pending' }),
+        ],
+        ['another partner', pendingRow(3, { source: 'shopee' })],
+        ['an empty source', pendingRow(4, { source: '' })],
+        ['a partner id of 0', pendingRow(5, { conversion_id: 0 })],
+        ['a negative partner id', pendingRow(6, { conversion_id: -1 })],
+        [
+          'a partner id stored as text',
+          pendingRow(7, { conversion_id: '9307' }),
+        ],
+        ['no partner id', pendingRow(8, {}, ['conversion_id'])],
+      ];
+      const wanted: Array<[string, Row]> = [
+        ['an Involve row', pendingRow(11)],
+        ['a null source', pendingRow(12, { source: null })],
+        ['no source', pendingRow(13, {}, ['source'])],
+      ];
+      const idsOfRows = (rows: Array<{ conversion_id: unknown }>) => {
+        expectPlainRow(rows);
+        for (const each of rows) {
+          expect(Object.keys(each)).toEqual(['conversion_id']);
+        }
+        return rows.map((each) => each.conversion_id);
+      };
+
+      it('lists the partner id of every pending Involve row, and only those, one entry per row', async () => {
+        await h.storeConversions([
+          ...decoys.map(([, row]) => row),
+          ...wanted.map(([, row]) => row),
+          // Another row with row 11's partner id: it comes twice.
+          pendingRow(21, { conversion_id: 9311 }),
+        ]);
+
+        const rows = await answered(h.port().pendingPartnerConversionIds());
+
+        expect(idsOfRows(rows).sort((a, b) => Number(a) - Number(b))).toEqual([
+          9311, 9311, 9312, 9313,
+        ]);
+      });
+
+      it.each(decoys)('leaves out a row with %s', async (_label, row) => {
+        await h.storeConversions([row]);
+
+        await expect(h.port().pendingPartnerConversionIds()).resolves.toEqual(
+          [],
+        );
+      });
+
+      it.each(wanted)('lists %s', async (_label, row) => {
+        await h.storeConversions([row]);
+
+        const rows = await answered(h.port().pendingPartnerConversionIds());
+
+        expect(idsOfRows(rows)).toEqual([row.conversion_id]);
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(h.port().pendingPartnerConversionIds()).resolves.toEqual(
+          [],
+        );
+        await expectStoreFailure(() =>
+          h.brokenPort().pendingPartnerConversionIds(),
+        );
+      });
+    });
+
+    describe('dueSpecialPointQuest', () => {
+      /** Each quest differs from a due one in one condition alone. */
+      const decoys: Array<[string, Row]> = [
+        ['an open status', questRow(1, { status: 'open' })],
+        [
+          'a quarantined reconciliation',
+          questRow(2, { legacy_payout_reconciliation_status: 'quarantined' }),
+        ],
+        [
+          'no reconciliation status',
+          questRow(3, {}, ['legacy_payout_reconciliation_status']),
+        ],
+        [
+          'reconciliation version 2',
+          questRow(4, { legacy_payout_reconciliation_version: 2 }),
+        ],
+        [
+          'special points already paid',
+          questRow(5, {
+            legacy_special_point_completed_at: new Date(
+              '2026-12-01T00:00:00.000Z',
+            ),
+          }),
+        ],
+        [
+          'a paid stamp stored as null',
+          questRow(6, { legacy_special_point_completed_at: null }),
+        ],
+        ['a sponsor quest', questRow(7, { quest_type: 'sponsor' })],
+        ['the task reward model', questRow(8, { reward_model: 'task_v2' })],
+        [
+          'a manual distribution',
+          questRow(9, { reward_distribution_mode: 'manual' }),
+        ],
+        [
+          'a distribution due just after now',
+          questRow(10, {
+            reward_distribution_mode: 'after_days',
+            reward_distribution_scheduled_at: new Date(NOW.getTime() + 1),
+          }),
+        ],
+        [
+          'a distribution after days with no scheduled time',
+          questRow(11, { reward_distribution_mode: 'after_days' }),
+        ],
+      ];
+      /** Each quest is due through one branch of a disjunction, or a bound. */
+      const wanted: Array<[string, Row]> = [
+        ['a monthly quest by its type', questRow(21)],
+        ['a null quest type', questRow(22, { quest_type: null })],
+        ['no quest type', questRow(23, {}, ['quest_type'])],
+        ['no reward model', questRow(24, {}, ['reward_model'])],
+        [
+          'no distribution mode',
+          questRow(25, {}, ['reward_distribution_mode']),
+        ],
+        [
+          'a distribution due exactly now',
+          questRow(26, {
+            reward_distribution_mode: 'after_days',
+            reward_distribution_scheduled_at: NOW,
+          }),
+        ],
+        [
+          'a distribution due before now',
+          questRow(27, {
+            reward_distribution_mode: 'after_days',
+            reward_distribution_scheduled_at: new Date(
+              '2026-12-01T00:00:00.000Z',
+            ),
+          }),
+        ],
+      ];
+
+      it.each(decoys)(
+        'answers null for a quest with %s, stored alone',
+        async (_label, row) => {
+          await h.storeQuests([row]);
+
+          await expect(h.port().dueSpecialPointQuest(NOW)).resolves.toBeNull();
+        },
+      );
+
+      it.each(wanted)(
+        'finds a quest due through %s, stored alone',
+        async (_label, row) => {
+          await h.storeQuests([row]);
+
+          const found = await answered(h.port().dueSpecialPointQuest(NOW));
+
+          expect(String(found?._id)).toBe(row._id);
+        },
+      );
+
+      it('passes over every decoy stored before the due quest', async () => {
+        await h.storeQuests([...decoys.map(([, row]) => row), questRow(21)]);
+
+        const found = await answered(h.port().dueSpecialPointQuest(NOW));
+
+        expect(String(found?._id)).toBe(hex(221));
+      });
+
+      it("returns the quest as the store's quest record presents it, a plain object", async () => {
+        await h.storeQuests([
+          questRow(1, { status: 'open' }),
+          questRow(21, {
+            tasks: [
+              {
+                task_key: 'buy-alpha',
+                task_type: 'brand_purchase',
+                offer_id: 101,
+                points: 50,
+              },
+            ],
+            rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          }),
+        ]);
+
+        const found = await answered(h.port().dueSpecialPointQuest(NOW));
+
+        expectPlainRow(found);
+        expect(found).toEqual(await h.questRecord(hex(221)));
+        expect(found?.legacy_payout_config_checksum).toBe(CHECKSUM);
+        expect(found?.legacy_payout_reconciliation_version).toBe(1);
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(h.port().dueSpecialPointQuest(NOW)).resolves.toBeNull();
+        await expectStoreFailure(() =>
+          h.brokenPort().dueSpecialPointQuest(NOW),
+        );
+      });
+    });
+
+    describe('specialPointManifest', () => {
+      it('returns the manifest stored under this key as stored, and no other', async () => {
+        await h.storeManifests([
+          manifestRow(1),
+          manifestRow(2, {
+            status: 'completed',
+            completed_at: new Date('2026-12-01T00:00:00.000Z'),
+          }),
+        ]);
+
+        const found = await answered(
+          h.port().specialPointManifest(manifestKey(2)),
+        );
+
+        expectPlainRow(found);
+        expect(found).toEqual(await h.storedManifest(manifestKey(2)));
+        expect(found?.manifest_key).toBe(manifestKey(2));
+      });
+
+      it('answers null when no manifest has the key, though another has one', async () => {
+        await h.storeManifests([manifestRow(1)]);
+
+        await expect(
+          h.port().specialPointManifest(manifestKey(2)),
+        ).resolves.toBeNull();
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(
+          h.port().specialPointManifest(manifestKey(2)),
+        ).resolves.toBeNull();
+        await expectStoreFailure(() =>
+          h.brokenPort().specialPointManifest(manifestKey(2)),
+        );
+      });
+    });
+
+    describe('completeSpecialPointManifest', () => {
+      const AT = new Date('2026-12-15T05:00:00.000Z');
+      const EARLIER = new Date('2026-12-01T00:00:00.000Z');
+
+      it('completes the manifest that still matches the fence, writing its status and completion time only, and no other manifest', async () => {
+        await h.storeManifests([manifestRow(1), manifestRow(2)]);
+        const before = await h.storedManifest(manifestKey(2));
+        const otherBefore = await h.storedManifest(manifestKey(1));
+
+        await expect(
+          h.port().completeSpecialPointManifest(fenceOf(2), AT),
+        ).resolves.toBe('completed');
+
+        expect(await h.storedManifest(manifestKey(2))).toEqual({
+          ...before,
+          status: 'completed',
+          completed_at: AT,
+        });
+        expect(await h.storedManifest(manifestKey(1))).toEqual(otherBefore);
+      });
+
+      it('completes again a manifest a round completed before, and moves its completion time', async () => {
+        await h.storeManifests([
+          manifestRow(2, { status: 'completed', completed_at: EARLIER }),
+        ]);
+
+        await expect(
+          h.port().completeSpecialPointManifest(fenceOf(2), AT),
+        ).resolves.toBe('completed');
+
+        expect(await h.storedManifest(manifestKey(2))).toMatchObject({
+          status: 'completed',
+          completed_at: AT,
+        });
+      });
+
+      it.each([
+        ['another hash', { manifest_hash: 'c'.repeat(64) }],
+        ['another quest checksum', { quest_config_checksum: 'd'.repeat(64) }],
+        ['a quarantined status', { status: 'quarantined' }],
+      ])(
+        'answers fence_lost, and changes nothing, for the manifest under the key with %s',
+        async (_label, over) => {
+          await h.storeManifests([manifestRow(2, over)]);
+          const before = await h.storedManifest(manifestKey(2));
+
+          await expect(
+            h.port().completeSpecialPointManifest(fenceOf(2), AT),
+          ).resolves.toBe('fence_lost');
+
+          expect(await h.storedManifest(manifestKey(2))).toEqual(before);
+        },
+      );
+
+      it('answers fence_lost when no manifest has the key, and leaves the others', async () => {
+        await h.storeManifests([manifestRow(1)]);
+        const otherBefore = await h.storedManifest(manifestKey(1));
+
+        await expect(
+          h.port().completeSpecialPointManifest(fenceOf(2), AT),
+        ).resolves.toBe('fence_lost');
+
+        expect(await h.storedManifest(manifestKey(1))).toEqual(otherBefore);
+      });
+
+      it("refuses a second holder: a round still holding the hash another holder has replaced completes nothing, and the new holder's fence still completes it", async () => {
+        // The first round read the manifest with the hash in fenceOf(2). A
+        // second holder (a re-resolution) then replaced it under the same key.
+        const replaced = manifestRow(2, {
+          recipients: [
+            {
+              user_id: memberHex(9),
+              payout_key: `legacy:quest:${hex(202)}:special-next-round:user:${memberHex(9)}`,
+              amount: 60,
+            },
+          ],
+          manifest_hash: 'e'.repeat(64),
+        });
+        await h.storeManifests([replaced]);
+        const before = await h.storedManifest(manifestKey(2));
+
+        await expect(
+          h.port().completeSpecialPointManifest(fenceOf(2), AT),
+        ).resolves.toBe('fence_lost');
+        expect(await h.storedManifest(manifestKey(2))).toEqual(before);
+
+        await expect(
+          h
+            .port()
+            .completeSpecialPointManifest(
+              fenceOf(2, { manifest_hash: 'e'.repeat(64) }),
+              AT,
+            ),
+        ).resolves.toBe('completed');
+        expect(await h.storedManifest(manifestKey(2))).toMatchObject({
+          status: 'completed',
+          completed_at: AT,
+          manifest_hash: 'e'.repeat(64),
+        });
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(
+          h.port().completeSpecialPointManifest(fenceOf(2), AT),
+        ).resolves.toBe('fence_lost');
+        await expectStoreFailure(() =>
+          h.brokenPort().completeSpecialPointManifest(fenceOf(2), AT),
+        );
+      });
+    });
+
+    describe('markSpecialPointsPaid', () => {
+      const PAID_AT = new Date('2026-12-15T05:00:00.000Z');
+      const LATER = new Date('2026-12-15T06:00:00.000Z');
+      const EARLIER = new Date('2026-12-01T00:00:00.000Z');
+
+      /** The quest with the update stamp left out, when the store keeps one. */
+      const withoutStamp = (row: Row | null): Row | null => {
+        if (!row || !h.questUpdateStampField) return row;
+        const copy = { ...row };
+        delete copy[h.questUpdateStampField];
+        return copy;
+      };
+      const mark = (n: number, at: Date, checksum = CHECKSUM) =>
+        answered(
+          h.port().markSpecialPointsPaid(h.idOf(hex(200 + n)), checksum, at),
+        );
+
+      it('stamps the quest with this id while it is ready at version 1 with this checksum and no stamp, and changes nothing else', async () => {
+        // The same quest under another id, stored first: the id decoy.
+        await h.storeQuests([questRow(1), questRow(2)]);
+        const before = await h.storedQuest(hex(202));
+        const otherBefore = await h.storedQuest(hex(201));
+
+        await expect(
+          h.port().markSpecialPointsPaid(h.idOf(hex(202)), CHECKSUM, PAID_AT),
+        ).resolves.toBeUndefined();
+
+        expect(withoutStamp(await h.storedQuest(hex(202)))).toEqual(
+          withoutStamp({
+            ...before,
+            legacy_special_point_completed_at: PAID_AT,
+          }),
+        );
+        expect(await h.storedQuest(hex(201))).toEqual(otherBefore);
+      });
+
+      it.each([
+        [
+          'a quarantined reconciliation',
+          { legacy_payout_reconciliation_status: 'quarantined' },
+        ],
+        [
+          'reconciliation version 2',
+          { legacy_payout_reconciliation_version: 2 },
+        ],
+        [
+          'another config checksum',
+          { legacy_payout_config_checksum: 'f'.repeat(64) },
+        ],
+        [
+          'a stamp already there',
+          { legacy_special_point_completed_at: EARLIER },
+        ],
+        ['a stamp stored as null', { legacy_special_point_completed_at: null }],
+      ])('leaves a quest with %s as it is', async (_label, over) => {
+        await h.storeQuests([questRow(2, over)]);
+        const before = await h.storedQuest(hex(202));
+
+        await mark(2, PAID_AT);
+
+        expect(await h.storedQuest(hex(202))).toEqual(before);
+      });
+
+      it('keeps the first stamp when a second holder stamps the same quest later', async () => {
+        await h.storeQuests([questRow(2)]);
+
+        await mark(2, PAID_AT);
+        const first = await h.storedQuest(hex(202));
+        await mark(2, LATER);
+
+        expect(await h.storedQuest(hex(202))).toEqual(first);
+        expect(first?.legacy_special_point_completed_at).toEqual(PAID_AT);
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(
+          h.port().markSpecialPointsPaid(h.idOf(hex(202)), CHECKSUM, PAID_AT),
+        ).resolves.toBeUndefined();
+        await expectStoreFailure(() =>
+          h
+            .brokenPort()
+            .markSpecialPointsPaid(h.idOf(hex(202)), CHECKSUM, PAID_AT),
         );
       });
     });

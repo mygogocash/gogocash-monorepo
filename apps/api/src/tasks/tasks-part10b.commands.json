@@ -1,0 +1,2999 @@
+{
+  "pointsQuiet": [
+    {
+      "find": "conversions",
+      "filter": {
+        "$and": [
+          {
+            "$or": [
+              {
+                "user_id": {
+                  "$exists": true,
+                  "$ne": null
+                }
+              },
+              {
+                "aff_sub1": {
+                  "$regex": "^user_id:"
+                }
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              },
+              {
+                "purchase_points_held_at": {
+                  "$exists": true
+                }
+              }
+            ]
+          }
+        ],
+        "conversion_status": {
+          "$in": [
+            "approved",
+            "paid"
+          ]
+        },
+        "add_point": {
+          "$ne": true
+        },
+        "payout": {
+          "$gt": 0
+        },
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "legacy_point_payout_key": {
+          "$type": "string",
+          "$gt": ""
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        }
+      }
+    }
+  ],
+  "pointsQuiet.outcome": [
+    {
+      "resolved": {
+        "scanned": 0,
+        "held": 0
+      }
+    }
+  ],
+  "pointsQuiet.calls": [],
+  "pointsQuiet.logs": [],
+  "pointsRows": [
+    {
+      "find": "conversions",
+      "filter": {
+        "$and": [
+          {
+            "$or": [
+              {
+                "user_id": {
+                  "$exists": true,
+                  "$ne": null
+                }
+              },
+              {
+                "aff_sub1": {
+                  "$regex": "^user_id:"
+                }
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              },
+              {
+                "purchase_points_held_at": {
+                  "$exists": true
+                }
+              }
+            ]
+          }
+        ],
+        "conversion_status": {
+          "$in": [
+            "approved",
+            "paid"
+          ]
+        },
+        "add_point": {
+          "$ne": true
+        },
+        "payout": {
+          "$gt": 0
+        },
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "legacy_point_payout_key": {
+          "$type": "string",
+          "$gt": ""
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        }
+      }
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            101
+          ]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "max_cap": 1,
+        "upsize_max_cap": 1,
+        "upsize_start_date": 1,
+        "upsize_end_date": 1,
+        "upsize_start_time": 1,
+        "upsize_end_time": 1
+      }
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000002"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000011"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8111",
+            "legacy_point_amount": {
+              "$exists": false
+            }
+          },
+          "u": {
+            "$set": {
+              "legacy_point_amount": 250,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000011"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8111",
+            "legacy_point_amount": 250
+          },
+          "u": {
+            "$set": {
+              "add_point": true,
+              "legacy_point_reconciliation_status": "completed",
+              "legacy_point_completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "referral_bonus_dispatch_status": "pending",
+              "referral_bonus_dispatch_attempts": 0,
+              "referral_bonus_dispatch_percent": 12,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000002"
+        }
+      },
+      "projection": {
+        "referred_by": 1,
+        "createdAt": 1,
+        "referral_bonus_eligible": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000001"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "feerates",
+      "filter": {},
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "aggregate": "referralpayouts",
+      "pipeline": [
+        {
+          "$match": {
+            "referee_id": {
+              "$oid": "65610b010000000000000002"
+            },
+            "source_conversion_id": {
+              "$ne": 8111
+            },
+            "voided_at": null
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8111"
+          },
+          "u": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            },
+            "$setOnInsert": {
+              "conversion_id": -57078947065455,
+              "provider_conversion_id": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8111",
+              "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8111",
+              "offer_id": 0,
+              "offer_name": "referral_bonus_conversion",
+              "merchant_id": 0,
+              "user_id": {
+                "$oid": "65610b010000000000000001"
+              },
+              "aff_sub1": "user_id:65610b010000000000000001",
+              "conversion_status": "pending",
+              "datetime_conversion": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "currency": "THB",
+              "payout": 1,
+              "sale_amount": 0,
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "source": "involve",
+              "adv_sub1": "referral_bonus:source_conversion:8111",
+              "referral_bonus_source_conversion_id": 8111,
+              "__v": 0,
+              "createdAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "provider_account": "default",
+              "flagged": false,
+              "lifecycle_transition_version": 0,
+              "quest_synthetic_reward": false
+            }
+          },
+          "upsert": true
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "update": "referralpayouts",
+      "updates": [
+        {
+          "q": {
+            "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8111"
+          },
+          "u": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            },
+            "$setOnInsert": {
+              "referrer_id": {
+                "$oid": "65610b010000000000000001"
+              },
+              "referee_id": {
+                "$oid": "65610b010000000000000002"
+              },
+              "source_conversion_id": 8111,
+              "source_payout_key": "legacy:purchase:conversion:involve:default:prov-8111",
+              "source_amount": 20,
+              "source_net_cashback": 14,
+              "percent": 12,
+              "bonus_amount": 1,
+              "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8111",
+              "createdAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          },
+          "upsert": true
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000011"
+            }
+          },
+          "u": {
+            "$set": {
+              "referral_bonus_dispatch_status": "settled",
+              "referral_bonus_dispatch_outcome": "paid",
+              "referral_bonus_dispatch_settled_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000003"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000012"
+            },
+            "add_point": {
+              "$ne": true
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8112"
+          },
+          "u": {
+            "$set": {
+              "purchase_points_hold_reason": "frozen",
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            },
+            "$min": {
+              "purchase_points_held_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000004"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000005"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000014"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8114",
+            "legacy_point_amount": 40
+          },
+          "u": {
+            "$set": {
+              "add_point": true,
+              "legacy_point_reconciliation_status": "completed",
+              "legacy_point_completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "referral_bonus_dispatch_status": "pending",
+              "referral_bonus_dispatch_attempts": 0,
+              "referral_bonus_dispatch_percent": 12,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000005"
+        }
+      },
+      "projection": {
+        "referred_by": 1,
+        "createdAt": 1,
+        "referral_bonus_eligible": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000014"
+            }
+          },
+          "u": {
+            "$set": {
+              "referral_bonus_dispatch_status": "settled",
+              "referral_bonus_dispatch_outcome": "no_referrer",
+              "referral_bonus_dispatch_settled_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000006"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000015"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8115",
+            "legacy_point_amount": {
+              "$exists": false
+            }
+          },
+          "u": {
+            "$set": {
+              "legacy_point_amount": 350,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000015"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8115",
+            "legacy_point_amount": 350
+          },
+          "u": {
+            "$set": {
+              "add_point": true,
+              "legacy_point_reconciliation_status": "completed",
+              "legacy_point_completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "referral_bonus_dispatch_status": "pending",
+              "referral_bonus_dispatch_attempts": 0,
+              "referral_bonus_dispatch_percent": 12,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000006"
+        }
+      },
+      "projection": {
+        "referred_by": 1,
+        "createdAt": 1,
+        "referral_bonus_eligible": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b050000000000000015"
+            }
+          },
+          "u": {
+            "$set": {
+              "referral_bonus_dispatch_status": "settled",
+              "referral_bonus_dispatch_outcome": "no_referrer",
+              "referral_bonus_dispatch_settled_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "pointsRows.outcome": [
+    {
+      "resolved": {
+        "scanned": 5,
+        "held": 2
+      }
+    }
+  ],
+  "pointsRows.calls": [
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000002",
+      8111,
+      "legacy:purchase:conversion:involve:default:prov-8111"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000002",
+      250,
+      8111,
+      null,
+      "legacy:purchase:conversion:involve:default:prov-8111"
+    ],
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000003",
+      8112,
+      "legacy:purchase:conversion:involve:default:prov-8112"
+    ],
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000004",
+      8113,
+      "legacy:purchase:conversion:involve:default:prov-8113"
+    ],
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000005",
+      8114,
+      "legacy:purchase:conversion:involve:default:prov-8114"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000005",
+      40,
+      8114,
+      null,
+      "legacy:purchase:conversion:involve:default:prov-8114"
+    ],
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000006",
+      8115,
+      "legacy:purchase:conversion:involve:default:prov-8115"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000006",
+      350,
+      8115,
+      null,
+      "legacy:purchase:conversion:involve:default:prov-8115"
+    ]
+  ],
+  "pointsRows.logs": [
+    [
+      "Logger.warn",
+      {
+        "event": "purchase_points_held",
+        "conversion": "65610b050000000000000012",
+        "member": "000003",
+        "reason": "frozen"
+      }
+    ]
+  ],
+  "pointsNoProgramme": [
+    {
+      "find": "conversions",
+      "filter": {
+        "$and": [
+          {
+            "$or": [
+              {
+                "user_id": {
+                  "$exists": true,
+                  "$ne": null
+                }
+              },
+              {
+                "aff_sub1": {
+                  "$regex": "^user_id:"
+                }
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              },
+              {
+                "purchase_points_held_at": {
+                  "$exists": true
+                }
+              }
+            ]
+          }
+        ],
+        "conversion_status": {
+          "$in": [
+            "approved",
+            "paid"
+          ]
+        },
+        "add_point": {
+          "$ne": true
+        },
+        "payout": {
+          "$gt": 0
+        },
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "legacy_point_payout_key": {
+          "$type": "string",
+          "$gt": ""
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        }
+      }
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            101
+          ]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "max_cap": 1,
+        "upsize_max_cap": 1,
+        "upsize_start_date": 1,
+        "upsize_end_date": 1,
+        "upsize_start_time": 1,
+        "upsize_end_time": 1
+      }
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000002"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b060000000000000001"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8201",
+            "legacy_point_amount": {
+              "$exists": false
+            }
+          },
+          "u": {
+            "$set": {
+              "legacy_point_amount": 250,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "feerates",
+      "filter": {},
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b060000000000000001"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8201",
+            "legacy_point_amount": 250
+          },
+          "u": {
+            "$set": {
+              "add_point": true,
+              "legacy_point_reconciliation_status": "completed",
+              "legacy_point_completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "referral_bonus_dispatch_status": "pending",
+              "referral_bonus_dispatch_attempts": 0,
+              "referral_bonus_dispatch_percent": 15,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000002"
+        }
+      },
+      "projection": {
+        "referred_by": 1,
+        "createdAt": 1,
+        "referral_bonus_eligible": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000001"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "feerates",
+      "filter": {},
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "aggregate": "referralpayouts",
+      "pipeline": [
+        {
+          "$match": {
+            "referee_id": {
+              "$oid": "65610b010000000000000002"
+            },
+            "source_conversion_id": {
+              "$ne": 8201
+            },
+            "voided_at": null
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8201"
+          },
+          "u": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            },
+            "$setOnInsert": {
+              "conversion_id": -210502592029761,
+              "provider_conversion_id": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8201",
+              "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8201",
+              "offer_id": 0,
+              "offer_name": "referral_bonus_conversion",
+              "merchant_id": 0,
+              "user_id": {
+                "$oid": "65610b010000000000000001"
+              },
+              "aff_sub1": "user_id:65610b010000000000000001",
+              "conversion_status": "pending",
+              "datetime_conversion": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "currency": "THB",
+              "payout": 2.1,
+              "sale_amount": 0,
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "source": "involve",
+              "adv_sub1": "referral_bonus:source_conversion:8201",
+              "referral_bonus_source_conversion_id": 8201,
+              "__v": 0,
+              "createdAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "provider_account": "default",
+              "flagged": false,
+              "lifecycle_transition_version": 0,
+              "quest_synthetic_reward": false
+            }
+          },
+          "upsert": true
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "update": "referralpayouts",
+      "updates": [
+        {
+          "q": {
+            "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8201"
+          },
+          "u": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            },
+            "$setOnInsert": {
+              "referrer_id": {
+                "$oid": "65610b010000000000000001"
+              },
+              "referee_id": {
+                "$oid": "65610b010000000000000002"
+              },
+              "source_conversion_id": 8201,
+              "source_payout_key": "legacy:purchase:conversion:involve:default:prov-8201",
+              "source_amount": 20,
+              "source_net_cashback": 14,
+              "percent": 15,
+              "bonus_amount": 2.1,
+              "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-8201",
+              "createdAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          },
+          "upsert": true
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b060000000000000001"
+            }
+          },
+          "u": {
+            "$set": {
+              "referral_bonus_dispatch_status": "settled",
+              "referral_bonus_dispatch_outcome": "paid",
+              "referral_bonus_dispatch_settled_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "pointsNoProgramme.outcome": [
+    {
+      "resolved": {
+        "scanned": 1,
+        "held": 0
+      }
+    }
+  ],
+  "pointsNoProgramme.calls": [
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000002",
+      8201,
+      "legacy:purchase:conversion:involve:default:prov-8201"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000002",
+      250,
+      8201,
+      null,
+      "legacy:purchase:conversion:involve:default:prov-8201"
+    ]
+  ],
+  "pointsNoProgramme.logs": [],
+  "pointsOffersDown": [
+    {
+      "find": "conversions",
+      "filter": {
+        "$and": [
+          {
+            "$or": [
+              {
+                "user_id": {
+                  "$exists": true,
+                  "$ne": null
+                }
+              },
+              {
+                "aff_sub1": {
+                  "$regex": "^user_id:"
+                }
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              },
+              {
+                "purchase_points_held_at": {
+                  "$exists": true
+                }
+              }
+            ]
+          }
+        ],
+        "conversion_status": {
+          "$in": [
+            "approved",
+            "paid"
+          ]
+        },
+        "add_point": {
+          "$ne": true
+        },
+        "payout": {
+          "$gt": 0
+        },
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "legacy_point_payout_key": {
+          "$type": "string",
+          "$gt": ""
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        }
+      }
+    },
+    {
+      "find": "tasks_part10b_failing_offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            101
+          ]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "max_cap": 1,
+        "upsize_max_cap": 1,
+        "upsize_start_date": 1,
+        "upsize_end_date": 1,
+        "upsize_start_time": 1,
+        "upsize_end_time": 1
+      }
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000002"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b070000000000000001"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8301",
+            "legacy_point_amount": {
+              "$exists": false
+            }
+          },
+          "u": {
+            "$set": {
+              "legacy_point_amount": 250,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b070000000000000001"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8301",
+            "legacy_point_amount": 250
+          },
+          "u": {
+            "$set": {
+              "add_point": true,
+              "legacy_point_reconciliation_status": "completed",
+              "legacy_point_completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "referral_bonus_dispatch_status": "pending",
+              "referral_bonus_dispatch_attempts": 0,
+              "referral_bonus_dispatch_percent": 12,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000002"
+        }
+      },
+      "projection": {
+        "referred_by": 1,
+        "createdAt": 1,
+        "referral_bonus_eligible": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000001"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "merged_into_user_id": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b070000000000000001"
+            }
+          },
+          "u": {
+            "$inc": {
+              "referral_bonus_dispatch_attempts": 1
+            },
+            "$set": {
+              "referral_bonus_dispatch_status": "failed",
+              "referral_bonus_dispatch_last_error": "OfferMaxCapIndexMissingError",
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$date": "2026-12-15T05:15:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "pointsOffersDown.outcome": [
+    {
+      "resolved": {
+        "scanned": 1,
+        "held": 0
+      }
+    }
+  ],
+  "pointsOffersDown.calls": [
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000002",
+      8301,
+      "legacy:purchase:conversion:involve:default:prov-8301"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000002",
+      250,
+      8301,
+      null,
+      "legacy:purchase:conversion:involve:default:prov-8301"
+    ]
+  ],
+  "pointsOffersDown.logs": [
+    [
+      "console.warn",
+      "[TasksService] Offer Max cap lookup failed; partner referral bonuses wait for the sweep: MongoServerError"
+    ]
+  ],
+  "pointsCompletionRefused": [
+    {
+      "find": "tasks_part10b_read_only_conversions",
+      "filter": {
+        "$and": [
+          {
+            "$or": [
+              {
+                "user_id": {
+                  "$exists": true,
+                  "$ne": null
+                }
+              },
+              {
+                "aff_sub1": {
+                  "$regex": "^user_id:"
+                }
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              },
+              {
+                "purchase_points_held_at": {
+                  "$exists": true
+                }
+              }
+            ]
+          }
+        ],
+        "conversion_status": {
+          "$in": [
+            "approved",
+            "paid"
+          ]
+        },
+        "add_point": {
+          "$ne": true
+        },
+        "payout": {
+          "$gt": 0
+        },
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "legacy_point_payout_key": {
+          "$type": "string",
+          "$gt": ""
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        }
+      }
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "offer_id": {
+          "$in": [
+            101
+          ]
+        }
+      },
+      "projection": {
+        "offer_id": 1,
+        "source": 1,
+        "max_cap": 1,
+        "upsize_max_cap": 1,
+        "upsize_start_date": 1,
+        "upsize_end_date": 1,
+        "upsize_start_time": 1,
+        "upsize_end_time": 1
+      }
+    },
+    {
+      "find": "users",
+      "filter": {
+        "_id": {
+          "$oid": "65610b010000000000000002"
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "wallet_frozen": 1,
+        "anonymized_at": 1,
+        "deletion_scheduled_for": 1,
+        "disabled": 1
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "tasks_part10b_read_only_conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "65610b110000000000000001"
+            },
+            "legacy_point_reconciliation_status": "ready",
+            "legacy_point_reconciliation_version": 1,
+            "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-8401",
+            "legacy_point_amount": 250
+          },
+          "u": {
+            "$set": {
+              "add_point": true,
+              "legacy_point_reconciliation_status": "completed",
+              "legacy_point_completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              },
+              "referral_bonus_dispatch_status": "pending",
+              "referral_bonus_dispatch_attempts": 0,
+              "referral_bonus_dispatch_percent": 12,
+              "updatedAt": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "pointsCompletionRefused.outcome": [
+    {
+      "rejected": {
+        "name": "MongoServerError",
+        "code": 166
+      }
+    }
+  ],
+  "pointsCompletionRefused.calls": [
+    [
+      "PointService.hasOtherPurchaseCredit",
+      "65610b010000000000000002",
+      8401,
+      "legacy:purchase:conversion:involve:default:prov-8401"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000002",
+      250,
+      8401,
+      null,
+      "legacy:purchase:conversion:involve:default:prov-8401"
+    ]
+  ],
+  "pointsCompletionRefused.logs": [],
+  "pointsStoreDown": [
+    {
+      "find": "tasks_part10b_failing_conversions",
+      "filter": {
+        "$and": [
+          {
+            "$or": [
+              {
+                "user_id": {
+                  "$exists": true,
+                  "$ne": null
+                }
+              },
+              {
+                "aff_sub1": {
+                  "$regex": "^user_id:"
+                }
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "datetime_conversion": {
+                  "$gte": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              },
+              {
+                "purchase_points_held_at": {
+                  "$exists": true
+                }
+              }
+            ]
+          }
+        ],
+        "conversion_status": {
+          "$in": [
+            "approved",
+            "paid"
+          ]
+        },
+        "add_point": {
+          "$ne": true
+        },
+        "payout": {
+          "$gt": 0
+        },
+        "legacy_point_reconciliation_status": "ready",
+        "legacy_point_reconciliation_version": 1,
+        "legacy_point_payout_key": {
+          "$type": "string",
+          "$gt": ""
+        },
+        "quest_synthetic_reward": {
+          "$ne": true
+        },
+        "offer_name": {
+          "$nin": [
+            "reward_conversion_quest",
+            "referral_bonus_conversion"
+          ]
+        }
+      }
+    }
+  ],
+  "pointsStoreDown.outcome": [
+    {
+      "rejected": {
+        "name": "MongoServerError",
+        "code": 2
+      }
+    }
+  ],
+  "pointsStoreDown.calls": [],
+  "pointsStoreDown.logs": [],
+  "pendingRows": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "pending",
+        "source": {
+          "$in": [
+            "involve",
+            null
+          ]
+        },
+        "conversion_id": {
+          "$gt": 0
+        }
+      },
+      "projection": {
+        "conversion_id": 1
+      }
+    }
+  ],
+  "pendingRows.outcome": [
+    {
+      "resolved": null
+    }
+  ],
+  "pendingRows.calls": [
+    [
+      "InvolveService.getConversionAll",
+      {
+        "page": 1,
+        "limit": 100
+      },
+      {
+        "conversion_id": "9301|9302|9303",
+        "conversion_status": "approved|rejected"
+      }
+    ],
+    [
+      "InvolveService.getConversionAll",
+      {
+        "page": 2,
+        "limit": 100
+      },
+      {
+        "conversion_id": "9301|9302|9303",
+        "conversion_status": "approved|rejected"
+      }
+    ],
+    [
+      "ConversionIngestService.upsertFromAuthoritativePull",
+      {
+        "conversion_id": 9301,
+        "conversion_status": "approved"
+      },
+      "involve"
+    ],
+    [
+      "ConversionIngestService.upsertFromAuthoritativePull",
+      {
+        "conversion_id": 9302,
+        "conversion_status": "rejected"
+      },
+      "involve"
+    ]
+  ],
+  "pendingRows.logs": [],
+  "pendingNone": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": "pending",
+        "source": {
+          "$in": [
+            "involve",
+            null
+          ]
+        },
+        "conversion_id": {
+          "$gt": 0
+        }
+      },
+      "projection": {
+        "conversion_id": 1
+      }
+    }
+  ],
+  "pendingNone.outcome": [
+    {
+      "resolved": null
+    }
+  ],
+  "pendingNone.calls": [
+    [
+      "InvolveService.getConversionAll",
+      {
+        "page": 1,
+        "limit": 100
+      },
+      {
+        "conversion_status": "approved"
+      }
+    ],
+    [
+      "InvolveService.getConversionAll",
+      {
+        "page": 2,
+        "limit": 100
+      },
+      {
+        "conversion_status": "approved"
+      }
+    ],
+    [
+      "ConversionIngestService.upsertFromAuthoritativePull",
+      {
+        "conversion_id": 9301,
+        "conversion_status": "approved"
+      },
+      "involve"
+    ],
+    [
+      "ConversionIngestService.upsertFromAuthoritativePull",
+      {
+        "conversion_id": 9302,
+        "conversion_status": "rejected"
+      },
+      "involve"
+    ]
+  ],
+  "pendingNone.logs": [],
+  "pendingStoreDown": [
+    {
+      "find": "tasks_part10b_failing_conversions",
+      "filter": {
+        "conversion_status": "pending",
+        "source": {
+          "$in": [
+            "involve",
+            null
+          ]
+        },
+        "conversion_id": {
+          "$gt": 0
+        }
+      },
+      "projection": {
+        "conversion_id": 1
+      }
+    }
+  ],
+  "pendingStoreDown.outcome": [
+    {
+      "rejected": {
+        "name": "MongoServerError",
+        "code": 2
+      }
+    }
+  ],
+  "pendingStoreDown.calls": [],
+  "pendingStoreDown.logs": [
+    [
+      "console.error",
+      "Error updating conversion status:",
+      {
+        "error": "MongoServerError",
+        "code": 2
+      }
+    ]
+  ],
+  "pendingSwitchedOff": [],
+  "pendingSwitchedOff.outcome": [
+    {
+      "rejected": {
+        "name": "ForbiddenException",
+        "code": null,
+        "message": "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false)."
+      }
+    }
+  ],
+  "pendingSwitchedOff.calls": [],
+  "pendingSwitchedOff.logs": [],
+  "specialNone": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "specialNone.outcome": [
+    {
+      "resolved": null
+    }
+  ],
+  "specialNone.calls": [],
+  "specialNone.logs": [],
+  "specialReady": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "legacyrewardmanifests",
+      "updates": [
+        {
+          "q": {
+            "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round",
+            "manifest_hash": "e21f0dc278fd44b1b4ce17add9e4fe0899c8c024ae77b31c72af7812a0583ec8",
+            "quest_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+            "status": {
+              "$in": [
+                "ready",
+                "completed"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "status": "completed",
+              "completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "findAndModify": "quests",
+      "query": {
+        "_id": {
+          "$oid": "65610b090000000000000001"
+        },
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_payout_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "remove": false,
+      "new": true,
+      "upsert": false,
+      "update": {
+        "$set": {
+          "legacy_special_point_completed_at": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          }
+        }
+      }
+    }
+  ],
+  "specialReady.outcome": [
+    {
+      "resolved": null
+    }
+  ],
+  "specialReady.calls": [
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000007",
+      150,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000007"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000008",
+      60,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000008"
+    ]
+  ],
+  "specialReady.logs": [],
+  "specialAfterDays": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "legacyrewardmanifests",
+      "updates": [
+        {
+          "q": {
+            "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round",
+            "manifest_hash": "83dee2229a70e8a140571cadb4a4839710a80d4baafde6f499ac61f3a9290b25",
+            "quest_config_checksum": "b880bf1bde0561509c57518fb41a1db4424dcc0e74e8599e7611f143dae05547",
+            "status": {
+              "$in": [
+                "ready",
+                "completed"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "status": "completed",
+              "completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "findAndModify": "quests",
+      "query": {
+        "_id": {
+          "$oid": "65610b090000000000000001"
+        },
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_payout_config_checksum": "b880bf1bde0561509c57518fb41a1db4424dcc0e74e8599e7611f143dae05547",
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "remove": false,
+      "new": true,
+      "upsert": false,
+      "update": {
+        "$set": {
+          "legacy_special_point_completed_at": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          }
+        }
+      }
+    }
+  ],
+  "specialAfterDays.outcome": [
+    {
+      "resolved": null
+    }
+  ],
+  "specialAfterDays.calls": [
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000007",
+      150,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000007"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000008",
+      60,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000008"
+    ]
+  ],
+  "specialAfterDays.logs": [],
+  "specialNoRecipients": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "legacyrewardmanifests",
+      "updates": [
+        {
+          "q": {
+            "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round",
+            "manifest_hash": "512d888dae97b478892f80a3dc1cf2a158623c1c96ea138f6ba8d1919e4048f7",
+            "quest_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+            "status": {
+              "$in": [
+                "ready",
+                "completed"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "status": "completed",
+              "completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "findAndModify": "quests",
+      "query": {
+        "_id": {
+          "$oid": "65610b090000000000000001"
+        },
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_payout_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "remove": false,
+      "new": true,
+      "upsert": false,
+      "update": {
+        "$set": {
+          "legacy_special_point_completed_at": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          }
+        }
+      }
+    }
+  ],
+  "specialNoRecipients.outcome": [
+    {
+      "resolved": null
+    }
+  ],
+  "specialNoRecipients.calls": [],
+  "specialNoRecipients.logs": [],
+  "specialIdentityMismatch": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "specialIdentityMismatch.outcome": [
+    {
+      "rejected": {
+        "name": "Error",
+        "code": null,
+        "message": "Legacy special-point manifest identity mismatch"
+      }
+    }
+  ],
+  "specialIdentityMismatch.calls": [],
+  "specialIdentityMismatch.logs": [],
+  "specialChecksumMismatch": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "specialChecksumMismatch.outcome": [
+    {
+      "rejected": {
+        "name": "Error",
+        "code": null,
+        "message": "Legacy special-point quest configuration checksum mismatch"
+      }
+    }
+  ],
+  "specialChecksumMismatch.calls": [],
+  "specialChecksumMismatch.logs": [],
+  "specialFenceLost": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "legacyrewardmanifests",
+      "updates": [
+        {
+          "q": {
+            "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round",
+            "manifest_hash": "e21f0dc278fd44b1b4ce17add9e4fe0899c8c024ae77b31c72af7812a0583ec8",
+            "quest_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+            "status": {
+              "$in": [
+                "ready",
+                "completed"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "status": "completed",
+              "completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "specialFenceLost.outcome": [
+    {
+      "rejected": {
+        "name": "Error",
+        "code": null,
+        "message": "Legacy special-point manifest completion fence was lost"
+      }
+    }
+  ],
+  "specialFenceLost.calls": [
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000007",
+      150,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000007"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000008",
+      60,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000008"
+    ]
+  ],
+  "specialFenceLost.logs": [],
+  "specialSecondHolder": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "legacyrewardmanifests",
+      "updates": [
+        {
+          "q": {
+            "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round",
+            "manifest_hash": "e21f0dc278fd44b1b4ce17add9e4fe0899c8c024ae77b31c72af7812a0583ec8",
+            "quest_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+            "status": {
+              "$in": [
+                "ready",
+                "completed"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "status": "completed",
+              "completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "specialSecondHolder.outcome": [
+    {
+      "rejected": {
+        "name": "Error",
+        "code": null,
+        "message": "Legacy special-point manifest completion fence was lost"
+      }
+    }
+  ],
+  "specialSecondHolder.calls": [
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000007",
+      150,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000007"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000008",
+      60,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000008"
+    ]
+  ],
+  "specialSecondHolder.logs": [],
+  "specialStoreDown": [
+    {
+      "find": "tasks_part10b_failing_quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    }
+  ],
+  "specialStoreDown.outcome": [
+    {
+      "rejected": {
+        "name": "MongoServerError",
+        "code": 2
+      }
+    }
+  ],
+  "specialStoreDown.calls": [],
+  "specialStoreDown.logs": [],
+  "specialFenceRefused": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "legacyrewardmanifests",
+      "updates": [
+        {
+          "q": {
+            "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round",
+            "manifest_hash": "e21f0dc278fd44b1b4ce17add9e4fe0899c8c024ae77b31c72af7812a0583ec8",
+            "quest_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+            "status": {
+              "$in": [
+                "ready",
+                "completed"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "status": "completed",
+              "completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    }
+  ],
+  "specialFenceRefused.outcome": [
+    {
+      "rejected": {
+        "name": "MongoServerError",
+        "code": 166
+      }
+    }
+  ],
+  "specialFenceRefused.calls": [
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000007",
+      150,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000007"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000008",
+      60,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000008"
+    ]
+  ],
+  "specialFenceRefused.logs": [],
+  "specialStampRefused": [
+    {
+      "find": "quests",
+      "filter": {
+        "$and": [
+          {
+            "quest_type": {
+              "$in": [
+                "ggq",
+                null
+              ]
+            },
+            "$or": [
+              {
+                "reward_model": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_model": "legacy_v1"
+              }
+            ]
+          },
+          {
+            "$or": [
+              {
+                "reward_distribution_mode": {
+                  "$exists": false
+                }
+              },
+              {
+                "reward_distribution_mode": "campaign_end"
+              },
+              {
+                "reward_distribution_mode": "after_days",
+                "reward_distribution_scheduled_at": {
+                  "$lte": {
+                    "$date": "2026-12-15T05:00:00.000Z"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "status": "close",
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "legacyrewardmanifests",
+      "filter": {
+        "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round"
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "legacyrewardmanifests",
+      "updates": [
+        {
+          "q": {
+            "manifest_key": "legacy:quest:65610b090000000000000001:manifest:special-next-round",
+            "manifest_hash": "e21f0dc278fd44b1b4ce17add9e4fe0899c8c024ae77b31c72af7812a0583ec8",
+            "quest_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+            "status": {
+              "$in": [
+                "ready",
+                "completed"
+              ]
+            }
+          },
+          "u": {
+            "$set": {
+              "status": "completed",
+              "completed_at": {
+                "$date": "2026-12-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "findAndModify": "quests",
+      "query": {
+        "_id": {
+          "$oid": "65610b090000000000000001"
+        },
+        "legacy_payout_reconciliation_status": "ready",
+        "legacy_payout_reconciliation_version": 1,
+        "legacy_payout_config_checksum": "1f214a2591053b508b1c3aa90cf95240e3fbd84c14512168b73669351cabfaa6",
+        "legacy_special_point_completed_at": {
+          "$exists": false
+        }
+      },
+      "remove": false,
+      "new": true,
+      "upsert": false,
+      "update": {
+        "$set": {
+          "legacy_special_point_completed_at": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-15T05:00:00.000Z"
+          }
+        }
+      }
+    }
+  ],
+  "specialStampRefused.outcome": [
+    {
+      "rejected": {
+        "name": "MongoServerError",
+        "code": 166
+      }
+    }
+  ],
+  "specialStampRefused.calls": [
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000007",
+      150,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000007"
+    ],
+    [
+      "PointService.addPointsToUser",
+      "65610b010000000000000008",
+      60,
+      0,
+      "special_point_quest",
+      "legacy:quest:65610b090000000000000001:special-next-round:user:65610b010000000000000008"
+    ]
+  ],
+  "specialStampRefused.logs": []
+}

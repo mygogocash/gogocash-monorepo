@@ -190,8 +190,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
   'sponsor',
-  // #6401 Part 10a: the paid-to-approved sweep is on TasksPort. The rest of
-  // TasksService, and the resolver script's store, are exceptions below.
+  // #6401 Parts 10a and 10b: TasksService reads and writes only through
+  // TasksPort. The resolver script's store keeps its exceptions below.
   'tasks',
 ]);
 
@@ -333,22 +333,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
-  // #6401 Part 10a. TasksService still reads these models for the purchase
-  // points, the pending pull and the special points, which Part 10b moves.
-  ...[
-    'Conversion.name',
-    'Offer.name',
-    'Quest.name',
-    'Point.name',
-    'User.name',
-    'FeeRate.name',
-    'ReferralPayout.name',
-  ].map((model) => ({
-    file: 'tasks/tasks.service.ts',
-    call: `@InjectModel(${model})`,
-    ticket: '#6401',
-    why: `TasksService still injects ${model.replace('.name', '')} for the purchase points, the pending pull or the special points, or hands it to a helper. Part 10b of #6401 moves those calls onto TasksPort.`,
-  })),
   {
     file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
     call: '11000',

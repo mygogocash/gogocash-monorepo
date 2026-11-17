@@ -9,6 +9,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
+import { MongoTasksAdapter } from './tasks.mongo.adapter';
 import { TasksService } from './tasks.service';
 
 jest.mock('src/utils/helper', () => ({
@@ -82,20 +83,22 @@ suite('#5602 purchase points hold: real Mongo', () => {
       hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
     };
     const nothing = { findOne: () => ({ lean: async () => null }) };
+    // #6401 Part 10b: the models the service took sit in the adapter's slots.
     service = new TasksService(
-      conversionModel,
-      undefined as never,
-      {} as never,
-      {} as never,
-      userModel,
-      nothing as never,
-      { updateOne: jest.fn(), countDocuments: jest.fn() } as never,
       {} as never,
       {} as never,
       pointService as never,
       { dispatch: jest.fn() } as never,
       { capture: jest.fn() } as never,
-      {} as never,
+      new MongoTasksAdapter(
+        conversionModel as never,
+        {} as never,
+        undefined as never,
+        {} as never,
+        userModel as never,
+        nothing as never,
+        { updateOne: jest.fn(), countDocuments: jest.fn() } as never,
+      ),
       {} as never,
     );
   });

@@ -4,50 +4,23 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, QueryFilter, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import {
-  Quest,
-  QuestRewardDistributionMode,
-} from 'src/point/schemas/quest.schema';
 import { PointService } from 'src/point/point.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
-import {
-  legacyQuestRewardFilter,
-  legacySpecialPointKey,
-} from './legacy-reward-identity';
+import { legacySpecialPointKey } from './legacy-reward-identity';
 import {
   assertLegacyRewardManifest,
   legacyQuestPayoutConfigChecksum,
   legacyRewardManifestKey,
-  LegacyRewardManifest,
 } from './legacy-reward-manifest';
 import { rateCurrencyUSD } from 'src/utils/helper';
-import {
-  awardReconciledPurchaseConversion,
-  legacyPurchaseReadyFilter,
-  purchaseWindowOrHeld,
-} from './legacy-purchase-writer';
-import { Point } from 'src/point/schemas/point.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
-import {
-  buildReferralBonusHook,
-  liveReferralBonusPercent,
-} from 'src/point/referral-bonus-hook';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
-import { User } from 'src/user/schemas/user.schema';
 import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
-import {
-  approvedConversionStatusMongoMatch,
-  CANONICAL_APPROVED_CONVERSION_STATUS,
-} from 'src/common/conversion-status';
+import { CANONICAL_APPROVED_CONVERSION_STATUS } from 'src/common/conversion-status';
 import { partnerPaidWordToKeep } from 'src/common/partner-paid';
 import { memberLogRef } from 'src/common/member-log-ref';
 import {
@@ -55,7 +28,6 @@ import {
   type CanonicalConversionAddress,
 } from 'src/quest-task-engine/conversion-provider-identity';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
-import { tryLoadOfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.util';
 import { assertInvolveReconciliationEnabled } from 'src/admin/involve-reconciliation-gate';
 import { TasksPort } from './tasks.port';
 
@@ -64,24 +36,18 @@ export class TasksService {
   private readonly logger = new Logger(TasksService.name);
 
   constructor(
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Quest.name) private questModel: Model<Quest>,
-    @InjectModel(Point.name) private pointModel: Model<Point>,
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
-    @InjectModel(ReferralPayout.name)
-    private referralPayoutModel: Model<ReferralPayout>,
     private readonly involveService: InvolveService,
     private readonly conversionIngestService: ConversionIngestService,
     private readonly pointService: PointService,
     private readonly notifications: NotificationService,
     private readonly analytics: AnalyticsService,
     /*
-     * The paid-to-approved sweep's conversion reads and writes and its
-     * transition journal reads (#6401 Part 10a). It takes the place of the
-     * QuestConversionTransition model, so the positional arguments after it
-     * do not move.
+     * Every store read and write of this service (#6401 Parts 10a and 10b):
+     * the paid-to-approved sweep's conversions and transition journal, the
+     * purchase points' conversions, members, offers, fee rates and referral
+     * payouts (handed to the purchase writer and the referral bonus hook), the
+     * pending pull's conversions, and the special points' quests and
+     * manifests. The service injects no model.
      */
     private readonly store: TasksPort,
     private readonly questTaskTransactions: QuestTaskTransactionService,
@@ -95,60 +61,33 @@ export class TasksService {
   ) {}
 
   /**
+   * The admin Referral programme settings reader, or undefined when this
+   * composition has none (it then keeps the shipped defaults).
+   */
+  private rewardSettings() {
+    return this.referralProgramme
+      ? () => this.referralProgramme!.rewardSettings()
+      : undefined;
+  }
+
+  /**
    * The referral rate in force now, resolved from the same source the bonus
    * hook uses. Pinned onto the purchase so an admin edit never reaches
    * backwards into a bonus already earned.
    */
   private referralBonusPercent() {
-    return liveReferralBonusPercent({
-      feeRateModel: this.feeRateModel as never,
-      rewardSettings: this.referralProgramme
-        ? () => this.referralProgramme!.rewardSettings()
-        : undefined,
-    } as never);
+    return this.store.referralBonusPercent(this.rewardSettings());
   }
 
   private buildReferralBonusHook() {
-    return buildReferralBonusHook({
-      userModel: this.userModel,
-      feeRateModel: this.feeRateModel,
-      referralPayoutModel: this.referralPayoutModel,
-      conversionModel: this.conversionModel,
+    return this.store.referralBonusHook({
       // The operator's rate, ceiling and conversion limit. @Optional() on the
       // service so a composition that predates the admin page still boots and
       // keeps paying the shipped defaults.
-      rewardSettings: this.referralProgramme
-        ? () => this.referralProgramme!.rewardSettings()
-        : undefined,
+      rewardSettings: this.rewardSettings(),
       notify: buildReferralBonusNotifyHook(this.notifications),
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });
-  }
-
-  private rewardDistributionDueFilter(now: Date): QueryFilter<Quest> {
-    return {
-      status: 'close',
-      legacy_payout_reconciliation_status: 'ready',
-      legacy_payout_reconciliation_version: 1,
-      legacy_special_point_completed_at: { $exists: false },
-      $and: [
-        legacyQuestRewardFilter(),
-        {
-          $or: [
-            { reward_distribution_mode: { $exists: false } },
-            {
-              reward_distribution_mode:
-                'campaign_end' as QuestRewardDistributionMode,
-            },
-            {
-              reward_distribution_mode:
-                'after_days' as QuestRewardDistributionMode,
-              reward_distribution_scheduled_at: { $lte: now },
-            },
-          ],
-        },
-      ],
-    } as QueryFilter<Quest>;
   }
 
   async changeConversionPaid() {
@@ -275,46 +214,22 @@ export class TasksService {
   async awardApprovedConversionPoints(now = new Date(), windowDays = 30) {
     const from = new Date(now);
     from.setDate(from.getDate() - windowDays);
-    const conversions = await this.conversionModel
-      .find({
-        // Every stored spelling — see tasksService.handleCron. A legacy `paid`
-        // row missed here never receives purchase points.
-        conversion_status: approvedConversionStatusMongoMatch(),
-        add_point: { $ne: true },
-        payout: { $gt: 0 },
-        ...legacyPurchaseReadyFilter,
-        $and: [
-          {
-            $or: [
-              { user_id: { $exists: true, $ne: null } },
-              { aff_sub1: { $regex: '^user_id:' } },
-            ],
-          },
-          // #5602: a purchase held for its member is scanned whatever its
-          // age, so it is paid once the member is open again.
-          purchaseWindowOrHeld({
-            datetime_conversion: { $gte: from, $lt: now },
-          }),
-        ],
-      })
-      .lean();
+    // Every stored spelling of approved, unpaid and reconciled, bought in the
+    // window or held for its member (#5602): the filter is the adapter's.
+    const conversions = await this.store.purchasesDueForPoints(from, now);
     const rate = await rateCurrencyUSD();
     const referralBonus = this.buildReferralBonusHook();
     // No cashback.confirmed notice (#3100 review round 1): see tasksService.ts.
     // One offers read for the whole batch (#2847): the inviter's share is
     // taken from what the wallet pays the friend, capped at the shop's live
     // Max cap.
-    const offerMaxCaps = await tryLoadOfferMaxCapIndex(
-      this.offerModel as never,
-      conversions,
-      (message) => console.warn(`[TasksService] ${message}`),
+    const offerMaxCaps = await this.store.offerMaxCaps(conversions, (message) =>
+      console.warn(`[TasksService] ${message}`),
     );
     let held = 0;
     for (const conversion of conversions) {
-      const result = await awardReconciledPurchaseConversion(conversion, {
-        conversionModel: this.conversionModel as never,
+      const result = await this.store.awardPurchasePoints(conversion, {
         pointService: this.pointService,
-        userModel: this.userModel as never,
         thbPerUsd: rate['THB'],
         referralBonus,
         referralBonusPercent: this.referralBonusPercent(),
@@ -347,16 +262,8 @@ export class TasksService {
     assertInvolveReconciliationEnabled();
     try {
       let allConversions: any[] = [];
-      const pendingDocs = await this.conversionModel
-        .find(
-          {
-            conversion_status: 'pending',
-            source: { $in: ['involve', null] },
-            conversion_id: { $gt: 0 },
-          },
-          { conversion_id: 1 },
-        )
-        .lean();
+      // Pending Involve rows with a partner id (the filter is the adapter's).
+      const pendingDocs = await this.store.pendingPartnerConversionIds();
 
       const pendingIds = Array.from(
         new Set(
@@ -440,27 +347,18 @@ export class TasksService {
   }
 
   async getSpacialPointNextRound() {
-    const questDate = await this.questModel.findOne(
-      this.rewardDistributionDueFilter(new Date()),
-    );
+    // The quest comes back as its document's toObject(): the value this
+    // checksum has always been taken over.
+    const questDate = await this.store.dueSpecialPointQuest(new Date());
 
     if (!questDate) {
       // throw new HttpException({ message: 'Quest date not found' }, 400);
       return;
     }
-    const manifestCollection =
-      this.questModel.db.collection<LegacyRewardManifest>(
-        'legacyrewardmanifests',
-      );
-    const manifest = await manifestCollection.findOne({
-      manifest_key: legacyRewardManifestKey(
-        questDate._id,
-        'special-next-round',
-      ),
-    });
-    const questConfigChecksum = legacyQuestPayoutConfigChecksum(
-      questDate.toObject?.() ?? questDate,
+    const manifest = await this.store.specialPointManifest(
+      legacyRewardManifestKey(questDate._id, 'special-next-round'),
     );
+    const questConfigChecksum = legacyQuestPayoutConfigChecksum(questDate);
     if (questDate.legacy_payout_config_checksum !== questConfigChecksum) {
       throw new Error(
         'Legacy special-point quest configuration checksum mismatch',
@@ -493,30 +391,25 @@ export class TasksService {
         );
       }
     }
-    const manifestCompletion = await manifestCollection.updateOne(
+    // The completion fence matches exactly one manifest, still the one read.
+    const manifestCompletion = await this.store.completeSpecialPointManifest(
       {
         manifest_key: manifest.manifest_key,
         manifest_hash: manifest.manifest_hash,
         quest_config_checksum: questConfigChecksum,
-        status: { $in: ['ready', 'completed'] },
       },
-      { $set: { status: 'completed', completed_at: new Date() } },
+      new Date(),
     );
-    if (manifestCompletion.matchedCount !== 1) {
+    if (manifestCompletion !== 'completed') {
       throw new Error(
         'Legacy special-point manifest completion fence was lost',
       );
     }
-    await this.questModel.findOneAndUpdate(
-      {
-        _id: questDate._id,
-        legacy_payout_reconciliation_status: 'ready',
-        legacy_payout_reconciliation_version: 1,
-        legacy_payout_config_checksum: questConfigChecksum,
-        legacy_special_point_completed_at: { $exists: false },
-      },
-      { $set: { legacy_special_point_completed_at: new Date() } },
-      { returnDocument: 'after' },
+    // Conditional: a quest stamped before keeps its first stamp.
+    await this.store.markSpecialPointsPaid(
+      questDate._id,
+      questConfigChecksum,
+      new Date(),
     );
   }
 }
