@@ -1,0 +1,71 @@
+{
+  "call": {
+    "method": "SpecificPageBannerMarketIndexReporter.ensureMarketUniqueIndex",
+    "case": "unique target named uniq_specific_page_banner_target_market"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [
+      [
+        "specific_page_banner_market_index_check_skipped: An existing index has the same name as the requested index. When index names are not specified, they are auto generated and can cause conflicts. Please refer to our documentation. Requested index: { v: 2, unique: true, key: { target: 1, market: 1 }, name: \"uniq_specific_page_banner_target_market\", sparse: true }, existing index: { v: 2, unique: true, key: { target: 1 }, name: \"uniq_specific_page_banner_target_market\" } — market overlay writes can fail with E11000 until `migrate:specific-page-banner-market-index` runs."
+      ]
+    ],
+    "landingRailRows": [],
+    "bannerRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "specific_page_banners"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "specific_page_banners",
+        "indexes": [
+          {
+            "unique": true,
+            "sparse": true,
+            "name": "uniq_specific_page_banner_target_market",
+            "key": {
+              "target": 1,
+              "market": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

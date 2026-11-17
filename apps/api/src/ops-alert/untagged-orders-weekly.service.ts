@@ -1,18 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   affiliateNetworkIdForSource,
   affiliateNetworkName,
 } from 'src/admin/commission-management/affiliate-networks';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { bangkokIsoWeek, type BangkokIsoWeek } from 'src/utils/bangkok-day';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { AlertSweepsPort } from './alert-sweeps.port';
 import { OpsAlertService } from './ops-alert.service';
 import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
 import {
-  UNTAGGED_ORDER_MATCH,
   UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV,
   isUntaggedOrderAlertEnabled,
   resolveUntaggedOrderWeeklyThreshold,
@@ -23,12 +19,6 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const REPORT_WEEKS = 12;
 /** The alert checks this week so far and last week (orders arrive late). */
 const ALERT_WEEKS = 2;
-
-interface DayCount {
-  _id: { source?: string; offer_id?: number; day?: string };
-  count?: number;
-  offer_name?: string;
-}
 
 export interface UntaggedWeekSummary {
   week: string;
@@ -110,11 +100,8 @@ export class UntaggedOrdersWeeklyService {
   private readonly logger = new Logger(UntaggedOrdersWeeklyService.name);
 
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
+    private readonly sweeps: AlertSweepsPort,
     private readonly opsAlerts: OpsAlertService,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
     private readonly alertSettings?: UntaggedOrderAlertSettingsService,
   ) {}
 
@@ -182,13 +169,7 @@ export class UntaggedOrdersWeeklyService {
     if (pairs.size === 0) return out;
 
     const offerIds = [...new Set([...pairs.values()].map((p) => p.offer_id))];
-    const offers = await this.offerModel
-      .find(
-        { offer_id: { $in: offerIds } },
-        { offer_id: 1, source: 1, brand_id: 1 },
-      )
-      .lean()
-      .exec();
+    const offers = await this.sweeps.offerBrandRefs(offerIds);
 
     for (const offer of offers) {
       const offerId = Number(offer.offer_id);
@@ -213,33 +194,7 @@ export class UntaggedOrdersWeeklyService {
     const from = new Date(current.start.getTime() - weeks * WEEK_MS);
     const to = new Date(current.start.getTime() + WEEK_MS);
 
-    const days = (await this.conversionModel
-      .aggregate([
-        {
-          $match: {
-            ...UNTAGGED_ORDER_MATCH,
-            datetime_conversion: { $gte: from, $lt: to },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              source: '$source',
-              offer_id: '$offer_id',
-              day: {
-                $dateToString: {
-                  format: '%Y-%m-%d',
-                  date: '$datetime_conversion',
-                  timezone: 'Asia/Bangkok',
-                },
-              },
-            },
-            count: { $sum: 1 },
-            offer_name: { $max: '$offer_name' },
-          },
-        },
-      ])
-      .exec()) as DayCount[];
+    const days = await this.sweeps.untaggedOrderDayCounts(from, to);
 
     // week key → shop key → shop-week
     const byWeek = new Map<string, Map<string, ShopWeekRead>>();

@@ -1,74 +1,72 @@
 import { Logger } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 
+import { OfferStoragePort } from './offer-storage.port';
 import {
   SPECIFIC_PAGE_BANNER_MARKET_INDEX_MIGRATE,
-  SPECIFIC_PAGE_BANNER_MARKET_INDEX_NAME,
   SpecificPageBannerMarketIndexReporter,
 } from './specific-page-banner-market-index.reporter';
-import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 
 describe('SpecificPageBannerMarketIndexReporter', () => {
   let reporter: SpecificPageBannerMarketIndexReporter;
-  let collection: {
-    indexes: jest.Mock;
-    dropIndex: jest.Mock;
-    createIndex: jest.Mock;
-  };
+  let storage: { ensureSpecificPageBannerMarketIndex: jest.Mock };
 
   beforeEach(async () => {
-    collection = {
-      indexes: jest.fn().mockResolvedValue([{ name: '_id_', key: { _id: 1 } }]),
-      dropIndex: jest.fn().mockResolvedValue('ok'),
-      createIndex: jest
-        .fn()
-        .mockResolvedValue(SPECIFIC_PAGE_BANNER_MARKET_INDEX_NAME),
-    };
-
+    storage = { ensureSpecificPageBannerMarketIndex: jest.fn() };
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         SpecificPageBannerMarketIndexReporter,
-        {
-          provide: getModelToken(SPECIFIC_PAGE_BANNER_MODEL),
-          useValue: { collection, db: { name: 'test' } },
-        },
+        { provide: OfferStoragePort, useValue: storage },
       ],
     }).compile();
 
     reporter = moduleRef.get(SpecificPageBannerMarketIndexReporter);
   });
 
-  it('ensureMarketUniqueIndex > given legacy target unique and cloned home market unique > then drops them and creates the sparse compound', async () => {
+  it('ensureMarketUniqueIndex > given legacy indexes dropped > then logs each name and the ready line', async () => {
     const log = jest
       .spyOn(Logger.prototype, 'log')
       .mockImplementation(() => undefined);
-    collection.indexes.mockResolvedValue([
-      { name: '_id_', key: { _id: 1 } },
-      { name: 'target_1', key: { target: 1 }, unique: true },
-      {
-        name: 'uniq_banner_home_market',
-        key: { market: 1 },
-        unique: true,
-        sparse: true,
-      },
-    ]);
+    storage.ensureSpecificPageBannerMarketIndex.mockResolvedValue({
+      dbName: 'test',
+      droppedNames: ['target_1', 'uniq_banner_home_market'],
+    });
 
     await reporter.ensureMarketUniqueIndex();
 
-    expect(collection.dropIndex).toHaveBeenCalledWith('target_1');
-    expect(collection.dropIndex).toHaveBeenCalledWith(
-      'uniq_banner_home_market',
+    expect(storage.ensureSpecificPageBannerMarketIndex).toHaveBeenCalledTimes(
+      1,
     );
-    expect(collection.createIndex).toHaveBeenCalledWith(
-      { target: 1, market: 1 },
-      {
-        unique: true,
-        sparse: true,
-        name: SPECIFIC_PAGE_BANNER_MARKET_INDEX_NAME,
-      },
+    expect(log).toHaveBeenNthCalledWith(
+      1,
+      'specific_page_banner_market_index_dropped_legacy name=target_1 db=test',
     );
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('db=test'));
+    expect(log).toHaveBeenNthCalledWith(
+      2,
+      'specific_page_banner_market_index_dropped_legacy name=uniq_banner_home_market db=test',
+    );
+    expect(log).toHaveBeenNthCalledWith(
+      3,
+      'specific_page_banner_market_index_ready db=test',
+    );
+    log.mockRestore();
+  });
+
+  it('ensureMarketUniqueIndex > given nothing dropped > then logs only the ready line', async () => {
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    storage.ensureSpecificPageBannerMarketIndex.mockResolvedValue({
+      dbName: 'test',
+      droppedNames: [],
+    });
+
+    await reporter.ensureMarketUniqueIndex();
+
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      'specific_page_banner_market_index_ready db=test',
+    );
     log.mockRestore();
   });
 
@@ -76,13 +74,32 @@ describe('SpecificPageBannerMarketIndexReporter', () => {
     const warn = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
-    collection.indexes.mockRejectedValue(new Error('not connected'));
+    storage.ensureSpecificPageBannerMarketIndex.mockRejectedValue(
+      new Error('not connected'),
+    );
 
     await reporter.ensureMarketUniqueIndex();
 
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(SPECIFIC_PAGE_BANNER_MARKET_INDEX_MIGRATE),
     );
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'specific_page_banner_market_index_check_skipped: not connected',
+      ),
+    );
     warn.mockRestore();
+  });
+
+  it('onApplicationBootstrap starts the check and does not wait for it', () => {
+    storage.ensureSpecificPageBannerMarketIndex.mockResolvedValue({
+      dbName: 'test',
+      droppedNames: [],
+    });
+
+    expect(reporter.onApplicationBootstrap()).toBeUndefined();
+    expect(storage.ensureSpecificPageBannerMarketIndex).toHaveBeenCalledTimes(
+      1,
+    );
   });
 });

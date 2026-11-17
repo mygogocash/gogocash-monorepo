@@ -1,17 +1,16 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
 
-import { Banner } from './schemas/banner.schema';
-import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
+import { OfferStoragePort } from './offer-storage.port';
 
 export const SPECIFIC_PAGE_BANNER_MARKET_INDEX_NAME =
   'uniq_specific_page_banner_target_market';
 export const SPECIFIC_PAGE_BANNER_MARKET_INDEX_MIGRATE =
   'migrate:specific-page-banner-market-index';
-
-const LEGACY_TARGET_KEY = JSON.stringify({ target: 1 });
-const CLONED_HOME_MARKET_KEY = JSON.stringify({ market: 1 });
 
 /**
  * Widen `specific_page_banners` identity from unique `target` to sparse
@@ -20,6 +19,9 @@ const CLONED_HOME_MARKET_KEY = JSON.stringify({ market: 1 });
  * Do not stamp `market: 'TH'` onto untagged rows — same two-step TH read as
  * home banners. Drop the cloned home-banner unique on `market` alone or two
  * VN page targets would collide.
+ *
+ * The drop and the `createIndex` run in `OfferStoragePort`. This class only
+ * logs what the port returns, with the same lines as before.
  */
 @Injectable()
 export class SpecificPageBannerMarketIndexReporter implements OnApplicationBootstrap {
@@ -28,8 +30,8 @@ export class SpecificPageBannerMarketIndexReporter implements OnApplicationBoots
   );
 
   constructor(
-    @InjectModel(SPECIFIC_PAGE_BANNER_MODEL)
-    private readonly specificPageBannerModel: Model<Banner>,
+    @Inject(OfferStoragePort)
+    private readonly storage: OfferStoragePort,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -38,34 +40,15 @@ export class SpecificPageBannerMarketIndexReporter implements OnApplicationBoots
 
   async ensureMarketUniqueIndex(): Promise<void> {
     try {
-      const collection = this.specificPageBannerModel.collection;
-      const dbName = this.specificPageBannerModel.db.name;
-      const indexes = await collection.indexes();
-      for (const index of indexes) {
-        const key = JSON.stringify(index.key);
-        const dropLegacyTarget =
-          key === LEGACY_TARGET_KEY &&
-          index.unique === true &&
-          index.name !== SPECIFIC_PAGE_BANNER_MARKET_INDEX_NAME;
-        const dropClonedHomeMarket =
-          key === CLONED_HOME_MARKET_KEY && index.unique === true;
-        if ((dropLegacyTarget || dropClonedHomeMarket) && index.name) {
-          await collection.dropIndex(index.name);
-          this.logger.log(
-            `specific_page_banner_market_index_dropped_legacy name=${index.name} db=${dbName}`,
-          );
-        }
+      const ready = await this.storage.ensureSpecificPageBannerMarketIndex();
+      for (const name of ready.droppedNames) {
+        this.logger.log(
+          `specific_page_banner_market_index_dropped_legacy name=${name} db=${ready.dbName}`,
+        );
       }
-
-      await collection.createIndex(
-        { target: 1, market: 1 },
-        {
-          unique: true,
-          sparse: true,
-          name: SPECIFIC_PAGE_BANNER_MARKET_INDEX_NAME,
-        },
+      this.logger.log(
+        `specific_page_banner_market_index_ready db=${ready.dbName}`,
       );
-      this.logger.log(`specific_page_banner_market_index_ready db=${dbName}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(

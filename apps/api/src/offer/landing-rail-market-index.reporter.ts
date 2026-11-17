@@ -1,14 +1,15 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
 
-import { LandingRailConfig } from './schemas/landing-rail-config.schema';
+import { OfferStoragePort } from './offer-storage.port';
 
 export const LANDING_RAIL_MARKET_INDEX_NAME = 'uniq_railid_market';
 export const LANDING_RAIL_MARKET_INDEX_MIGRATE =
   'migrate:landing-rail-market-index';
-
-const LEGACY_RAIL_ID_KEY = JSON.stringify({ railId: 1 });
 
 /**
  * Widen `landingrailconfigs` identity from global `railId` to
@@ -19,14 +20,17 @@ const LEGACY_RAIL_ID_KEY = JSON.stringify({ railId: 1 });
  * the operator had no reason to expect would fail. The database name
  * comes from `MONGO_URI` (preview with no path is `test`) — never
  * hardcoded to `gogocash`.
+ *
+ * The backfill, the drop and the `createIndex` run in `OfferStoragePort`.
+ * This class only logs what the port returns, with the same lines as before.
  */
 @Injectable()
 export class LandingRailMarketIndexReporter implements OnApplicationBootstrap {
   private readonly logger = new Logger(LandingRailMarketIndexReporter.name);
 
   constructor(
-    @InjectModel(LandingRailConfig.name)
-    private readonly landingRailConfigModel: Model<LandingRailConfig>,
+    @Inject(OfferStoragePort)
+    private readonly storage: OfferStoragePort,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -35,38 +39,13 @@ export class LandingRailMarketIndexReporter implements OnApplicationBootstrap {
 
   async ensureMarketUniqueIndex(): Promise<void> {
     try {
-      const collection = this.landingRailConfigModel.collection;
-      const dbName = this.landingRailConfigModel.db.name;
-      await collection.updateMany(
-        {
-          $or: [
-            { market: { $exists: false } },
-            { market: null },
-            { market: '' },
-          ],
-        },
-        { $set: { market: 'TH' } },
-      );
-
-      const indexes = await collection.indexes();
-      const legacy = indexes.find(
-        (index) =>
-          JSON.stringify(index.key) === LEGACY_RAIL_ID_KEY &&
-          index.unique === true &&
-          index.name !== LANDING_RAIL_MARKET_INDEX_NAME,
-      );
-      if (legacy?.name) {
-        await collection.dropIndex(legacy.name);
+      const ready = await this.storage.ensureLandingRailMarketIndex();
+      if (ready.droppedLegacyName) {
         this.logger.log(
-          `landing_rail_market_index_dropped_legacy name=${legacy.name} db=${dbName}`,
+          `landing_rail_market_index_dropped_legacy name=${ready.droppedLegacyName} db=${ready.dbName}`,
         );
       }
-
-      await collection.createIndex(
-        { railId: 1, market: 1 },
-        { unique: true, name: LANDING_RAIL_MARKET_INDEX_NAME },
-      );
-      this.logger.log(`landing_rail_market_index_ready db=${dbName}`);
+      this.logger.log(`landing_rail_market_index_ready db=${ready.dbName}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(

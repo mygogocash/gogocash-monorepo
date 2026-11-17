@@ -41,6 +41,7 @@ import {
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
+import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
@@ -157,6 +158,8 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     // (#6463 Part 6). AdminService still reaches them through the model-first
     // bridge in top-brand-membership.ts until #6402.
     TOP_BRAND_MEMBERSHIP_PORT_PROVIDER,
+    // Startup index backfill and the legacy offer_id_1 drop (#6463 Part 7).
+    OFFER_STORAGE_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,

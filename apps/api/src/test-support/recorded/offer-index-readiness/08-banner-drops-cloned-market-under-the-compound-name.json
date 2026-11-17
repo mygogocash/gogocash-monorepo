@@ -1,0 +1,79 @@
+{
+  "call": {
+    "method": "SpecificPageBannerMarketIndexReporter.ensureMarketUniqueIndex",
+    "case": "unique market named uniq_specific_page_banner_target_market"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [
+      [
+        "specific_page_banner_market_index_dropped_legacy name=uniq_specific_page_banner_target_market db=offer_index_readiness_6463"
+      ],
+      [
+        "specific_page_banner_market_index_ready db=offer_index_readiness_6463"
+      ]
+    ],
+    "warnings": [],
+    "landingRailRows": [],
+    "bannerRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "specific_page_banners"
+      },
+      {
+        "op": "dropIndexes",
+        "collection": "specific_page_banners",
+        "index": "uniq_specific_page_banner_target_market"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "specific_page_banners",
+        "indexes": [
+          {
+            "unique": true,
+            "sparse": true,
+            "name": "uniq_specific_page_banner_target_market",
+            "key": {
+              "target": 1,
+              "market": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

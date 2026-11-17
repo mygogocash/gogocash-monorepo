@@ -78,6 +78,7 @@ import {
 } from './safe-tracking-link';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
+import { OfferStoragePort } from './offer-storage.port';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
 import {
@@ -956,6 +957,14 @@ export class OfferService implements OnApplicationBootstrap {
   @Inject(CountriesService)
   private readonly countries?: CountriesService;
 
+  /**
+   * Startup legacy-index drop (#6463 Part 7). Property-injected because this
+   * constructor's arity is load-bearing for positional `new OfferService`.
+   * OfferModule provides the port, so a missing one fails boot.
+   */
+  @Inject(OfferStoragePort)
+  private readonly offerStorage!: OfferStoragePort;
+
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
       return SEEDED_COUNTRY_CODES;
@@ -1033,10 +1042,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   private async migrateLegacyOfferIndex(): Promise<void> {
     try {
-      const indexes = await this.offerModel.collection.indexes();
-      const legacy = indexes.find((idx) => idx.name === 'offer_id_1');
-      if (legacy) {
-        await this.offerModel.collection.dropIndex('offer_id_1');
+      const dropped = await this.offerStorage.dropLegacyOfferIndex();
+      if (dropped) {
         this.logger.log(
           'Dropped legacy `offer_id_1` unique index; compound `source_1_offer_id_1` will be created by Mongoose.',
         );
