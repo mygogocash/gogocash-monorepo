@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/auth/provider-availability?market=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "83",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"53-RbyLR3AvmgJoiVy7Mkt2SrSNxFc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ios": {
+        "apple": true,
+        "google": true
+      },
+      "android": {
+        "google": true
+      },
+      "web": {
+        "line": false
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "rows": [],
+    "audit": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "auth_provider_availability",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

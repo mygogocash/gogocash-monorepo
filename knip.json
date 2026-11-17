@@ -24,13 +24,15 @@
     "gitleaks",
     "gitleaks-binary-that-does-not-exist",
     "depot",
-    "railway"
+    "railway",
+    "openssl"
   ],
   "ignoreDependencies": [
     "react",
     "react-dom",
     "@nestjs/common",
     "@nestjs/core",
+    "@prisma/client",
     "reflect-metadata",
     "rxjs",
     "@fullcalendar/list",

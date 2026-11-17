@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/programme-rules/report"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "573",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"23d-hn2LAi4PtDHE8AEXtch6sbiJaNM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "generated_at": "2026-11-15T05:00:00.000Z",
+      "truncated": false,
+      "rows": [
+        {
+          "offer_id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "Recorded Shop",
+          "source": "involve",
+          "programme_id": "4242",
+          "countries": [
+            "TH"
+          ],
+          "cashback_allowed": true,
+          "checked_on": null,
+          "rules_cashback": "unknown",
+          "partner_terms_cashback": null,
+          "partner_terms_from": null,
+          "prohibited_methods": [],
+          "has_rules": false,
+          "go_live_block": "PROGRAMME_RULES_MISSING",
+          "terms_changed_since_check": false,
+          "recheck_due": false,
+          "prohibits_cashback": false
+        }
+      ],
+      "counts": {
+        "live": 1,
+        "prohibits_cashback": 0,
+        "no_rules": 1,
+        "terms_changed": 0,
+        "recheck_due": 0
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "commandName": "find",
+        "filter": {
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "find": "offers",
+        "limit": 2001,
+        "projection": {
+          "_id": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "description": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_description": 1,
+          "partner_display_name": 1,
+          "source": 1
+        },
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "operator",
+          "programme_id": {
+            "$in": [
+              "4242"
+            ]
+          },
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {
+          "kind": "partner_terms",
+          "programme_id": {
+            "$in": [
+              "4242"
+            ]
+          },
+          "source": "involve"
+        },
+        "find": "programme_rules",
+        "sort": {}
+      },
+      {
+        "commandName": "find",
+        "filter": {},
+        "find": "admin_regions",
+        "sort": {}
+      }
+    ]
+  }
+}

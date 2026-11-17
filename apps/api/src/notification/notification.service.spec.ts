@@ -12,13 +12,17 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { projectFields } from 'src/test-support/project-fields';
 import { User } from 'src/user/schemas/user.schema';
 import { renderNotificationCopy } from './notification-copy.catalog';
+import { NotificationDeliveryPort } from './notification-delivery.port';
+import { NotificationPreferencePort } from './notification-preference.port';
+import {
+  fakeDeliveryPort,
+  fakePreferencePort,
+} from './notification-ports.fake';
 import { NotificationService } from './notification.service';
 import {
-  NotificationDelivery,
   NotificationDeliverySchema,
   NotificationDeliveryVarsSchema,
 } from './schemas/notification-delivery.schema';
-import { NotificationPreference } from './schemas/notification-preference.schema';
 
 const USER_ID = new Types.ObjectId().toHexString();
 
@@ -31,19 +35,32 @@ const USER_ID = new Types.ObjectId().toHexString();
  * the in-app row's independence from the email gates directly assertable.
  */
 function claimsFor(
-  create: jest.Mock,
+  write: jest.Mock,
   channel: string,
 ): Record<string, unknown>[] {
-  return create.mock.calls
+  return write.mock.calls
     .map((call) => call[0] as Record<string, unknown>)
     .filter((payload) => payload?.channel === channel);
+}
+
+/**
+ * Every ledger row one channel was written, whichever port method wrote it:
+ * the claim, the in-app activity row or the undeliverable skip row. The same
+ * rows the old `create` mock saw.
+ */
+function rowsFor(h: Harness, channel: string): Record<string, unknown>[] {
+  return [
+    h.deliveries.claimOccurrence,
+    h.deliveries.recordActivity,
+    h.deliveries.recordUndeliverableSkip,
+  ].flatMap((write) => claimsFor(write, channel));
 }
 
 interface Harness {
   service: NotificationService;
   userModel: { findById: jest.Mock };
-  preferenceModel: { findOne: jest.Mock };
-  deliveryModel: { create: jest.Mock; updateOne: jest.Mock };
+  preferences: { findByUser: jest.Mock };
+  deliveries: ReturnType<typeof fakeDeliveryPort>;
   emailService: { sendEmail: jest.Mock };
 }
 
@@ -81,11 +98,8 @@ async function buildHarness(overrides?: {
       ),
     })),
   };
-  const preferenceModel = { findOne: jest.fn(() => leanOnce(preference)) };
-  const deliveryModel = {
-    create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
-    updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
-  };
+  const preferences = fakePreferencePort(preference as never);
+  const deliveries = fakeDeliveryPort();
   const emailService = {
     sendEmail: jest.fn().mockResolvedValue({ providerMessageId: 'msg-1' }),
   };
@@ -94,14 +108,8 @@ async function buildHarness(overrides?: {
     providers: [
       NotificationService,
       { provide: getModelToken(User.name), useValue: userModel },
-      {
-        provide: getModelToken(NotificationPreference.name),
-        useValue: preferenceModel,
-      },
-      {
-        provide: getModelToken(NotificationDelivery.name),
-        useValue: deliveryModel,
-      },
+      { provide: NotificationPreferencePort, useValue: preferences },
+      { provide: NotificationDeliveryPort, useValue: deliveries },
       ...(overrides?.resend
         ? [
             EmailService,
@@ -123,8 +131,8 @@ async function buildHarness(overrides?: {
   return {
     service: moduleRef.get(NotificationService),
     userModel,
-    preferenceModel,
-    deliveryModel,
+    preferences,
+    deliveries,
     emailService,
   };
 }
@@ -153,33 +161,29 @@ describe('NotificationService.dispatch', () => {
       category: 'money',
     });
     // The claim is written before the provider call, keyed on the occurrence.
-    const emailClaims = claimsFor(h.deliveryModel.create, 'email');
+    const emailClaims = claimsFor(h.deliveries.claimOccurrence, 'email');
     expect(emailClaims).toHaveLength(1);
     expect(emailClaims[0]).toMatchObject({
-      event_key: 'withdrawal.paid',
+      eventKey: 'withdrawal.paid',
       channel: 'email',
-      idempotency_key: 'withdrawal.paid:email:withdraw-1',
-      status: 'claimed',
+      idempotencyKey: 'withdrawal.paid:email:withdraw-1',
     });
     // The member's own record of the same occurrence, written alongside it and
     // carrying the vars the list will re-render from.
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toEqual([
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toEqual([
       expect.objectContaining({
-        event_key: 'withdrawal.paid',
+        eventKey: 'withdrawal.paid',
         channel: 'in_app',
-        idempotency_key: 'withdrawal.paid:in_app:withdraw-1',
-        status: 'sent',
+        idempotencyKey: 'withdrawal.paid:in_app:withdraw-1',
         vars: { amount: '25.00', currency: 'USDT', method: 'minipay_manual' },
       }),
     ]);
-    expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
-      { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
-      {
-        $set: expect.objectContaining({
-          status: 'sent',
-          provider_message_id: 'msg-1',
-        }),
-      },
+    expect(h.deliveries.settleAfterSend).toHaveBeenCalledWith(
+      'withdrawal.paid:email:withdraw-1',
+      expect.objectContaining({
+        status: 'sent',
+        providerMessageId: 'msg-1',
+      }),
     );
   });
 
@@ -235,9 +239,9 @@ describe('NotificationService.dispatch', () => {
       },
     });
 
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toEqual([
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toEqual([
       expect.objectContaining({
-        event_key: 'withdrawal.payout_details_requested',
+        eventKey: 'withdrawal.payout_details_requested',
         vars: expect.objectContaining({ dueAt }),
       }),
     ]);
@@ -255,11 +259,11 @@ describe('NotificationService.dispatch', () => {
 
     expect(result.status).toBe('skipped_opted_out');
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
-    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(0);
+    expect(rowsFor(h, 'email')).toHaveLength(0);
     // ...but the member still gets their own record. This is the case the
     // Activity screen exists for: email opt-in defaults to false, so a list
     // built on outbound rows alone would be empty for almost everyone.
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toHaveLength(1);
   });
 
   it('given the member opted out > then it sends nothing', async () => {
@@ -343,21 +347,21 @@ describe('NotificationService.dispatch', () => {
     // Model the unique index itself rather than a call ordinal: the second
     // insert of a given idempotency key loses, whichever channel writes it.
     // `persisted` is therefore the rows that actually EXIST, which is what the
-    // at-most-once claim is about — `create.mock.calls` counts attempts, and a
-    // rejected attempt is the fence working, not a duplicate.
-    const persisted: { channel: string; idempotency_key: string }[] = [];
-    h.deliveryModel.create.mockImplementation(
-      async (doc: { channel: string; idempotency_key: string }) => {
-        if (
-          persisted.some((row) => row.idempotency_key === doc.idempotency_key)
-        ) {
-          throw Object.assign(new Error('E11000 duplicate key'), {
-            code: 11000,
-          });
-        }
-        persisted.push(doc);
-        return [{ _id: new Types.ObjectId() }];
-      },
+    // at-most-once claim is about — the mock's calls count attempts, and an
+    // attempt the port answers `duplicate` is the fence working, not a row.
+    const persisted: { channel: string; idempotencyKey: string }[] = [];
+    const persistOnce = (row: { channel: string; idempotencyKey: string }) => {
+      if (persisted.some((r) => r.idempotencyKey === row.idempotencyKey)) {
+        return false;
+      }
+      persisted.push(row);
+      return true;
+    };
+    h.deliveries.claimOccurrence.mockImplementation(async (row) =>
+      persistOnce(row) ? 'claimed' : 'duplicate',
+    );
+    h.deliveries.recordActivity.mockImplementation(async (row) =>
+      persistOnce(row) ? 'written' : 'duplicate',
     );
 
     const first = await h.service.dispatch({
@@ -377,7 +381,7 @@ describe('NotificationService.dispatch', () => {
     // And the member's Activity list gets ONE row for the occurrence, not two:
     // the second in-app insert lost the same E11000 race the email claim did.
     expect(persisted.filter((row) => row.channel === 'in_app')).toEqual(
-      [{ idempotency_key: 'withdrawal.approved:in_app:withdraw-7' }].map(
+      [{ idempotencyKey: 'withdrawal.approved:in_app:withdraw-7' }].map(
         expect.objectContaining,
       ),
     );
@@ -412,9 +416,9 @@ describe('NotificationService.dispatch', () => {
     // The claim is marked failed and NOT released: a duplicate money email is
     // worse than a missing one. A failure the transport did not classify is
     // `internal` (#5722 slice 1.3).
-    expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
-      { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
-      { $set: { status: 'failed', provider_error_kind: 'internal' } },
+    expect(h.deliveries.settleAfterSend).toHaveBeenCalledWith(
+      'withdrawal.paid:email:withdraw-1',
+      { status: 'failed', providerErrorKind: 'internal' },
     );
   });
 
@@ -433,9 +437,9 @@ describe('NotificationService.dispatch', () => {
       });
 
       expect(result.status).toBe('failed');
-      expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
-        { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
-        { $set: { status: 'failed', provider_error_kind: kind } },
+      expect(h.deliveries.settleAfterSend).toHaveBeenCalledWith(
+        'withdrawal.paid:email:withdraw-1',
+        { status: 'failed', providerErrorKind: kind },
       );
     },
   );
@@ -468,16 +472,15 @@ describe('NotificationService.dispatch', () => {
     const errors = jest
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => undefined);
-    h.deliveryModel.updateOne.mockImplementation(
-      async (filter: { idempotency_key?: string }, update: unknown) => {
-        const set = (update as { $set?: { status?: string } }).$set;
+    h.deliveries.settleAfterSend.mockImplementation(
+      async (key: string, settlement: { status?: string }) => {
         if (
-          filter.idempotency_key === 'withdrawal.paid:email:withdraw-1' &&
-          set?.status === 'sent'
+          key === 'withdrawal.paid:email:withdraw-1' &&
+          settlement.status === 'sent'
         ) {
           throw new Error('mongo blip');
         }
-        return { modifiedCount: 1 };
+        return 'applied';
       },
     );
 
@@ -489,14 +492,63 @@ describe('NotificationService.dispatch', () => {
 
     expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
     expect(result.status).toBe('sent');
-    expect(h.deliveryModel.updateOne).not.toHaveBeenCalledWith(
-      { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
-      { $set: expect.objectContaining({ status: 'failed' }) },
+    expect(h.deliveries.settleAfterSend).not.toHaveBeenCalledWith(
+      'withdrawal.paid:email:withdraw-1',
+      expect.objectContaining({ status: 'failed' }),
     );
     const logged = errors.mock.calls.flat().join('\n');
     expect(logged).toContain('sent but not recorded');
     expect(logged).not.toContain('member@example.com');
     errors.mockRestore();
+  });
+
+  it('given an opted-in member > then consent is read once, for that member', async () => {
+    const h = await buildHarness();
+
+    await h.service.dispatch({
+      userId: USER_ID,
+      event: 'withdrawal.paid',
+      occurrenceId: 'withdraw-1',
+    });
+
+    expect(h.preferences.findByUser).toHaveBeenCalledTimes(1);
+    const asked = h.preferences.findByUser.mock.calls[0][0];
+    expect(asked).toBeInstanceOf(Types.ObjectId);
+    expect(String(asked)).toBe(USER_ID);
+  });
+
+  it('given the store fails on the email claim with an error that is not a duplicate > then it resolves failed, nothing is sent and no row is settled', async () => {
+    const h = await buildHarness();
+    h.deliveries.claimOccurrence.mockImplementation(
+      async (claim: { channel?: string }) => {
+        if (claim?.channel === 'email') throw new Error('down');
+        return 'claimed';
+      },
+    );
+
+    await expect(
+      h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      }),
+    ).resolves.toEqual({ status: 'failed' });
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    expect(h.deliveries.settleAfterSend).not.toHaveBeenCalled();
+  });
+
+  it('given the store fails on the in-app row > then dispatch does not throw and the email still goes out', async () => {
+    const h = await buildHarness();
+    h.deliveries.recordActivity.mockRejectedValue(new Error('down'));
+
+    await expect(
+      h.service.dispatch({
+        userId: USER_ID,
+        event: 'withdrawal.paid',
+        occurrenceId: 'withdraw-1',
+      }),
+    ).resolves.toEqual({ status: 'sent' });
+    expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
   });
 
   it('given the user lookup throws > then it resolves failed instead of propagating', async () => {
@@ -581,21 +633,17 @@ describe('NotificationService.dispatch over a fake Resend client', () => {
       signal: expect.any(AbortSignal),
     });
     expect(optionsOf(1).signal).not.toBe(optionsOf(0).signal);
-    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(1);
-    const emailWrites = h.deliveryModel.updateOne.mock.calls.filter(
-      ([filter]) =>
-        (filter as { idempotency_key: string }).idempotency_key ===
-        'withdrawal.paid:email:withdraw-1',
+    expect(claimsFor(h.deliveries.claimOccurrence, 'email')).toHaveLength(1);
+    const emailWrites = h.deliveries.settleAfterSend.mock.calls.filter(
+      ([key]) => key === 'withdrawal.paid:email:withdraw-1',
     );
     expect(emailWrites).toEqual([
       [
-        { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
-        {
-          $set: expect.objectContaining({
-            status: 'sent',
-            provider_message_id: 're_after_429',
-          }),
-        },
+        'withdrawal.paid:email:withdraw-1',
+        expect.objectContaining({
+          status: 'sent',
+          providerMessageId: 're_after_429',
+        }),
       ],
     ]);
   });
@@ -610,9 +658,9 @@ describe('NotificationService.dispatch over a fake Resend client', () => {
 
     expect(result.status).toBe('failed');
     expect(send).toHaveBeenCalledTimes(1);
-    expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
-      { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
-      { $set: { status: 'failed', provider_error_kind: 'rejected' } },
+    expect(h.deliveries.settleAfterSend).toHaveBeenCalledWith(
+      'withdrawal.paid:email:withdraw-1',
+      { status: 'failed', providerErrorKind: 'rejected' },
     );
   });
 });
@@ -653,22 +701,25 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
 
     expect(result.status).toBe('skipped_undeliverable');
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
-    expect(claimsFor(h.deliveryModel.create, 'email')).toEqual([
+    expect(rowsFor(h, 'email')).toEqual([
       {
-        user_id: new Types.ObjectId(USER_ID),
-        event_key: 'withdrawal.paid',
+        userId: new Types.ObjectId(USER_ID),
+        eventKey: 'withdrawal.paid',
         channel: 'email',
         // Not the occurrence's own claim: once the mark is cleared, a retry
         // of the same occurrence still sends.
-        idempotency_key: 'withdrawal.paid:email:withdraw-1:undeliverable',
-        status: 'skipped',
-        skip_reason: 'undeliverable',
-        undeliverable_reason: 'hard_bounce',
+        idempotencyKey: 'withdrawal.paid:email:withdraw-1:undeliverable',
+        undeliverableReason: 'hard_bounce',
       },
     ]);
-    expect(h.deliveryModel.updateOne).not.toHaveBeenCalled();
+    // The only email row is the skip row, written by its own method, and no
+    // claim was made.
+    expect(
+      claimsFor(h.deliveries.recordUndeliverableSkip, 'email'),
+    ).toHaveLength(1);
+    expect(h.deliveries.settleAfterSend).not.toHaveBeenCalled();
     // The member's own Activity record is not about email and still lands.
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toHaveLength(1);
   });
 
   it('given a complaint > then the skip names the complaint', async () => {
@@ -683,8 +734,10 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
         occurrenceId: 'withdraw-1',
       }),
     ).resolves.toEqual({ status: 'skipped_undeliverable' });
-    expect(claimsFor(h.deliveryModel.create, 'email')[0]).toMatchObject({
-      undeliverable_reason: 'complaint',
+    expect(
+      claimsFor(h.deliveries.recordUndeliverableSkip, 'email')[0],
+    ).toMatchObject({
+      undeliverableReason: 'complaint',
     });
   });
 
@@ -717,9 +770,8 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
     expect(h.emailService.sendEmail.mock.calls[0][0].to).toBe(
       'new.address@example.com',
     );
-    expect(claimsFor(h.deliveryModel.create, 'email')[0]).toMatchObject({
-      idempotency_key: 'withdrawal.paid:email:withdraw-1',
-      status: 'claimed',
+    expect(claimsFor(h.deliveries.claimOccurrence, 'email')[0]).toMatchObject({
+      idempotencyKey: 'withdrawal.paid:email:withdraw-1',
     });
   });
 
@@ -774,21 +826,12 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
     });
 
     expect(result.status).toBe('skipped_opted_out');
-    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(0);
+    expect(rowsFor(h, 'email')).toHaveLength(0);
   });
 
   it('given the same occurrence again while marked > then the skip row is not written twice and it is still skipped', async () => {
     const h = await buildHarness({ user: markedMember() });
-    h.deliveryModel.create.mockImplementation(
-      async (doc: { channel: string }) => {
-        if (doc.channel === 'email') {
-          throw Object.assign(new Error('E11000 duplicate key'), {
-            code: 11000,
-          });
-        }
-        return [{ _id: new Types.ObjectId() }];
-      },
-    );
+    h.deliveries.recordUndeliverableSkip.mockResolvedValue('duplicate');
 
     await expect(
       h.service.dispatch({
@@ -810,15 +853,10 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
         });
     }
     const h = await buildHarness({ user: markedMember() });
-    h.deliveryModel.create.mockImplementation(
-      async (doc: { channel: string }) => {
-        if (doc.channel === 'email') {
-          throw Object.assign(new Error(`write failed for ${ADDRESS}`), {
-            name: 'MongoNetworkError',
-          });
-        }
-        return [{ _id: new Types.ObjectId() }];
-      },
+    h.deliveries.recordUndeliverableSkip.mockRejectedValue(
+      Object.assign(new Error(`write failed for ${ADDRESS}`), {
+        name: 'MongoNetworkError',
+      }),
     );
 
     await expect(
@@ -856,12 +894,12 @@ describe('NotificationService.dispatch > an undeliverable address (#5724 slice 3
       expect(result.status).toBe('sent');
       expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
       expect(h.emailService.sendEmail.mock.calls[0][0].to).toBe(ADDRESS);
-      expect(claimsFor(h.deliveryModel.create, 'email')).toEqual([
+      expect(rowsFor(h, 'email')).toEqual([
         expect.objectContaining({
-          idempotency_key: 'withdrawal.paid:email:withdraw-1',
-          status: 'claimed',
+          idempotencyKey: 'withdrawal.paid:email:withdraw-1',
         }),
       ]);
+      expect(claimsFor(h.deliveries.claimOccurrence, 'email')).toHaveLength(1);
     });
 
     it('given it is 0 > then an alwaysSend security notice to a marked address sends too', async () => {
@@ -945,9 +983,11 @@ describe('NotificationService.dispatch > an erased member (#5862 follow-up A)', 
     }
 
     expect(result.status).toBe('skipped_unknown_user');
-    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(h.deliveries.claimOccurrence).not.toHaveBeenCalled();
+    expect(h.deliveries.recordActivity).not.toHaveBeenCalled();
+    expect(h.deliveries.recordUndeliverableSkip).not.toHaveBeenCalled();
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
-    expect(h.preferenceModel.findOne).not.toHaveBeenCalled();
+    expect(h.preferences.findByUser).not.toHaveBeenCalled();
     expect(h.userModel.findById).toHaveBeenCalledTimes(1);
     expect(logged).toContain(`userRef=${USER_ID.slice(-6)}`);
     expect(logged).not.toContain(USER_ID);
@@ -966,7 +1006,7 @@ describe('NotificationService.dispatch > an erased member (#5862 follow-up A)', 
     const result = await h.service.dispatch(withdrawalPaid);
 
     expect(result.status).toBe('sent');
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toHaveLength(1);
     expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
     expect(h.userModel.findById).toHaveBeenCalledTimes(1);
     // Exactly the fields the channels read (#5862 review round 2, R2-M1): a
@@ -1002,7 +1042,7 @@ describe('NotificationService.dispatch > an erased member (#5862 follow-up A)', 
       errors.mockRestore();
     }
 
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toHaveLength(1);
     // The email channel cannot read the address either: failed, as before.
     expect(result.status).toBe('failed');
   });
@@ -1033,8 +1073,8 @@ describe('NotificationService.dispatch > an erased member (#5862 follow-up A)', 
     }
 
     expect(result.status).toBe('skipped_unknown_user');
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(0);
-    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(0);
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toHaveLength(0);
+    expect(rowsFor(h, 'email')).toHaveLength(0);
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
   });
 
@@ -1062,7 +1102,7 @@ describe('NotificationService.dispatch > an erased member (#5862 follow-up A)', 
     }
 
     expect(result.status).toBe('sent');
-    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
+    expect(claimsFor(h.deliveries.recordActivity, 'in_app')).toHaveLength(1);
     expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
   });
 });

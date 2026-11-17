@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -654,6 +655,43 @@ test("the module join maps a certain collection and leaves the rest out", () => 
   );
   assert.ok(names("flash_sale_campaigns").length > 0, "collection constant");
   assert.equal(map.has("no_such_collection"), false);
+});
+
+test("the module join reads the rows file: one JSON object per line, an empty line between rows (#6667)", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "census-rows-"));
+  try {
+    mkdirSync(path.join(root, "docs/migration"), { recursive: true });
+    mkdirSync(path.join(root, "apps/api/src/widgets"), { recursive: true });
+    writeFileSync(
+      path.join(root, "apps/api/src/widgets/widget.schema.ts"),
+      '@Schema({ collection: "widgets_x" })\nexport class Widget {}\n',
+    );
+    const row = (module, calls) =>
+      JSON.stringify({
+        module,
+        calls,
+        models: [{ model: "Widget", calls, passingSession: 0 }],
+      });
+    writeFileSync(
+      path.join(root, "docs/migration/stage-1-modules.rows.jsonl"),
+      `${row("a", 2)}\n\n${row("b", 1)}\n`,
+    );
+    const map = buildCollectionModules({ repoRoot: root });
+    assert.deepEqual(map.get("widgets_x"), [
+      { module: "a", calls: 2 },
+      { module: "b", calls: 1 },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the module join reads the committed rows file of this repository", () => {
+  const rows = readFileSync(
+    path.join(REPO_ROOT, "docs/migration/stage-1-modules.rows.jsonl"),
+    "utf8",
+  );
+  assert.ok(rows.split("\n").filter(Boolean).length > 50);
 });
 
 // Needs a local mongod: skipped unless the repo's pinned binary is cached.

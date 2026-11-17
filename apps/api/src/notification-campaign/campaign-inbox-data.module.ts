@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER } from './campaign-inbox-cursor.mongo.adapter';
+import { CAMPAIGN_INBOX_ITEM_PORT_PROVIDER } from './campaign-inbox-item.mongo.adapter';
 import { CampaignInboxMemberDataService } from './campaign-inbox-member-data.service';
+import { NOTIFICATION_CAMPAIGN_PORT_PROVIDER } from './notification-campaign.mongo.adapter';
 import {
   CampaignInboxCursor,
   CampaignInboxCursorSchema,
@@ -31,7 +34,12 @@ import {
       },
     ]),
   ],
-  providers: [CampaignInboxMemberDataService],
+  providers: [
+    CAMPAIGN_INBOX_ITEM_PORT_PROVIDER,
+    CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
+    NOTIFICATION_CAMPAIGN_PORT_PROVIDER,
+    CampaignInboxMemberDataService,
+  ],
   exports: [CampaignInboxMemberDataService],
 })
 export class CampaignInboxDataModule {}

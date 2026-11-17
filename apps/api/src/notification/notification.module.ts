@@ -6,16 +6,21 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { EmailModule } from 'src/email/email.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
+import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from './notification-delivery.mongo.adapter';
 import { NotificationController } from './notification.controller';
+import { NOTIFICATION_PREFERENCE_PORT_PROVIDER } from './notification-preference.mongo.adapter';
 import { NotificationPreferenceService } from './notification-preference.service';
 import { NotificationSkipCounterModule } from './notification-skip-counter.module';
 import { NotificationService } from './notification.service';
 import { ExpoPushAdapter } from './expo-push.adapter';
+import { EXPO_RECEIPT_PORT_PROVIDER } from './expo-receipt.mongo.adapter';
 import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
 import { LineNotifyTransport } from './line-notify.transport';
+import { PUSH_DEVICE_PORT_PROVIDER } from './push-device.mongo.adapter';
 import { PushDeviceService } from './push-device.service';
 import { PushDispatcherService } from './push-dispatcher.service';
 import { PushOutboxConsumerService } from './push-outbox-consumer.service';
+import { PUSH_OUTBOX_PORT_PROVIDER } from './push-outbox.mongo.adapter';
 import { WebPushAdapter } from './web-push.adapter';
 import { PushOutbox, PushOutboxSchema } from './schemas/push-outbox.schema';
 import {
@@ -55,17 +60,27 @@ import {
   controllers: [NotificationController],
   providers: [
     NotificationService,
+    // #6400 Part 2: the preference service reaches its collection and the
+    // member's devices through these ports.
+    NOTIFICATION_PREFERENCE_PORT_PROVIDER,
+    PUSH_DEVICE_PORT_PROVIDER,
     NotificationPreferenceService,
-    // Read side of the same ledger NotificationService writes. Not exported:
-    // only this module's controller serves the member's Activity list.
+    // Read side of the same ledger NotificationService writes, through its
+    // port (#6400 Part 4). Not exported: only this module's controller serves
+    // the member's Activity list.
+    NOTIFICATION_DELIVERY_PORT_PROVIDER,
     NotificationActivityService,
     PushDeviceService,
     ExpoPushAdapter,
+    // #6400 Part 12: the reconciler claims and settles its tickets through this port.
+    EXPO_RECEIPT_PORT_PROVIDER,
     ExpoReceiptReconcilerService,
     WebPushAdapter,
     PushDispatcherService,
     // Drains `push_outbox` on an @Interval. Gated by CRON_ENABLED (which stack
     // owns it) AND by PUSH_ENABLED (whether push happens at all).
+    // #6400 Part 10: the consumer claims and settles its rows through this port.
+    PUSH_OUTBOX_PORT_PROVIDER,
     PushOutboxConsumerService,
     // LINE Push for transactional events, behind LINE_NOTIFY_ENABLED. Not
     // exported on purpose: only NotificationService may send over LINE, so no

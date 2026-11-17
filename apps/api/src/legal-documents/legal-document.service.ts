@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
+  Inject,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -18,6 +19,7 @@ import {
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import {
   LEGAL_DOCUMENT_MAX_MARKDOWN_BYTES,
   LEGAL_DOCUMENT_MAX_SLUG_LENGTH,
@@ -277,6 +279,20 @@ function asPublic(row: any): LegalDocumentPublic {
   };
 }
 
+/**
+ * Hand-built specs that never read a member omit the port. Nest passes the
+ * real port whenever the module provides it.
+ */
+const userReadWhenOmitted: UserReadPort = new Proxy({} as UserReadPort, {
+  get(_target, property) {
+    if (property === 'then') return undefined;
+    return () =>
+      Promise.reject(
+        new Error(`UserReadPort.${String(property)} was not provided`),
+      );
+  },
+});
+
 @Injectable()
 export class LegalDocumentService {
   constructor(
@@ -291,6 +307,8 @@ export class LegalDocumentService {
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectConnection() private readonly connection: Connection,
     private readonly activity: AdminActivityService,
+    @Inject(UserReadPort)
+    private readonly users: UserReadPort = userReadWhenOmitted,
   ) {}
 
   async listPublic(now = new Date()) {
@@ -864,12 +882,7 @@ export class LegalDocumentService {
       throw new BadRequestException('Invalid user id');
     const [current, user] = await Promise.all([
       this.currentTermsTarget(),
-      this.userModel
-        .findById(userId)
-        .select(
-          'terms_version_accepted terms_content_sha256_accepted terms_accepted_at age_attested_at',
-        )
-        .lean(),
+      this.users.findTermsAcceptanceById(userId),
     ]);
     if (!user) throw new NotFoundException('User not found');
     const decision = evaluateTermsAcceptance(current, {
@@ -953,7 +966,7 @@ export class LegalDocumentService {
       throw new BadRequestException('Invalid user id');
     const current = await this.currentTermsTarget();
     this.assertCurrentTermsDecision(current, dto);
-    const user = await this.userModel.exists({ _id: userId });
+    const user = await this.users.existsById(userId);
     if (!user) throw new NotFoundException('User not found');
     await this.decisionModel.create([
       {

@@ -1,0 +1,221 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy/aggregate",
+    "body": {
+      "request_key": "agg-update-food-01",
+      "category_id": "646200000000000000000002",
+      "category_name": "Food & Dining",
+      "icon_key": "food",
+      "policy": "{\"category_id\":\"646200000000000000000002\",\"banner\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Dining rewards banner.\"}},\"terms\":{\"primary_locale\":\"en\",\"translations\":{\"en\":\"Updated food and dining cashback terms.\"}}}"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "623",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"26f-7uUg9QVeyTV1583bMj5b4t2E4kA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "agg-update-food-01",
+      "category": {
+        "_id": "646200000000000000000002",
+        "name": "Food & Dining",
+        "name_normalized": "food & dining",
+        "icon_key": "food",
+        "lifecycle_status": "active",
+        "revision": 3,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:30:00.000Z"
+      },
+      "policy": {
+        "_id": "6cc6c9ef2cd18ecf7e1eb56a",
+        "category_id": "646200000000000000000002",
+        "__v": 0,
+        "createdAt": "2026-11-15T05:22:00.000Z",
+        "terms": {
+          "primary_locale": "en",
+          "translations": {
+            "en": "Updated food and dining cashback terms."
+          }
+        },
+        "updatedAt": "2026-11-15T05:30:00.000Z",
+        "banner": {
+          "primary_locale": "en",
+          "translations": {
+            "en": "Dining rewards banner."
+          }
+        }
+      }
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "name": "Food & Dining",
+          "name_normalized": "food & dining",
+          "icon_key": "food",
+          "lifecycle_status": "active",
+          "revision": 3,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6cc6c9ef2cd18ecf7e1eb56a"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:22:00.000Z"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Updated food and dining cashback terms."
+            }
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          },
+          "banner": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Dining rewards banner."
+            }
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "477e3bd1ccab5c7517b1194f"
+          },
+          "source": "policy-admin",
+          "category_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "source_key": "food & dining",
+          "active": true,
+          "createdAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          },
+          "request_key": "agg-update-food-01",
+          "revision": 1,
+          "tombstoned": false,
+          "updatedAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_lifecycle_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af943580102030405000bb9"
+          },
+          "request_key": "agg-update-food-01",
+          "payload_hash": "8fe5ea43e92ac5eea92ddc9b99bef687f6b89eac7d6abac2eebb9b3f85f1e64b",
+          "category_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "operation": "aggregate-save",
+          "status": "committed",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          },
+          "response": {
+            "request_key": "agg-update-food-01",
+            "category": {
+              "_id": "646200000000000000000002",
+              "name": "Food & Dining",
+              "name_normalized": "food & dining",
+              "icon_key": "food",
+              "lifecycle_status": "active",
+              "revision": 3,
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:30:00.000Z"
+              }
+            },
+            "policy": {
+              "_id": "6cc6c9ef2cd18ecf7e1eb56a",
+              "category_id": "646200000000000000000002",
+              "createdAt": {
+                "$date": "2026-11-15T05:22:00.000Z"
+              },
+              "terms": {
+                "primary_locale": "en",
+                "translations": {
+                  "en": "Updated food and dining cashback terms."
+                }
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:30:00.000Z"
+              },
+              "banner": {
+                "primary_locale": "en",
+                "translations": {
+                  "en": "Dining rewards banner."
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 6,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:30:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}

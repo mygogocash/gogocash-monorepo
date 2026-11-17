@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "MediaOriginalArchiveService",
+    "method": "archiveOriginal",
+    "folder": "categories",
+    "objectKey": "categories/x.webp",
+    "servedUrl": "https://media.gogocash.co/categories/x.webp",
+    "file": "image/png orig"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "Original archive skipped for categories/x.webp: mongo down"
+      ]
+    ],
+    "drive": [
+      {
+        "mimetype": "image/png",
+        "originalname": "logo.png",
+        "bytes": 4
+      }
+    ],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "media_original_archive",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

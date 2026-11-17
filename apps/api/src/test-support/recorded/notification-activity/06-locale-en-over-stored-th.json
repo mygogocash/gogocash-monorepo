@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/notifications/activity?locale=en&limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "434",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b2-Xd/cBXqMjwmK3fjlt7qE6Lug0pQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 1,
+      "total": 7,
+      "totalPages": 7,
+      "data": [
+        {
+          "id": "639900000000000000000109",
+          "eventKey": "cashback.confirmed",
+          "category": "money",
+          "title": "Your 9.00 USDT cashback is confirmed",
+          "body": "Lazada confirmed your order, so 9.00 USDT cashback is now confirmed. It has been added to your withdrawable balance. To cash it out, open Withdraw in the GoGoCash app.",
+          "locale": "en",
+          "occurredAt": "2026-11-08T10:00:00.000Z",
+          "path": "/wallet"
+        }
+      ]
+    }
+  }
+}

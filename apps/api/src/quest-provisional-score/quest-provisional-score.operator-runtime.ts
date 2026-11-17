@@ -50,6 +50,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { UserDataModule } from 'src/user/user-data.module';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
@@ -2794,7 +2795,7 @@ export const QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS = [
   },
 ];
 
-export const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
+const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
   DefaultQuestFxRateProvider,
   {
     provide: QUEST_FX_RATE_PROVIDER,
@@ -2806,10 +2807,11 @@ export const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS: Provider[] = [
   QuestProvisionalScoreOperatorRuntime,
 ];
 
-function operatorModule(uri: string): DynamicModule {
+export function operatorModule(uri: string): DynamicModule {
   return {
     module: QuestProvisionalScoreOperatorModule,
     imports: [
+      UserDataModule,
       MongooseModule.forRoot(uri, {
         autoCreate: false,
         autoIndex: false,

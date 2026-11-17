@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/coupons/6558853f0000000000000000/insights"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-xQiFvsUZKmWk5MpDnBIR0IHzNGI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Coupon not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/6558853f0000000000000000/insights"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "6558853f0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "code": 1,
+          "discount": 1,
+          "quantity_used": 1,
+          "offer_id": 1
+        }
+      }
+    ],
+    "offers": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [],
+    "rate_limit_hits": []
+  }
+}

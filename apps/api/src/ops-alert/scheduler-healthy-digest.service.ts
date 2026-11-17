@@ -1,17 +1,12 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { cutMoney2 } from 'src/withdraw/cut-money';
 
 import { OpsAlertService } from './ops-alert.service';
 import { ReferralDebtReportService } from './referral-debt-report.service';
+import { SchedulerHealthPort } from './scheduler-health.port';
 import { SCHEDULER_HEARTBEAT_STALE_AFTER_MS } from './scheduler-heartbeat-watchdog.service';
-import {
-  ScheduledFlowHealth,
-  type ScheduledFlowKey,
-} from './schemas/scheduled-flow-health.schema';
-import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
+import { type ScheduledFlowKey } from './schemas/scheduled-flow-health.schema';
 
 export type SchedulerHealthyDigestResult = 'sent' | 'not_healthy' | 'failed';
 
@@ -144,10 +139,7 @@ export class SchedulerHealthyDigestService {
   private readonly logger = new Logger(SchedulerHealthyDigestService.name);
 
   constructor(
-    @InjectModel(SchedulerHeartbeat.name)
-    private readonly heartbeatModel: Model<SchedulerHeartbeat>,
-    @InjectModel(ScheduledFlowHealth.name)
-    private readonly flowHealthModel: Model<ScheduledFlowHealth>,
+    private readonly health: SchedulerHealthPort,
     private readonly opsAlerts: OpsAlertService,
     /*
      * The referral money line. Optional, and every failure inside it is
@@ -230,7 +222,7 @@ export class SchedulerHealthyDigestService {
     now: Date = new Date(),
   ): Promise<SchedulerHealthyDigestResult> {
     try {
-      const docs = await this.heartbeatModel.find().lean();
+      const docs = await this.health.listHeartbeats();
       const fresh = docs.filter(
         (doc) =>
           now.getTime() - doc.beat_at.getTime() <
@@ -243,9 +235,7 @@ export class SchedulerHealthyDigestService {
       if (fresh.length !== 1) return 'not_healthy';
 
       const owner = fresh[0];
-      const flowRows = (await this.flowHealthModel
-        .find()
-        .lean()) as unknown as FlowRow[];
+      const flowRows = (await this.health.listFlows()) as FlowRow[];
       const { working, broken } = this.assessFlows(flowRows, now);
       const referral = await this.referralVars(now);
 

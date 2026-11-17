@@ -14,6 +14,7 @@ import { EmailService } from '../email/email.service';
 import { BrandedEmailRenderer } from '../email/branded-email.renderer';
 
 import { AdminProblemReportsController } from './admin-problem-reports.controller';
+import { PROBLEM_REPORT_PORT_PROVIDER } from './problem-report.mongo.adapter';
 import { ProblemReportModule } from './problem-report.module';
 import { ProblemReportService } from './problem-report.service';
 import { ProblemReportRecord } from './schemas/problem-report-record.schema';
@@ -47,9 +48,10 @@ describe('ProblemReportModule (#5710 E7)', () => {
     const provided = metadata(MODULE_METADATA.PROVIDERS);
     expect(provided).not.toContain(EmailService);
     expect(provided).not.toContain(BrandedEmailRenderer);
-    // The only providers are the service and the three guards.
+    // The only providers are the service, its port and the three guards.
     expect(provided).toEqual([
       ProblemReportService,
+      PROBLEM_REPORT_PORT_PROVIDER,
       AuthAdminGuard,
       RolesGuard,
       RateLimitGuard,

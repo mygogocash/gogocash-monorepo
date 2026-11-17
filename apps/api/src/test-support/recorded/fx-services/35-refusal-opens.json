@@ -1,0 +1,175 @@
+{
+  "call": {
+    "service": "FallbackFxRefusalAlertService",
+    "method": "recordRefusal",
+    "base": "vnd",
+    "currency": "VND",
+    "at": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [],
+    "snapshots": [],
+    "health": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "fallback-fx-refused:VND",
+          "refused_pairs": [
+            "VND:USD",
+            "VND:THB"
+          ],
+          "failing_since": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_failed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": "fallback-fx-refused:VND"
+        },
+        "update": [
+          {
+            "$set": {
+              "refused_pairs": {
+                "$cond": [
+                  {
+                    "$lt": [
+                      {
+                        "$ifNull": [
+                          "$last_failed_at",
+                          {
+                            "$date": "1970-01-01T00:00:00.000Z"
+                          }
+                        ]
+                      },
+                      {
+                        "$date": "2026-11-14T23:00:00.000Z"
+                      }
+                    ]
+                  },
+                  {
+                    "$literal": [
+                      "VND:USD",
+                      "VND:THB"
+                    ]
+                  },
+                  {
+                    "$setUnion": [
+                      {
+                        "$ifNull": [
+                          "$refused_pairs",
+                          []
+                        ]
+                      },
+                      {
+                        "$literal": [
+                          "VND:USD",
+                          "VND:THB"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "failing_since": {
+                "$cond": [
+                  {
+                    "$lt": [
+                      {
+                        "$ifNull": [
+                          "$last_failed_at",
+                          {
+                            "$date": "1970-01-01T00:00:00.000Z"
+                          }
+                        ]
+                      },
+                      {
+                        "$date": "2026-11-14T23:00:00.000Z"
+                      }
+                    ]
+                  },
+                  {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  {
+                    "$min": [
+                      {
+                        "$ifNull": [
+                          "$failing_since",
+                          {
+                            "$date": "2026-11-15T05:00:00.000Z"
+                          }
+                        ]
+                      },
+                      {
+                        "$date": "2026-11-15T05:00:00.000Z"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "last_failed_at": {
+                "$max": [
+                  {
+                    "$ifNull": [
+                      "$last_failed_at",
+                      {
+                        "$date": "1970-01-01T00:00:00.000Z"
+                      }
+                    ]
+                  },
+                  {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

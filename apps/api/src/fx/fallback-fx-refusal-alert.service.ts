@@ -4,15 +4,12 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
-import { outageAfterFailure, outageRestartsAt } from './bot-fx-outage.service';
 import {
   configureFallbackFxScreenSink,
   type FallbackFxRefusal,
 } from './fallback-fx-sanity';
-import { FxSourceHealth } from './schemas/fx-source-health.schema';
+import { FxPort } from './fx.port';
 
 /**
  * A currency refused this long in a row raises the ops alert. The helper asks
@@ -38,33 +35,6 @@ export function fallbackFxRefusalHealthId(currency: string): string {
 /** One refused table entry as the row lists it: `<BASE>:<CODE>`. */
 export function fallbackFxRefusedPair(base: string, code: string): string {
   return `${normalizeCode(base)}:${normalizeCode(code)}`;
-}
-
-/**
- * The row after one more screen refused `pairs` because of its currency at
- * `at`: the episode start and last refusal as the BOT outage keeps them, and
- * the refused pairs added to the list, which starts again with the count.
- */
-function refusalUpdate(pairs: readonly string[], at: Date): PipelineStage[] {
-  return [
-    {
-      $set: {
-        refused_pairs: {
-          $cond: [
-            outageRestartsAt(at),
-            { $literal: pairs },
-            {
-              $setUnion: [
-                { $ifNull: ['$refused_pairs', []] },
-                { $literal: pairs },
-              ],
-            },
-          ],
-        },
-      },
-    },
-    ...outageAfterFailure(at),
-  ];
 }
 
 /** The bases the refused pairs were seen in, sorted, e.g. `MYR, USD, VND`. */
@@ -122,8 +92,7 @@ export class FallbackFxRefusalAlertService
   private readonly alerted = new Map<string, string>();
 
   constructor(
-    @InjectModel(FxSourceHealth.name)
-    private readonly healthModel: Model<FxSourceHealth>,
+    private readonly fx: FxPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -163,32 +132,9 @@ export class FallbackFxRefusalAlertService
       ),
     ];
     try {
-      const cleared = await this.healthModel
-        .updateMany(
-          { _id: { $in: ids }, refused_pairs: { $in: pairs } },
-          [
-            {
-              $set: {
-                refused_pairs: {
-                  $setDifference: [
-                    { $ifNull: ['$refused_pairs', []] },
-                    { $literal: pairs },
-                  ],
-                },
-              },
-            },
-          ],
-          { updatePipeline: true },
-        )
-        .exec();
-      if (!cleared?.modifiedCount) return;
-      await this.healthModel
-        .deleteMany({
-          _id: { $in: ids },
-          refused_pairs: { $size: 0 },
-          last_failed_at: { $lte: at },
-        })
-        .exec();
+      const modified = await this.fx.removeRefusedPairs(ids, pairs);
+      if (!modified) return;
+      await this.fx.deleteClearedRefusals(ids, at);
     } catch (error) {
       this.logger.warn(
         `fallback_fx_refusal_clear_failed base=${normalizeCode(base)} at=${at.toISOString()} reason=${errorName(error)}`,
@@ -219,16 +165,7 @@ export class FallbackFxRefusalAlertService
     let failingSince: Date | null = null;
     let refusedPairs: unknown = null;
     try {
-      // Mongoose 9 rejects an aggregation-pipeline update unless
-      // updatePipeline is set.
-      const row = await this.healthModel
-        .findOneAndUpdate({ _id: id }, refusalUpdate(pairs, at), {
-          upsert: true,
-          returnDocument: 'after',
-          updatePipeline: true,
-        })
-        .lean()
-        .exec();
+      const row = await this.fx.noteHealthRefusal(id, pairs, at);
       failingSince =
         row?.failing_since instanceof Date ? row.failing_since : null;
       refusedPairs = row?.refused_pairs;

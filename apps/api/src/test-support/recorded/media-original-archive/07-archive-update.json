@@ -1,0 +1,82 @@
+{
+  "call": {
+    "service": "MediaOriginalArchiveService",
+    "method": "archiveOriginal",
+    "folder": "brands",
+    "objectKey": "brands/xyz.webp",
+    "servedUrl": "https://media.gogocash.co/brands/xyz-2.webp",
+    "file": "image/png orig"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "drive": [
+      {
+        "mimetype": "image/jpeg",
+        "originalname": "logo.png",
+        "bytes": 4
+      }
+    ],
+    "rows": [
+      {
+        "op": "updated",
+        "row": {
+          "object_key": "brands/xyz.webp",
+          "content_type": "image/jpeg",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "drive_file_id": "drive-2",
+          "drive_url": "https://drive.google.com/file/d/drive-2/view",
+          "folder": "brands",
+          "served_url": "https://media.gogocash.co/brands/xyz-2.webp",
+          "sha256": "14e0ffdc8215c81da0cde40f581237ee35177ddac4f1fc7613cad3004798d25f",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "media_original_archive",
+        "filter": {
+          "object_key": "brands/xyz.webp"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$set": {
+            "object_key": "brands/xyz.webp",
+            "served_url": "https://media.gogocash.co/brands/xyz-2.webp",
+            "folder": "brands",
+            "drive_file_id": "drive-2",
+            "drive_url": "https://drive.google.com/file/d/drive-2/view",
+            "content_type": "image/jpeg",
+            "sha256": "14e0ffdc8215c81da0cde40f581237ee35177ddac4f1fc7613cad3004798d25f",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "media_original_archive",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

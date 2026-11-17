@@ -16,6 +16,7 @@ import {
 } from '../../test-support/local-mongo-uri';
 import { User, UserSchema } from '../../user/schemas/user.schema';
 import type { ResendLike } from '../resend.provider';
+import { MongoResendWebhookAdapter } from './resend-webhook.mongo.adapter';
 import { ResendWebhookService } from './resend-webhook.service';
 import {
   FIXTURE_ADDRESS,
@@ -149,7 +150,7 @@ describeLocalMongo(
       service = new ResendWebhookService(
         notifications,
         opsAlerts,
-        inbox,
+        new MongoResendWebhookAdapter(inbox, notifications, opsAlerts),
         new Resend('re_test_local_key') as unknown as ResendLike,
         // #5724 slice 3.2: the hard bounce marks no one here (no such member);
         // email-undeliverable.mongo.spec.ts covers the mark.

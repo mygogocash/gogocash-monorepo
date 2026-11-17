@@ -3,6 +3,8 @@ import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 import { Resend } from 'resend';
 
+import { MongoNotificationDeliveryAdapter } from '../notification/notification-delivery.mongo.adapter';
+import { MongoNotificationPreferenceAdapter } from '../notification/notification-preference.mongo.adapter';
 import { NotificationService } from '../notification/notification.service';
 import {
   NotificationDelivery,
@@ -30,6 +32,7 @@ import { UserContactOtpService } from '../withdraw/user-contact-otp.service';
 import { BrandedEmailRenderer } from './branded-email.renderer';
 import { markEmailUndeliverable } from './email-undeliverable';
 import type { ResendLike } from './resend.provider';
+import { MongoResendWebhookAdapter } from './resend-webhook/resend-webhook.mongo.adapter';
 import { ResendWebhookService } from './resend-webhook/resend-webhook.service';
 import {
   FIXTURE_ADDRESS,
@@ -199,15 +202,15 @@ describeLocalMongo(
       webhook = new ResendWebhookService(
         deliveries,
         opsAlerts,
-        inbox,
+        new MongoResendWebhookAdapter(inbox, deliveries, opsAlerts),
         new Resend('re_test_local_key') as unknown as ResendLike,
         users,
       );
       sendEmail = jest.fn();
       notifications = new NotificationService(
         users,
-        preferences,
-        deliveries,
+        new MongoNotificationPreferenceAdapter(preferences),
+        new MongoNotificationDeliveryAdapter(deliveries),
         { sendEmail } as never,
         new BrandedEmailRenderer({
           get: () => 'https://logo.test/gogocash-logo.png',

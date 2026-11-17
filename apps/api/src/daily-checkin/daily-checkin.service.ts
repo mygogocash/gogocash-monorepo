@@ -27,13 +27,12 @@ import {
   type DailyCheckinScheduleResponse,
   type DailyCheckinStatusResponse,
 } from '@gogocash/contracts';
-import { Model, Types, type ClientSession } from 'mongoose';
+import { Model, Types } from 'mongoose';
 
 import { RewardedAdsDoubleService } from 'src/ads/rewarded-ads-double.service';
 import type { AnalyticsContext } from 'src/analytics/analytics-context';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -49,9 +48,9 @@ import {
   type DailyCheckinConfig,
 } from './daily-checkin-enabled';
 import {
-  DailyCheckin,
-  type DailyCheckinDocument,
-} from './schemas/daily-checkin.schema';
+  DailyCheckinPort,
+  type StoredDailyCheckin,
+} from './daily-checkin.port';
 
 /**
  * Daily Rewards: a 7-day check-in track paying GoGoQuest Points
@@ -89,9 +88,10 @@ import {
  *
  * The Point row is written through `PointPort` in the claim's transaction,
  * not through `addPointsToUser`: that writer is not session-aware, so the
- * credit could not be atomic with the check-in. The check-in rows are still
- * written with the model, in the same session, which `mongoSessionOf(tx)`
- * gives. That is the one named exception in this service (#6558).
+ * credit could not be atomic with the check-in. The check-in rows are written
+ * through `DailyCheckinPort` with the same token (#6602). The one model this
+ * service still injects is `User`, which another module owns: it is read once
+ * to refuse a deleted member.
  *
  * ## Prize rank (D5)
  *
@@ -115,18 +115,8 @@ const NO_COUPON: DailyCheckinCoupon = Object.freeze({
   eligible: false,
 }) as DailyCheckinCoupon;
 
-/** A `daily_checkins` row as read back (lean) or as just written. */
-type CheckinRow = {
-  _id?: unknown;
-  user_id: unknown;
-  day_key: string;
-  cycle_id: string;
-  cycle_day: number;
-  streak_length: number;
-  points: number;
-  schedule_version: string;
-  point_idempotency_key: string;
-};
+/** A `daily_checkins` row as the port reads it back. */
+type CheckinRow = StoredDailyCheckin;
 
 type MemberState = {
   /** Newest first; at most one cycle's worth of rows. */
@@ -232,8 +222,7 @@ export class DailyCheckinService implements OnModuleInit {
   private storageReady: Promise<void> | null = null;
 
   constructor(
-    @InjectModel(DailyCheckin.name)
-    private readonly checkinModel: Model<DailyCheckinDocument>,
+    private readonly checkins: DailyCheckinPort,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     private readonly pointPort: PointPort,
@@ -351,31 +340,26 @@ export class DailyCheckinService implements OnModuleInit {
     dayKey: string,
     tx: TransactionToken,
   ): Promise<ClaimOutcome | null> {
-    // The one named exception: the check-in rows are still written with the
-    // model, so they need the transaction's own session (#6558).
-    const session = mongoSessionOf(tx);
-    const state = await this.loadState(userOid, dayKey, session);
+    const state = await this.loadState(userOid, dayKey, tx);
     if (state.next.status === 'claimed') return null;
 
     const userHex = userOid.toHexString();
     const plan = this.planClaim(config, userHex, dayKey, state);
-    await this.fenceOnLastClaim(state.last, dayKey, session);
+    await this.fenceOnLastClaim(state.last, userOid, dayKey, tx);
     const pointInserted = await this.writeLedger(userOid, plan, tx);
 
-    await this.checkinModel.create(
-      [
-        {
-          user_id: userOid,
-          day_key: dayKey,
-          cycle_id: plan.cycleId,
-          cycle_day: plan.cycleDay,
-          streak_length: plan.streakLength,
-          points: plan.points,
-          schedule_version: config.scheduleVersion,
-          point_idempotency_key: plan.pointKey,
-        },
-      ],
-      { session },
+    await this.checkins.insert(
+      {
+        user_id: userOid,
+        day_key: dayKey,
+        cycle_id: plan.cycleId,
+        cycle_day: plan.cycleDay,
+        streak_length: plan.streakLength,
+        points: plan.points,
+        schedule_version: config.scheduleVersion,
+        point_idempotency_key: plan.pointKey,
+      },
+      tx,
     );
 
     return { plan, pointInserted };
@@ -406,27 +390,36 @@ export class DailyCheckinService implements OnModuleInit {
   }
 
   /**
-   * Serialises claims that plan from the same last row. The unique
+   * Serialises claims that plan from the same state. The unique
    * `(user_id, day_key)` index only fences claims for the SAME day; two claims
    * for adjacent days (a double tap straddling Bangkok midnight) insert
    * different keys and, under snapshot isolation, the later-day one can plan
-   * from a snapshot missing the earlier-day row and record a streak reset
-   * (write skew). Writing the shared last row makes them conflict: the loser's
-   * WriteConflict is a TransientTransactionError, `withTransaction` retries it,
-   * and the retry plans from the winner's committed row. A member's first
-   * claim has no row to write and is not fenced this way; the worst case there
-   * is a Day 1 recorded twice, never a second grant for one day.
+   * from a snapshot missing the earlier-day row (write skew). So every claim
+   * writes something the other must also write, inside the transaction:
+   *
+   * - with an earlier row, that row (`recordSuccessor`);
+   * - with none (the member's first claim), the member's one fence record
+   *   (`fenceFirstClaim`, #6610). Before it, nothing conflicted and two first
+   *   claims for adjacent days each planned Day 1 (5 + 5 points where 5 + 10
+   *   was due, streak 1 where 2 was due).
+   *
+   * Either way the loser gets a WriteConflict, a TransientTransactionError
+   * that `TransactionPort.run` retries, and its retry plans from the winner's
+   * committed row: Day 2 after the earlier day, or a refusal as superseded
+   * when the later day won. A claim with an earlier row never writes the fence
+   * record, so a member with history takes exactly the writes it always did.
    */
   private async fenceOnLastClaim(
     last: CheckinRow | null,
+    userOid: Types.ObjectId,
     dayKey: string,
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<void> {
-    if (!last?._id) return;
-    await this.checkinModel
-      .updateOne({ _id: last._id }, { $set: { next_day_key: dayKey } })
-      .session(session)
-      .exec();
+    if (last?._id) {
+      await this.checkins.recordSuccessor(last._id, dayKey, tx);
+      return;
+    }
+    await this.checkins.fenceFirstClaim(userOid, tx);
   }
 
   /**
@@ -485,20 +478,17 @@ export class DailyCheckinService implements OnModuleInit {
   private async loadState(
     userOid: Types.ObjectId,
     dayKey: string,
-    session?: ClientSession,
+    tx?: TransactionToken,
     options: { throughDay?: boolean } = {},
   ): Promise<MemberState> {
-    const recent = (await this.checkinModel
-      .find(
-        options.throughDay
-          ? { user_id: userOid, day_key: { $lte: dayKey } }
-          : { user_id: userOid },
-      )
-      .sort({ day_key: -1 })
-      .limit(DAILY_CHECKIN_CYCLE_LENGTH)
-      .session(session ?? null)
-      .lean()
-      .exec()) as unknown as CheckinRow[];
+    const recent = await this.checkins.findRecentForMember(
+      userOid,
+      {
+        limit: DAILY_CHECKIN_CYCLE_LENGTH,
+        ...(options.throughDay ? { throughDay: dayKey } : {}),
+      },
+      tx,
+    );
     try {
       recent.forEach(assertRow);
       const last = recent[0] ?? null;
@@ -695,13 +685,12 @@ export class DailyCheckinService implements OnModuleInit {
 
   private ensureStorageReady(): Promise<void> {
     if (!this.storageReady) {
-      this.storageReady = (async () => {
-        await this.checkinModel.createCollection();
-        await this.checkinModel.createIndexes();
-      })().catch((error: unknown) => {
-        this.storageReady = null;
-        throw error;
-      });
+      this.storageReady = this.checkins
+        .ensureStorage()
+        .catch((error: unknown) => {
+          this.storageReady = null;
+          throw error;
+        });
     }
     return this.storageReady;
   }

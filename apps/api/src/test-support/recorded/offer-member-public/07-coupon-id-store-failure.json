@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon-id/655577aa0000000000000000"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-rjjQWegrBlcC42RLQ2OzQg8599E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/get-coupon-id/655577aa0000000000000000"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

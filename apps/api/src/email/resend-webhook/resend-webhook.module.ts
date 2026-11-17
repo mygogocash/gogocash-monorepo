@@ -13,6 +13,7 @@ import { RateLimitGuard } from '../../auth/rate-limit.guard';
 import { User, UserSchema } from '../../user/schemas/user.schema';
 import { EmailModule } from '../email.module';
 import { ResendWebhookController } from './resend-webhook.controller';
+import { RESEND_WEBHOOK_PORT_PROVIDER } from './resend-webhook.mongo.adapter';
 import { ResendWebhookService } from './resend-webhook.service';
 import {
   ResendWebhookEvent,
@@ -36,6 +37,10 @@ import {
     ]),
   ],
   controllers: [ResendWebhookController],
-  providers: [ResendWebhookService, RateLimitGuard],
+  providers: [
+    ResendWebhookService,
+    RESEND_WEBHOOK_PORT_PROVIDER,
+    RateLimitGuard,
+  ],
 })
 export class ResendWebhookModule {}

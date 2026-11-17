@@ -10,16 +10,21 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { NOTIFICATION_EVENT_CATALOG } from 'src/notification/notification-event.catalog';
+import { emailCountsPipeline } from 'src/notification/email-count.pipeline';
+import { MongoNotificationDeliveryAdapter } from 'src/notification/notification-delivery.mongo.adapter';
+import {
+  MongoNotificationSkipCountAdapter,
+  skipCountsPipeline,
+} from 'src/notification/notification-skip-count.mongo.adapter';
+import { MongoOpsAlertDeliveryAdapter } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 
 import {
   EMAIL_COUNTS_MAX_TIME_MS,
-  emailCountsPipeline,
   foldEmailCounts,
   foldSkipsSince,
   memberCountPlan,
   opsCountPlan,
-  skipCountsPipeline,
   type EmailCountGroup,
   type EmailSkipGroup,
 } from './admin-email-counts';
@@ -351,9 +356,9 @@ function makeService(
     options.skipIndexes ?? [ID_INDEX],
   );
   const service = new AdminEmailCountsService(
-    member.model as never,
-    ops.model as never,
-    skips.model as never,
+    new MongoNotificationDeliveryAdapter(member.model as never),
+    new MongoOpsAlertDeliveryAdapter(ops.model as never),
+    new MongoNotificationSkipCountAdapter(skips.model as never),
   );
   return { service, member, ops, skips };
 }

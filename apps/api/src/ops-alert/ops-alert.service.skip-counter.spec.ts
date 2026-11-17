@@ -1,3 +1,4 @@
+import { MongoNotificationSkipCountAdapter } from 'src/notification/notification-skip-count.mongo.adapter';
 import { Logger } from '@nestjs/common';
 
 import {
@@ -5,6 +6,7 @@ import {
   SKIP_COUNTER_MAX_TIME_MS,
 } from 'src/notification/notification-skip-counter.service';
 
+import { MongoAlertLedgerAdapter } from './alert-ledger.mongo.adapter';
 import { OpsAlertService } from './ops-alert.service';
 
 /**
@@ -54,7 +56,7 @@ function build(args: Args = {}) {
   };
   const counter = args.counter ?? { record: jest.fn() };
   const service = new OpsAlertService(
-    deliveryModel as never,
+    new MongoAlertLedgerAdapter(deliveryModel as never),
     emailService as never,
     branded as never,
     recipients as never,
@@ -255,7 +257,7 @@ describe('the counter can never change an ops alert or delay it (#5813)', () => 
   it('works with no counter wired at all', async () => {
     const deliveryModel = { create: jest.fn(), updateOne: jest.fn() };
     const service = new OpsAlertService(
-      deliveryModel as never,
+      new MongoAlertLedgerAdapter(deliveryModel as never),
       {} as never,
       {} as never,
       {} as never,
@@ -278,14 +280,16 @@ describe('with the real counter: one upsert on the Bangkok day, and no mailbox o
     const updateOne = jest.fn(() => ({
       exec: jest.fn().mockResolvedValue({}),
     }));
-    const counter = new NotificationSkipCounterService({
-      updateOne,
-      collection: {
-        indexes: jest
-          .fn()
-          .mockResolvedValue([{ name: '_id_', key: { _id: 1 } }, UNIQUE]),
-      },
-    } as never);
+    const counter = new NotificationSkipCounterService(
+      new MongoNotificationSkipCountAdapter({
+        updateOne,
+        collection: {
+          indexes: jest
+            .fn()
+            .mockResolvedValue([{ name: '_id_', key: { _id: 1 } }, UNIQUE]),
+        },
+      } as never),
+    );
     return { counter, updateOne };
   }
 

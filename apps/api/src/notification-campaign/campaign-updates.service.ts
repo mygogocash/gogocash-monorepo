@@ -20,28 +20,17 @@ import { Model, Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
 
+import { CampaignInboxCursorPort } from './campaign-inbox-cursor.port';
+import { CampaignInboxItemPort } from './campaign-inbox-item.port';
 import {
   decodeUpdatesCursor,
   encodeUpdatesCursor,
-  MEMBER_CAMPAIGN_FIELDS,
   toCampaignUpdateItem,
   type MemberCampaignProjection,
 } from './campaign-inbox-rules';
-import {
-  CampaignInboxCursor,
-  CampaignInboxCursorDocument,
-} from './schemas/campaign-inbox-cursor.schema';
-import {
-  CampaignInboxItem,
-  CampaignInboxItemDocument,
-} from './schemas/campaign-inbox-item.schema';
-import {
-  NotificationCampaignDoc,
-  NotificationCampaignDocument,
-} from './schemas/notification-campaign.schema';
+import { NotificationCampaignPort } from './notification-campaign.port';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-const DUPLICATE_KEY = 11000;
 
 /** Rows read per scan round, and the round cap, for one member request. */
 const SCAN_BATCH = 60;
@@ -71,19 +60,6 @@ function notFound(): NotFoundException {
   });
 }
 
-function isDuplicateOnly(error: unknown): boolean {
-  const candidate = error as {
-    code?: number;
-    writeErrors?: Array<{ code?: number }>;
-  };
-  if (Array.isArray(candidate?.writeErrors) && candidate.writeErrors.length) {
-    return candidate.writeErrors.every(
-      (entry) => entry?.code === DUPLICATE_KEY,
-    );
-  }
-  return candidate?.code === DUPLICATE_KEY;
-}
-
 /**
  * The "GoGoCash updates" feed: writing items during campaign fan-out, and every
  * member read of them.
@@ -102,12 +78,10 @@ export class CampaignUpdatesService {
   private indexSetup?: Promise<void>;
 
   constructor(
-    @InjectModel(NotificationCampaignDoc.name)
-    private readonly campaignModel: Model<NotificationCampaignDocument>,
-    @InjectModel(CampaignInboxItem.name)
-    private readonly itemModel: Model<CampaignInboxItemDocument>,
-    @InjectModel(CampaignInboxCursor.name)
-    private readonly cursorModel: Model<CampaignInboxCursorDocument>,
+    private readonly campaigns: NotificationCampaignPort,
+    private readonly items: CampaignInboxItemPort,
+    private readonly cursors: CampaignInboxCursorPort,
+    // The one read left on a model: UserReadPort has no read of `locale` yet.
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
   ) {}
@@ -121,8 +95,8 @@ export class CampaignUpdatesService {
    */
   async ensureIndexes(): Promise<void> {
     this.indexSetup ??= Promise.all([
-      this.itemModel.createIndexes(),
-      this.cursorModel.createIndexes(),
+      this.items.ensureIndexes(),
+      this.cursors.ensureIndexes(),
     ]).then(
       () => undefined,
       (error: unknown) => {
@@ -146,35 +120,7 @@ export class CampaignUpdatesService {
     if (userIds.length === 0) return 0;
     await this.ensureIndexes();
 
-    const ops = userIds.map((userId) => ({
-      updateOne: {
-        filter: { campaign_id: campaignId, user_id: userId },
-        update: {
-          $setOnInsert: {
-            campaign_id: campaignId,
-            user_id: userId,
-            created_at: now,
-          },
-        },
-        upsert: true,
-      },
-    }));
-
-    let inserted = 0;
-    try {
-      const result = await this.itemModel.bulkWrite(ops as never, {
-        ordered: false,
-      });
-      inserted = Number(result?.upsertedCount ?? 0);
-    } catch (error) {
-      // Two drains racing on one member: the loser's upsert hits the unique
-      // index. The row exists, which is the outcome we wanted.
-      if (!isDuplicateOnly(error)) throw error;
-      inserted = Number(
-        (error as { result?: { upsertedCount?: number } })?.result
-          ?.upsertedCount ?? 0,
-      );
-    }
+    const inserted = await this.items.deliver(campaignId, userIds, now);
 
     this.logger.log(
       `campaign.inbox_items_inserted campaign=${String(campaignId)} inserted=${inserted} batch=${userIds.length}`,
@@ -296,9 +242,10 @@ export class CampaignUpdatesService {
     const userId = this.toUserId(subject);
     if (!userId || !EXACT_OBJECT_ID_HEX.test(id)) throw notFound();
 
-    const row = (await this.itemModel
-      .findOne({ campaign_id: new Types.ObjectId(id), user_id: userId })
-      .lean()) as unknown as InboxRow | null;
+    const row = await this.items.findForMemberAndCampaign(
+      userId,
+      new Types.ObjectId(id),
+    );
     if (!row) throw notFound();
 
     const [locale, readThrough, campaigns] = await Promise.all([
@@ -340,20 +287,7 @@ export class CampaignUpdatesService {
     const through = requested.getTime() > now.getTime() ? now : requested;
 
     await this.ensureIndexes();
-    const write = () =>
-      this.cursorModel.updateOne(
-        { user_id: userId },
-        { $max: { read_through_at: through } },
-        { upsert: true },
-      );
-    try {
-      await write();
-    } catch (error) {
-      // Two first reads racing to insert the member's cursor row: the loser
-      // retries as a plain update of the row the winner created.
-      if ((error as { code?: number })?.code !== DUPLICATE_KEY) throw error;
-      await write();
-    }
+    await this.cursors.advanceReadThrough(userId, through);
   }
 
   /* ---------------------------------------------------------------------- */
@@ -376,22 +310,11 @@ export class CampaignUpdatesService {
     let lastRow: InboxRow | null = null;
 
     for (let round = 0; round < MAX_SCAN_ROUNDS; round += 1) {
-      const filter: Record<string, unknown> = { user_id: userId };
-      if (resumeFrom) {
-        filter.$or = [
-          { created_at: { $lt: resumeFrom.createdAt } },
-          { created_at: resumeFrom.createdAt, _id: { $lt: resumeFrom.id } },
-        ];
-      }
-      if (options.deliveredAfter) {
-        filter.created_at = { $gt: options.deliveredAfter };
-      }
-
-      const rows = (await this.itemModel
-        .find(filter as never)
-        .sort({ created_at: -1, _id: -1 })
-        .limit(SCAN_BATCH)
-        .lean()) as unknown as InboxRow[];
+      const rows = await this.items.listFeedPage(userId, {
+        after: resumeFrom,
+        deliveredAfter: options.deliveredAfter ?? null,
+        limit: SCAN_BATCH,
+      });
       if (!rows || rows.length === 0) {
         return { visible, exhausted: true, lastRow };
       }
@@ -433,18 +356,12 @@ export class CampaignUpdatesService {
     ids: readonly Types.ObjectId[],
   ): Promise<Map<string, MemberCampaignProjection>> {
     const unique = [...new Map(ids.map((id) => [String(id), id])).values()];
-    const rows = (await this.campaignModel
-      .find({ _id: { $in: unique } })
-      .select(MEMBER_CAMPAIGN_FIELDS)
-      .lean()) as unknown as MemberCampaignProjection[];
+    const rows = await this.campaigns.listMemberViewByIds(unique);
     return new Map((rows ?? []).map((row) => [String(row._id), row]));
   }
 
   private async readThrough(userId: Types.ObjectId): Promise<Date | null> {
-    const row = (await this.cursorModel
-      .findOne({ user_id: userId })
-      .select({ read_through_at: 1 })
-      .lean()) as unknown as { read_through_at?: Date } | null;
+    const row = await this.cursors.findReadThroughForMember(userId);
     return row?.read_through_at instanceof Date ? row.read_through_at : null;
   }
 

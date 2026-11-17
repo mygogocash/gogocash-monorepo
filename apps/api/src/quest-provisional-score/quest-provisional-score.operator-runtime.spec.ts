@@ -6,7 +6,7 @@ import { questScoreChecksum } from 'src/tasks/quest-conversion-score-operator';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
 import {
   QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS,
-  QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS,
+  operatorModule,
   assertUniqueAuthoritativeReconciliationCycle,
   assertQuestScoreReconciliationEvidenceCurrent,
   assertQuestScoreReconciliationLeaseCurrent,
@@ -1460,19 +1460,17 @@ describe('Quest provisional-score operator runtime', () => {
   });
 
   it('resolves every operator runtime dependency when only Mongoose tokens are provided', async () => {
-    const mongooseTokens = new Set([
-      getConnectionToken(),
-      ...QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS.map((model) =>
-        getModelToken(model.name),
-      ),
-    ]);
-    const moduleRef = await Test.createTestingModule({
-      providers: QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDERS,
+    let builder = Test.createTestingModule({
+      imports: [operatorModule('mongodb://127.0.0.1:27017/unused')],
     })
-      .useMocker((token) =>
-        typeof token === 'string' && mongooseTokens.has(token) ? {} : undefined,
-      )
-      .compile();
+      .overrideProvider(getConnectionToken())
+      .useValue({ close: async () => {} });
+    for (const model of QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS) {
+      builder = builder
+        .overrideProvider(getModelToken(model.name))
+        .useValue({});
+    }
+    const moduleRef = await builder.compile();
 
     try {
       expect(

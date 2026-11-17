@@ -11,11 +11,13 @@ import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { User, UserSchema } from '../user/schemas/user.schema';
+import { UserDataModule } from '../user/user-data.module';
 
 import { AdminProductAccessController } from './admin-product-access.controller';
 import { ProductAccessGate } from './product-access-gate';
 import { ProductAccessMeController } from './product-access-me.controller';
 import { ProductAccessSummaryService } from './product-access-summary.service';
+import { PRODUCT_ACCESS_PORT_PROVIDER } from './product-access.mongo.adapter';
 import { ProductAccessService } from './product-access.service';
 import {
   ProductAccessGrant,
@@ -38,11 +40,15 @@ import {
     // Product access confirm shows (#4361).
     AdminScopeModule,
     AppChromeModule,
+    // The gate's member market read. The summary still counts users
+    // through the model registered above.
+    UserDataModule,
     // #4703: the grants list writes an admin access-log entry per read.
     AdminActivityModule,
   ],
   controllers: [AdminProductAccessController, ProductAccessMeController],
   providers: [
+    PRODUCT_ACCESS_PORT_PROVIDER,
     ProductAccessService,
     // #4921: who (product access) and where (the country's app menu
     // switch), the one check Spend and Compare call.

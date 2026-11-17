@@ -1,0 +1,84 @@
+{
+  "call": {
+    "service": "FallbackFxRefusalAlertService",
+    "method": "recordAcceptance",
+    "base": "USD",
+    "codes": [
+      "THB"
+    ]
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": {
+            "$in": [
+              "fallback-fx-refused:USD",
+              "fallback-fx-refused:THB"
+            ]
+          },
+          "refused_pairs": {
+            "$in": [
+              "USD:THB"
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "refused_pairs": {
+                "$setDifference": [
+                  {
+                    "$ifNull": [
+                      "$refused_pairs",
+                      []
+                    ]
+                  },
+                  {
+                    "$literal": [
+                      "USD:THB"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

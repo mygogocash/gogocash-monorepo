@@ -13,7 +13,7 @@ import {
   type AdminV2MemberSummary,
 } from '@gogocash/contracts';
 import { toIso2Server } from 'src/utils/country';
-import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import { buildWithdrawUserSummary } from 'src/withdraw/admin-user-summary';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -26,25 +26,6 @@ import {
 
 const OBJECT_ID = /^[a-fA-F0-9]{24}$/;
 const MAX_TIME_MS = 5_000;
-
-/**
- * Columns the summary is allowed to read. Contact, address, wallet and
- * bank fields stay off the query. `email_verified` is a boolean, not an
- * address.
- */
-const USER_SELECT = [
-  'market',
-  'createdAt',
-  'disabled',
-  'wallet_frozen',
-  'membership_tier',
-  'merged_into_user_id',
-  'anonymized_at',
-  'email_verified',
-  'verified_phone_e164',
-  'mycashback_linked_ids',
-  'deletion_scheduled_for',
-].join(' ');
 
 type MemberSummaryRead = {
   summary: AdminV2MemberSummary;
@@ -108,8 +89,7 @@ function counted(rows: readonly MoneyGroup[]): number {
 @Injectable()
 export class MemberSummaryService {
   constructor(
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(Withdraw.name)
@@ -123,11 +103,9 @@ export class MemberSummaryService {
     if (!OBJECT_ID.test(id)) {
       throw new BadRequestException(ADMIN_V2_MEMBER_SUMMARY_ID_MESSAGE);
     }
-    const user = (await this.userModel
-      .findOne({ _id: id })
-      .select(USER_SELECT)
-      .lean()
-      .exec()) as StoredMember | null;
+    const user = (await this.users.findMemberSummaryById(
+      id,
+    )) as StoredMember | null;
     if (!user || !inScope(scopeMarket(user.market), access)) {
       throw new NotFoundException(ADMIN_V2_MEMBER_SUMMARY_NOT_FOUND_MESSAGE);
     }

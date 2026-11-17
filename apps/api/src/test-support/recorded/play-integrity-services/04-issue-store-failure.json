@@ -1,0 +1,21 @@
+{
+  "call": {
+    "service": "PlayIntegrityChallengeService",
+    "method": "issue",
+    "userId": "64b0000000000000000000a1",
+    "action": "withdraw.create"
+  },
+  "output": {
+    "threw": "Error"
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

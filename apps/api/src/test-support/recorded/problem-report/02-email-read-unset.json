@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/problem-reports/email"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "32",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"20-SpAFwDT/RvUvFjiLgeNbJa4zXx4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "email": null,
+      "updated_at": null
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "problem_report_records": [],
+    "EmailService.sendEmail": [],
+    "problem_report_settings": []
+  }
+}

@@ -8,7 +8,10 @@ import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { UserModule } from 'src/user/user.module';
 
 import { CampaignInboxDataModule } from './campaign-inbox-data.module';
+import { MongoCampaignInboxCursorAdapter } from './campaign-inbox-cursor.mongo.adapter';
+import { MongoCampaignInboxItemAdapter } from './campaign-inbox-item.mongo.adapter';
 import { CampaignInboxMemberDataService } from './campaign-inbox-member-data.service';
+import { MongoNotificationCampaignAdapter } from './notification-campaign.mongo.adapter';
 import { CampaignInboxCursorSchema } from './schemas/campaign-inbox-cursor.schema';
 import { CampaignInboxItemSchema } from './schemas/campaign-inbox-item.schema';
 
@@ -81,9 +84,9 @@ function harness(
     find: jest.fn(() => chain(options.campaigns ?? [])),
   };
   const service = new CampaignInboxMemberDataService(
-    itemModel as never,
-    cursorModel as never,
-    campaignModel as never,
+    new MongoCampaignInboxItemAdapter(itemModel as never),
+    new MongoCampaignInboxCursorAdapter(cursorModel as never),
+    new MongoNotificationCampaignAdapter(campaignModel as never),
   );
   return { service, itemModel, cursorModel, campaignModel };
 }

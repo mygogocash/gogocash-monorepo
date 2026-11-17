@@ -1,0 +1,37 @@
+{
+  "call": {
+    "service": "FxRateStoreService",
+    "method": "saveLastGood",
+    "base": "USD",
+    "rates": {
+      "BAD": -1
+    }
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

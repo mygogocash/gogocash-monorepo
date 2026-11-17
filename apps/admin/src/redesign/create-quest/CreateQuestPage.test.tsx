@@ -24,7 +24,7 @@ const nav = vi.hoisted(() => ({
 }));
 
 const perms = vi.hoisted(() => ({
-  role: "admin" as string,
+  role: "super_admin" as string,
   canMutateGlobal: true,
   denied: new Set<string>(),
 }));
@@ -68,6 +68,13 @@ vi.mock("./createQuestLaunch", async () => {
   };
 });
 
+const apiRoleOf = vi.hoisted(
+  () => (role: string) =>
+    ({ viewer: "viewer", admin: "approver", super_admin: "superadmin" })[
+      role
+    ] ?? "viewer",
+);
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: nav.push }),
 }));
@@ -79,7 +86,7 @@ vi.mock("next-auth/react", () => ({
         email:
           perms.role === "viewer" ? "analyst@gogocash.co" : "admin@gogocash.co",
         role: perms.role,
-        apiRole: perms.role === "viewer" ? "viewer" : "approver",
+        apiRole: apiRoleOf(perms.role),
       },
     },
   }),
@@ -89,7 +96,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: (permission: string) => !perms.denied.has(permission),
     canMutateGlobal: perms.canMutateGlobal,
-    apiRole: perms.role === "viewer" ? "viewer" : "approver",
+    apiRole: apiRoleOf(perms.role),
     role: perms.role,
   }),
 }));
@@ -125,7 +132,7 @@ async function goToStep(
 
 beforeEach(() => {
   nav.ready = false;
-  perms.role = "admin";
+  perms.role = "super_admin";
   perms.canMutateGlobal = true;
   perms.denied.clear();
   api.fetchQuestManagementCapabilities.mockResolvedValue({
@@ -233,6 +240,21 @@ describe("CreateQuestPage: permissions", () => {
       screen.getByText(/Only a Super Admin can launch a quest/i),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Launch quest" })).toBeNull();
+  });
+
+  it("CreateQuestPage > given an HQ Admin with quest:manage > then the steps are read only and there is no Launch, because only a Super Admin can save a quest (#6549)", async () => {
+    perms.role = "admin";
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Create quest" }),
+      ).toBeTruthy();
+    });
+    expect(
+      screen.getByText(/Only a Super Admin can launch a quest/i),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Launch quest" })).toBeNull();
+    expect(api.fetchQuestManagementCapabilities).not.toHaveBeenCalled();
   });
 
   it("a refused Launch shows its words and keeps the form", () => {

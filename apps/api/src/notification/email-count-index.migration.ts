@@ -174,6 +174,27 @@ export async function migrateEmailCountIndexes(
 }
 
 /**
+ * True when the member ledger holds its count index, under any name. A
+ * collection that does not exist yet has none.
+ */
+export async function memberCountIndexReady(
+  collection: Pick<EmailCountIndexCollection, 'indexes'>,
+): Promise<boolean> {
+  return (await collectionIndexes(collection)).some((index) =>
+    plainIndexOn(index, MEMBER_INDEX),
+  );
+}
+
+/** The same for the ops alert ledger's event index. */
+export async function opsCountIndexReady(
+  collection: Pick<EmailCountIndexCollection, 'indexes'>,
+): Promise<boolean> {
+  return (await collectionIndexes(collection)).some((index) =>
+    plainIndexOn(index, OPS_INDEX),
+  );
+}
+
+/**
  * True when both ledgers hold their count index, under any name. A
  * collection that does not exist yet has none.
  */
@@ -182,11 +203,8 @@ export async function emailCountIndexesReady(collections: {
   ops: Pick<EmailCountIndexCollection, 'indexes'>;
 }): Promise<boolean> {
   const [member, ops] = await Promise.all([
-    collectionIndexes(collections.member),
-    collectionIndexes(collections.ops),
+    memberCountIndexReady(collections.member),
+    opsCountIndexReady(collections.ops),
   ]);
-  return (
-    member.some((index) => plainIndexOn(index, MEMBER_INDEX)) &&
-    ops.some((index) => plainIndexOn(index, OPS_INDEX))
-  );
+  return member && ops;
 }

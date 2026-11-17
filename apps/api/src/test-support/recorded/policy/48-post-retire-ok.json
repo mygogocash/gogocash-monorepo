@@ -1,0 +1,168 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/policy/category/646200000000000000000001/retire",
+    "body": {
+      "request_key": "retire-shopping-01",
+      "expected_revision": 3
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "395",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"18b-MQuKxukfOp8HxT4mmOfYvVWHTBI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "request_key": "retire-shopping-01",
+      "operation": "retire",
+      "category": {
+        "_id": "646200000000000000000001",
+        "name": "Shopping",
+        "name_normalized": "shopping",
+        "lifecycle_status": "retired",
+        "revision": 4,
+        "icon_key": "shopping",
+        "retired_at": "2026-11-15T05:49:00.000Z",
+        "purge_after": "2026-12-15T05:49:00.000Z"
+      },
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "name": "Shopping",
+          "name_normalized": "shopping",
+          "icon_key": "shopping",
+          "lifecycle_status": "retired",
+          "revision": 4,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:49:00.000Z"
+          },
+          "purge_after": {
+            "$date": "2026-12-15T05:49:00.000Z"
+          },
+          "retired_at": {
+            "$date": "2026-11-15T05:49:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [],
+    "policy_category_sources": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000021"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "source": "policy-admin",
+          "source_key": "shopping",
+          "request_key": "seed-shopping",
+          "active": false,
+          "tombstoned": true,
+          "revision": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:49:00.000Z"
+          },
+          "retired_at": {
+            "$date": "2026-11-15T05:49:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_lifecycle_commands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af947cc0102030405001325"
+          },
+          "request_key": "retire-shopping-01",
+          "payload_hash": "4a310400b08226dc695e9e04d8c7ee1523cc2c9aae240a0ae3fb20f8a104a341",
+          "category_id": {
+            "$oid": "646200000000000000000001"
+          },
+          "operation": "retire",
+          "status": "committed",
+          "attempt_token": "00000000-0000-4000-8000-000000000009",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:49:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:49:00.000Z"
+          },
+          "response": {
+            "request_key": "retire-shopping-01",
+            "operation": "retire",
+            "category": {
+              "_id": "646200000000000000000001",
+              "name": "Shopping",
+              "name_normalized": "shopping",
+              "lifecycle_status": "retired",
+              "revision": 4,
+              "icon_key": "shopping",
+              "retired_at": {
+                "$date": "2026-11-15T05:49:00.000Z"
+              },
+              "purge_after": {
+                "$date": "2026-12-15T05:49:00.000Z"
+              }
+            },
+            "reference_counts": {
+              "offer_policy_category_id": 0,
+              "offer_categories_normalized": 0,
+              "unique_offers": 0
+            }
+          }
+        }
+      }
+    ],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 10,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:49:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}

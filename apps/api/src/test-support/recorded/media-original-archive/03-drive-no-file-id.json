@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "MediaOriginalArchiveService",
+    "method": "archiveOriginal",
+    "folder": "brands",
+    "objectKey": "brands/no-id.webp",
+    "servedUrl": "https://media.gogocash.co/brands/no-id.webp",
+    "file": "image/png"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "Original archive: Drive returned no file id for brands/no-id.webp"
+      ]
+    ],
+    "drive": [
+      {
+        "mimetype": "image/png",
+        "originalname": "logo.png",
+        "bytes": 4
+      }
+    ],
+    "rows": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "media_original_archive",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

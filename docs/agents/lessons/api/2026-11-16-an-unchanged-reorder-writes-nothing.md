@@ -1,0 +1,5 @@
+# An unchanged reorder writes nothing, and one stored row cannot prove a type filter
+
+- Lesson: When a move replaces an array save, skip the write if each item still matches the stored item at that position on the fields the save compared. The old save sent no update, so the version and `updatedAt` stay put, and a write that lands after the read is not a conflict. A port contract that stores one row cannot prove a filter on `type`: store two types, give them the same item id where the write matches an item, and assert the other row is untouched. The worked example in `knowledge/practice/data-access-pattern.md` still shows only the guarded update.
+- Why: In #6592 the discover reorder always called `replaceItems`. Repeating the current order bumped `__v` and answered 409 when an add landed after the read. `findByType` and `updateItem` each stored one section, so a mutant that dropped `type` still passed the contract.
+- Source: #6592 (`apps/api/src/admin/discover/discover.service.ts`, `discover-section.port.contract.ts`)

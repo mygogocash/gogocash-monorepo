@@ -1,16 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Model } from 'mongoose';
 
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
 
 import { isPrivateMediaFolder, MediaFolder } from './media-folders.config';
-import {
-  MediaOriginalArchive,
-  MediaOriginalArchiveDocument,
-} from './schemas/media-original-archive.schema';
+import { MediaPort } from './media.port';
 
 /** A public, image upload is eligible to be archived to Drive. */
 function isArchivableUpload(
@@ -29,8 +24,7 @@ export class MediaOriginalArchiveService {
 
   constructor(
     private readonly googleDrive: GoogleDriveService,
-    @InjectModel(MediaOriginalArchive.name)
-    private readonly archiveModel: Model<MediaOriginalArchiveDocument>,
+    private readonly archives: MediaPort,
   ) {}
 
   /**
@@ -58,23 +52,17 @@ export class MediaOriginalArchiveService {
         );
         return;
       }
-      await this.archiveModel.updateOne(
-        { object_key: objectKey },
-        {
-          $set: {
-            object_key: objectKey,
-            served_url: servedUrl,
-            folder,
-            drive_file_id: uploaded.id,
-            drive_url:
-              uploaded.publicUrl ??
-              `https://drive.google.com/file/d/${uploaded.id}/view`,
-            content_type: original.mimetype,
-            sha256,
-          },
-        },
-        { upsert: true },
-      );
+      await this.archives.upsertOriginal({
+        object_key: objectKey,
+        served_url: servedUrl,
+        folder,
+        drive_file_id: uploaded.id,
+        drive_url:
+          uploaded.publicUrl ??
+          `https://drive.google.com/file/d/${uploaded.id}/view`,
+        content_type: original.mimetype,
+        sha256,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // Best-effort by design: log and move on. The served image is fine; only

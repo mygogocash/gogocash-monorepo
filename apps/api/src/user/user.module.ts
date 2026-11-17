@@ -35,6 +35,7 @@ import {
 import { MediaModule } from 'src/media/media.module';
 import { EmailModule } from 'src/email/email.module';
 import { MyCashbackClaimService } from './mycashback-claim.service';
+import { UserDataModule } from './user-data.module';
 import {
   MyCashbackClaimOtp,
   MyCashbackClaimOtpSchema,
@@ -63,7 +64,9 @@ import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+import { GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER } from './gogopass-account-lifecycle.mongo.adapter';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { USER_IDENTITY_PORT_PROVIDER } from './user-identity.mongo.adapter';
 import { ReferralReconcileCron } from './referral-reconcile.cron';
 import { ReferralReconcileService } from './referral-reconcile.service';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
@@ -75,6 +78,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 import { SavedItemsDataModule } from 'src/saved/saved-items-data.module';
 import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 import { DailyCheckinDataModule } from 'src/daily-checkin/daily-checkin-data.module';
+import { QuestOutboxDataModule } from 'src/quest-task-engine/quest-outbox-data.module';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
 import {
@@ -192,9 +196,16 @@ import {
     // ...and the member's "GoGoCash updates" rows. CampaignInboxDataModule
     // registers only its own schemas, so this adds no cycle either.
     CampaignInboxDataModule,
+    // Read-only User lookups for this module and for callers that must
+    // not import UserModule. It registers only the User model.
+    UserDataModule,
     // ...and the member's Daily Rewards check-ins. DailyCheckinDataModule
     // registers only its own schema, so this adds no cycle either.
     DailyCheckinDataModule,
+    // Phone-verified recovery writes QuestOutbox through the port. The
+    // schema registration below stays: referral credit still injects the
+    // model (founder-locked).
+    QuestOutboxDataModule,
     // ...and the member's tracking-tap rows (#2873). TrackingTapModule is a
     // Mongoose-only leaf, so this adds no cycle either.
     TrackingTapModule,
@@ -208,7 +219,9 @@ import {
     JwtService,
     MyCashbackClaimService,
     MyCashbackLinkingClosedGuard,
+    USER_IDENTITY_PORT_PROVIDER,
     UserIdentityService,
+    GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER,
     GoGoPassAccountLifecycleService,
     ReferralReconcileService,
     ReferralReconcileCron,

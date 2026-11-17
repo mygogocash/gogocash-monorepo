@@ -2,10 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import { UserIdentityService } from 'src/user/user-identity.service';
 
 import {
@@ -136,13 +133,13 @@ export class PartnerIngestService {
     private readonly identities: UserIdentityService,
     private readonly circuitBreaker: PartnerCircuitBreakerService,
     // Optional so unit tests that don't exercise the live outbox path can
-    // still construct the service without a QuestOutbox model. In production
-    // the ProviderModule always binds it; a missing binding at runtime is
-    // logged loudly (see emitPartnerOutbox) so a misconfigured module cannot
+    // still construct the service without the port. In production
+    // QuestOutboxDataModule always binds it; a missing binding at runtime is
+    // refused (see emitPartnerOutbox) so a misconfigured module cannot
     // silently swallow the awarding side of the pipeline.
     @Optional()
-    @InjectModel(QuestOutbox.name)
-    private readonly outboxModel: Model<QuestOutboxDocument> | null = null,
+    @Inject(QuestOutboxPort)
+    private readonly outbox: QuestOutboxPort | null = null,
     @Optional()
     @Inject(CELO_ACTION_VERIFIER)
     private readonly chainVerifier: CeloActionVerifier | null = null,
@@ -689,9 +686,9 @@ export class PartnerIngestService {
     userId: Types.ObjectId;
     configRevision: number;
   }): Promise<void> {
-    if (!this.outboxModel) {
+    if (!this.outbox) {
       // Fail loudly rather than silently accept a live event with no outbox.
-      // The module wiring binds QuestOutbox unconditionally in production;
+      // The module wiring binds the port unconditionally in production;
       // this branch only fires when a misconfigured composition boots.
       throw new Error(
         'QuestOutbox model is not bound; refusing to accept live partner event without an outbox row.',
@@ -709,28 +706,24 @@ export class PartnerIngestService {
       // creating again would double-credit after an admin revision bump.
       return;
     }
-    try {
-      await this.outboxModel.create(
-        buildPartnerActionOutboxDoc({
-          partnerKey,
-          action: input.action,
-          eventId,
-          userId: input.userId,
-          configRevision: input.configRevision,
-          occurredAt: input.context.occurred_at,
-          amountMinor: input.context.amount,
-          txHash: input.context.tx_hash,
-          logIndex: input.context.log_index,
-          chainId: input.context.chain_id,
-        }),
-      );
-    } catch (error) {
+    const inserted = await this.outbox.createIfAbsent(
+      buildPartnerActionOutboxDoc({
+        partnerKey,
+        action: input.action,
+        eventId,
+        userId: input.userId,
+        configRevision: input.configRevision,
+        occurredAt: input.context.occurred_at,
+        amountMinor: input.context.amount,
+        txHash: input.context.tx_hash,
+        logIndex: input.context.log_index,
+        chainId: input.context.chain_id,
+      }),
+    );
+    if (!inserted.created) {
       // Duplicate source_event_id — concurrent retry of the same event.
       // Outbox award side is covered; proceed to the receipt write.
-      if ((error as { code?: number })?.code === 11000) {
-        return;
-      }
-      throw error;
+      return;
     }
   }
 
@@ -742,26 +735,12 @@ export class PartnerIngestService {
     partnerKey: string,
     eventId: string,
   ): Promise<boolean> {
-    if (!this.outboxModel || !partnerKey || !eventId) return false;
-    const stableId = partnerActionSourceEventId(partnerKey, eventId);
-    const exact = await this.outboxModel
-      .findOne({
-        source_type: PARTNER_ACTION_SOURCE_TYPE,
-        source_event_id: stableId,
-      })
-      .select('_id')
-      .lean();
-    if (exact) return true;
-    const legacy = await this.outboxModel
-      .findOne({
-        source_type: PARTNER_ACTION_SOURCE_TYPE,
-        source_event_id: {
-          $regex: partnerActionLegacySourceEventIdRegex(partnerKey, eventId),
-        },
-      })
-      .select('_id')
-      .lean();
-    return legacy != null;
+    if (!this.outbox || !partnerKey || !eventId) return false;
+    return this.outbox.hasSourceEventOrLegacy(
+      PARTNER_ACTION_SOURCE_TYPE,
+      partnerActionSourceEventId(partnerKey, eventId),
+      partnerActionLegacySourceEventIdRegex(partnerKey, eventId),
+    );
   }
 
   /**

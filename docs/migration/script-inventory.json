@@ -1,12 +1,12 @@
 {
   "counts": {
-    "rows": 178,
-    "apiScripts": 146,
-    "rootScripts": 32,
-    "keepAndPort": 178,
-    "keepAndPortReadOnly": 52,
-    "keepAndPortWriting": 126,
-    "keepAndPortWritingOnlyThroughImports": 55,
+    "rows": 181,
+    "apiScripts": 147,
+    "rootScripts": 34,
+    "keepAndPort": 181,
+    "keepAndPortReadOnly": 54,
+    "keepAndPortWriting": 127,
+    "keepAndPortWritingOnlyThroughImports": 56,
     "retire": 0,
     "ask": 0
   },
@@ -1604,6 +1604,20 @@
       "reason": "Named by: API source or test, document, list, skill."
     },
     {
+      "file": "apps/api/scripts/posthog-deletion-drain.ts",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": true,
+      "callers": [
+        "API source or test",
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: API source or test, document."
+    },
+    {
       "file": "apps/api/scripts/purge-identity-document-fields.ts",
       "writes": true,
       "writesBecause": [
@@ -2083,11 +2097,12 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "another script",
+        "document",
         "knowledge page",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, knowledge page, package script."
+      "reason": "Named by: another script, document, knowledge page, package script."
     },
     {
       "file": "scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs",
@@ -2241,6 +2256,26 @@
       "reason": "A test: it follows mongo-test-replset.mjs."
     },
     {
+      "file": "scripts/ops/posthog-deletion-queue-state.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
+    },
+    {
+      "file": "scripts/ops/posthog-deletion-queue-state.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows posthog-deletion-queue-state.mjs."
+    },
+    {
       "file": "scripts/ops/tiktok-shop-1525-audit.mjs",
       "writes": true,
       "writesBecause": [
@@ -2274,10 +2309,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "another script",
         "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: document."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/ops/usage-census.test.mjs",

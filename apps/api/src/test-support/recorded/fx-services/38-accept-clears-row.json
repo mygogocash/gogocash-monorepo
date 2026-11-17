@@ -1,0 +1,195 @@
+{
+  "call": {
+    "service": "FallbackFxRefusalAlertService",
+    "method": "recordAcceptance",
+    "currency": "VND"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [],
+    "snapshots": [],
+    "health": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": "fallback-fx-refused:VND",
+          "refused_pairs": [
+            "USD:VND",
+            "VND:THB",
+            "VND:USD"
+          ],
+          "failing_since": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_failed_at": {
+            "$date": "2026-11-15T11:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": {
+            "$in": [
+              "fallback-fx-refused:VND",
+              "fallback-fx-refused:USD",
+              "fallback-fx-refused:THB"
+            ]
+          },
+          "refused_pairs": {
+            "$in": [
+              "VND:USD",
+              "VND:THB"
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "refused_pairs": {
+                "$setDifference": [
+                  {
+                    "$ifNull": [
+                      "$refused_pairs",
+                      []
+                    ]
+                  },
+                  {
+                    "$literal": [
+                      "VND:USD",
+                      "VND:THB"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "delete",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": {
+            "$in": [
+              "fallback-fx-refused:VND",
+              "fallback-fx-refused:USD",
+              "fallback-fx-refused:THB"
+            ]
+          },
+          "refused_pairs": {
+            "$size": 0
+          },
+          "last_failed_at": {
+            "$lte": {
+              "$date": "2026-11-15T11:10:00.000Z"
+            }
+          }
+        },
+        "limit": 0
+      },
+      {
+        "op": "update",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": {
+            "$in": [
+              "fallback-fx-refused:USD",
+              "fallback-fx-refused:VND"
+            ]
+          },
+          "refused_pairs": {
+            "$in": [
+              "USD:VND"
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "refused_pairs": {
+                "$setDifference": [
+                  {
+                    "$ifNull": [
+                      "$refused_pairs",
+                      []
+                    ]
+                  },
+                  {
+                    "$literal": [
+                      "USD:VND"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "delete",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": {
+            "$in": [
+              "fallback-fx-refused:USD",
+              "fallback-fx-refused:VND"
+            ]
+          },
+          "refused_pairs": {
+            "$size": 0
+          },
+          "last_failed_at": {
+            "$lte": {
+              "$date": "2026-11-15T11:10:00.000Z"
+            }
+          }
+        },
+        "limit": 0
+      },
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

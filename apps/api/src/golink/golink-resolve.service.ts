@@ -1,11 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
-import {
-  findBrandTokenOffer,
-  findMerchantDomainOffer,
-} from 'src/golink/golink-offer-match';
 import type { GoLinkOpenGraphPreview } from 'src/golink/golink-preview.util';
 import {
   goLinkHostRequiresResolution,
@@ -24,8 +18,9 @@ import {
   PUBLIC_PRODUCT_TYPE_ROW_FIELDS,
   toPublicProductTypeRow,
 } from 'src/offer/public-offer-fields';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { memberCeiling } from 'src/offer/member-rate-rule';
+
+import { GolinkPort, type GolinkOfferRow } from './golink.port';
 
 /** Offer sources the customer app can mint through. */
 const GOLINK_OFFER_SOURCES = new Set([
@@ -41,10 +36,6 @@ const GOLINK_OFFER_SOURCES = new Set([
  * `product_type` is already public on `GET /offer` list rows; only its rate
  * fields leave this service (`GOLINK_PRODUCT_TYPE_FIELDS`).
  */
-const GOLINK_OFFER_SELECT =
-  '_id offer_id merchant_id source offer_name offer_name_display lookup_value ' +
-  'commission_store product_type logo logo_circle logo_mobile logo_desktop banner banner_mobile';
-
 /**
  * #3129 — the product-type fields the app's shop-page rate rule reads
  * (`ProductTypeCashbackRow` in apps/app/src/api/offerCashbackFormat.ts):
@@ -57,23 +48,7 @@ type GoLinkDecisionProductType = Partial<
   Record<(typeof GOLINK_PRODUCT_TYPE_FIELDS)[number], string | number | boolean>
 >;
 
-type CatalogOfferRow = {
-  _id: { toString(): string };
-  offer_id?: unknown;
-  merchant_id?: unknown;
-  source?: unknown;
-  offer_name?: string;
-  offer_name_display?: string;
-  lookup_value?: string;
-  commission_store?: unknown;
-  product_type?: unknown;
-  logo?: unknown;
-  logo_circle?: unknown;
-  logo_mobile?: unknown;
-  logo_desktop?: unknown;
-  banner?: unknown;
-  banner_mobile?: unknown;
-};
+type CatalogOfferRow = GolinkOfferRow;
 
 /**
  * The offer the customer app renders and mints from, in the app's own
@@ -232,7 +207,7 @@ export class GolinkResolveService {
   private readonly logger = new Logger(GolinkResolveService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly catalog: GolinkPort,
     private readonly explore: ExploreService,
   ) {}
 
@@ -306,11 +281,7 @@ export class GolinkResolveService {
     // Start the brand-token lookup before any walk: an ordinary paste never
     // waits on the network, and a short link pays for one round trip only.
     const tokenPromise: Promise<CatalogOfferRow | null> = brandToken
-      ? findBrandTokenOffer<CatalogOfferRow>(this.offerModel, {
-          brandToken,
-          country,
-          select: GOLINK_OFFER_SELECT,
-        })
+      ? this.catalog.findBrandTokenOffer(brandToken, country)
       : Promise.resolve(null);
     // Mark the rejection handled now: the walk below may take seconds, and an
     // outage rejecting meanwhile must not surface as an unhandled rejection.
@@ -341,9 +312,9 @@ export class GolinkResolveService {
     // Reviewed merchant identity is keyed on the judged host: a short link's
     // own host is never a merchant, its destination is. It also rescues a host
     // with no usable brand token (`jd.co.th`) once ops has reviewed it.
-    const domainPromise = findMerchantDomainOffer<CatalogOfferRow>(
-      this.offerModel,
-      { hostname: judged.hostname, country, select: GOLINK_OFFER_SELECT },
+    const domainPromise = this.catalog.findMerchantDomainOffer(
+      judged.hostname,
+      country,
     );
 
     const shopId = goLinkXtraShopIdRequiringCoverage({

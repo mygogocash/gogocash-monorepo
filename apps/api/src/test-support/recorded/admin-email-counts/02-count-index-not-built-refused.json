@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/emails/counts"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "264",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"108-45Ctdjny4t38fQJS4bGMsiBLewk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Email counts are not set up yet: the count index has not been built. Ask an engineer to run npm run migrate:email-count-index.",
+      "code": "EMAIL_COUNTS_INDEX_NOT_READY",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/emails/counts"
+    }
+  }
+}

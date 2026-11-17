@@ -1,0 +1,13 @@
+{
+  "output": {
+    "ok": false,
+    "name": "ForbiddenException",
+    "status": 403,
+    "response": {
+      "message": "New MyCashBack account linking is closed from 2 August 2026.",
+      "error": "Forbidden",
+      "statusCode": 403
+    }
+  },
+  "reads": []
+}

@@ -1,0 +1,88 @@
+{
+  "call": {
+    "service": "PlayIntegrityMemberDataService",
+    "method": "gatherForUser",
+    "userId": "64b0000000000000000000a1"
+  },
+  "output": {
+    "playIntegrityChallenges": [
+      {
+        "action": "withdraw.bank_transfer",
+        "status": "consumed",
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "expiresAt": "2026-11-15T05:05:00.000Z",
+        "consumedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ],
+    "playIntegrityVerdicts": [
+      {
+        "action": "withdraw.bank_transfer",
+        "idempotencyKey": "bank-key-0001",
+        "mode": "enforce",
+        "outcome": "fail",
+        "blocked": true,
+        "reasons": [
+          "DEVICE_INTEGRITY_MISSING"
+        ],
+        "riskSignals": [
+          "LICENSING_UNEVALUATED"
+        ],
+        "remediation": "GET_INTEGRITY",
+        "clientErrorCode": -12,
+        "decodeMs": 412,
+        "signals": {
+          "appRecognition": "PLAY_RECOGNIZED",
+          "appVersionCode": "91",
+          "certMatch": true,
+          "deviceLabels": [
+            "MEETS_BASIC_INTEGRITY"
+          ],
+          "deviceActivityLevel": "LEVEL_1",
+          "sdkVersion": 34,
+          "licensing": "LICENSED",
+          "playProtect": "NO_ISSUES",
+          "appsDetected": [],
+          "locationSpoofing": [],
+          "isTestingResponse": false
+        },
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "expiresAt": "2027-02-13T05:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "errors": [],
+    "trace": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "play_integrity_challenges",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        },
+        {
+          "op": "find",
+          "collection": "play_integrity_verdicts",
+          "filter": {
+            "user_id": {
+              "$oid": "64b0000000000000000000a1"
+            }
+          },
+          "limit": null,
+          "sort": null,
+          "projection": null
+        }
+      ],
+      "challenges": [],
+      "verdicts": []
+    }
+  }
+}

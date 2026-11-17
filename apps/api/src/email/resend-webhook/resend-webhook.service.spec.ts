@@ -10,6 +10,7 @@ import { Types } from 'mongoose';
 import { Resend } from 'resend';
 
 import type { ResendLike } from '../resend.provider';
+import { MongoResendWebhookAdapter } from './resend-webhook.mongo.adapter';
 import { ResendWebhookService } from './resend-webhook.service';
 import {
   FIXTURE_ADDRESS,
@@ -114,7 +115,11 @@ function build(
   const service = new ResendWebhookService(
     notification as never,
     ops as never,
-    inbox as never,
+    new MongoResendWebhookAdapter(
+      inbox as never,
+      notification as never,
+      ops as never,
+    ),
     resend,
     users as never,
   );

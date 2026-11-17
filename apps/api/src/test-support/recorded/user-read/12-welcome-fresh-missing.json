@@ -1,0 +1,22 @@
+{
+  "output": {
+    "ok": true,
+    "value": []
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$oid": "6af93b9c0000000000000000"
+        }
+      },
+      "find": "users",
+      "limit": 1,
+      "projection": {
+        "email_verified": 1
+      },
+      "singleBatch": true
+    }
+  ]
+}

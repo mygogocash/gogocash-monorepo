@@ -1,0 +1,58 @@
+{
+  "call": {
+    "service": "BotFxOutageService",
+    "method": "recordAnswer",
+    "at": "2026-11-15T06:00:00.000Z"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [],
+    "snapshots": [],
+    "health": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": "bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE",
+          "failing_since": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "last_failed_at": {
+            "$date": "2026-11-15T06:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": "bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE"
+        },
+        "limit": 1
+      },
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

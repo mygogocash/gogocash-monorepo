@@ -1,0 +1,48 @@
+{
+  "call": {
+    "service": "PolicyIntegrityFenceService",
+    "method": "assertReady",
+    "force": true,
+    "marker": "absent"
+  },
+  "output": {
+    "ok": false,
+    "name": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "statusCode": 503,
+      "code": "POLICY_CATEGORY_INTEGRITY_NOT_READY",
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "reason": "Durable migration marker is absent or stale"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "hello"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

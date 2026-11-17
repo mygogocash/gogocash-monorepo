@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -22,6 +22,8 @@ import {
   ConversionDocument,
 } from 'src/withdraw/schemas/conversion.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 
 import {
   classifyQuestScoreCandidate,
@@ -175,6 +177,9 @@ export class QuestProvisionalScoreService {
     @Inject(QUEST_FX_RATE_PROVIDER)
     private readonly fxProvider: QuestFxRateProvider,
     private readonly coordinator: QuestProvisionalScoreCoordinator,
+    @Optional()
+    @Inject(UserReadPort)
+    private readonly userRead?: UserReadPort,
   ) {}
 
   async prepare(
@@ -282,7 +287,9 @@ export class QuestProvisionalScoreService {
         'conflicting_user_attribution',
       );
     }
-    if (!(await this.userModel.exists({ _id: rawUserId }))) {
+    const reader =
+      this.userRead ?? new MongoUserReadAdapter(this.userModel as never);
+    if (!(await reader.existsById(String(rawUserId)))) {
       if (!previous) {
         throw new QuestProvisionalScoreQuarantineError(
           'missing_user_attribution',

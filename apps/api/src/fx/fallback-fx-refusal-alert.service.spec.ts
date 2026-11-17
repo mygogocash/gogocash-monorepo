@@ -12,6 +12,14 @@ import {
   fallbackFxRefusalHealthId,
   fallbackFxRefusedPair,
 } from './fallback-fx-refusal-alert.service';
+import { MongoFxAdapter } from './fx.mongo.adapter';
+
+function openFallback(model: unknown, alerts: unknown) {
+  return new FallbackFxRefusalAlertService(
+    new MongoFxAdapter({} as never, model as never),
+    alerts as never,
+  );
+}
 
 /** Sunday 12:00 in Bangkok (05:00 UTC). */
 const AT = new Date('2026-11-08T05:00:00.000Z');
@@ -75,7 +83,7 @@ function build(
   alerts: { dispatch: jest.Mock } = opsAlerts(),
 ) {
   return {
-    service: new FallbackFxRefusalAlertService(model as never, alerts as never),
+    service: openFallback(model as never, alerts as never),
     model,
     alerts,
   };

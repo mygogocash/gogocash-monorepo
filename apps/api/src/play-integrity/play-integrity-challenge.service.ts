@@ -1,15 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import type { PlayIntegrityActionName } from './play-integrity-actions';
-import {
-  PLAY_INTEGRITY_CHALLENGE_TTL_MS,
-  PlayIntegrityChallenge,
-  type PlayIntegrityChallengeDocument,
-} from './schemas/play-integrity-challenge.schema';
+import { PlayIntegrityPort } from './play-integrity.port';
+import { PLAY_INTEGRITY_CHALLENGE_TTL_MS } from './schemas/play-integrity-challenge.schema';
 
 export type PlayIntegrityConsumeResult =
   | { ok: true; challengeCreatedAt: Date }
@@ -35,10 +31,7 @@ export function hashPlayIntegrityNonce(nonce: string): string {
  */
 @Injectable()
 export class PlayIntegrityChallengeService {
-  constructor(
-    @InjectModel(PlayIntegrityChallenge.name)
-    private readonly challengeModel: Model<PlayIntegrityChallengeDocument>,
-  ) {}
+  constructor(private readonly challenges: PlayIntegrityPort) {}
 
   async issue(input: {
     userId: string;
@@ -49,15 +42,12 @@ export class PlayIntegrityChallengeService {
     const now = input.now ?? new Date();
     const nonce = randomBytes(32).toString('base64url');
     const expiresAt = new Date(now.getTime() + PLAY_INTEGRITY_CHALLENGE_TTL_MS);
-    await this.challengeModel.create({
-      nonce_hash: hashPlayIntegrityNonce(nonce),
-      user_id: new Types.ObjectId(input.userId),
+    await this.challenges.insertChallenge({
+      nonceHash: hashPlayIntegrityNonce(nonce),
+      userId: input.userId,
       action: input.action,
-      ...(input.idempotencyKey
-        ? { idempotency_key: input.idempotencyKey }
-        : {}),
-      status: 'issued',
-      expires_at: expiresAt,
+      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+      expiresAt,
     });
     return { nonce, expiresAt };
   }
@@ -83,26 +73,19 @@ export class PlayIntegrityChallengeService {
       return { ok: false, reason: 'NONCE_INVALID' };
     }
     const now = input.now ?? new Date();
-    const challenge = await this.challengeModel
-      .findOneAndUpdate(
-        {
-          nonce_hash: hashPlayIntegrityNonce(input.nonce),
-          user_id: new Types.ObjectId(input.userId),
-          action: input.action,
-          status: 'issued',
-          expires_at: { $gt: now },
-        },
-        { $set: { status: 'consumed', consumed_at: now } },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const challenge = await this.challenges.consumeIssuedChallenge({
+      nonceHash: hashPlayIntegrityNonce(input.nonce),
+      userId: input.userId,
+      action: input.action,
+      now,
+    });
     if (!challenge) return { ok: false, reason: 'NONCE_INVALID' };
 
     // Checked after the flip on purpose: a mismatched request still burns the
     // nonce, so a token cannot be retried against a different command.
     if (
-      challenge.idempotency_key &&
-      challenge.idempotency_key !== input.idempotencyKey?.trim()
+      challenge.idempotencyKey &&
+      challenge.idempotencyKey !== input.idempotencyKey?.trim()
     ) {
       return { ok: false, reason: 'NONCE_BINDING_MISMATCH' };
     }
@@ -111,7 +94,7 @@ export class PlayIntegrityChallengeService {
       challenge.createdAt instanceof Date
         ? challenge.createdAt
         : new Date(
-            challenge.expires_at.getTime() - PLAY_INTEGRITY_CHALLENGE_TTL_MS,
+            challenge.expiresAt.getTime() - PLAY_INTEGRITY_CHALLENGE_TTL_MS,
           );
     return { ok: true, challengeCreatedAt: createdAt };
   }

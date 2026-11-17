@@ -101,6 +101,8 @@ import {
 } from 'src/legal-documents/schemas/terms-decision.schema';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 
+import { QuestOutboxDataModule } from './quest-outbox-data.module';
+
 @Module({
   imports: [
     // QuestOutboxConsumerService injects NotificationService @Optional() for the
@@ -120,6 +122,7 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     // @Optional() — a placement made without it would be silently wrong and
     // permanent.
     MarketAvailabilityModule,
+    QuestOutboxDataModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

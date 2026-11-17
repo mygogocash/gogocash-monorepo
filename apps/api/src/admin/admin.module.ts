@@ -102,6 +102,7 @@ import { SubscriptionsService } from './subscriptions/subscriptions.service';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
+import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
 import { SearchService } from './search/search.service';
@@ -334,6 +335,7 @@ import {
 import { InvolveModule } from 'src/involve/involve.module';
 import { OptimiseModule } from 'src/optimise/optimise.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
+import { UserDataModule } from 'src/user/user-data.module';
 import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
 import { MediaModule } from 'src/media/media.module';
@@ -369,6 +371,7 @@ import {
     // purge). Re-providing it here without those models crashes Railway boot.
     // Import the owning module instead of duplicating the provider.
     UserModule,
+    UserDataModule,
     RatingModule,
     RevenueCatConfigurationModule,
     // InvolveModule stays: JobService / WithdrawService (providers here) inject
@@ -648,6 +651,7 @@ import {
     FeatureStatusService,
     SubscriptionsService,
     DiscoverService,
+    DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
     CommissionManagementService,
     WithdrawFeeCouponsService,

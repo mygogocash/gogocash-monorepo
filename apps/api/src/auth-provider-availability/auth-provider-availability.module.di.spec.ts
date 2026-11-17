@@ -1,0 +1,52 @@
+import { Global, Module } from '@nestjs/common';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+
+import { AdminActivityEvent } from '../admin/activity/schemas/admin-activity-event.schema';
+import { AdminRegion } from '../admin/scope/admin-region.schema';
+import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
+import { MongoTransactionAdapter } from '../data-access/transaction.mongo.adapter';
+import { TransactionPort } from '../data-access/transaction.port';
+import { AuthProviderAvailabilityModule } from './auth-provider-availability.module';
+import { MongoAuthProviderAvailabilityAdapter } from './auth-provider-availability.mongo.adapter';
+import { AuthProviderAvailabilityPort } from './auth-provider-availability.port';
+import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
+import { AuthProviderAvailabilityEntry } from './schemas/auth-provider-availability.schema';
+
+@Global()
+@Module({
+  providers: [{ provide: getConnectionToken(), useValue: {} }],
+  exports: [getConnectionToken()],
+})
+class FakeConnectionModule {}
+
+describe('AuthProviderAvailabilityModule DI', () => {
+  it('resolves the port to the Mongo adapter and the service', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [FakeConnectionModule, AuthProviderAvailabilityModule],
+    })
+      .overrideProvider(getModelToken(AuthProviderAvailabilityEntry.name))
+      .useValue({})
+      .overrideProvider(getModelToken(AdminActivityEvent.name))
+      .useValue({})
+      .overrideProvider(getModelToken(AdminRegion.name))
+      .useValue({})
+      .overrideProvider(getModelToken(UserAdmin.name))
+      .useValue({})
+      .compile();
+
+    try {
+      expect(moduleRef.get(AuthProviderAvailabilityPort)).toBeInstanceOf(
+        MongoAuthProviderAvailabilityAdapter,
+      );
+      expect(moduleRef.get(TransactionPort)).toBeInstanceOf(
+        MongoTransactionAdapter,
+      );
+      expect(moduleRef.get(AuthProviderAvailabilityService)).toBeInstanceOf(
+        AuthProviderAvailabilityService,
+      );
+    } finally {
+      await moduleRef.close();
+    }
+  });
+});

@@ -1,11 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import {
-  DailyCheckin,
-  type DailyCheckinDocument,
-} from './schemas/daily-checkin.schema';
+import { DailyCheckinPort } from './daily-checkin.port';
 
 export type DailyCheckinMemberExport = {
   dailyCheckins: Record<string, unknown>[];
@@ -38,20 +34,14 @@ function defined(record: Row): Row {
  */
 @Injectable()
 export class DailyCheckinMemberDataService {
-  constructor(
-    @InjectModel(DailyCheckin.name)
-    private readonly checkinModel: Model<DailyCheckinDocument>,
-  ) {}
+  constructor(private readonly checkins: DailyCheckinPort) {}
 
   async gatherForUser(userId: string): Promise<DailyCheckinMemberExport> {
     if (!Types.ObjectId.isValid(userId)) {
       return { dailyCheckins: [] };
     }
     const oid = new Types.ObjectId(userId);
-    const checkins = await this.checkinModel
-      .find({ user_id: oid })
-      .sort({ day_key: 1 })
-      .lean();
+    const checkins = await this.checkins.listForMember(oid);
     return {
       dailyCheckins: (checkins as unknown as Row[]).map((row) =>
         defined({
@@ -72,7 +62,6 @@ export class DailyCheckinMemberDataService {
    * than marking it erased while these rows survive.
    */
   async purgeForUser(userId: Types.ObjectId): Promise<{ checkins: number }> {
-    const checkins = await this.checkinModel.deleteMany({ user_id: userId });
-    return { checkins: checkins.deletedCount ?? 0 };
+    return { checkins: await this.checkins.deleteForMember(userId) };
   }
 }

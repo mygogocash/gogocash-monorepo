@@ -10,6 +10,7 @@ import {
   migrateNotificationSkipCountIndex,
   type NotificationSkipCountIndexDatabase,
 } from './notification-skip-count-index.migration';
+import { MongoNotificationSkipCountAdapter } from './notification-skip-count.mongo.adapter';
 import {
   NotificationSkipCounterService,
   SKIP_COUNTER_MAX_IN_FLIGHT,
@@ -80,7 +81,10 @@ describeLocalMongo(
     const raw = () =>
       connection.db!.collection(NOTIFICATION_SKIP_COUNT_COLLECTION);
     /** A new counter: it has not looked for the key yet, as after a restart. */
-    const counter = () => new NotificationSkipCounterService(model);
+    const counter = () =>
+      new NotificationSkipCounterService(
+        new MongoNotificationSkipCountAdapter(model),
+      );
     const collections = async () =>
       (await connection.db!.listCollections().toArray()).map((c) => c.name);
 

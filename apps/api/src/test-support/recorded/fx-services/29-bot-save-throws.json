@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "BotFxOutageService",
+    "method": "recordFailure",
+    "reason": "request_failed"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "bot_fx_health_save_failed reason=Error"
+      ]
+    ],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

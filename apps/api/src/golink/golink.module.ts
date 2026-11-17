@@ -19,6 +19,7 @@ import { GolinkController } from './golink.controller';
 import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
 import { GolinkPreviewService } from './golink-preview.service';
 import { GolinkResolveService } from './golink-resolve.service';
+import { GOLINK_PORT_PROVIDER } from './golink.mongo.adapter';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { GolinkResolveService } from './golink-resolve.service';
   ],
   controllers: [GolinkController],
   providers: [
+    GOLINK_PORT_PROVIDER,
     GolinkPreviewService,
     GolinkResolveService,
     ExploreService,

@@ -1,0 +1,40 @@
+{
+  "call": {
+    "service": "ShareService",
+    "method": "questCard",
+    "questId": "639700000000000000000002"
+  },
+  "output": {
+    "kind": "generic",
+    "title": "GoGoCash · Shop online, get cashback",
+    "description": "Cashback on every order from the shops you already love. Join GoGoCash free."
+  },
+  "effects": {
+    "warnings": [],
+    "quests": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "639700000000000000000002"
+          },
+          "publication_status": {
+            "$ne": "draft"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "description_en": 1,
+          "description_th": 1,
+          "end_date": 1,
+          "quest_type": 1,
+          "rewards": 1
+        }
+      }
+    ]
+  }
+}

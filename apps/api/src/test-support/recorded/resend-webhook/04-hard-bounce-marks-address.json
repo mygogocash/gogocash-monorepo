@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/resend",
+    "headers": {
+      "content-type": "application/octet-stream",
+      "svix-id": "msg_04",
+      "svix-timestamp": "1794718800",
+      "svix-signature": "v1,EzB9vXLH5F34qF7mcoJpFvzUC/coYo1VHpe5T2Z6BdA="
+    },
+    "body": "{\"type\":\"email.bounced\",\"created_at\":\"2026-11-07T01:02:00.000Z\",\"data\":{\"created_at\":\"2026-11-07T01:01:30.000Z\",\"email_id\":\"em-note-1\",\"from\":\"GoGoCash <noreply@gogocash.co>\",\"to\":[\"bounced.member@example.com\"],\"subject\":\"We paid out your 25.00 USDT withdrawal\",\"tags\":{\"event\":\"withdrawal-paid\",\"category\":\"money\"},\"bounce\":{\"type\":\"Permanent\",\"subType\":\"General\"}}}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "42",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2a-We7Sl+1gIGu5hmLxMImHms++MKc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "received": true,
+      "outcome": "notification"
+    }
+  },
+  "effects": {
+    "resend_webhook_events": [
+      {
+        "webhook_id": "msg_04",
+        "event_type": "email.bounced",
+        "provider_message_id": "em-note-1",
+        "occurred_at": "2026-11-07T01:02:00.000Z",
+        "outcome": "notification",
+        "tag_event": "withdrawal-paid",
+        "tag_category": "money",
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ],
+    "notificationdeliveries": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6a0000000000000000000002"
+          },
+          "user_id": {
+            "$oid": "6a0000000000000000000001"
+          },
+          "event_key": "withdrawal.paid",
+          "channel": "email",
+          "idempotency_key": "withdrawal.paid:email:w1",
+          "status": "sent",
+          "provider_message_id": "em-note-1",
+          "sent_at": {
+            "$date": "2026-11-07T01:01:30.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-07T01:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "provider_outcome": {
+            "delivered_at": {
+              "$date": "2026-11-07T01:02:00.000Z"
+            },
+            "delivery_delayed_at": {
+              "$date": "2026-11-07T01:02:00.000Z"
+            },
+            "bounce_sub_type": "General",
+            "bounce_type": "Permanent",
+            "bounced_at": {
+              "$date": "2026-11-07T01:02:00.000Z"
+            }
+          }
+        }
+      }
+    ],
+    "opsalertdeliveries": [],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6a0000000000000000000001"
+          },
+          "email": "bounced.member@example.com",
+          "createdAt": {
+            "$date": "2026-11-07T01:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "email_undeliverable_at": {
+            "$date": "2026-11-07T01:02:00.000Z"
+          },
+          "email_undeliverable_fingerprint": "b7b47790ff0864246ad1a59cc3af85c019219ea761a71ef45c08fff2bd481595",
+          "email_undeliverable_reason": "hard_bounce"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "call": {
+    "service": "FallbackFxRefusalAlertService",
+    "method": "recordAcceptance",
+    "base": "SGD",
+    "codes": [
+      "EUR"
+    ]
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [
+      [
+        "fallback_fx_refusal_clear_failed base=SGD at=2026-11-13T11:00:00.001Z reason=Error"
+      ]
+    ],
+    "alerts": [],
+    "snapshots": [],
+    "health": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "fallback-fx-refused:SGD",
+          "refused_pairs": [],
+          "failing_since": {
+            "$date": "2026-11-13T11:00:00.001Z"
+          },
+          "last_failed_at": {
+            "$date": "2026-11-13T11:00:00.001Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "fx_source_health",
+        "filter": {
+          "_id": {
+            "$in": [
+              "fallback-fx-refused:SGD",
+              "fallback-fx-refused:EUR"
+            ]
+          },
+          "refused_pairs": {
+            "$in": [
+              "SGD:EUR"
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "refused_pairs": {
+                "$setDifference": [
+                  {
+                    "$ifNull": [
+                      "$refused_pairs",
+                      []
+                    ]
+                  },
+                  {
+                    "$literal": [
+                      "SGD:EUR"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

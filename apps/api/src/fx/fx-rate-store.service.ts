@@ -4,10 +4,9 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
+import { FxPort } from './fx.port';
 import {
   cleanFxBotDay,
   cleanFxRates,
@@ -15,20 +14,11 @@ import {
   EXCHANGERATE_API_FX_SOURCE,
   type FxRateSnapshotValue,
 } from './fx-rate-persistence';
-import { FxRateSnapshot } from './schemas/fx-rate-snapshot.schema';
 
 function normalizeBase(base: string): string {
   return String(base ?? '')
     .trim()
     .toUpperCase();
-}
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
 }
 
 /**
@@ -51,8 +41,7 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
   private readonly alertedOccurrence = new Map<string, string>();
 
   constructor(
-    @InjectModel(FxRateSnapshot.name)
-    private readonly snapshotModel: Model<FxRateSnapshot>,
+    private readonly fx: FxPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -75,7 +64,7 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
     const key = normalizeBase(base);
     if (!key) return null;
     try {
-      const doc = await this.snapshotModel.findById(key).lean().exec();
+      const doc = await this.fx.findSnapshot(key);
       const rates = cleanFxRates(doc?.rates);
       const fetchedAt =
         doc?.fetched_at instanceof Date ? doc.fetched_at : undefined;
@@ -108,8 +97,9 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
    * Upsert the table, but never overwrite a NEWER one: two servers fetching
    * the same base race, and the slower write must not roll the stored table
    * back. When the stored row is newer the filter misses, the upsert tries an
-   * insert on the same `_id`, and the duplicate-key error is the expected
-   * "someone already stored something newer" answer.
+   * insert on the same `_id`, and the port answers `'duplicate'`: someone
+   * already stored something newer. The service does not read the store's
+   * error code.
    *
    * `source` names the provider that priced the table (#3097 D7). It defaults
    * to exchangerate-api.com, the only provider before D7.
@@ -129,22 +119,14 @@ export class FxRateStoreService implements OnModuleInit, OnModuleDestroy {
     const cleaned = cleanFxRates(rates);
     if (!key || !cleaned || Number.isNaN(fetchedAt.getTime())) return;
     try {
-      await this.snapshotModel
-        .updateOne(
-          { _id: key, fetched_at: { $lt: fetchedAt } },
-          {
-            $set: {
-              rates: cleaned,
-              fetched_at: fetchedAt,
-              source,
-              bot_day: cleanFxBotDay(botDay),
-            },
-          },
-          { upsert: true },
-        )
-        .exec();
+      const result = await this.fx.upsertSnapshotIfOlder(key, {
+        rates: cleaned,
+        fetched_at: fetchedAt,
+        source,
+        bot_day: cleanFxBotDay(botDay),
+      });
+      if (result === 'duplicate') return;
     } catch (error) {
-      if (isDuplicateKeyError(error)) return;
       // The memory cache still holds the fresh rates for this process.
       this.logger.warn(
         `fx_rate_snapshot_save_failed base=${key} reason=${

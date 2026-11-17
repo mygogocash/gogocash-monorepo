@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import type { UserReadPort } from 'src/user/user-read.port';
 import { LegalDocumentService } from './legal-document.service';
 
 const userId = '507f1f77bcf86cd799439011';
@@ -18,8 +19,8 @@ function serviceHarness() {
   };
   const acceptanceModel = { updateOne: jest.fn().mockResolvedValue({}) };
   const decisionModel = { create: jest.fn().mockResolvedValue([]) };
+  const existsById = jest.fn().mockResolvedValue(true);
   const userModel = {
-    exists: jest.fn().mockResolvedValue({ _id: new Types.ObjectId(userId) }),
     findByIdAndUpdate: jest.fn().mockResolvedValue({ _id: userId }),
   };
   const service = new LegalDocumentService(
@@ -30,6 +31,7 @@ function serviceHarness() {
     userModel as never,
     { startSession: jest.fn().mockResolvedValue(session) } as never,
     {} as never,
+    { existsById } as unknown as UserReadPort,
   );
   jest.spyOn(service, 'currentTermsTarget').mockResolvedValue(current);
   jest.spyOn(service, 'acceptanceStatus').mockResolvedValue({
@@ -42,7 +44,7 @@ function serviceHarness() {
       acceptedAt: '2026-08-03T00:00:00.000Z',
     },
   });
-  return { acceptanceModel, decisionModel, service, session };
+  return { acceptanceModel, decisionModel, existsById, service, session };
 }
 
 describe('Terms decision audit timeline', () => {
@@ -71,11 +73,13 @@ describe('Terms decision audit timeline', () => {
   });
 
   it('appends every Not now decision without creating acceptance evidence', async () => {
-    const { acceptanceModel, decisionModel, service } = serviceHarness();
+    const { acceptanceModel, decisionModel, existsById, service } =
+      serviceHarness();
 
     await service.declineTerms(userId, current);
     await service.declineTerms(userId, current);
 
+    expect(existsById).toHaveBeenCalledWith(userId);
     expect(acceptanceModel.updateOne).not.toHaveBeenCalled();
     expect(decisionModel.create).toHaveBeenCalledTimes(2);
     expect(decisionModel.create).toHaveBeenLastCalledWith([

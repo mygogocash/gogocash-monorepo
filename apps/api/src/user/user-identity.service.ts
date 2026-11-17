@@ -5,17 +5,17 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   PARTNER_REATTRIBUTOR,
   type PartnerReattributor,
 } from './partner-reattributor.port';
 import {
-  UserIdentity,
-  UserIdentityDocument,
-} from './schemas/user-identity.schema';
+  UserIdentityPort,
+  type UserIdentityListRow,
+  type UserIdentityOwner,
+} from './user-identity.port';
 
 /**
  * How to canonicalise each supported provider's external identity string
@@ -93,8 +93,7 @@ export class UserIdentityService {
   private readonly logger = new Logger(UserIdentityService.name);
 
   constructor(
-    @InjectModel(UserIdentity.name)
-    private readonly identityModel: Model<UserIdentityDocument>,
+    private readonly identities: UserIdentityPort,
     /**
      * Optional partner re-attribution hook (#1060 Phase 6). PartnerModule
      * registers a concrete implementation under `PARTNER_REATTRIBUTOR`; when
@@ -114,7 +113,7 @@ export class UserIdentityService {
    * the pair. Historical released rows are ignored — the partial unique index
    * on `released: false` guarantees they don't collide.
    */
-  async link(input: LinkUserIdentityInput): Promise<UserIdentityDocument> {
+  async link(input: LinkUserIdentityInput): Promise<UserIdentityOwner> {
     const external = canonicalizeExternal(
       input.provider,
       input.external_user_id,
@@ -125,42 +124,34 @@ export class UserIdentityService {
       );
     }
 
-    const existingActive = await this.identityModel.findOne({
-      provider: input.provider,
-      external_user_id: external,
-      released: false,
-    });
+    const existingActive = await this.identities.findActive(
+      input.provider,
+      external,
+    );
     if (existingActive) {
       // Same-user relink: nothing to do, return the row we already have.
       if (String(existingActive.user_id) === String(input.user_id)) {
-        return existingActive as UserIdentityDocument;
+        return existingActive;
       }
       throw new ConflictException(
         'This identity is already linked to another GoGoCash member.',
       );
     }
 
-    const doc = new this.identityModel({
+    const saved = await this.identities.insertActive({
       user_id: input.user_id,
       provider: input.provider,
       external_user_id: external,
-      released: false,
       linked_at: new Date(),
       ...(input.verified_by ? { verified_by: input.verified_by } : {}),
       ...(input.metadata ? { metadata: input.metadata } : {}),
     });
-    let saved: UserIdentityDocument;
-    try {
-      saved = (await doc.save()) as UserIdentityDocument;
-    } catch (error) {
-      if ((error as { code?: number })?.code === 11000) {
-        // Concurrent grant lost the race to the unique index — same shape as
-        // if we'd read the existing row above.
-        throw new ConflictException(
-          'This identity is already linked to another GoGoCash member.',
-        );
-      }
-      throw error;
+    if (saved === 'duplicate') {
+      // Concurrent grant lost the race to the unique index, same shape as
+      // if we'd read the existing row above.
+      throw new ConflictException(
+        'This identity is already linked to another GoGoCash member.',
+      );
     }
 
     // Best-effort partner re-attribution (#1060 Phase 6). Any error here is
@@ -197,15 +188,12 @@ export class UserIdentityService {
       input.external_user_id,
     );
     if (!external) return;
-    await this.identityModel.updateOne(
-      {
-        user_id: input.user_id,
-        provider: input.provider,
-        external_user_id: external,
-        released: false,
-      },
-      { $set: { released: true, released_at: new Date() } },
-    );
+    await this.identities.releaseActive({
+      user_id: input.user_id,
+      provider: input.provider,
+      external_user_id: external,
+      released_at: new Date(),
+    });
   }
 
   /**
@@ -216,14 +204,10 @@ export class UserIdentityService {
   async findByProviderExternal(
     provider: string,
     externalUserId: string,
-  ): Promise<UserIdentityDocument | null> {
+  ): Promise<UserIdentityOwner | null> {
     const external = canonicalizeExternal(provider, externalUserId);
     if (!external) return null;
-    return (await this.identityModel.findOne({
-      provider,
-      external_user_id: external,
-      released: false,
-    })) as UserIdentityDocument | null;
+    return this.identities.findActive(provider, external);
   }
 
   /**
@@ -233,13 +217,11 @@ export class UserIdentityService {
   async listForUser(
     userId: Types.ObjectId | string,
     options: { includeReleased?: boolean } = {},
-  ): Promise<UserIdentityDocument[]> {
-    const filter: Record<string, unknown> = { user_id: userId };
-    if (!options.includeReleased) filter.released = false;
-    return (await this.identityModel
-      .find(filter)
-      .sort({ provider: 1, external_user_id: 1 })
-      .lean()) as unknown as UserIdentityDocument[];
+  ): Promise<UserIdentityListRow[]> {
+    return this.identities.listForUser(
+      userId,
+      options.includeReleased === true,
+    );
   }
 
   /**
@@ -259,10 +241,8 @@ export class UserIdentityService {
    * retries the account on its next run.
    */
   async purgeForUser(userId: Types.ObjectId): Promise<{ identities: number }> {
-    const result = await this.identityModel.deleteMany({
-      user_id: { $in: [userId, userId.toHexString()] },
-    });
-    return { identities: result.deletedCount ?? 0 };
+    const identities = await this.identities.purgeForUser(userId);
+    return { identities };
   }
 
   /**

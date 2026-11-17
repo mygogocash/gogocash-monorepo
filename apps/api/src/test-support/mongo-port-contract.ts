@@ -101,3 +101,33 @@ export function expectPlainRow(value: unknown): void {
     });
   }
 }
+
+/**
+ * A port row is a plain object with exactly these keys. A bson value
+ * (anything carrying `_bsontype`, such as ObjectId) must not appear.
+ * Dates stay dates. `expectPlainRow` still allows an ObjectId inside a
+ * plain object; this does not.
+ */
+export function expectExactPortRow(
+  row: unknown,
+  keys: readonly string[],
+): void {
+  expectPlainRow(row);
+  const record = row as Record<string, unknown>;
+  expect(Object.keys(record).sort()).toEqual([...keys].sort());
+  expect(bsonValuePaths(record)).toEqual([]);
+}
+
+function bsonValuePaths(value: unknown, path = '$'): string[] {
+  if (value === null || typeof value !== 'object') return [];
+  if ('_bsontype' in value) return [path];
+  if (value instanceof Date) return [];
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) =>
+      bsonValuePaths(item, `${path}[${index}]`),
+    );
+  }
+  return Object.entries(value).flatMap(([key, item]) =>
+    bsonValuePaths(item, `${path}.${key}`),
+  );
+}

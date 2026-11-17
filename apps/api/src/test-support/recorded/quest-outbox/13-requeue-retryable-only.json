@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/recorded/quest-outbox/requeue",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-4+DUFhbyx/f8U5CIn8XwCc3XG6A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "requeued": 1
+    }
+  },
+  "effects": {
+    "outbox": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640300000000000000000011"
+          },
+          "source_type": "account_registration",
+          "source_event_id": "retry-old",
+          "aggregate_id": "recorded-aggregate",
+          "event_type": "partner_action_recorded",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "payload": {
+            "user_id": "recorded"
+          },
+          "status": "retryable",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "receipts": [],
+    "users": [],
+    "outboxCommands": [
+      {
+        "find": "quest_outbox",
+        "filter": {
+          "status": "retryable"
+        },
+        "projection": {
+          "_id": 1
+        },
+        "sort": {
+          "available_at": 1,
+          "createdAt": 1
+        },
+        "limit": 10
+      },
+      {
+        "update": "quest_outbox",
+        "updates": [
+          {
+            "q": {
+              "_id": {
+                "$in": [
+                  {
+                    "$oid": "640300000000000000000011"
+                  }
+                ]
+              },
+              "status": "retryable"
+            },
+            "u": {
+              "$set": {
+                "available_at": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                },
+                "updatedAt": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            "upsert": false,
+            "multi": true
+          }
+        ],
+        "ordered": true
+      }
+    ]
+  }
+}

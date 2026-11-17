@@ -1,0 +1,50 @@
+{
+  "call": {
+    "service": "FxRateStoreService",
+    "method": "loadLastGood",
+    "base": "USD"
+  },
+  "output": {
+    "rates": {
+      "USD": 0.5,
+      "EUR": 2
+    },
+    "fetchedAt": "2026-11-15T07:00:00.000Z",
+    "source": "bot.or.th/Stat-ExchangeRate/v2/DAILY_AVG_EXG_RATE",
+    "botDay": "2026-11-14"
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {
+          "_id": "USD"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

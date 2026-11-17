@@ -1,0 +1,61 @@
+{
+  "call": {
+    "service": "FxRateStoreService",
+    "method": "saveLastGood",
+    "base": "USD",
+    "fetchedAt": "2026-11-15T04:00:00.000Z"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "warnings": [],
+    "alerts": [],
+    "snapshots": [],
+    "health": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "fx_rate_snapshots",
+        "filter": {
+          "_id": "USD",
+          "fetched_at": {
+            "$lt": {
+              "$date": "2026-11-15T04:00:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "rates": {
+              "USD": 2
+            },
+            "fetched_at": {
+              "$date": "2026-11-15T04:00:00.000Z"
+            },
+            "source": "exchangerate-api.com/v4/latest",
+            "bot_day": null
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "fx_rate_snapshots",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "fx_source_health",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

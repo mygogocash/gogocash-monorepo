@@ -1,3 +1,7 @@
+import { MongoNotificationPreferenceAdapter } from './notification-preference.mongo.adapter';
+import { NotificationPreferencePort } from './notification-preference.port';
+import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
+import { PushDevicePort } from './push-device.port';
 import type { NotificationPreferencesResponse } from '@gogocash/contracts';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
@@ -6,8 +10,6 @@ import { Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationPreferenceService } from './notification-preference.service';
-import { NotificationPreference } from './schemas/notification-preference.schema';
-import { PushDevice } from './schemas/push-device.schema';
 
 const USER_ID = new Types.ObjectId().toHexString();
 
@@ -54,10 +56,15 @@ async function buildHarness(overrides?: {
       NotificationPreferenceService,
       { provide: getModelToken(User.name), useValue: userModel },
       {
-        provide: getModelToken(NotificationPreference.name),
-        useValue: preferenceModel,
+        provide: NotificationPreferencePort,
+        useValue: new MongoNotificationPreferenceAdapter(
+          preferenceModel as never,
+        ),
       },
-      { provide: getModelToken(PushDevice.name), useValue: deviceModel },
+      {
+        provide: PushDevicePort,
+        useValue: new MongoPushDeviceAdapter(deviceModel as never),
+      },
     ],
   }).compile();
 

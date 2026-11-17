@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/problem-reports/availability"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "19",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13-vcCiU2TJw/EWt4qzlkcCHduWaTQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "available": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "problem_report_records": [],
+    "EmailService.sendEmail": [],
+    "problem_report_settings": []
+  }
+}

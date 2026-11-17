@@ -2,7 +2,7 @@
 
 Status: a working page for a founder decision. Nothing here is decided. This is Part 1 and Part 2 of the page: the measured rates, the per-folder table and its limits, and, in the last section, the options for the founder. No date is given, and the last section says why.
 
-The per-folder table is generated, not written here. It is in [stage-1-modules.md](stage-1-modules.md) (data in `stage-1-modules.json`) and is rewritten by `npm run audit:call-sites -w gogocash-api`. A test compares it with a fresh scan, and a second test checks that the totals line below is the one in that page.
+The per-folder table is generated, not written here. It is in [stage-1-modules.md](stage-1-modules.md) (its per-folder rows are in `stage-1-modules.rows.jsonl`, its totals in `stage-1-modules.totals.json`). The rows are rewritten by `npm run audit:call-sites -w gogocash-api` in every Part and a test compares them with a fresh scan. The page and the totals are rewritten only by `npm run audit:call-sites -w gogocash-api -- --totals`, by whoever ends a merge batch, so they may be behind the rows. A test checks that the totals line below is not copied from that page.
 
 ## The three rates
 
@@ -53,7 +53,7 @@ The work is on a throwaway branch that is not pushed and never merged: `throwawa
 
 ### How the folders were chosen
 
-Filter on `stage-1-modules.json` (M): no call passing a session, 20 to 60 calls, no moved call yet, no call in a file that matches a founder-locked glob. A short list of folders passes (the generated list holds the counts). They were judged by reading and by `grep` for hydrated `.save()`, duplicate-key reads (code 11000), raw `.collection` access, aggregations and the specs that use `getModelToken`. They were not each tried. The judgement is **D**.
+Filter on `stage-1-modules.rows.jsonl` (M): no call passing a session, 20 to 60 calls, no moved call yet, no call in a file that matches a founder-locked glob. A short list of folders passes (the generated list holds the counts). They were judged by reading and by `grep` for hydrated `.save()`, duplicate-key reads (code 11000), raw `.collection` access, aggregations and the specs that use `getModelToken`. They were not each tried. The judgement is **D**.
 
 | Folder                                         | Why taken or rejected                                                                                                                                                                                                                                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -324,6 +324,122 @@ Line and call counts are **M** (counted from those commits with `git diff --nums
 - `notification`: one existing spec changed. It asserts a module's exact provider list, and the move adds a provider. Read strictly (a call whose move changes an expectation is blocked) the figures are 39 calls, about 3,335 lines, and about 45.5 and 85.5 per call. The shared row-claim contract named by the pattern page did not exist yet, so a 135-line stand-in is in the contract bucket; left out, the rate with contract suites is 88.3.
 - Time is not given. An agent did each move in minutes, which says nothing about an engineer's time. The rates are in lines, as everywhere on this page.
 - Two folders. Neither has a transaction or a money write, so these figures say nothing about the money rate, which is measured above (`daily-checkin`) and on #6558 (the Point port).
+
+## Measured: one module end to end on Postgres, app-chrome (#6589)
+
+Dated 16 Nov 2026. Asked for by the founder's re-plan decision of 16 Nov ("re-plan: A", #6529): before buying the rest of the layer, what does one module cost on Postgres? `app-chrome` was chosen because it is fully behind the layer with no named exception. Its MongoDB side is the `app-chrome` row of the table above.
+
+The work is three stacked Draft pull requests, not merged when this was written: #6591 (the Postgres adapter, a migration, a test helper), #6593 (parity with MongoDB), #6596 (the same tests made safe to run on a hosted server, at commit `fd1ccd803`). All three were cut from main `ddcc57824`. Lines are hand-written lines added plus deleted from `git diff --numstat`, the lockfile apart (**M**); splits and ratios are **D**; "paid once" against "paid per module" is a judgement (**J**). A second agent recounted every figure from the commits.
+
+**Nothing in the running API changed.** No service, controller or module file is in any of the three diffs. The Postgres adapter is constructed only by tests.
+
+### What it cost
+
+| Bucket                                                                                          |     Lines | Paid                                                                        |
+| ----------------------------------------------------------------------------------------------- | --------: | --------------------------------------------------------------------------- |
+| Library declarations (`pg`, `kysely`)                                                           |         6 | once                                                                        |
+| Test helper for a throwaway or hosted PostgreSQL, with its redaction, and the helper's own spec |     1,818 | once, for the test side                                                     |
+| Server-facts probe                                                                              |       220 | once                                                                        |
+| Runbook                                                                                         |       181 | once                                                                        |
+| Migration and the function that applies it                                                      |        54 | per module                                                                  |
+| The adapter                                                                                     |       142 | per module                                                                  |
+| The shared contract run on Postgres                                                             |       140 | per module                                                                  |
+| Parity with MongoDB, and the recorded responses replayed on Postgres                            |     1,035 | per module, though about 210 of these lines are generic and would be shared |
+| **Whole slice**                                                                                 | **3,596** |                                                                             |
+
+Paid once: 2,225 as bucketed, or about 2,435 if the generic part of the parity test is moved there. Per module: 1,371, or about 1,161.
+
+### Next to the MongoDB side of the same module
+
+|                              | Without test suites | With the contract run | With parity and recorded checks |
+| ---------------------------- | ------------------: | --------------------: | ------------------------------: |
+| MongoDB side (the row above) |                 243 |                   550 |            not done for MongoDB |
+| Postgres side                |                 196 |                   336 |                           1,371 |
+
+This is not like for like, and the fair reading is this: for the same three-method module, the Postgres adapter cost 336 lines **on top of** a port and a shared contract that already existed, against 550 on MongoDB when the port, the service rewrite and that contract were also being written. The shared contract ran against Postgres without a change to it. Postgres also needed parity and recorded checks that the MongoDB move never had.
+
+### What it showed
+
+- **The layer's promise held for this module.** The contract written for the MongoDB adapter passed on Postgres unchanged: 11 of 11 on a throwaway PostgreSQL 18 and on Neon `preview` through its pooled endpoint. On the direct endpoint it passed in three runs and failed one timing test once (555 ms against a bound of 550, with the right error): the bound had no allowance for a remote server's round trips. With a measured allowance for those round trips (about 37 ms each from this machine) it then passed six runs of six, three on each endpoint. The allowance has a price: the test still catches a limit applied three times too large, no longer always one applied twice too large, and it cannot run at all from more than about 58 ms a round trip away.
+- **Same answers.** 20 parity scenarios and the module's 11 recorded HTTP responses were identical on both stores, locally and on both Neon endpoints (47 of 47 each).
+- **Two real differences, pinned in the tests.** MongoDB rows carry `_id` and `__v`, Postgres rows do not; MongoDB stores the NUL character in a string, Postgres refuses it. Neither is reachable through the service today.
+- **Neon's collation is not a risk for this module.** PostgreSQL 18, `C.UTF-8`, deterministic: text keys compare exactly, as on MongoDB.
+- **Most of the review effort went to the test helper, not the module.** Nine commits: three builds and six review fixes, five of the six on the helper. Five security review rounds found seven ways the helper could have printed something about a hosted server or weakened TLS, all fixed before any hosted run.
+
+### What it does not show
+
+- **A transaction on Postgres.** There is no Postgres `TransactionPort`. Nothing here says what the money paths cost.
+- **The production foundation.** No pool for the running API, no migration runner (the function here applies one named file and keeps no record), no boot refusal, no selection of an adapter at run time. That is #6408. So "paid once" above is a floor for the test side, not the one-off cost of Stage 2.
+- **A dual run or a data copy.**
+- **A larger module.** One model, three port methods, a handful of rows. The parity test's cost will not scale with the number of calls in a simple way, and nobody has measured a second module.
+
+### Limits
+
+- One module, on one hosted database. Multiplying 1,371 by the number of modules would be wrong in both directions: a larger module has more to check, and a second module would reuse the generic part of the tests.
+- The parity and recorded tests do not run in CI. They need both stores at once and were run by hand.
+- Time is not given: an agent did the work, which says nothing about an engineer's time.
+
+## Measured: one money path end to end on Postgres, the daily check-in claim (#6602)
+
+Dated 17 Nov 2026. Asked for by the founder's decision of 16 Nov ("next: A", #6529): after `app-chrome`, what does a money path cost on Postgres, inside a transaction? The daily check-in claim was chosen because its points already went through a port (#6558).
+
+The work is eight pull requests: seven merged (#6606, #6607, #6612, #6627, #6636, #6621, #6629) and one waiting for the founder's word (#6633, two commits, `90a5b48d4` and `54d413435`; it adds two files under locked `apps/api/src/point/`). A ninth, #6632, was closed by GitHub when its base branch was deleted, and its content was rebuilt into #6633. Lines are hand-written lines added plus deleted from `git show --numstat`, the lockfile and the generated lists apart (**M**); splits and ratios are **D**; "paid once" against "per module" is a judgement (**J**). A second agent recomputed every figure from the commits before reading the first count, and the two agree to the line.
+
+**Nothing in the running API reads Postgres.** The Postgres adapters are constructed only by tests. What is measured is a tested, unwired Postgres version of the claim. The wiring, the pool sizing and the move of `app-chrome` to the same library are still owed.
+
+### What it cost
+
+| Piece                                                                                     |      Lines | Paid (J)                                              |
+| ----------------------------------------------------------------------------------------- | ---------: | ----------------------------------------------------- |
+| #6606, the check-in rows behind a port on MongoDB, with the shared contract               |      1,079 | per module                                            |
+| #6627 and #6636, the first-claim fence: a fix for a defect this work found (#6610)        |      1,002 | per module here; a later module does not repeat it    |
+| #6633 first commit, the rows, the fence and the Point row on Postgres, with contract runs |      2,013 | per module, less 136 lines of helpers that are shared |
+| #6633 second commit, the real claim on Postgres beside MongoDB, with forced contention    |      3,619 | per module                                            |
+| #6612, Prisma 7.10.1 in the API                                                           |        341 | once                                                  |
+| #6621, the transaction adapter on Prisma (the Mac Studio)                                 |      1,909 | once                                                  |
+| #6629, the pool's redaction (the Mac Studio)                                              |      1,288 | once                                                  |
+| #6607, the test helper refuses five variables                                             |        117 | once                                                  |
+| **Whole path**                                                                            | **11,368** | 7,577 per module and 3,791 once, as bucketed          |
+
+- **By kind:** production code 1,853; tests and test support 9,050; SQL migrations 218; documents 185; other 62. Four fifths of the lines are the tests that show no points are lost or doubled.
+- **The total is a floor.** Outside it, already merged and also paid once: the Postgres settings, pool and boot refusal of #6408 (#6597, #6609, #6619, #6623: 1,672 lines) and the Point port (#6570, #6572, #6585: 1,272). With both the path is 14,312 lines. Work that was thrown away is in no total: the first versions on Kysely, replaced when the library decision changed to Prisma on 16 Nov, and #6632.
+- **"Per module" is a ceiling.** About 1,000 of its 7,577 lines are the defect fix and its tests on the MongoDB side (#6627 and #6636).
+- **Locked code:** 735 of the lines are in `apps/api/src/point/` (the Point adapter, 222, and its contract run, 513). Both files are new.
+
+### The Postgres side alone, next to app-chrome
+
+|                                          | Adapters and migrations | With the contract runs | With the claim-level tests |
+| ---------------------------------------- | ----------------------: | ---------------------: | -------------------------: |
+| `app-chrome` (3 port methods, 1 table)   |       196 (65 a method) |     336 (112 a method) |                      1,371 |
+| Check-in and Point (9 methods, 2 tables) |       733 (81 a method) |   1,862 (207 a method) |                      5,481 |
+
+The per-method figures are derived (**D**). The last column is not like for like: for `app-chrome` it is parity and recorded HTTP responses; here it is the real claim under contention (a claim spec of 1,638 lines, a mutants spec of 658, a parity spec of 602 and a harness of 721). A money path needs that kind of test and a plain module does not.
+
+### Against the earlier per-call rates
+
+The fair comparison with the 91.7 (`notification`) and 106.8 (`partner`) lines per moved call above is the MongoDB move alone, #6606: 215.8 lines per moved call with its contract suite, over 5 calls. That is about twice the earlier rate, on a small folder (which inflates a per-call rate, as said above) and a merged pull request against throwaway branches. Dividing the whole path by its calls gives a much larger number that means nothing next to those rates: it holds a second store, a defect fix and shared plumbing.
+
+### What it showed
+
+- **The layer's promise held for a money path.** Both shared contracts passed on Postgres unchanged (97 cases with the duplicate-name helper's own spec, also under `Asia/Bangkok` and `America/New_York`), and the real claim service ran on Postgres without a change to it.
+- **It found a defect in production behaviour.** A member's first claims for two adjacent days, sent at once, were both recorded as Day 1: 5 + 5 points where 5 + 10 was due (#6610). It had been there since the claim was written and was found by a test that forces the overlap. Fixed on MongoDB in #6627, and the same fence is what makes the claim correct on Postgres.
+- **The library has four behaviours the code now works around, each pinned by a test.** A bound date is sent without its offset (7 hours early under Bangkok time); a date read back loses its offset; `NaN` and infinite numbers are sent as null; and the isolation level has to be set inside the transaction. The first was missed by a reviewer who read the library's source and judged it safe; a test showed the shift.
+- **Review effort:** at least 14 review rounds over the nine pull requests, three of them FAIL (#6612, #6621, #6629), each fixed before merge. All reviews and recounts are agents reviewing agents' work.
+- **On Neon `preview`, both endpoints, the claim is correct under contention** (34 of 36 cases pass on each; every case about who is granted what passes): 100 claims at once for one member give one grant and 99 re-runs; first claims for two adjacent days never both record Day 1.
+- **And it is slower than the pool allows for a burst.** The 2 failing cases are capacity. With 10 connections and a 5 second wait, 200 claims sent at one instant leave 48 (pooled) to 75 (direct) refused; each refused claim wrote nothing. One claim holds a connection for about a third of a second from this machine, so 10 connections serve about 30 claims a second. This is a sizing rule for Stage 2 (#6408), not a cost.
+
+### What it does not show
+
+- **The claim wired into the running API**, a dual run, or a data copy.
+- **A production-sized pool**, several API instances at once, or a region nearer to Neon than this machine (about 37 ms a round trip).
+- **A larger money module.** The check-in claim has 8 model calls. `withdraw` has 199 and `point` 188, all in locked files.
+- **An engineer's time.** The path took about 10 hours of calendar time, with several agents working in parallel on two machines and one change of library in the middle. That is not effort.
+
+### Limits
+
+- One money path. Multiplying 7,577 by the number of money modules would be wrong in both directions: a larger module has more to prove, and it reuses the harness, the helpers and the patterns paid for here.
+- The claim-level tests do not run in CI: they need both stores at once and were run by hand, locally and on Neon `preview`.
+- #6633 is not merged. If it changes in review, the figures for its two commits change with it.
 
 ## The options (for the founder)
 

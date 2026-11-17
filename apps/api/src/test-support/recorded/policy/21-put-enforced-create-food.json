@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/policy",
+    "body": {
+      "category_id": "646200000000000000000002",
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Food delivery cashback terms."
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "247",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f7-jmelGvetcXWsHYOR5LH7rzPf74I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "6cc6c9ef2cd18ecf7e1eb56a",
+      "category_id": "646200000000000000000002",
+      "__v": 0,
+      "createdAt": "2026-11-15T05:22:00.000Z",
+      "terms": {
+        "primary_locale": "en",
+        "translations": {
+          "en": "Food delivery cashback terms."
+        }
+      },
+      "updatedAt": "2026-11-15T05:22:00.000Z"
+    }
+  },
+  "effects": {
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "name": "Food",
+          "name_normalized": "food",
+          "icon_key": "food",
+          "lifecycle_status": "active",
+          "revision": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:22:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6cc6c9ef2cd18ecf7e1eb56a"
+          },
+          "category_id": {
+            "$oid": "646200000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:22:00.000Z"
+          },
+          "terms": {
+            "primary_locale": "en",
+            "translations": {
+              "en": "Food delivery cashback terms."
+            }
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:22:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_category_sources": [],
+    "policy_lifecycle_commands": [],
+    "policy_integrity_states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646200000000000000000041"
+          },
+          "key": "category-integrity",
+          "migration_version": 2,
+          "status": "ready",
+          "write_epoch": 2,
+          "applied_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:22:00.000Z"
+          }
+        }
+      }
+    ],
+    "policy_media_cleanup": []
+  }
+}
