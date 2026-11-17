@@ -47,7 +47,14 @@ export type SupportRetentionDuePage = {
    * thread of the page before. `null` starts at the front.
    */
   after: SupportRetentionPageAfter | null;
-  /** The most threads the page holds. A positive whole number. */
+  /**
+   * The most threads the page holds. A positive whole number, and the
+   * adapters do not check that: the MongoDB adapter hands it to the driver as
+   * the service did before the move (a limit of 0 lists every due thread
+   * there), while the in-memory store of the contract specs throws for a limit
+   * below 1. The service passes `pageSize`, 200 unless a caller sets it, and
+   * neither the cron nor the sweep script does.
+   */
   limit: number;
 };
 
@@ -83,9 +90,13 @@ export abstract class SupportRetentionPort {
   /**
    * Deletes the messages of thread `threadId` that were created at or before
    * `retainUntil`, and those with no creation time, and answers how many it
-   * deleted. A message created even one millisecond after `retainUntil` stays,
-   * and so does every message of another thread. The thread row is not
-   * touched.
+   * deleted. "No creation time" means the field was never stored: a message
+   * whose `createdAt` is stored as null is kept, as the sweep kept it before
+   * the move (`{ createdAt: { $exists: false } }` does not match a null, and
+   * neither does the `<=` test). No contract case stores one. A message
+   * created even one millisecond after `retainUntil` stays, and so does every
+   * message of another thread. The age is the creation time, never the update
+   * time. The thread row is not touched.
    */
   abstract deleteMessagesUpTo(
     threadId: string,

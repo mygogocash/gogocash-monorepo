@@ -628,6 +628,40 @@ describe('SupportRetentionService on the retention port (#6468 Part 3)', () => {
     ]);
   });
 
+  it('reads the clock when the caller leaves now out: the page is asked for the instant the clock shows', async () => {
+    // Every other test passes `now`, so without this nothing in CI reads the
+    // clock default. Only Date is faked: the timers and the microtask queue
+    // run as they do in production.
+    const clock = new Date('2026-11-17T03:00:00.000Z');
+    jest.useFakeTimers({
+      now: clock,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    try {
+      const { service, port } = build({ pages: [[due(3)]] });
+
+      await service.sweep({ dryRun: true });
+
+      const pages = port.calls
+        .filter((call) => call.step === 'listDueThreads')
+        .map((call) => call.args[0]);
+      expect(pages).toEqual([{ now: clock, after: null, limit: 200 }]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps a thread whose time moved, counts it, and leaves its messages after the first delete', async () => {
     process.env.SUPPORT_RETENTION_SWEEP_ENABLED = '1';
     const { service, port } = build({ pages: [[due(3)]], moved: true });

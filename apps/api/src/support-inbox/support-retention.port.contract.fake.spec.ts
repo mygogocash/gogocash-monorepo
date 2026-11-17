@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
 import {
   describeSupportRetentionPortContract,
+  storedMessageTimes,
   type StoredMessageFixture,
   type StoredThreadFixture,
 } from './support-retention.port.contract';
@@ -222,9 +223,7 @@ function messageDoc(row: StoredMessageFixture): Doc {
       ? { sender_display_name: row.sender_display_name }
       : {}),
     kind: 'text',
-    ...(row.createdAt !== undefined
-      ? { createdAt: row.createdAt, updatedAt: row.createdAt }
-      : {}),
+    ...storedMessageTimes(row),
   };
 }
 

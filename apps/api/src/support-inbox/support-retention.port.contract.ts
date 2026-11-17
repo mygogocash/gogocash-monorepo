@@ -63,7 +63,29 @@ export type StoredMessageFixture = {
   sender_display_name?: string | null;
   /** `undefined` leaves the field out, as a row with no creation time has it. */
   createdAt?: Date;
+  /**
+   * `undefined` stores the creation time as the update time, and no update
+   * time for a row with no creation time. Give a value to store an update time
+   * that differs from the creation time, which a delivery state change does.
+   */
+  updatedAt?: Date;
 };
+
+/**
+ * The two time fields a harness writes for a stored message: the creation time
+ * when there is one, and the update time the fixture gives, else the creation
+ * time. Both harnesses write them through this, so they cannot differ.
+ */
+export function storedMessageTimes(row: StoredMessageFixture): {
+  createdAt?: Date;
+  updatedAt?: Date;
+} {
+  const updatedAt = row.updatedAt ?? row.createdAt;
+  return {
+    ...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
+  };
+}
 
 const NOW = new Date('2026-11-15T05:00:00.000Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -424,6 +446,26 @@ export function describeSupportRetentionPortContract(
         await h.storeMessage(message(3, 1, new Date(RETAIN.getTime() + 1)));
         await h.storeMessage(message(4, 1, undefined));
         await h.storeMessage(message(5, 1, FAR_FUTURE));
+        // The age is the creation time, never the update time (a delivery
+        // state change moves the update time of an old message). Each of these
+        // is one of the rows above with only its update time changed: message
+        // 6 is created before the bound and updated after it, message 7 the
+        // reverse, and message 8 has no creation time but has an update time.
+        await h.storeMessage(
+          message(6, 1, new Date(RETAIN.getTime() - 1), {
+            updatedAt: new Date(RETAIN.getTime() + 1),
+          }),
+        );
+        await h.storeMessage(
+          message(7, 1, new Date(RETAIN.getTime() + 1), {
+            updatedAt: new Date(RETAIN.getTime() - 1),
+          }),
+        );
+        await h.storeMessage(
+          message(8, 1, undefined, {
+            updatedAt: new Date(RETAIN.getTime() + 1),
+          }),
+        );
       }
 
       it('deletes the thread messages created up to and including its time and those with no creation time, and keeps the rest', async () => {
@@ -432,17 +474,20 @@ export function describeSupportRetentionPortContract(
 
         await expect(
           h.port().deleteMessagesUpTo(threadId(1), RETAIN),
-        ).resolves.toBe(3);
+        ).resolves.toBe(5);
 
         const after = await snapshot();
-        // Messages 1 and 2 are due through "created at or before", message 4
-        // only through "has no creation time". Message 3 is one millisecond
-        // inside the bound, 5 is far past it, and 11 to 13 belong to thread 2.
+        // Messages 1 and 2 are due through "created at or before", messages 4
+        // and 8 only through "has no creation time". Message 3 is one
+        // millisecond inside the bound, 5 is far past it, and 11 to 13 belong
+        // to thread 2. The update time decides nothing: message 6 (updated
+        // after the bound) goes, message 7 (updated before it) stays, and
+        // message 8 goes although it has an update time.
         expect(idsOf(after.messages)).toEqual(
-          [3, 5, 11, 12, 13].map(messageId),
+          [3, 5, 7, 11, 12, 13].map(messageId),
         );
         expect(after.messages).toEqual(
-          rowsWithIds(before.messages, [3, 5, 11, 12, 13].map(messageId)),
+          rowsWithIds(before.messages, [3, 5, 7, 11, 12, 13].map(messageId)),
         );
         expect(after.threads).toEqual(before.threads);
       });
@@ -677,6 +722,10 @@ export function describeSupportRetentionPortContract(
           await port.deleteThreadIfUnmoved(threadId(1), ms(-DAY_MS));
           await port.deleteMessagesOf(threadId(1));
           await port.deleteMessagesOf(ABSENT_THREAD);
+          // Thread 1's messages are gone by now, so the two calls above never
+          // had a message to read. Thread 2 still holds message 3, with the
+          // member's text: the straggler delete is held to the rule on it.
+          await port.deleteMessagesOf(threadId(2));
           await port.countMessagesOf('not-a-thread-id').catch(() => undefined);
           const down = [
             () => broken.countUnscheduledThreads(),

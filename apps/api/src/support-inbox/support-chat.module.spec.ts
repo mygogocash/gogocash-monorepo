@@ -13,6 +13,7 @@ import { PushDispatcherService } from '../notification/push-dispatcher.service';
 
 import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
+import { SupportMessage } from './schemas/support-message.schema';
 import { SupportThread } from './schemas/support-thread.schema';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
@@ -42,6 +43,35 @@ const providersOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as unknown[]) ?? [];
 const exportsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.EXPORTS, mod) as unknown[]) ?? [];
+
+/**
+ * The tokens a class asks for in its constructor, in parameter order. Nest
+ * lists them last parameter first (the parameter decorators run in that
+ * order), so the list is sorted by `index`. Compared as stored, a pair that
+ * was exchanged would read as the right one and the right one as wrong.
+ */
+const injectedTokensOf = (cls: unknown): unknown[] =>
+  (
+    (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, cls) ?? []) as {
+      index: number;
+      param: unknown;
+    }[]
+  )
+    .slice()
+    .sort((a, b) => a.index - b.index)
+    .map((dep) => dep.param);
+
+/** The model tokens the `forFeature` modules in `SupportInboxModule`'s imports provide. */
+const registeredModelTokens = (): Set<unknown> =>
+  new Set(
+    (
+      importsOf(SupportInboxModule) as {
+        providers?: { provide?: unknown }[];
+      }[]
+    ).flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    ),
+  );
 
 /** Every static module class reachable through `imports` (dynamic modules unwrapped). */
 function reachable(from: unknown): Set<unknown> {
@@ -104,26 +134,31 @@ describe('SupportInboxModule wiring (S10)', () => {
   });
 
   // #6468 Part 2: every test that builds the adapter does it by hand, and the
-  // stubbed connection below hands the same model to every token, so only
-  // this sees an adapter that injects the wrong model.
+  // stubbed connection below never reads this adapter's model, so only this
+  // sees an adapter that injects the wrong model.
   it('injects the thread model into the wake push adapter, and nothing else, and registers it', () => {
-    const injected = (
-      (Reflect.getMetadata(
-        SELF_DECLARED_DEPS_METADATA,
-        MongoSupportWakePushAdapter,
-      ) ?? []) as { param: unknown }[]
-    ).map((dep) => dep.param);
-    expect(injected).toEqual([getModelToken(SupportThread.name)]);
-    const registered = new Set(
-      (
-        importsOf(SupportInboxModule) as {
-          providers?: { provide?: unknown }[];
-        }[]
-      ).flatMap((entry) =>
-        (entry?.providers ?? []).map((provider) => provider?.provide),
-      ),
+    expect(injectedTokensOf(MongoSupportWakePushAdapter)).toEqual([
+      getModelToken(SupportThread.name),
+    ]);
+    expect(registeredModelTokens()).toContain(
+      getModelToken(SupportThread.name),
     );
+  });
+
+  // #6468 Part 3: the retention adapter has two model parameters, the thread
+  // model first and the message model second. A pair injected the wrong way
+  // round, or one model twice, sends the sweep's deletes to the wrong
+  // collection (threads deleted, messages kept), and every other test builds
+  // the adapter by hand, so only this and the distinct-model check in the
+  // test below can see it.
+  it('injects the thread model first and the message model second into the retention adapter, and registers both', () => {
+    expect(injectedTokensOf(MongoSupportRetentionAdapter)).toEqual([
+      getModelToken(SupportThread.name),
+      getModelToken(SupportMessage.name),
+    ]);
+    const registered = registeredModelTokens();
     expect(registered).toContain(getModelToken(SupportThread.name));
+    expect(registered).toContain(getModelToken(SupportMessage.name));
   });
 
   it('has no circular import: nothing it imports leads back to it', () => {
@@ -132,9 +167,10 @@ describe('SupportInboxModule wiring (S10)', () => {
   });
 
   it('resolves every provider with Mongo and mail stubbed', async () => {
-    const fakeModel = {};
+    // One object per model name, so a provider that receives the wrong model
+    // (or the same one as another provider) can be told apart.
     const connection = {
-      model: () => fakeModel,
+      model: (name: string) => ({ __model: name }),
       models: {} as Record<string, unknown>,
       modelNames: () => [],
     };
@@ -194,6 +230,14 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(moduleRef.get(SupportRetentionPort)).toBeInstanceOf(
       MongoSupportRetentionAdapter,
     );
+    // The adapter holds the thread model as `threads` and the message model
+    // as `messages`: not exchanged, and not one model twice.
+    const retentionModels = moduleRef.get(SupportRetentionPort) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+    };
+    expect(retentionModels.threads).toEqual({ __model: SupportThread.name });
+    expect(retentionModels.messages).toEqual({ __model: SupportMessage.name });
     expect(
       (
         moduleRef.get(SupportRetentionService) as unknown as {

@@ -40,9 +40,10 @@ export type EveryLogCapture = {
   /**
    * One line per call: where it went, then its arguments dumped with
    * `util.inspect` at depth 10 (counted from the argument list), with no
-   * string or list cut short. Then, so a text that `util.inspect` escapes (a
-   * newline, a backslash, a quote) is still found, every string argument, the
-   * message and stack of every `Error` argument, and every stream write, raw.
+   * string or list cut short. Then, so a text that `util.inspect` escapes (one
+   * with a newline, a backslash, or all three quote kinds) is still found,
+   * every string argument, the message and stack of every `Error` argument,
+   * and every stream write, raw.
    * Raw means at the top of the argument list only: a text nested in an
    * object or in an `Error`'s `cause` is found only as `util.inspect` prints
    * it (see "Not seen" on `captureEveryLog`). `JSON.stringify` shows an
@@ -71,14 +72,17 @@ function rawTextOf(args: readonly unknown[]): string[] {
  *
  * Not seen: `console.trace`, `table`, `dir`, `group` and `assert`; a value
  * nested deeper than 10 levels (it prints as `[Object]`); output that never
- * passes through these (a child process, a file); and a multi-line or quoted
- * text inside a nested object or an `Error`'s `cause`. The raw pass reads only
- * the top of the argument list (a string, a top-level `Error`'s message and
- * stack) and the stream writes. `util.inspect` escapes a newline, a backslash
- * and a quote, and indents a nested stack, so that text is not found as
- * written. To prove a nested value is never logged, plant a one-line phrase
- * with no quote or backslash in it. Prove a new "never logged" test with a
- * mutant for each channel that matters to it.
+ * passes through these (a child process, a file); and, inside a nested object
+ * or an `Error`'s `cause`, a text with a newline, a backslash, or all three
+ * quote kinds (single, double and backtick). The raw pass reads only the top
+ * of the argument list (a string, a top-level `Error`'s message and stack) and
+ * the stream writes. `util.inspect` escapes a newline and a backslash, and a
+ * quote only when the text holds all three kinds (otherwise it picks the quote
+ * that needs no escape), and it indents a nested stack, so such a text is not
+ * found as written. A one-line phrase with no backslash and one or two quote
+ * kinds is found nested. To prove a nested value is never logged, plant a
+ * one-line phrase with no quote or backslash in it. Prove a new "never
+ * logged" test with a mutant for each channel that matters to it.
  */
 export function captureEveryLog(): EveryLogCapture {
   const calls: LoggedCall[] = [];

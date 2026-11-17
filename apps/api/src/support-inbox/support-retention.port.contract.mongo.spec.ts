@@ -17,7 +17,10 @@ import {
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
-import { describeSupportRetentionPortContract } from './support-retention.port.contract';
+import {
+  describeSupportRetentionPortContract,
+  storedMessageTimes,
+} from './support-retention.port.contract';
 
 /**
  * #6468 Part 3: the support retention port on a REAL MongoDB replica set.
@@ -155,9 +158,7 @@ describeLocalMongo(
             ? { sender_display_name: row.sender_display_name }
             : {}),
           kind: 'text',
-          ...(row.createdAt !== undefined
-            ? { createdAt: row.createdAt, updatedAt: row.createdAt }
-            : {}),
+          ...storedMessageTimes(row),
           __v: 0,
         });
       },
