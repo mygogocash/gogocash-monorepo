@@ -1,0 +1,36 @@
+{
+  "call": {
+    "route": "POST /v1/partner/events",
+    "duplicate": true
+  },
+  "output": {
+    "event_id": "6397b1000000000000000081",
+    "billable": true,
+    "reason": "activated",
+    "sandbox": false,
+    "duplicate": true
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {
+          "type": {
+            "$in": [
+              "trial_started",
+              "activated",
+              "paid_converted"
+            ]
+          },
+          "idempotency_key": "idem-6397-replay"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

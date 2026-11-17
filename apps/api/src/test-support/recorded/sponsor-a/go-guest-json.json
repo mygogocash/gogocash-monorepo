@@ -1,0 +1,21 @@
+{
+  "call": {
+    "route": "GET /go/:code",
+    "accept": "json"
+  },
+  "output": {
+    "ok": false,
+    "name": "UnauthorizedException",
+    "status": 401,
+    "response": {
+      "login_required": true,
+      "code": "go-live",
+      "reason": "login_required"
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": []
+  }
+}

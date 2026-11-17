@@ -1,0 +1,18 @@
+{
+  "call": {
+    "route": "POST /v1/partner/events"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "error": "invalid_payload"
+    }
+  },
+  "effects": {
+    "events": [],
+    "logs": [],
+    "commands": []
+  }
+}

@@ -6,6 +6,7 @@ import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.ada
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 
 import { SponsorGoService } from './sponsor-go.service';
+import { MongoSponsorGoAdapter } from './sponsor-go.mongo.adapter';
 
 /**
  * #2873 — the Sponsor `/go` mint records one tap row per attempt (mint +
@@ -74,10 +75,12 @@ describe('SponsorGoService tracking taps (#2873)', () => {
       recordFailure: jest.fn(),
     };
     const service = new SponsorGoService(
-      { findOne: () => exec(link) } as never,
-      { findById: () => exec(mission) } as never,
-      { findById: () => exec(campaign) } as never,
-      eventModel as never,
+      new MongoSponsorGoAdapter(
+        { findOne: () => exec(link) } as never,
+        { findById: () => exec(mission) } as never,
+        { findById: () => exec(campaign) } as never,
+        eventModel as never,
+      ),
       tracking as never,
       taps as never,
     );
