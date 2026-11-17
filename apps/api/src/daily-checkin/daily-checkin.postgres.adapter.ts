@@ -105,6 +105,8 @@ export class DailyCheckinPostgresAdapter extends DailyCheckinPort {
    * infinite means no limit, as with MongoDB: Mongoose casts it to `null` and
    * the driver then sends none. It is left out of the statement here, and not
    * bound, because Prisma's JSON parameters turn NaN and Infinity into null.
+   * A `limit` of 0 means no limit too: that is MongoDB's `.limit(0)`, where
+   * SQL's `LIMIT 0` would answer no rows.
    */
   async findRecentForMember(
     userId: Types.ObjectId,
@@ -116,9 +118,10 @@ export class DailyCheckinPostgresAdapter extends DailyCheckinPort {
       options.throughDay !== undefined
         ? sql`AND day_key <= ${options.throughDay}`
         : empty;
-    const limit = Number.isFinite(options.limit)
-      ? sql`LIMIT ${options.limit}`
-      : empty;
+    const limit =
+      Number.isFinite(options.limit) && options.limit !== 0
+        ? sql`LIMIT ${options.limit}`
+        : empty;
     const rows = await client.$queryRaw<CheckinRow[]>(
       sql`SELECT ${SELECT_COLUMNS} FROM ${this.table}
           WHERE user_id = ${userId.toHexString()} ${bound}

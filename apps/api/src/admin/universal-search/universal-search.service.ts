@@ -30,7 +30,10 @@ import {
   TrackingTap,
 } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
-import { User } from 'src/user/schemas/user.schema';
+import {
+  UserReadPort,
+  type UniversalSearchMemberClause,
+} from 'src/user/user-read.port';
 import {
   CONVERSION_ORDER_NUMBER_KEYS_FIELD,
   CONVERSION_ORDER_NUMBER_KEYS_INDEX,
@@ -255,7 +258,7 @@ export class UniversalSearchService {
   private readonly logger = new Logger(UniversalSearchService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(MissionOrder.name)
@@ -452,28 +455,30 @@ export class UniversalSearchService {
     limit: number,
     access: AdminGeoAccess,
   ): Promise<Seeded<UniversalSearchMember>[]> {
-    const or: Row[] = [];
+    const clauses: UniversalSearchMemberClause[] = [];
     if (kinds.has('member_id')) {
-      or.push({ _id: new Types.ObjectId(query) });
+      clauses.push({ kind: 'id', id: query });
     }
     if (kinds.has('email')) {
-      or.push({ email: mongoIn(uniqueStrings([query, query.toLowerCase()])) });
+      clauses.push({
+        kind: 'email',
+        values: uniqueStrings([query, query.toLowerCase()]),
+      });
     }
     if (kinds.has('phone')) {
       const compact = query.replace(/[\s-]/g, '');
-      or.push({ mobile: mongoIn(uniqueStrings([query, compact])) });
-      if (compact.startsWith('+')) {
-        or.push({ verified_phone_e164: mongoIn([compact]) });
-      }
+      clauses.push({
+        kind: 'phone',
+        mobiles: uniqueStrings([query, compact]),
+        verifiedE164: compact.startsWith('+') ? [compact] : [],
+      });
     }
-    if (or.length === 0) return [];
-    const rows = await this.userModel
-      .find(mergeMarketScope(mongoFilter({ $or: or }), access.countrySet))
-      .select(MEMBER_PROJECTION)
-      .limit(limit)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec();
+    if (clauses.length === 0) return [];
+    const rows = await this.users.listMembersForUniversalSearch(
+      clauses,
+      limit,
+      access.countrySet,
+    );
     return rows.map((row) => {
       const hit = toMember(row);
       return { hit, userId: hit._id, seed: 'member' as const };
@@ -485,18 +490,11 @@ export class UniversalSearchService {
     access: AdminGeoAccess,
   ): Promise<UniversalSearchMember[]> {
     if (ids.length === 0) return [];
-    const rows = await this.userModel
-      .find(
-        mergeMarketScope(
-          mongoFilter({ _id: mongoIn(toObjectIds(ids)) }),
-          access.countrySet,
-        ),
-      )
-      .select(MEMBER_PROJECTION)
-      .limit(Math.min(ids.length, EXPAND_LIMIT))
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec();
+    const rows = await this.users.findUniversalSearchMembersByIds(
+      ids,
+      Math.min(ids.length, EXPAND_LIMIT),
+      access.countrySet,
+    );
     return rows.map(toMember);
   }
 
@@ -891,15 +889,6 @@ export class UniversalSearchService {
     }
   }
 }
-
-const MEMBER_PROJECTION = {
-  _id: 1,
-  username: 1,
-  email: 1,
-  mobile: 1,
-  verified_phone_e164: 1,
-  market: 1,
-} as const;
 
 /** What the merchant-order reader needs, plus scope and the tap link. */
 const CONVERSION_PROJECTION = `${TRACKED_ORDER_PROJECTION} source provider_account user_id market tap_id`;
