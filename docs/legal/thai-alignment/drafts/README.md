@@ -23,7 +23,7 @@ baseline in place.
   row for the nightly archive in a Cloudflare R2 bucket set up as private (not verified in production), adds a row for
   the weekly restore test on a Depot runner, and adds member profile avatars to
   the Google Drive archive row where that archive is enabled. Its retention sentence follows the founder's
-  answer "archive-0728: A" of 17 Nov 2026 (no archive is kept past 30 days). It does not decide
+  answer "archive-0728: A" of 17 Nov 2026 (no archive is named as an exception). It does not decide
   whether Section 20's 30 days apply, and it changes nothing by itself:
   publishing is a production step on the founder's go. If it is published before
   3.4, the 3.4 draft replaces its R2 and Depot rows.

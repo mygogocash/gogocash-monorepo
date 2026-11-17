@@ -195,7 +195,7 @@ If 3.3.1 is published before 3.4, the Supersedes line of 3.4 names 3.3.1, not 3.
 ## Publish path (all steps are the founder's go; none is taken by this file)
 
 1. The founder records whether Section 20's 30 days apply (P-3). archive-0728 was answered A on 17 Nov 2026.
-2. `BACKUP_RETENTION_DAYS=30` is set on the backup service, and `BACKUP_RETENTION_KEEP_KEYS` only on B (Plan, Part 6). The next night's prune line is read. Until then the "30 days" sentence is not true (P-4).
+2. `BACKUP_RETENTION_DAYS=30` is set on the backup service, and `BACKUP_RETENTION_KEEP_KEYS` stays unset (archive-0728: A) (Plan, Part 6). The next night's prune line is read. Until then the "30 days" sentence is not true (P-4).
 3. The run histories of the nightly job and the weekly drill are read, counts and dates only (P-5).
 4. The wording is approved. Before publishing, a search of this file's proposed text for the marks `‹‹` must find only what the founder chose to keep as notes.
 5. The app's bundled text and its hash pin must carry the same bytes as what is published: `apps/app/src/legal/currentPrivacyNoticeMarkdown.ts` builds the bundled notice, and `apps/api/src/legal-documents/legal-baseline-hashes.ts:6-14` pins 3.3 with the comment "Publish the same bytes via Legal Management". Changing them is a code change outside this draft, with its own review.
