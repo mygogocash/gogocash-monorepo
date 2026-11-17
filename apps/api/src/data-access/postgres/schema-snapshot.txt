@@ -1,0 +1,775 @@
+# The schema every file in migrations/ builds on an empty schema, as
+# schema-drift.postgres.spec.ts prints it. Do not edit by hand: run that
+# spec with WRITE_POSTGRES_SCHEMA_SNAPSHOT=1 and commit the result with
+# the migration that changed it.
+domain exact_decimal numeric
+  constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
+relation market_app_chrome_id_seq kind S
+table conversions
+  column id text COLLATE "C" NOT NULL
+  column conversion_id bigint NOT NULL
+  column provider_conversion_id text COLLATE "C"
+  column provider_account text COLLATE "C"
+  column offer_id bigint NOT NULL
+  column catalog_offer_id bigint
+  column catalog_offer_source text
+  column catalog_max_cap exact_decimal
+  column catalog_currency text
+  column catalog_policy_version integer
+  column offer_name text NOT NULL
+  column market text
+  column merchant_id bigint NOT NULL
+  column source text COLLATE "C"
+  column network_account text
+  column aff_sub1 text
+  column aff_sub2 text
+  column aff_sub3 text
+  column aff_sub4 text
+  column aff_sub5 text
+  column tap_id text COLLATE "C"
+  column tap_occurred_at timestamp with time zone
+  column tap_partner text
+  column tap_flow text
+  column tap_client_platform text
+  column tap_client_version text
+  column user_id text COLLATE "C"
+  column merged_from_user_id text COLLATE "C"
+  column attribution_source text
+  column activation_event_id text COLLATE "C"
+  column adv_sub1 text
+  column adv_sub2 text
+  column adv_sub3 text
+  column adv_sub4 text
+  column adv_sub5 text
+  column order_number_keys text[]
+  column provider_shop_id text
+  column provider_shop_type text
+  column provider_same_shop boolean
+  column conversion_status text NOT NULL
+  column partner_status text
+  column partner_paid_at timestamp with time zone
+  column partner_approved_at timestamp with time zone
+  column partner_reversal_open_at timestamp with time zone
+  column partner_reversal_count integer
+  column datetime_conversion timestamp with time zone NOT NULL
+  column upsize_window_matched boolean
+  column upsize_max_cap_snapshot exact_decimal
+  column upsize_snapshot_at timestamp with time zone
+  column terms_fee_percent exact_decimal
+  column terms_max_cap exact_decimal
+  column terms_member_rate exact_decimal
+  column terms_snapshot_at timestamp with time zone
+  column locked_cashback exact_decimal
+  column locked_payout exact_decimal
+  column locked_at timestamp with time zone
+  column affiliate_remarks text
+  column rejection_reason_type text
+  column currency text NOT NULL
+  column sale_amount exact_decimal NOT NULL
+  column payout exact_decimal NOT NULL
+  column base_payout exact_decimal
+  column bonus_payout exact_decimal
+  column original_currency text
+  column original_sale_amount exact_decimal
+  column original_payout exact_decimal
+  column original_base_payout exact_decimal
+  column original_bonus_payout exact_decimal
+  column ingest_fx_rate exact_decimal
+  column ingest_fx_at timestamp with time zone
+  column ingest_fx_pending boolean
+  column ingest_fx_source text
+  column ingest_fx_bot_day text
+  column ingest_fx_last_good boolean
+  column raw jsonb
+  column add_point boolean
+  column flagged boolean
+  column flag_reason text
+  column admin_flag_reason text
+  column flag_source text
+  column admin_flag_reason_flagged boolean
+  column hold_release jsonb
+  column hold_keep jsonb
+  column programme_cashback_held_at timestamp with time zone
+  column cap_currency_held_at timestamp with time zone
+  column lifecycle_transition_version bigint
+  column lifecycle_transition_id text
+  column lifecycle_occurred_at timestamp with time zone
+  column lifecycle_ordering_key text
+  column lifecycle_payload_hash text
+  column quest_synthetic_reward boolean
+  column reward_idempotency_key text COLLATE "C"
+  column reward_idempotency_effect_hash text
+  column reward_idempotency_actor_id text
+  column admin_manual_effect_hash text
+  column quest_payout_key text COLLATE "C"
+  column referral_bonus_payout_key text COLLATE "C"
+  column referral_bonus_source_conversion_id bigint
+  column referral_bonus_settled_at timestamp with time zone
+  column referral_bonus_void_reason text
+  column referral_bonus_slot_freed_at timestamp with time zone
+  column referral_bonus_reversal_open_at timestamp with time zone
+  column referral_bonus_reversal_count integer
+  column referral_bonus_reversal_final_at timestamp with time zone
+  column referral_bonus_dispatch_status text
+  column referral_bonus_dispatch_outcome text
+  column referral_bonus_dispatch_settled_at timestamp with time zone
+  column referral_bonus_dispatch_attempts integer
+  column referral_bonus_dispatch_last_error text
+  column referral_bonus_dispatch_next_attempt_at timestamp with time zone
+  column referral_bonus_dispatch_percent exact_decimal
+  column legacy_point_reconciliation_status text
+  column legacy_point_reconciliation_version integer
+  column legacy_point_payout_key text
+  column legacy_point_amount exact_decimal
+  column legacy_point_reconciled_at timestamp with time zone
+  column legacy_point_completed_at timestamp with time zone
+  column legacy_point_reversal_key text
+  column legacy_point_reversed_at timestamp with time zone
+  column legacy_point_balance_only boolean
+  column purchase_points_held_at timestamp with time zone
+  column purchase_points_hold_reason text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint conversions_activation_event_id_objectid CHECK (activation_event_id ~ '^[0-9a-f]{24}$'::text)
+  constraint conversions_conversion_id_not_null NOT NULL conversion_id
+  constraint conversions_conversion_status_not_null NOT NULL conversion_status
+  constraint conversions_currency_not_null NOT NULL currency
+  constraint conversions_datetime_conversion_not_null NOT NULL datetime_conversion
+  constraint conversions_id_not_null NOT NULL id
+  constraint conversions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint conversions_merchant_id_not_null NOT NULL merchant_id
+  constraint conversions_merged_from_user_id_objectid CHECK (merged_from_user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint conversions_offer_id_not_null NOT NULL offer_id
+  constraint conversions_offer_name_not_null NOT NULL offer_name
+  constraint conversions_payout_not_null NOT NULL payout
+  constraint conversions_pkey PRIMARY KEY (id)
+  constraint conversions_sale_amount_not_null NOT NULL sale_amount
+  constraint conversions_tap_id_objectid CHECK (tap_id ~ '^[0-9a-f]{24}$'::text)
+  constraint conversions_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index conversion_id_1 CREATE UNIQUE INDEX conversion_id_1 ON <schema>.conversions USING btree (conversion_id) NULLS NOT DISTINCT
+  index conversions_pkey CREATE UNIQUE INDEX conversions_pkey ON <schema>.conversions USING btree (id)
+  index uniq_conversion_provider_identity CREATE UNIQUE INDEX uniq_conversion_provider_identity ON <schema>.conversions USING btree (source, provider_account, provider_conversion_id) NULLS NOT DISTINCT WHERE ((provider_account IS NOT NULL) AND (provider_conversion_id IS NOT NULL))
+  index uniq_conversion_quest_payout_key CREATE UNIQUE INDEX uniq_conversion_quest_payout_key ON <schema>.conversions USING btree (quest_payout_key) NULLS NOT DISTINCT WHERE (quest_payout_key > ''::text)
+  index uniq_conversion_reward_idempotency_key CREATE UNIQUE INDEX uniq_conversion_reward_idempotency_key ON <schema>.conversions USING btree (reward_idempotency_key) NULLS NOT DISTINCT WHERE (reward_idempotency_key > ''::text)
+  index uniq_referral_bonus_payout CREATE UNIQUE INDEX uniq_referral_bonus_payout ON <schema>.conversions USING btree (referral_bonus_payout_key) NULLS NOT DISTINCT WHERE (referral_bonus_payout_key IS NOT NULL)
+table daily_checkin_first_claim_fences
+  column user_id text NOT NULL
+  column claims integer NOT NULL
+  constraint daily_checkin_fence_claims_min CHECK (claims >= 0)
+  constraint daily_checkin_fence_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint daily_checkin_first_claim_fences_claims_not_null NOT NULL claims
+  constraint daily_checkin_first_claim_fences_user_id_not_null NOT NULL user_id
+  constraint uniq_daily_checkin_fence_user PRIMARY KEY (user_id)
+  index uniq_daily_checkin_fence_user CREATE UNIQUE INDEX uniq_daily_checkin_fence_user ON <schema>.daily_checkin_first_claim_fences USING btree (user_id)
+table daily_checkins
+  column id text NOT NULL
+  column user_id text NOT NULL
+  column day_key text COLLATE "C" NOT NULL
+  column cycle_id text COLLATE "C" NOT NULL
+  column cycle_day integer NOT NULL
+  column streak_length integer NOT NULL
+  column points integer NOT NULL
+  column schedule_version text NOT NULL
+  column point_idempotency_key text NOT NULL
+  column next_day_key text COLLATE "C"
+  column created_at timestamp with time zone
+  constraint daily_checkin_cycle_day_range CHECK (cycle_day >= 1 AND cycle_day <= 7)
+  constraint daily_checkin_cycle_id_format CHECK (cycle_id ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'::text)
+  constraint daily_checkin_day_key_format CHECK (day_key ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'::text)
+  constraint daily_checkin_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint daily_checkin_next_day_key_format CHECK (next_day_key ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'::text)
+  constraint daily_checkin_point_key_present CHECK (point_idempotency_key <> ''::text)
+  constraint daily_checkin_points_range CHECK (points >= 1 AND points <= 50)
+  constraint daily_checkin_schedule_version_present CHECK (schedule_version <> ''::text)
+  constraint daily_checkin_streak_length_min CHECK (streak_length >= 1)
+  constraint daily_checkin_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint daily_checkins_cycle_day_not_null NOT NULL cycle_day
+  constraint daily_checkins_cycle_id_not_null NOT NULL cycle_id
+  constraint daily_checkins_day_key_not_null NOT NULL day_key
+  constraint daily_checkins_id_not_null NOT NULL id
+  constraint daily_checkins_pkey PRIMARY KEY (id)
+  constraint daily_checkins_point_idempotency_key_not_null NOT NULL point_idempotency_key
+  constraint daily_checkins_points_not_null NOT NULL points
+  constraint daily_checkins_schedule_version_not_null NOT NULL schedule_version
+  constraint daily_checkins_streak_length_not_null NOT NULL streak_length
+  constraint daily_checkins_user_id_not_null NOT NULL user_id
+  constraint uniq_daily_checkin_user_day UNIQUE (user_id, day_key)
+  index daily_checkins_pkey CREATE UNIQUE INDEX daily_checkins_pkey ON <schema>.daily_checkins USING btree (id)
+  index uniq_daily_checkin_user_day CREATE UNIQUE INDEX uniq_daily_checkin_user_day ON <schema>.daily_checkins USING btree (user_id, day_key)
+table gogopass_benefit_redemptions
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column membership_id text COLLATE "C" NOT NULL
+  column withdraw_id text COLLATE "C" NOT NULL
+  column benefit_key text COLLATE "C" NOT NULL
+  column period_start timestamp with time zone NOT NULL
+  column period_end timestamp with time zone NOT NULL
+  column slot integer NOT NULL
+  column base_fee exact_decimal NOT NULL
+  column discount_amount exact_decimal NOT NULL
+  column final_fee exact_decimal NOT NULL
+  column policy_version text NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint gogopass_benefit_redemptions_base_fee_not_null NOT NULL base_fee
+  constraint gogopass_benefit_redemptions_benefit_key_not_null NOT NULL benefit_key
+  constraint gogopass_benefit_redemptions_discount_amount_not_null NOT NULL discount_amount
+  constraint gogopass_benefit_redemptions_final_fee_not_null NOT NULL final_fee
+  constraint gogopass_benefit_redemptions_id_not_null NOT NULL id
+  constraint gogopass_benefit_redemptions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogopass_benefit_redemptions_membership_id_not_null NOT NULL membership_id
+  constraint gogopass_benefit_redemptions_membership_id_objectid CHECK (membership_id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogopass_benefit_redemptions_period_end_not_null NOT NULL period_end
+  constraint gogopass_benefit_redemptions_period_start_not_null NOT NULL period_start
+  constraint gogopass_benefit_redemptions_pkey PRIMARY KEY (id)
+  constraint gogopass_benefit_redemptions_policy_version_not_null NOT NULL policy_version
+  constraint gogopass_benefit_redemptions_slot_not_null NOT NULL slot
+  constraint gogopass_benefit_redemptions_user_id_not_null NOT NULL user_id
+  constraint gogopass_benefit_redemptions_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint gogopass_benefit_redemptions_withdraw_id_not_null NOT NULL withdraw_id
+  constraint gogopass_benefit_redemptions_withdraw_id_objectid CHECK (withdraw_id ~ '^[0-9a-f]{24}$'::text)
+  index gogopass_benefit_redemptions_pkey CREATE UNIQUE INDEX gogopass_benefit_redemptions_pkey ON <schema>.gogopass_benefit_redemptions USING btree (id)
+  index uniq_gogopass_monthly_benefit_slot CREATE UNIQUE INDEX uniq_gogopass_monthly_benefit_slot ON <schema>.gogopass_benefit_redemptions USING btree (user_id, benefit_key, period_start, slot) NULLS NOT DISTINCT
+  index uniq_gogopass_withdraw_benefit CREATE UNIQUE INDEX uniq_gogopass_withdraw_benefit ON <schema>.gogopass_benefit_redemptions USING btree (withdraw_id, benefit_key) NULLS NOT DISTINCT
+table market_app_chrome
+  column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column market text NOT NULL
+  column slot text NOT NULL
+  column destination text NOT NULL
+  column badge text
+  column updated_at timestamp with time zone NOT NULL
+  column updated_by text NOT NULL
+  constraint market_app_chrome_destination_not_null NOT NULL destination
+  constraint market_app_chrome_id_not_null NOT NULL id
+  constraint market_app_chrome_market_not_null NOT NULL market
+  constraint market_app_chrome_pkey PRIMARY KEY (id)
+  constraint market_app_chrome_slot_not_null NOT NULL slot
+  constraint market_app_chrome_updated_at_not_null NOT NULL updated_at
+  constraint market_app_chrome_updated_by_not_null NOT NULL updated_by
+  constraint uniq_market_slot UNIQUE (market, slot)
+  index market_app_chrome_pkey CREATE UNIQUE INDEX market_app_chrome_pkey ON <schema>.market_app_chrome USING btree (id)
+  index uniq_market_slot CREATE UNIQUE INDEX uniq_market_slot ON <schema>.market_app_chrome USING btree (market, slot)
+table payout_records
+  column id text COLLATE "C" NOT NULL
+  column record_type text NOT NULL
+  column kind text NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column amount exact_decimal NOT NULL
+  column currency text NOT NULL
+  column status text NOT NULL
+  column occurred_at timestamp with time zone NOT NULL
+  column origin_collection text COLLATE "C" NOT NULL
+  column origin_id text COLLATE "C" NOT NULL
+  column origin_key text
+  column source_conversion_id bigint
+  column first_synced_at timestamp with time zone NOT NULL
+  column last_synced_at timestamp with time zone NOT NULL
+  constraint payout_records_amount_not_null NOT NULL amount
+  constraint payout_records_currency_not_null NOT NULL currency
+  constraint payout_records_first_synced_at_not_null NOT NULL first_synced_at
+  constraint payout_records_id_not_null NOT NULL id
+  constraint payout_records_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint payout_records_kind_not_null NOT NULL kind
+  constraint payout_records_last_synced_at_not_null NOT NULL last_synced_at
+  constraint payout_records_occurred_at_not_null NOT NULL occurred_at
+  constraint payout_records_origin_collection_not_null NOT NULL origin_collection
+  constraint payout_records_origin_id_not_null NOT NULL origin_id
+  constraint payout_records_origin_id_objectid CHECK (origin_id ~ '^[0-9a-f]{24}$'::text)
+  constraint payout_records_pkey PRIMARY KEY (id)
+  constraint payout_records_record_type_not_null NOT NULL record_type
+  constraint payout_records_status_not_null NOT NULL status
+  constraint payout_records_user_id_not_null NOT NULL user_id
+  constraint payout_records_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index payout_records_pkey CREATE UNIQUE INDEX payout_records_pkey ON <schema>.payout_records USING btree (id)
+  index uniq_payout_record_origin CREATE UNIQUE INDEX uniq_payout_record_origin ON <schema>.payout_records USING btree (origin_collection, origin_id) NULLS NOT DISTINCT
+table points
+  column id text NOT NULL
+  column user_id text NOT NULL
+  column user_id_kind text NOT NULL
+  column referral_id text
+  column referral_id_kind text
+  column point double precision NOT NULL
+  column conversion_id double precision
+  column type text COLLATE "C" NOT NULL
+  column action text NOT NULL
+  column idempotency_key text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint point_action_present CHECK (action <> ''::text)
+  constraint point_conversion_id_not_nan CHECK (conversion_id <> 'NaN'::double precision)
+  constraint point_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint point_point_not_nan CHECK (point <> 'NaN'::double precision)
+  constraint point_referral_id_kind CHECK (referral_id_kind = ANY (ARRAY['objectid'::text, 'string'::text]))
+  constraint point_referral_id_objectid CHECK (referral_id_kind IS DISTINCT FROM 'objectid'::text OR referral_id ~ '^[0-9a-f]{24}$'::text)
+  constraint point_referral_id_pair CHECK ((referral_id IS NULL) = (referral_id_kind IS NULL))
+  constraint point_type_present CHECK (type <> ''::text)
+  constraint point_user_id_kind CHECK (user_id_kind = ANY (ARRAY['objectid'::text, 'string'::text]))
+  constraint point_user_id_objectid CHECK (user_id_kind <> 'objectid'::text OR user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint points_action_not_null NOT NULL action
+  constraint points_id_not_null NOT NULL id
+  constraint points_pkey PRIMARY KEY (id)
+  constraint points_point_not_null NOT NULL point
+  constraint points_type_not_null NOT NULL type
+  constraint points_user_id_kind_not_null NOT NULL user_id_kind
+  constraint points_user_id_not_null NOT NULL user_id
+  index point_user_type_v1 CREATE INDEX point_user_type_v1 ON <schema>.points USING btree (user_id, user_id_kind, type)
+  index points_pkey CREATE UNIQUE INDEX points_pkey ON <schema>.points USING btree (id)
+  index uniq_point_idempotency_key CREATE UNIQUE INDEX uniq_point_idempotency_key ON <schema>.points USING btree (idempotency_key) WHERE (idempotency_key > ''::text)
+table reward_key_refusals
+  column id text COLLATE "C" NOT NULL
+  column idempotency_key text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column actor_id text NOT NULL
+  column actor_label text NOT NULL
+  column code text NOT NULL
+  column source text NOT NULL
+  column created_at timestamp with time zone NOT NULL
+  constraint reward_key_refusals_actor_id_not_null NOT NULL actor_id
+  constraint reward_key_refusals_actor_label_not_null NOT NULL actor_label
+  constraint reward_key_refusals_code_not_null NOT NULL code
+  constraint reward_key_refusals_created_at_not_null NOT NULL created_at
+  constraint reward_key_refusals_id_not_null NOT NULL id
+  constraint reward_key_refusals_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint reward_key_refusals_idempotency_key_not_null NOT NULL idempotency_key
+  constraint reward_key_refusals_pkey PRIMARY KEY (id)
+  constraint reward_key_refusals_source_not_null NOT NULL source
+  constraint reward_key_refusals_user_id_not_null NOT NULL user_id
+  constraint reward_key_refusals_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index reward_key_refusals_pkey CREATE UNIQUE INDEX reward_key_refusals_pkey ON <schema>.reward_key_refusals USING btree (id)
+  index uniq_reward_key_refusal_key CREATE UNIQUE INDEX uniq_reward_key_refusal_key ON <schema>.reward_key_refusals USING btree (idempotency_key) NULLS NOT DISTINCT
+table reward_key_releases
+  column id text COLLATE "C" NOT NULL
+  column idempotency_key text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column refusal_code text NOT NULL
+  column asked_by_id text NOT NULL
+  column asked_by text NOT NULL
+  column released_by_id text NOT NULL
+  column released_by text NOT NULL
+  column reason text NOT NULL
+  column released_at timestamp with time zone NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint reward_key_releases_asked_by_id_not_null NOT NULL asked_by_id
+  constraint reward_key_releases_asked_by_not_null NOT NULL asked_by
+  constraint reward_key_releases_id_not_null NOT NULL id
+  constraint reward_key_releases_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint reward_key_releases_idempotency_key_not_null NOT NULL idempotency_key
+  constraint reward_key_releases_pkey PRIMARY KEY (id)
+  constraint reward_key_releases_reason_not_null NOT NULL reason
+  constraint reward_key_releases_refusal_code_not_null NOT NULL refusal_code
+  constraint reward_key_releases_released_at_not_null NOT NULL released_at
+  constraint reward_key_releases_released_by_id_not_null NOT NULL released_by_id
+  constraint reward_key_releases_released_by_not_null NOT NULL released_by
+  constraint reward_key_releases_user_id_not_null NOT NULL user_id
+  constraint reward_key_releases_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index reward_key_releases_pkey CREATE UNIQUE INDEX reward_key_releases_pkey ON <schema>.reward_key_releases USING btree (id)
+  index uniq_reward_key_release_key CREATE UNIQUE INDEX uniq_reward_key_release_key ON <schema>.reward_key_releases USING btree (idempotency_key) NULLS NOT DISTINCT
+table scheduled_rewards
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column idempotency_key text COLLATE "C" NOT NULL
+  column idempotency_effect_hash text NOT NULL
+  column reward_kind text NOT NULL
+  column reason text NOT NULL
+  column reference text
+  column amount_minor exact_decimal NOT NULL
+  column currency text NOT NULL
+  column pay_at timestamp with time zone NOT NULL
+  column status text NOT NULL
+  column admin_id text NOT NULL
+  column admin_name text NOT NULL
+  column attempts integer NOT NULL
+  column lease_token text
+  column lease_expires_at timestamp with time zone
+  column record_id text COLLATE "C"
+  column late boolean
+  column not_given_code text
+  column settled_at timestamp with time zone
+  column cancelled_at timestamp with time zone
+  column cancelled_by text
+  column cancelled_by_id text
+  column cancel_reason text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint scheduled_rewards_admin_id_not_null NOT NULL admin_id
+  constraint scheduled_rewards_admin_name_not_null NOT NULL admin_name
+  constraint scheduled_rewards_amount_minor_not_null NOT NULL amount_minor
+  constraint scheduled_rewards_attempts_not_null NOT NULL attempts
+  constraint scheduled_rewards_currency_not_null NOT NULL currency
+  constraint scheduled_rewards_id_not_null NOT NULL id
+  constraint scheduled_rewards_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint scheduled_rewards_idempotency_effect_hash_not_null NOT NULL idempotency_effect_hash
+  constraint scheduled_rewards_idempotency_key_not_null NOT NULL idempotency_key
+  constraint scheduled_rewards_pay_at_not_null NOT NULL pay_at
+  constraint scheduled_rewards_pkey PRIMARY KEY (id)
+  constraint scheduled_rewards_reason_not_null NOT NULL reason
+  constraint scheduled_rewards_record_id_objectid CHECK (record_id ~ '^[0-9a-f]{24}$'::text)
+  constraint scheduled_rewards_reward_kind_not_null NOT NULL reward_kind
+  constraint scheduled_rewards_status_not_null NOT NULL status
+  constraint scheduled_rewards_user_id_not_null NOT NULL user_id
+  constraint scheduled_rewards_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index scheduled_rewards_pkey CREATE UNIQUE INDEX scheduled_rewards_pkey ON <schema>.scheduled_rewards USING btree (id)
+  index uniq_scheduled_reward_user_key CREATE UNIQUE INDEX uniq_scheduled_reward_user_key ON <schema>.scheduled_rewards USING btree (user_id, idempotency_key) NULLS NOT DISTINCT
+table schema_migrations
+  column name text NOT NULL
+  column sha256 text NOT NULL
+  column applied_at timestamp with time zone NOT NULL DEFAULT now()
+  constraint schema_migrations_applied_at_not_null NOT NULL applied_at
+  constraint schema_migrations_name_not_null NOT NULL name
+  constraint schema_migrations_pkey PRIMARY KEY (name)
+  constraint schema_migrations_sha256_not_null NOT NULL sha256
+  index schema_migrations_pkey CREATE UNIQUE INDEX schema_migrations_pkey ON <schema>.schema_migrations USING btree (name)
+table user_mycashback_links
+  column user_id text COLLATE "C" NOT NULL
+  column array_index integer NOT NULL
+  column mycashback_id text COLLATE "C" NOT NULL
+  constraint user_mycashback_links_array_index_min CHECK (array_index >= 0)
+  constraint user_mycashback_links_array_index_not_null NOT NULL array_index
+  constraint user_mycashback_links_mycashback_id_not_null NOT NULL mycashback_id
+  constraint user_mycashback_links_mycashback_id_objectid CHECK (mycashback_id ~ '^[0-9a-f]{24}$'::text)
+  constraint user_mycashback_links_pkey PRIMARY KEY (user_id, array_index)
+  constraint user_mycashback_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  constraint user_mycashback_links_user_id_not_null NOT NULL user_id
+  index uniq_user_mycashback_linked_id CREATE UNIQUE INDEX uniq_user_mycashback_linked_id ON <schema>.user_mycashback_links USING btree (mycashback_id) NULLS NOT DISTINCT
+  index user_mycashback_links_pkey CREATE UNIQUE INDEX user_mycashback_links_pkey ON <schema>.user_mycashback_links USING btree (user_id, array_index)
+table users
+  column id text COLLATE "C" NOT NULL
+  column withdraw_lock_seq bigint
+  column quest_task_award_lock_seq bigint
+  column session_version bigint
+  column sessions_revoked_at timestamp with time zone
+  column address text
+  column id_crossmint text
+  column id_firebase text COLLATE "C" NOT NULL
+  column email text COLLATE "C"
+  column username text
+  column id_twitter text
+  column country text
+  column market text
+  column locale text
+  column privilege text
+  column mobile text COLLATE "C"
+  column phone text COLLATE "C"
+  column wallet_address text COLLATE "C"
+  column verified_phone_e164 text COLLATE "C"
+  column birthdate text
+  column gender text
+  column provider text
+  column disabled boolean
+  column id_telegram text COLLATE "C"
+  column wallet_frozen boolean
+  column wallet_frozen_at timestamp with time zone
+  column wallet_frozen_by text
+  column referred_by text
+  column referral_window_days integer
+  column referral_bonus_eligible boolean
+  column referral_code text COLLATE "C"
+  column credit_score exact_decimal
+  column credit_tier text
+  column revenuecat_app_user_id text COLLATE "C"
+  column membership_tier text
+  column id_line text COLLATE "C"
+  column id_google text COLLATE "C"
+  column id_facebook text COLLATE "C"
+  column id_password text COLLATE "C"
+  column retired_password_uids text[]
+  column firebase_phone_uids text[]
+  column email_verified boolean
+  column email_linked_at timestamp with time zone
+  column email_undeliverable_at timestamp with time zone
+  column email_undeliverable_reason text
+  column email_undeliverable_fingerprint text
+  column email_undeliverable_cleared_at timestamp with time zone
+  column legal_address text
+  column state text
+  column city text
+  column zip text
+  column email_mcb text
+  column mycashback_linked_at timestamp with time zone
+  column mycashback_linked_by text
+  column mycashback_link_released_at timestamp with time zone
+  column avatar_url text
+  column consent jsonb
+  column age_attested_at timestamp with time zone
+  column terms_version_accepted text
+  column terms_content_sha256_accepted text
+  column terms_accepted_at timestamp with time zone
+  column deletion_requested_at timestamp with time zone
+  column deletion_scheduled_for timestamp with time zone
+  column anonymized_at timestamp with time zone
+  column merged_into_user_id text COLLATE "C"
+  column merged_account_ids text[]
+  column deletion_follows_user_id text COLLATE "C"
+  column firebase_uid_pending_delete text
+  column firebase_uids_pending_delete text[]
+  column firebase_phones_pending_lookup text[]
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint users_deletion_follows_user_id_objectid CHECK (deletion_follows_user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint users_id_firebase_not_null NOT NULL id_firebase
+  constraint users_id_not_null NOT NULL id
+  constraint users_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint users_merged_into_user_id_objectid CHECK (merged_into_user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint users_pkey PRIMARY KEY (id)
+  index email_1 CREATE UNIQUE INDEX email_1 ON <schema>.users USING btree (email) NULLS NOT DISTINCT WHERE (email IS NOT NULL)
+  index id_firebase_1 CREATE UNIQUE INDEX id_firebase_1 ON <schema>.users USING btree (id_firebase) NULLS NOT DISTINCT
+  index mobile_1 CREATE UNIQUE INDEX mobile_1 ON <schema>.users USING btree (mobile) NULLS NOT DISTINCT WHERE (mobile IS NOT NULL)
+  index phone_1 CREATE UNIQUE INDEX phone_1 ON <schema>.users USING btree (phone) NULLS NOT DISTINCT WHERE (phone IS NOT NULL)
+  index uniq_user_id_facebook CREATE UNIQUE INDEX uniq_user_id_facebook ON <schema>.users USING btree (id_facebook) NULLS NOT DISTINCT WHERE (id_facebook > ''::text)
+  index uniq_user_id_google CREATE UNIQUE INDEX uniq_user_id_google ON <schema>.users USING btree (id_google) NULLS NOT DISTINCT WHERE (id_google > ''::text)
+  index uniq_user_id_line CREATE UNIQUE INDEX uniq_user_id_line ON <schema>.users USING btree (id_line) NULLS NOT DISTINCT WHERE (id_line > ''::text)
+  index uniq_user_id_password CREATE UNIQUE INDEX uniq_user_id_password ON <schema>.users USING btree (id_password) NULLS NOT DISTINCT WHERE (id_password > ''::text)
+  index uniq_user_id_telegram CREATE UNIQUE INDEX uniq_user_id_telegram ON <schema>.users USING btree (id_telegram) NULLS NOT DISTINCT WHERE (id_telegram > ''::text)
+  index uniq_user_referral_code CREATE UNIQUE INDEX uniq_user_referral_code ON <schema>.users USING btree (referral_code) NULLS NOT DISTINCT WHERE (referral_code > ''::text)
+  index uniq_user_revenuecat_app_user_id CREATE UNIQUE INDEX uniq_user_revenuecat_app_user_id ON <schema>.users USING btree (revenuecat_app_user_id) NULLS NOT DISTINCT WHERE (revenuecat_app_user_id > ''::text)
+  index uniq_user_verified_phone_e164 CREATE UNIQUE INDEX uniq_user_verified_phone_e164 ON <schema>.users USING btree (verified_phone_e164) NULLS NOT DISTINCT WHERE (verified_phone_e164 IS NOT NULL)
+  index users_pkey CREATE UNIQUE INDEX users_pkey ON <schema>.users USING btree (id)
+  index wallet_address_1 CREATE UNIQUE INDEX wallet_address_1 ON <schema>.users USING btree (wallet_address) NULLS NOT DISTINCT WHERE (wallet_address IS NOT NULL)
+table wallet_adjustments
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column type text NOT NULL
+  column amount exact_decimal NOT NULL
+  column currency text
+  column reason text NOT NULL
+  column reward_kind text
+  column reference text
+  column compensation_order_partner text
+  column compensation_order_shop_offer_id bigint
+  column compensation_order_shop_merchant_id bigint
+  column compensation_order_shop_name text
+  column compensation_order_order_number text
+  column compensation_order_order_number_key text
+  column not_for_order boolean
+  column partner_reversal_kind text
+  column partner_reversal_conversion_object_id text COLLATE "C"
+  column partner_reversal_conversion_id text
+  column partner_reversal_source text
+  column partner_reversal_episode integer
+  column partner_reversal_partner_status text
+  column partner_reversal_reason_type text
+  column partner_reversal_brand text
+  column partner_reversal_subject text
+  column partner_reversal_bonus_conversion_object_id text COLLATE "C"
+  column partner_reversal_final boolean
+  column admin_id text NOT NULL
+  column admin_name text NOT NULL
+  column idempotency_key text COLLATE "C" NOT NULL
+  column idempotency_effect_hash text NOT NULL
+  column scheduled_id text COLLATE "C"
+  column pay_at timestamp with time zone
+  column late boolean
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint wallet_adjustments_admin_id_not_null NOT NULL admin_id
+  constraint wallet_adjustments_admin_name_not_null NOT NULL admin_name
+  constraint wallet_adjustments_amount_not_null NOT NULL amount
+  constraint wallet_adjustments_compensation_order_whole CHECK (num_nulls(compensation_order_partner, compensation_order_shop_offer_id, compensation_order_shop_merchant_id, compensation_order_shop_name, compensation_order_order_number, compensation_order_order_number_key) = ANY (ARRAY[0, 6]))
+  constraint wallet_adjustments_id_not_null NOT NULL id
+  constraint wallet_adjustments_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint wallet_adjustments_idempotency_effect_hash_not_null NOT NULL idempotency_effect_hash
+  constraint wallet_adjustments_idempotency_key_not_null NOT NULL idempotency_key
+  constraint wallet_adjustments_partner_reversal_whole CHECK ((num_nulls(partner_reversal_kind, partner_reversal_conversion_object_id, partner_reversal_conversion_id, partner_reversal_source, partner_reversal_episode, partner_reversal_partner_status, partner_reversal_brand) = ANY (ARRAY[0, 7])) AND (partner_reversal_kind IS NOT NULL OR num_nonnulls(partner_reversal_reason_type, partner_reversal_subject, partner_reversal_bonus_conversion_object_id, partner_reversal_final) = 0))
+  constraint wallet_adjustments_pkey PRIMARY KEY (id)
+  constraint wallet_adjustments_reason_not_null NOT NULL reason
+  constraint wallet_adjustments_reversal_bonus_conversion_objectid CHECK (partner_reversal_bonus_conversion_object_id ~ '^[0-9a-f]{24}$'::text)
+  constraint wallet_adjustments_reversal_conversion_objectid CHECK (partner_reversal_conversion_object_id ~ '^[0-9a-f]{24}$'::text)
+  constraint wallet_adjustments_scheduled_id_objectid CHECK (scheduled_id ~ '^[0-9a-f]{24}$'::text)
+  constraint wallet_adjustments_type_not_null NOT NULL type
+  constraint wallet_adjustments_user_id_not_null NOT NULL user_id
+  constraint wallet_adjustments_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index uniq_wallet_adjustment_user_command CREATE UNIQUE INDEX uniq_wallet_adjustment_user_command ON <schema>.wallet_adjustments USING btree (user_id, idempotency_key) NULLS NOT DISTINCT WHERE (idempotency_key > ''::text)
+  index wallet_adjustments_pkey CREATE UNIQUE INDEX wallet_adjustments_pkey ON <schema>.wallet_adjustments USING btree (id)
+table withdraw_fee_coupon_redemptions
+  column id text COLLATE "C" NOT NULL
+  column coupon_id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column withdraw_id text COLLATE "C" NOT NULL
+  column code_snapshot text NOT NULL
+  column base_fee exact_decimal NOT NULL
+  column discount_amount exact_decimal NOT NULL
+  column final_fee exact_decimal NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint withdraw_fee_coupon_redemptions_base_fee_not_null NOT NULL base_fee
+  constraint withdraw_fee_coupon_redemptions_code_snapshot_not_null NOT NULL code_snapshot
+  constraint withdraw_fee_coupon_redemptions_coupon_id_not_null NOT NULL coupon_id
+  constraint withdraw_fee_coupon_redemptions_coupon_id_objectid CHECK (coupon_id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraw_fee_coupon_redemptions_discount_amount_not_null NOT NULL discount_amount
+  constraint withdraw_fee_coupon_redemptions_final_fee_not_null NOT NULL final_fee
+  constraint withdraw_fee_coupon_redemptions_id_not_null NOT NULL id
+  constraint withdraw_fee_coupon_redemptions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraw_fee_coupon_redemptions_pkey PRIMARY KEY (id)
+  constraint withdraw_fee_coupon_redemptions_user_id_not_null NOT NULL user_id
+  constraint withdraw_fee_coupon_redemptions_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraw_fee_coupon_redemptions_withdraw_id_not_null NOT NULL withdraw_id
+  constraint withdraw_fee_coupon_redemptions_withdraw_id_objectid CHECK (withdraw_id ~ '^[0-9a-f]{24}$'::text)
+  index coupon_id_1_user_id_1_withdraw_id_1 CREATE UNIQUE INDEX coupon_id_1_user_id_1_withdraw_id_1 ON <schema>.withdraw_fee_coupon_redemptions USING btree (coupon_id, user_id, withdraw_id) NULLS NOT DISTINCT
+  index withdraw_fee_coupon_redemptions_pkey CREATE UNIQUE INDEX withdraw_fee_coupon_redemptions_pkey ON <schema>.withdraw_fee_coupon_redemptions USING btree (id)
+table withdraw_fee_coupons
+  column id text COLLATE "C" NOT NULL
+  column code text COLLATE "C" NOT NULL
+  column name text NOT NULL
+  column description text
+  column discount_mode text NOT NULL
+  column discount_value exact_decimal NOT NULL
+  column currency text NOT NULL
+  column start_at timestamp with time zone NOT NULL
+  column end_at timestamp with time zone NOT NULL
+  column disabled boolean
+  column quantity integer
+  column quantity_used integer NOT NULL
+  column unlimited_quantity boolean
+  column usage_per_user integer NOT NULL
+  column applies_to text[]
+  column min_withdraw_amount exact_decimal
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint withdraw_fee_coupons_code_not_null NOT NULL code
+  constraint withdraw_fee_coupons_currency_not_null NOT NULL currency
+  constraint withdraw_fee_coupons_discount_mode_not_null NOT NULL discount_mode
+  constraint withdraw_fee_coupons_discount_value_not_null NOT NULL discount_value
+  constraint withdraw_fee_coupons_end_at_not_null NOT NULL end_at
+  constraint withdraw_fee_coupons_id_not_null NOT NULL id
+  constraint withdraw_fee_coupons_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraw_fee_coupons_name_not_null NOT NULL name
+  constraint withdraw_fee_coupons_pkey PRIMARY KEY (id)
+  constraint withdraw_fee_coupons_quantity_used_not_null NOT NULL quantity_used
+  constraint withdraw_fee_coupons_start_at_not_null NOT NULL start_at
+  constraint withdraw_fee_coupons_usage_per_user_not_null NOT NULL usage_per_user
+  index code_1 CREATE UNIQUE INDEX code_1 ON <schema>.withdraw_fee_coupons USING btree (code) NULLS NOT DISTINCT
+  index withdraw_fee_coupons_pkey CREATE UNIQUE INDEX withdraw_fee_coupons_pkey ON <schema>.withdraw_fee_coupons USING btree (id)
+table withdraw_methods
+  column id text COLLATE "C" NOT NULL
+  column account_no text COLLATE "C" NOT NULL
+  column account_name text NOT NULL
+  column bank_name text NOT NULL
+  column bank_code text NOT NULL
+  column is_default boolean
+  column user_id text COLLATE "C" NOT NULL
+  column needs_update_at timestamp with time zone
+  column needs_update_reason text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint withdraw_methods_account_name_not_null NOT NULL account_name
+  constraint withdraw_methods_account_no_not_null NOT NULL account_no
+  constraint withdraw_methods_bank_code_not_null NOT NULL bank_code
+  constraint withdraw_methods_bank_name_not_null NOT NULL bank_name
+  constraint withdraw_methods_id_not_null NOT NULL id
+  constraint withdraw_methods_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraw_methods_pkey PRIMARY KEY (id)
+  constraint withdraw_methods_user_id_not_null NOT NULL user_id
+  constraint withdraw_methods_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index uniq_withdraw_method_user_account_no CREATE UNIQUE INDEX uniq_withdraw_method_user_account_no ON <schema>.withdraw_methods USING btree (user_id, account_no) NULLS NOT DISTINCT WHERE (account_no > ''::text)
+  index withdraw_methods_pkey CREATE UNIQUE INDEX withdraw_methods_pkey ON <schema>.withdraw_methods USING btree (id)
+table withdraws
+  column id text COLLATE "C" NOT NULL
+  column address text
+  column account_number text
+  column account_name text
+  column bank_name text
+  column amount_total exact_decimal NOT NULL
+  column amount_net exact_decimal NOT NULL
+  column percent_fee exact_decimal NOT NULL
+  column status text COLLATE "C" NOT NULL
+  column method text NOT NULL
+  column tx_hash text COLLATE "C"
+  column tx_hash_record text
+  column user_id text COLLATE "C" NOT NULL
+  column conversion_id bigint[] NOT NULL
+  column currency text NOT NULL
+  column slip_file text
+  column market text
+  column mycashback_id text[]
+  column mycashback_voided_at timestamp with time zone
+  column mycashback_void_reason text
+  column parent_withdraw_id text COLLATE "C"
+  column mycashback_companion_amount exact_decimal
+  column rate exact_decimal
+  column idempotency_key text COLLATE "C"
+  column idempotency_effect_hash text
+  column chain_record_state text
+  column chain_record_chain_id bigint
+  column chain_record_lease_until timestamp with time zone
+  column chain_record_lease_owner text
+  column chain_record_confirmed_at timestamp with time zone
+  column chain_record_broadcast_hash text COLLATE "C"
+  column chain_record_broadcast_at timestamp with time zone
+  column chain_record_attempts integer
+  column flagged boolean
+  column flag_reason text
+  column admin_flag_reason text
+  column flag_source text
+  column admin_flag_reason_flagged boolean
+  column rejection_reason text
+  column payout_correction_fields text[]
+  column payout_correction_note text
+  column payout_correction_requested_at timestamp with time zone
+  column payout_correction_requested_by text
+  column payout_correction_expires_at timestamp with time zone
+  column payout_correction_noticed_at timestamp with time zone
+  column payout_correction_reminded_at timestamp with time zone
+  column rejection_code text
+  column payout_correction_corrected_at timestamp with time zone
+  column payout_correction_previous_account_number text
+  column payout_correction_previous_account_name text
+  column payout_correction_previous_bank_name text
+  column withdraw_mode text COLLATE "C"
+  column chain text
+  column authorization_expires_at timestamp with time zone
+  column authorization_state text
+  column authorization_request_hash text COLLATE "C"
+  column authorization_signature text
+  column authorization_amount_atomic text
+  column authorization_conversion_hash text
+  column authorization_chain_id bigint
+  column authorization_contract text
+  column authorization_slot_active boolean
+  column paid_by text
+  column paid_at timestamp with time zone
+  column approved_by text
+  column approved_at timestamp with time zone
+  column withdraw_fee_base exact_decimal
+  column withdraw_fee_discount exact_decimal
+  column withdraw_fee_final exact_decimal
+  column gogopass_fee_waiver exact_decimal
+  column gogopass_benefit_period_start timestamp with time zone
+  column gogopass_benefit_period_end timestamp with time zone
+  column gogopass_benefit_slot integer
+  column coupon_id text COLLATE "C"
+  column coupon_code text
+  column account_closure_payout boolean
+  column returned_at timestamp with time zone
+  column returned_by text
+  column return_reason text
+  column return_evidence_file text
+  column return_fixed_at timestamp with time zone
+  column sla_paused_at timestamp with time zone
+  column sla_paused_bank_days integer
+  column payout_address_differs_from_signin_wallet boolean
+  column payout_wallet_step_up_method text
+  column payout_wallet_cooldown_ends_at timestamp with time zone
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint withdraws_amount_net_not_null NOT NULL amount_net
+  constraint withdraws_amount_total_not_null NOT NULL amount_total
+  constraint withdraws_conversion_id_not_null NOT NULL conversion_id
+  constraint withdraws_coupon_id_objectid CHECK (coupon_id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraws_currency_not_null NOT NULL currency
+  constraint withdraws_id_not_null NOT NULL id
+  constraint withdraws_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraws_method_not_null NOT NULL method
+  constraint withdraws_parent_withdraw_id_objectid CHECK (parent_withdraw_id ~ '^[0-9a-f]{24}$'::text)
+  constraint withdraws_percent_fee_not_null NOT NULL percent_fee
+  constraint withdraws_pkey PRIMARY KEY (id)
+  constraint withdraws_status_not_null NOT NULL status
+  constraint withdraws_user_id_not_null NOT NULL user_id
+  constraint withdraws_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index uniq_active_withdraw_authorization_per_user CREATE UNIQUE INDEX uniq_active_withdraw_authorization_per_user ON <schema>.withdraws USING btree (user_id) NULLS NOT DISTINCT WHERE authorization_slot_active
+  index uniq_withdraw_authorization_request CREATE UNIQUE INDEX uniq_withdraw_authorization_request ON <schema>.withdraws USING btree (user_id, authorization_request_hash) NULLS NOT DISTINCT WHERE (authorization_request_hash > ''::text)
+  index uniq_withdraw_chain_broadcast_hash CREATE UNIQUE INDEX uniq_withdraw_chain_broadcast_hash ON <schema>.withdraws USING btree (chain_record_chain_id, chain_record_broadcast_hash) NULLS NOT DISTINCT WHERE ((chain_record_chain_id IS NOT NULL) AND (chain_record_broadcast_hash > ''::text))
+  index uniq_withdraw_tx_hash_ci CREATE UNIQUE INDEX uniq_withdraw_tx_hash_ci ON <schema>.withdraws USING btree (lower(tx_hash)) NULLS NOT DISTINCT WHERE (tx_hash > ''::text)
+  index uniq_withdraw_user_idempotency_key CREATE UNIQUE INDEX uniq_withdraw_user_idempotency_key ON <schema>.withdraws USING btree (user_id, idempotency_key) NULLS NOT DISTINCT WHERE (idempotency_key > ''::text)
+  index user_id_1_withdraw_mode_1_status_1 CREATE UNIQUE INDEX user_id_1_withdraw_mode_1_status_1 ON <schema>.withdraws USING btree (user_id, withdraw_mode, status) NULLS NOT DISTINCT WHERE ((withdraw_mode = 'manual'::text) AND (status = 'pending'::text))
+  index withdraws_pkey CREATE UNIQUE INDEX withdraws_pkey ON <schema>.withdraws USING btree (id)

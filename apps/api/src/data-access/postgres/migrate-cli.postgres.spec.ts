@@ -48,6 +48,20 @@ const REAL_TABLES = [
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
+  // The money core, 0005 to 0007 (#6409).
+  'users',
+  'user_mycashback_links',
+  'conversions',
+  'withdraws',
+  'wallet_adjustments',
+  'payout_records',
+  'withdraw_methods',
+  'scheduled_rewards',
+  'reward_key_refusals',
+  'reward_key_releases',
+  'withdraw_fee_coupons',
+  'withdraw_fee_coupon_redemptions',
+  'gogopass_benefit_redemptions',
 ];
 
 function trustCertificate(ca: Buffer): () => void {

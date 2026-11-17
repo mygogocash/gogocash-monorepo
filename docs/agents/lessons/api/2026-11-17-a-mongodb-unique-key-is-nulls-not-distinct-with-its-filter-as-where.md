@@ -1,0 +1,5 @@
+# A MongoDB unique key is a NULLS NOT DISTINCT index with its filter as the WHERE
+
+- Lesson: Map each MongoDB unique index to `CREATE UNIQUE INDEX <same name> ... NULLS NOT DISTINCT WHERE <its partialFilterExpression>`: `{ $type: 'string', $gt: '' }` is `> ''`, `$type` alone is `IS NOT NULL`, sparse is `IS NOT NULL`, and a collation of strength 2 is a key on `lower(col)` of a `COLLATE "C"` column (check what values the API accepts: `lower()` there folds A to Z only). Then test every predicate with a decoy row that fails only that predicate, and every key column with two rows that differ only in it.
+- Why: MongoDB indexes a missing field as null and finds two nulls equal; Postgres keeps nulls apart by default. With the default, `uniq_conversion_provider_identity` let two rows with no `source` through (MongoDB refuses them), and dropping an `IS NOT NULL` predicate was a mutant no test could kill. With NULLS NOT DISTINCT each WHERE predicate is load-bearing, so a widened filter fails a named decoy test. Keep the MongoDB names: Postgres index names are per schema, so a generic one (`email_1`, `code_1`) cannot be reused on another table.
+- Source: #6409
