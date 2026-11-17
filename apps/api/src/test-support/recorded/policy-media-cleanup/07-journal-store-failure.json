@@ -1,0 +1,79 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "journalUncertainUploads",
+    "store": "failing view"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 166
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup_failing",
+        "filter": {
+          "request_key": {
+            "$eq": "offer-upload-f"
+          },
+          "payload_hash": {
+            "$eq": "33d375ec397d26cb3db8588d979cf38dd857aaf87e4559f5fb3846bc7ccf6018"
+          },
+          "attempt_token": {
+            "$eq": "offer-upload-attempt-f"
+          },
+          "reason": {
+            "$eq": "ambiguous-upload"
+          },
+          "asset.object_key": {
+            "$eq": "legacy-reference/f5556acd7550d420b3d9bad862bc8e0ce0022e39d59d1abcb2495d4c0b9f7364"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "offer",
+            "owner_id": {
+              "$oid": "646240000000000000000003"
+            },
+            "request_key": "offer-upload-f",
+            "payload_hash": "33d375ec397d26cb3db8588d979cf38dd857aaf87e4559f5fb3846bc7ccf6018",
+            "attempt_token": "offer-upload-attempt-f",
+            "reason": "ambiguous-upload",
+            "asset": {
+              "provider": "legacy-unverified",
+              "ownership": "legacy-unverified",
+              "url": "https://media.example/brands/failing.png",
+              "object_key": "legacy-reference/f5556acd7550d420b3d9bad862bc8e0ce0022e39d59d1abcb2495d4c0b9f7364",
+              "sha256": "f5556acd7550d420b3d9bad862bc8e0ce0022e39d59d1abcb2495d4c0b9f7364",
+              "original_name": "legacy-reference-f5556acd7550d420"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": true,
+            "last_error": "Transaction outcome is uncertain; fresh media was retained for explicit reconciliation",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "processRequest",
+    "store": "failing view"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 2
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup_failing",
+        "filter": {
+          "request_key": {
+            "$eq": "cleanup-request-r"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

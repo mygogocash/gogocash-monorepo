@@ -1,0 +1,247 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "processRequest",
+    "owner": "failed media write command"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "deleted": 0,
+      "pending": 1
+    }
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000131"
+          },
+          "asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "brand-banners/offer-write-1/attempt-o/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+            "original_name": "offer.png",
+            "owner_attempt_token": "attempt-o",
+            "owner_key": "offer-write-1",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "url": "https://media.example/brand-banners/offer.png"
+          },
+          "attempt_token": "cleanup-attempt-r",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "Media registry ownership is untracked; automatic deletion is forbidden",
+          "owner_id": {
+            "$oid": "646240000000000000000003"
+          },
+          "owner_type": "offer",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "reason": "precommit-failure",
+          "reconciliation_required": true,
+          "request_key": "cleanup-request-r",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "cleanup-request-r"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "offer-write-1",
+          "attempt_token": "attempt-o",
+          "status": {
+            "$in": [
+              "compensating",
+              "failed"
+            ]
+          },
+          "planned_asset.owner_key": "offer-write-1",
+          "planned_asset.owner_attempt_token": "attempt-o",
+          "planned_asset.object_key": "brand-banners/offer-write-1/attempt-o/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+          "planned_asset.url": "https://media.example/brand-banners/offer.png",
+          "planned_asset.sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "status": {
+            "$in": [
+              "compensating",
+              "failed"
+            ]
+          },
+          "planned_assets": {
+            "$elemMatch": {
+              "asset.owner_key": "offer-write-1",
+              "asset.owner_attempt_token": "attempt-o",
+              "asset.object_key": "brand-banners/offer-write-1/attempt-o/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+              "asset.url": "https://media.example/brand-banners/offer.png",
+              "asset.sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "646240000000000000000131"
+          },
+          "request_key": "cleanup-request-r",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "attempt_token": "cleanup-attempt-r",
+          "reason": "precommit-failure",
+          "status": "pending",
+          "asset.object_key": "brand-banners/offer-write-1/attempt-o/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+          "asset.url": "https://media.example/brand-banners/offer.png",
+          "asset.sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "e557691c6569885590f5e8ee9fa1b4e3fdaa37c824382e098baf7a03c15a3ea9"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "646240000000000000000131"
+          },
+          "request_key": "cleanup-request-r",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "attempt_token": "cleanup-attempt-r",
+          "reason": "precommit-failure",
+          "status": "pending",
+          "asset.object_key": "brand-banners/offer-write-1/attempt-o/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+          "asset.url": "https://media.example/brand-banners/offer.png",
+          "asset.sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "update": {
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "reconciliation_required": true,
+            "last_error": "Media registry ownership is untracked; automatic deletion is forbidden",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}
