@@ -1,0 +1,96 @@
+{
+  "call": {
+    "method": "LandingRailMarketIndexReporter.ensureMarketUniqueIndex",
+    "case": "unique railId named uniq_railid_market is kept"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [
+      [
+        "landing_rail_market_index_check_skipped: An existing index has the same name as the requested index. When index names are not specified, they are auto generated and can cause conflicts. Please refer to our documentation. Requested index: { v: 2, unique: true, key: { railId: 1, market: 1 }, name: \"uniq_railid_market\" }, existing index: { v: 2, unique: true, key: { railId: 1 }, name: \"uniq_railid_market\" } — market overlay writes can fail with E11000 until `npm run migrate:landing-rail-market-index` runs."
+      ]
+    ],
+    "landingRailRows": [],
+    "bannerRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "$or": [
+            {
+              "market": {
+                "$exists": false
+              }
+            },
+            {
+              "market": null
+            },
+            {
+              "market": ""
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "market": "TH"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "listIndexes",
+        "collection": "landingrailconfigs"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "landingrailconfigs",
+        "indexes": [
+          {
+            "unique": true,
+            "name": "uniq_railid_market",
+            "key": {
+              "railId": 1,
+              "market": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

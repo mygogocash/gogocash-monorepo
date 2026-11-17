@@ -1,0 +1,78 @@
+{
+  "call": {
+    "method": "LandingRailMarketIndexReporter.ensureMarketUniqueIndex",
+    "case": "failing view"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [
+      [
+        "landing_rail_market_index_check_skipped: Namespace offer_index_readiness_6463.landingrailconfigs_failing is a view, not a collection — market overlay writes can fail with E11000 until `npm run migrate:landing-rail-market-index` runs."
+      ]
+    ],
+    "landingRailRows": [],
+    "bannerRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "landingrailconfigs_failing",
+        "filter": {
+          "$or": [
+            {
+              "market": {
+                "$exists": false
+              }
+            },
+            {
+              "market": null
+            },
+            {
+              "market": ""
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "market": "TH"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

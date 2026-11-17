@@ -1,0 +1,52 @@
+{
+  "call": {
+    "method": "OfferService.migrateLegacyOfferIndex",
+    "case": "source_1_offer_id_1 only"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [],
+    "landingRailRows": [],
+    "bannerRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

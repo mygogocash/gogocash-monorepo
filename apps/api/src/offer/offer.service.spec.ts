@@ -11,6 +11,7 @@ import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.regi
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
+import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './offer.service';
 import { OfferService } from './offer.service';
 import { Offer } from './schemas/offer.schema';
@@ -342,6 +343,7 @@ describe('OfferService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         OfferService,
+        OFFER_STORAGE_PORT_PROVIDER,
         // Admin reads resolve mintability's provider half through this registry.
         // A stub returning null for every source is the honest default here:
         // these tests assert catalogue filtering, not affiliate dispatch, and a
