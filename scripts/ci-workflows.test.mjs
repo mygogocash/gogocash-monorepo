@@ -149,6 +149,7 @@ const MYCASHBACK_LINK_WRITERS = [
 ];
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
+const NIGHTLY = '.depot/workflows/mongo-recorded-nightly.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
@@ -180,6 +181,7 @@ const ACTIVE_DEPOT = [
   SETUP,
   VERIFY,
   DRILL,
+  NIGHTLY,
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
@@ -3266,6 +3268,33 @@ test('restore drill is scheduled and accepts an exact manual archive key', () =>
   assert.doesNotMatch(w, /--network host/);
   assert.match(w, /backup\.archive\.gz\.sha256/);
   assert.match(w, /archive SHA-256 does not match producer sidecar/);
+});
+
+test('real-MongoDB recorded specs run nightly and never gate a pull request (#6694)', () => {
+  const w = read(NIGHTLY);
+  const on = w.slice(w.indexOf('\non:'), w.indexOf('\npermissions:'));
+  assert.match(on, /schedule:\s*\n\s+-\s+cron:\s*"0 19 \* \* \*"/, '02:00 Asia/Bangkok');
+  assert.match(on, /workflow_dispatch:/, 'a hand run must stay available');
+  assert.doesNotMatch(w, /pull_request:/, 'the suite must not run on a pull request');
+  assert.doesNotMatch(w, /push:/, 'the suite must not run on a push');
+  assert.match(w, /^permissions:\s*\n\s+contents:\s*read\s*$/m, 'read-only token');
+  assert.doesNotMatch(w, /secrets\./, 'no secret');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: mongo-recorded-nightly\n {2}cancel-in-progress: true$/m,
+  );
+  assert.match(w, /runs-on:\s*depot-ubuntu-24\.04-8/);
+  assert.match(w, /timeout-minutes:\s*90\s*$/m);
+  assert.match(
+    w,
+    /^ {10}npm run test:mongo -w gogocash-api 2>&1 \| tee "\$RUNNER_TEMP\/mongo-recorded\.log"$/m,
+    'the exact command, with no path arguments',
+  );
+  assert.equal((w.match(/test:mongo/g) ?? []).length, 1, 'one invocation');
+  assert.match(w, /if:\s*failure\(\)/);
+  assert.match(w, /GITHUB_STEP_SUMMARY/);
+  assert.match(w, /grep -E '\^\(FAIL \|\\\[mongo-test\\\] FAIL: \)'/);
+  assert.doesNotMatch(read(CI), /test:mongo/, 'ci.yml must not run the recorded-spec suite');
 });
 
 test('devsecops.yml scans secrets history and runs Semgrep + Trivy wiring', () => {

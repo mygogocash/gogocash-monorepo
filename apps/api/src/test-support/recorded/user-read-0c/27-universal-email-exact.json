@@ -1,0 +1,67 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "hit": {
+          "_id": "63990c000000000000000001",
+          "email": "A***@Example.com",
+          "market": "TH",
+          "mobile": "***1111",
+          "username": "AdaUser"
+        },
+        "seed": "member",
+        "userId": "63990c000000000000000001"
+      },
+      {
+        "hit": {
+          "_id": "63990c000000000000000002",
+          "email": "a***@example.com",
+          "market": "TH",
+          "mobile": "***0000",
+          "username": "other-lower"
+        },
+        "seed": "member",
+        "userId": "63990c000000000000000002"
+      }
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "$or": [
+          {
+            "email": {
+              "$in": [
+                "Ada.Prefix@Example.com",
+                "ada.prefix@example.com"
+              ]
+            }
+          }
+        ],
+        "market": {
+          "$in": [
+            "TH",
+            null
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 5,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "email": 1,
+        "market": 1,
+        "mobile": 1,
+        "username": 1,
+        "verified_phone_e164": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

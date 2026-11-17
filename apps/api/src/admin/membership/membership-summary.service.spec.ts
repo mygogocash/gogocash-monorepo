@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from 'src/customer-billing/gogopass-billing-ledger.contract';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import type { MembershipQueryDto } from './dto/membership.dto';
@@ -257,7 +258,7 @@ function makeStores(stored: Stored = {}, failing?: Failing) {
   };
   const service = new MembershipSummaryService(
     membershipModel as never,
-    userModel as never,
+    new MongoUserReadAdapter(userModel as never),
     ledgerModel as never,
   );
   const list = new MembershipService(
@@ -1049,7 +1050,12 @@ describe('MembershipSummaryService.summary (#4361)', () => {
             market: { $in: ['TH', null] },
           },
         ],
-        chain: [['select', ['_id']], ['lean', []], ...bounded],
+        chain: [
+          ['select', [{ _id: 1 }]],
+          ['maxTimeMS', [BOUND]],
+          ['lean', []],
+          ['exec', []],
+        ],
       },
     ]);
     expect(memberCalls).toEqual([

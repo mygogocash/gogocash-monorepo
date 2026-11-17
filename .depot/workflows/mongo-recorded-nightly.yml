@@ -1,0 +1,57 @@
+name: Real-MongoDB recorded specs
+
+# Every spec that reads a real MongoDB, once a night. CI and pre-push do not
+# run them: the api-test job runs test:ci. A hand dispatch proves this
+# workflow. Scheduled workflows run from the default branch.
+#
+# The runner (scripts/mongo-test-replset.mjs) downloads MongoDB, checks its
+# SHA-256, and starts a loopback replica set. It overwrites MONGO_TEST_URI,
+# QA_LOCAL_MONGO_URI, MONGO_URI and MISSING_ORDERS_NATIVE_MONGO_URI, so this
+# job cannot reach production, preview, or any other database. No secret.
+#
+# No actions/cache step for the mongod archive. The repository caches
+# node_modules only, inside setup-node-monorepo. The runner keeps its own
+# copy under .cache/mongodb on the runner disk, which does not survive the
+# job.
+#
+# Timeout is the local full run of this command, plus headroom for a cold
+# mongod download on this 8-vCPU runner. The runner forces maxWorkers=2.
+# cancel-in-progress lets a manual rerun replace a stuck nightly run.
+
+on:
+  schedule:
+    - cron: "0 19 * * *" # 02:00 Asia/Bangkok
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mongo-recorded-nightly
+  cancel-in-progress: true
+
+jobs:
+  recorded:
+    name: Real-MongoDB recorded specs
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - name: Run every real-MongoDB recorded spec
+        run: |
+          set -euo pipefail
+          npm run test:mongo -w gogocash-api 2>&1 | tee "$RUNNER_TEMP/mongo-recorded.log"
+      - name: Write the failing suite names
+        if: failure()
+        run: |
+          set -euo pipefail
+          {
+            echo "## Real-MongoDB recorded specs failed"
+            echo
+            if [ -f "$RUNNER_TEMP/mongo-recorded.log" ]; then
+              grep -E '^(FAIL |\[mongo-test\] FAIL: )' "$RUNNER_TEMP/mongo-recorded.log" || echo "(the log named no suite)"
+            else
+              echo "(the log named no suite)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

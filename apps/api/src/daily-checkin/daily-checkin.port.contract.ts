@@ -130,6 +130,20 @@ export function describeDailyCheckinPortContract(
       expect(await recentDays(other, { limit: 7 })).toEqual([day(11), day(10)]);
     });
 
+    it('a limit of 0 means no limit, as MongoDB reads it, not no rows', async () => {
+      // MongoDB's `.limit(0)` is "no limit"; SQL's `LIMIT 0` is no rows. The
+      // service only ever passes 7, but the two adapters must answer alike.
+      await insertAll(member, [3, 1, 2]);
+      expect(await recentDays(member, { limit: 0 })).toEqual([
+        day(3),
+        day(2),
+        day(1),
+      ]);
+      expect(
+        await recentDays(member, { limit: 0, throughDay: day(2) }),
+      ).toEqual([day(2), day(1)]);
+    });
+
     it('throughDay keeps the rows up to and including that day, and drops later ones', async () => {
       await insertAll(member, [1, 2, 3, 4, 5]);
       expect(

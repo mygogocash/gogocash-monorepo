@@ -6,6 +6,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -67,7 +68,7 @@ suite('rev 3960 races', () => {
     await act.createCollection();
     const activity = new AdminActivityService(act);
     subs = new SubscriptionsService(
-      c.model<User>(User.name, UserSchema),
+      new MongoUserReadAdapter(c.model<User>(User.name, UserSchema) as never),
       plan,
       c.model<Subscription>(Subscription.name, SubscriptionSchema),
       activity,
