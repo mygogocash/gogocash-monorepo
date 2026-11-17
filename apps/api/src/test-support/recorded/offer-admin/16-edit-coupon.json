@@ -1,0 +1,285 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/update-coupon",
+    "body": {
+      "name": "Thai coupon edited",
+      "offer_id": "655884ea0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "code_enabled": false,
+      "id": "655884f40000000000000000"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "411",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19b-0/bG5aVcBbxBvvQxnE/AYlLvuAQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "655884f40000000000000000",
+      "name": "Thai coupon edited",
+      "code": "",
+      "code_enabled": false,
+      "offer_id": "655884ea0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "discount": 0,
+      "quantity": 0,
+      "quantity_used": 0,
+      "disabled": false,
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "description": "",
+      "eligibility": "",
+      "link": "",
+      "min_spend": "",
+      "unlimited_amount_enabled": true
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655884f40000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655884f40000000000000000"
+          }
+        },
+        "update": {
+          "$set": {
+            "offer_id": {
+              "$oid": "655884ea0000000000000000"
+            },
+            "discount": 0,
+            "quantity": 0,
+            "disabled": false,
+            "name": "Thai coupon edited",
+            "code": "",
+            "code_enabled": false,
+            "description": "",
+            "start_date": "2026-11-01",
+            "end_date": "2026-12-01",
+            "eligibility": "",
+            "min_spend": "",
+            "unlimited_amount_enabled": true,
+            "link": "",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.updated",
+          "entity_type": "brand_coupon",
+          "entity_id": "655884f40000000000000000",
+          "summary": "discount 10 → 0; name Thai coupon → Thai coupon edited; description (none) → (none); eligibility (none) → (none); min_spend (none) → (none); unlimited_amount_enabled (none) → true; link (none) → (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "discount",
+                "from": 10,
+                "to": 0
+              },
+              {
+                "field": "name",
+                "from": "Thai coupon",
+                "to": "Thai coupon edited"
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "eligibility",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "min_spend",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "unlimited_amount_enabled",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "link",
+                "from": null,
+                "to": ""
+              }
+            ]
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "offers": [],
+    "coupons": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "655884f40000000000000000"
+          },
+          "name": "Thai coupon edited",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-01",
+          "discount": 0,
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "description": "",
+          "eligibility": "",
+          "link": "",
+          "min_spend": "",
+          "unlimited_amount_enabled": true
+        }
+      }
+    ],
+    "coupon_activities": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.updated",
+          "entity_type": "brand_coupon",
+          "entity_id": "655884f40000000000000000",
+          "summary": "discount 10 → 0; name Thai coupon → Thai coupon edited; description (none) → (none); eligibility (none) → (none); min_spend (none) → (none); unlimited_amount_enabled (none) → true; link (none) → (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "discount",
+                "from": 10,
+                "to": 0
+              },
+              {
+                "field": "name",
+                "from": "Thai coupon",
+                "to": "Thai coupon edited"
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "eligibility",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "min_spend",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "unlimited_amount_enabled",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "link",
+                "from": null,
+                "to": ""
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "rate_limit_hits": []
+  }
+}
