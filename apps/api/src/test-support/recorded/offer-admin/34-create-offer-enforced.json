@@ -1,0 +1,400 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer",
+    "body": {
+      "brand_name": "Recorded Shop",
+      "affiliate_tracking_link": "https://example.com/recorded-shop",
+      "request_key": "offer-part3-create-01"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1497",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5d9-vrNMqjpIVVM9Xq8p5pbI4OdEtj0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": 123545548972746,
+      "merchant_id": 123545548972746,
+      "offer_name": "Recorded Shop - CPS",
+      "description": "",
+      "preview_url": "https://example.com/recorded-shop",
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "currency": "THB",
+      "logo": "",
+      "lookup_value": "recorded_shop",
+      "validation_terms": 30,
+      "payment_terms": 60,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "datetime_updated": "2026-11-15T05:00:00.000Z",
+      "datetime_created": "2026-11-15T05:00:00.000Z",
+      "marketplace_store_offer": true,
+      "categories": "Shopping",
+      "categories_normalized": null,
+      "countries": "Thailand",
+      "countries_iso": [
+        "TH"
+      ],
+      "commissions": [],
+      "special_commissions": [],
+      "tracking_link": "https://example.com/recorded-shop",
+      "commission_tracking": "CPS",
+      "tracking_type": "link",
+      "directory_page": "https://example.com/recorded-shop",
+      "logo_desktop": "",
+      "logo_mobile": "",
+      "offer_name_display": "Recorded Shop",
+      "banner": "",
+      "logo_circle": "",
+      "disabled": true,
+      "commission_store": null,
+      "max_cap": null,
+      "banner_mobile": "",
+      "extra_store": false,
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "source": "manual",
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "status": "approved",
+      "is_global": false,
+      "is_platform": false,
+      "_id": "705d308f62cafbdd5353aea0",
+      "competitor_rates": [],
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "name_normalized": "shopping",
+          "lifecycle_status": "active",
+          "revision": {
+            "$gte": 1
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "insert",
+        "collection": "offers",
+        "document": {
+          "offer_id": 123545548972746,
+          "merchant_id": 123545548972746,
+          "offer_name": "Recorded Shop - CPS",
+          "description": "",
+          "preview_url": "https://example.com/recorded-shop",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "logo": "",
+          "lookup_value": "recorded_shop",
+          "validation_terms": 30,
+          "payment_terms": 60,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "datetime_updated": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "datetime_created": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "marketplace_store_offer": true,
+          "categories": "Shopping",
+          "categories_normalized": null,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://example.com/recorded-shop",
+          "commission_tracking": "CPS",
+          "tracking_type": "link",
+          "directory_page": "https://example.com/recorded-shop",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "offer_name_display": "Recorded Shop",
+          "banner": "",
+          "logo_circle": "",
+          "disabled": true,
+          "commission_store": null,
+          "max_cap": null,
+          "banner_mobile": "",
+          "extra_store": false,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "manual",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "705d308f62cafbdd5353aea0"
+          },
+          "offer_id": 123545548972746,
+          "merchant_id": 123545548972746,
+          "offer_name": "Recorded Shop - CPS",
+          "description": "",
+          "preview_url": "https://example.com/recorded-shop",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "currency": "THB",
+          "logo": "",
+          "lookup_value": "recorded_shop",
+          "validation_terms": 30,
+          "payment_terms": 60,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "datetime_updated": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "datetime_created": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "marketplace_store_offer": true,
+          "categories": "Shopping",
+          "categories_normalized": null,
+          "countries": "Thailand",
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [],
+          "special_commissions": [],
+          "tracking_link": "https://example.com/recorded-shop",
+          "commission_tracking": "CPS",
+          "tracking_type": "link",
+          "directory_page": "https://example.com/recorded-shop",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "offer_name_display": "Recorded Shop",
+          "banner": "",
+          "logo_circle": "",
+          "disabled": true,
+          "commission_store": null,
+          "max_cap": null,
+          "banner_mobile": "",
+          "extra_store": false,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "manual",
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [],
+    "rate_limit_hits": []
+  }
+}

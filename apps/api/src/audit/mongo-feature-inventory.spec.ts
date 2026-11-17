@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 
+import { parseRows } from './inventory-rows';
 import {
-  MONGO_FEATURE_INVENTORY_JSON_PATH,
-  MONGO_FEATURE_INVENTORY_MARKDOWN_PATH,
-  renderMongoFeatureInventoryMarkdown,
+  MONGO_FEATURE_ROWS_PATH,
   scanMongoFeatures,
-  serializeMongoFeatureInventory,
 } from './mongo-feature-inventory';
+import {
+  fromMongoFeatureRows,
+  serializeMongoFeatureRows,
+  type MongoFeatureRow,
+} from './mongo-feature-rows';
 
 const scanText = (text: string) =>
   scanMongoFeatures([{ file: 'apps/api/src/sample/sample.service.ts', text }]);
@@ -894,22 +897,19 @@ describe('mongo feature inventory (#6362)', () => {
 
   describe('the committed list', () => {
     const fresh = scanMongoFeatures();
+    const committedText = readFileSync(MONGO_FEATURE_ROWS_PATH, 'utf8');
+    // The committed list, rebuilt from its rows (#6667).
+    const committed = fromMongoFeatureRows(
+      parseRows<MongoFeatureRow>(committedText),
+    );
 
     it('matches a fresh scan, so a new aggregation, raw call or expiry index needs a row', () => {
       // Stale? Run: npm run audit:mongo-feature-inventory -w gogocash-api
-      expect(readFileSync(MONGO_FEATURE_INVENTORY_JSON_PATH, 'utf8')).toBe(
-        serializeMongoFeatureInventory(fresh),
-      );
-    });
-
-    it('has a page that matches a fresh scan', () => {
-      expect(readFileSync(MONGO_FEATURE_INVENTORY_MARKDOWN_PATH, 'utf8')).toBe(
-        renderMongoFeatureInventoryMarkdown(fresh),
-      );
+      expect(committedText).toBe(serializeMongoFeatureRows(fresh));
     });
 
     it('gives every declared expiry index its field', () => {
-      const declared = fresh.expiryIndexes.filter((site) => site.on !== '');
+      const declared = committed.expiryIndexes.filter((site) => site.on !== '');
       expect(declared.length).toBeGreaterThan(0);
       for (const site of declared) {
         expect(site.fields.length).toBeGreaterThan(0);
@@ -921,7 +921,7 @@ describe('mongo feature inventory (#6362)', () => {
     // sites a cross-review found with no stages.
     it('carries the joins, unions and facets of pipelines built outside the call', () => {
       const all = (enclosing: string) =>
-        fresh.aggregations
+        committed.aggregations
           .filter((site) => site.enclosing === enclosing)
           .flatMap((site) => [...site.stages, ...site.nestedStages]);
       for (const [enclosing, stages] of [
@@ -944,22 +944,22 @@ describe('mongo feature inventory (#6362)', () => {
         });
       }
       expect(
-        fresh.aggregations
+        committed.aggregations
           .filter((site) => site.enclosing === 'DashboardService.getInsights')
           .filter((site) =>
             [...site.stages, ...site.nestedStages].includes('$lookup'),
           )
           .map((site) => site.ordinal),
       ).toEqual([2, 4, 6]);
-      expect(fresh.counts['aggregation the scan could not follow']).toBe(0);
+      expect(committed.counts['aggregation the scan could not follow']).toBe(0);
       // No stage of a production pipeline is left unread.
       expect(
-        fresh.aggregations.filter((site) =>
+        committed.aggregations.filter((site) =>
           site.stages.some((stage) => stage.startsWith('(')),
         ),
       ).toEqual([]);
       expect(
-        fresh.aggregations.filter((site) => site.stages.length === 0),
+        committed.aggregations.filter((site) => site.stages.length === 0),
       ).toEqual([
         expect.objectContaining({
           enclosing: 'SupportInboxService.searchAggregate',
@@ -970,7 +970,7 @@ describe('mongo feature inventory (#6362)', () => {
 
     it('records the filter of every partial expiry index', () => {
       expect(
-        fresh.expiryIndexes
+        committed.expiryIndexes
           .filter((site) => site.partialFilter && site.on.endsWith('Schema'))
           .map((site) => site.on)
           .sort(),
@@ -982,7 +982,7 @@ describe('mongo feature inventory (#6362)', () => {
     });
 
     it('finds none of the features the plan says are not used', () => {
-      const stages = fresh.aggregations.flatMap((site) => [
+      const stages = committed.aggregations.flatMap((site) => [
         ...site.stages,
         ...site.nestedStages,
       ]);

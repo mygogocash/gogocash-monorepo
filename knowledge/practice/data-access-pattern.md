@@ -44,9 +44,10 @@ ran on Neon.
 - **Not in the PR:** an adapter, a Nest provider, a model, a migration, or any
   `src/` file that imports the client. Tables are still made by the
   hand-written SQL migrations; Prisma Migrate is not used.
-- **Kysely stays.** The Postgres adapters already written (for example
-  `app-chrome.postgres.adapter.ts`) keep using Kysely and `pg` until each one is
-  rewritten on Prisma, one Part at a time. `kysely` and `pg` stay declared.
+- **Kysely is gone.** No Postgres code uses it. The first adapter written,
+  `app-chrome.postgres.adapter.ts`, was moved from Kysely to Prisma's raw
+  client in #6602 step P4, and `kysely` is no longer declared. `pg` stays
+  declared: the pool is a `pg` pool, and `@prisma/adapter-pg` runs on it.
 
 **What the library test found (#6341).** Prisma 7.10.1 ran the nine-case
 library test on 16 Nov 2026 locally and on the Neon `preview` branch through
@@ -489,9 +490,20 @@ only proof (`recorded-response.spec.ts` is a plain unit spec and runs in CI).
 you rebase on or merge main. Two green PRs that each regenerate one can leave
 main red, as #6494 and #6514 did.
 
-- `npm run audit:mongo-feature-inventory -w gogocash-api` updates
-  [mongo-feature-inventory.json](../../docs/migration/mongo-feature-inventory.json).
-  Rows move from the service to the adapter; kinds and counts stay the same.
+- `npm run audit:mongo-feature-inventory -w gogocash-api` (the plain command,
+  in every Part) updates only the per-file rows,
+  [mongo-feature-inventory.rows.jsonl](../../docs/migration/mongo-feature-inventory.rows.jsonl).
+  Rows move from the service to the adapter; a file's row changes when its
+  entries move, and a spec compares the rows with a fresh scan. Two Parts that
+  change different files' rows merge without a conflict. Two Parts in the SAME
+  file conflict, or can merge cleanly into a wrong row, and a new file's row
+  that lands directly before a row another Part changed conflicts too: after
+  every merge of main, run the plain command again and check `git status`. With `-- --totals` it also writes
+  `mongo-feature-inventory.totals.json` and the page
+  [mongo-feature-inventory.md](../../docs/migration/mongo-feature-inventory.md);
+  run that only on the machine that ends a merge batch, in the last pull
+  request of its batch (no spec compares those two files).
+  `apps/api/scripts/prove-mongo-inventory-merge.mjs` shows the merge behaviour.
 - `npm run audit:call-sites -w gogocash-api` (the plain command, in every
   Part) updates only the per-module rows,
   [call-sites.rows.jsonl](../../docs/migration/call-sites.rows.jsonl) and

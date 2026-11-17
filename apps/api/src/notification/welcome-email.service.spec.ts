@@ -10,12 +10,10 @@ import { User } from 'src/user/schemas/user.schema';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { UserReadPort } from 'src/user/user-read.port';
 import { renderNotificationCopy } from './notification-copy.catalog';
+import { NotificationDeliveryPort } from './notification-delivery.port';
+import { NotificationPreferencePort } from './notification-preference.port';
 import { NotificationService } from './notification.service';
-import {
-  NotificationDelivery,
-  NotificationDeliverySchema,
-} from './schemas/notification-delivery.schema';
-import { NotificationPreference } from './schemas/notification-preference.schema';
+import { NotificationDeliverySchema } from './schemas/notification-delivery.schema';
 import { isWelcomeEmailEnabled } from './welcome-email-enabled';
 import {
   WELCOME_FRESH_ACCOUNT_WINDOW_MS,
@@ -330,24 +328,60 @@ describe('WelcomeEmailService > sendToFreshMember (the first language sync of a 
  */
 function buildLedger() {
   const rows = new Map<string, Record<string, unknown>>();
+  // One insert, as the collection does it: a repeated key is refused. Every
+  // port method that writes a row goes through it, so `create.mock.calls` is
+  // still the list of rows written, whichever method wrote them.
+  const create = jest.fn(async (doc: Record<string, unknown>) => {
+    const key = String(doc.idempotency_key);
+    if (rows.has(key)) return 'duplicate' as const;
+    rows.set(key, { ...doc });
+    return 'inserted' as const;
+  });
   return {
     rows,
-    create: jest.fn(async (doc: Record<string, unknown>) => {
-      const key = String(doc.idempotency_key);
-      if (rows.has(key)) {
-        throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
-      }
-      rows.set(key, { ...doc });
-      return [doc];
-    }),
-    updateOne: jest.fn(
-      async (
-        filter: { idempotency_key: string },
-        update: { $set: Record<string, unknown> },
-      ) => {
-        const row = rows.get(filter.idempotency_key);
-        if (row) Object.assign(row, update.$set);
-        return { modifiedCount: row ? 1 : 0 };
+    create,
+    claimOccurrence: jest.fn(async (claim: Record<string, unknown>) =>
+      (await create({
+        user_id: claim.userId,
+        event_key: claim.eventKey,
+        channel: claim.channel,
+        idempotency_key: claim.idempotencyKey,
+        status: 'claimed',
+      })) === 'inserted'
+        ? 'claimed'
+        : 'duplicate',
+    ),
+    recordActivity: jest.fn(async (row: Record<string, unknown>) =>
+      (await create({
+        user_id: row.userId,
+        event_key: row.eventKey,
+        channel: row.channel,
+        idempotency_key: row.idempotencyKey,
+        status: 'sent',
+        sent_at: row.sentAt,
+        vars: row.vars,
+      })) === 'inserted'
+        ? 'written'
+        : 'duplicate',
+    ),
+    recordUndeliverableSkip: jest.fn(async (row: Record<string, unknown>) =>
+      (await create({
+        user_id: row.userId,
+        event_key: row.eventKey,
+        channel: row.channel,
+        idempotency_key: row.idempotencyKey,
+        status: 'skipped',
+        skip_reason: 'undeliverable',
+        undeliverable_reason: row.undeliverableReason,
+      })) === 'inserted'
+        ? 'written'
+        : 'duplicate',
+    ),
+    settleAfterSend: jest.fn(
+      async (key: string, settlement: Record<string, unknown>) => {
+        const row = rows.get(key);
+        if (row) Object.assign(row, settlement);
+        return row ? 'applied' : 'lost';
       },
     ),
   };
@@ -388,12 +422,10 @@ async function buildReal(
       },
       { provide: getModelToken(User.name), useValue: userModel },
       {
-        provide: getModelToken(NotificationPreference.name),
-        useValue: {
-          findOne: jest.fn(() => ({ lean: async () => preference })),
-        },
+        provide: NotificationPreferencePort,
+        useValue: { findByUser: jest.fn(async () => preference) },
       },
-      { provide: getModelToken(NotificationDelivery.name), useValue: ledger },
+      { provide: NotificationDeliveryPort, useValue: ledger },
       { provide: EmailService, useValue: { sendEmail } },
       {
         provide: BrandedEmailRenderer,

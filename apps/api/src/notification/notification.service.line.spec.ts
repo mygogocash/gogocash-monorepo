@@ -11,6 +11,12 @@ import {
   NOTIFICATION_EVENT_CATALOG,
   NOTIFICATION_EVENT_KEYS,
 } from './notification-event.catalog';
+import {
+  asDeliveryPort,
+  asPreferencePort,
+  fakeDeliveryPort,
+  fakePreferencePort,
+} from './notification-ports.fake';
 import { NotificationService } from './notification.service';
 import type { LineNotifyTransport } from './line-notify.transport';
 
@@ -25,8 +31,8 @@ import type { LineNotifyTransport } from './line-notify.transport';
 const USER_ID = new Types.ObjectId().toHexString();
 const LINE_ID = 'U4af4980629f0e1f1c8b2a1d1e5c3b7a9';
 
-function lineClaims(create: jest.Mock): Record<string, unknown>[] {
-  return create.mock.calls
+function lineClaims(claim: jest.Mock): Record<string, unknown>[] {
+  return claim.mock.calls
     .map((call) => call[0] as Record<string, unknown>)
     .filter((payload) => payload?.channel === 'line');
 }
@@ -51,26 +57,16 @@ function buildHarness(
       })),
     }),
   };
-  const preferenceModel = {
-    findOne: jest.fn().mockReturnValue({
-      lean: jest
-        .fn()
-        .mockResolvedValue(
-          args.preference === undefined
-            ? { line_enabled: true }
-            : args.preference,
-        ),
-    }),
-  };
-  const deliveryModel = {
-    create: jest.fn(async (doc: { channel?: string }) => {
-      if (args.claimFails && doc?.channel === 'line') {
-        throw Object.assign(new Error('dup'), { code: 11000 });
-      }
-      return {};
-    }),
-    updateOne: jest.fn().mockResolvedValue({}),
-  };
+  const preferences = fakePreferencePort(
+    (args.preference === undefined
+      ? { line_enabled: true }
+      : args.preference) as never,
+  );
+  const deliveries = fakeDeliveryPort();
+  deliveries.claimOccurrence.mockImplementation(
+    async (claim: { channel?: string }) =>
+      args.claimFails && claim?.channel === 'line' ? 'duplicate' : 'claimed',
+  );
   const pushText = jest.fn(async () => {
     if (args.sendResult instanceof Error) throw args.sendResult;
     return args.sendResult ?? true;
@@ -79,8 +75,8 @@ function buildHarness(
 
   const service = new NotificationService(
     userModel as never,
-    preferenceModel as never,
-    deliveryModel as never,
+    asPreferencePort(preferences),
+    asDeliveryPort(deliveries),
     {} as never,
     {} as never,
     undefined,
@@ -94,7 +90,7 @@ function buildHarness(
   internals.dispatchEmail = jest.fn().mockResolvedValue({ status: 'sent' });
   internals.dispatchPush = jest.fn().mockResolvedValue(undefined);
 
-  return { service, deliveryModel, preferenceModel, userModel, pushText };
+  return { service, deliveries, preferences, userModel, pushText };
 }
 
 const input = {
@@ -129,7 +125,7 @@ describe('NotificationService LINE channel', () => {
 
         const result = await h.service.dispatch(input);
 
-        expect(lineClaims(h.deliveryModel.create)).toHaveLength(0);
+        expect(lineClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
         expect(h.pushText).not.toHaveBeenCalled();
         // The email result is exactly what it was before LINE existed.
         expect(result).toEqual({ status: 'sent' });
@@ -142,12 +138,11 @@ describe('NotificationService LINE channel', () => {
 
     await h.service.dispatch(input);
 
-    expect(lineClaims(h.deliveryModel.create)).toEqual([
+    expect(lineClaims(h.deliveries.claimOccurrence)).toEqual([
       expect.objectContaining({
         channel: 'line',
-        event_key: 'withdrawal.approved',
-        idempotency_key: 'withdrawal.approved:line:wd_1',
-        status: 'claimed',
+        eventKey: 'withdrawal.approved',
+        idempotencyKey: 'withdrawal.approved:line:wd_1',
       }),
     ]);
     const rendered = renderNotificationCopy(
@@ -164,9 +159,9 @@ describe('NotificationService LINE channel', () => {
     expect(text).toContain('250.00 THB');
     // The email footer talks about EMAIL notifications; it has no place here.
     expect(text).not.toContain('อีเมล');
-    expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
-      { idempotency_key: 'withdrawal.approved:line:wd_1' },
-      { $set: { status: 'sent', sent_at: expect.any(Date) } },
+    expect(h.deliveries.settleAfterSend).toHaveBeenCalledWith(
+      'withdrawal.approved:line:wd_1',
+      { status: 'sent', sentAt: expect.any(Date) },
     );
   });
 
@@ -175,7 +170,7 @@ describe('NotificationService LINE channel', () => {
 
     await h.service.dispatch(input);
 
-    expect(lineClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(lineClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.pushText).not.toHaveBeenCalled();
   });
 
@@ -211,7 +206,7 @@ describe('NotificationService LINE channel', () => {
 
     await h.service.dispatch(input);
 
-    expect(lineClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(lineClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.pushText).not.toHaveBeenCalled();
   });
 
@@ -237,9 +232,9 @@ describe('NotificationService LINE channel', () => {
     await expect(h.service.dispatch(input)).resolves.toEqual({
       status: 'sent',
     });
-    expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
-      { idempotency_key: 'withdrawal.approved:line:wd_1' },
-      { $set: { status: 'failed' } },
+    expect(h.deliveries.settleAfterSend).toHaveBeenCalledWith(
+      'withdrawal.approved:line:wd_1',
+      { status: 'failed' },
     );
   });
 
@@ -249,6 +244,33 @@ describe('NotificationService LINE channel', () => {
     await expect(h.service.dispatch(input)).resolves.toEqual({
       status: 'sent',
     });
+  });
+
+  it('given an opted-in member > then consent is read once, for that member', async () => {
+    const h = buildHarness();
+
+    await h.service.dispatch(input);
+
+    expect(h.preferences.findByUser).toHaveBeenCalledTimes(1);
+    const asked = h.preferences.findByUser.mock.calls[0][0];
+    expect(asked).toBeInstanceOf(Types.ObjectId);
+    expect(String(asked)).toBe(USER_ID);
+  });
+
+  it('given the store fails on the LINE claim with an error that is not a duplicate > then nothing is sent and the email result is untouched', async () => {
+    const h = buildHarness();
+    h.deliveries.claimOccurrence.mockImplementation(
+      async (claim: { channel?: string }) => {
+        if (claim?.channel === 'line') throw new Error('down');
+        return 'claimed';
+      },
+    );
+
+    await expect(h.service.dispatch(input)).resolves.toEqual({
+      status: 'sent',
+    });
+    expect(h.pushText).not.toHaveBeenCalled();
+    expect(h.deliveries.settleAfterSend).not.toHaveBeenCalled();
   });
 
   it('given no transport is wired > then dispatch still succeeds', async () => {
@@ -340,7 +362,7 @@ describe('NotificationService LINE channel > an erased member (#5862 follow-up A
       logs.mockRestore();
     }
 
-    expect(lineClaims(h.deliveryModel.create)).toHaveLength(0);
+    expect(lineClaims(h.deliveries.claimOccurrence)).toHaveLength(0);
     expect(h.pushText).not.toHaveBeenCalled();
   });
 

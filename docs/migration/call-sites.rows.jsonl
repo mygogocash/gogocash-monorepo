@@ -144,7 +144,7 @@
 
 {"module":"member-sign-in","calls":5,"inTransaction":0}
 
-{"module":"notification","calls":48,"inTransaction":0}
+{"module":"notification","calls":40,"inTransaction":0}
 
 {"module":"notification-campaign","calls":47,"inTransaction":0}
 
@@ -186,7 +186,7 @@
 
 {"module":"sponsor","calls":38,"inTransaction":0}
 
-{"module":"support-inbox","calls":106,"inTransaction":0}
+{"module":"support-inbox","calls":105,"inTransaction":0}
 
 {"module":"tasks","calls":18,"inTransaction":0}
 

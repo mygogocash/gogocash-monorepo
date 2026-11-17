@@ -11,6 +11,12 @@ import { projectFields } from 'src/test-support/project-fields';
 
 import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
 import {
+  asDeliveryPort,
+  asPreferencePort,
+  fakeDeliveryPort,
+  fakePreferencePort,
+} from './notification-ports.fake';
+import {
   NotificationSkipCounterService,
   SKIP_COUNTER_MAX_TIME_MS,
 } from './notification-skip-counter.service';
@@ -101,25 +107,17 @@ function build(args: Args = {}) {
       })),
     }),
   };
-  const preferenceModel = {
-    findOne: jest.fn().mockReturnValue({
-      lean: jest.fn().mockResolvedValue(preference),
-    }),
-  };
-  const deliveryModel = {
-    create: jest.fn(async (doc: { channel?: string }) => {
-      if (
-        doc?.channel &&
-        (args.duplicateOn as readonly string[] | undefined)?.includes(
-          doc.channel,
-        )
-      ) {
-        throw Object.assign(new Error('dup'), { code: 11000 });
-      }
-      return {};
-    }),
-    updateOne: jest.fn().mockResolvedValue({}),
-  };
+  const preferences = fakePreferencePort(preference as never);
+  const deliveries = fakeDeliveryPort();
+  deliveries.claimOccurrence.mockImplementation(
+    async (claim: { channel?: string }) =>
+      claim?.channel &&
+      (args.duplicateOn as readonly string[] | undefined)?.includes(
+        claim.channel,
+      )
+        ? 'duplicate'
+        : 'claimed',
+  );
   const emailService = {
     sendEmail: jest.fn().mockResolvedValue({ providerMessageId: 'msg-1' }),
   };
@@ -133,8 +131,8 @@ function build(args: Args = {}) {
   const counter = args.counter ?? { record: jest.fn() };
   const service = new NotificationService(
     userModel as never,
-    preferenceModel as never,
-    deliveryModel as never,
+    asPreferencePort(preferences),
+    asDeliveryPort(deliveries),
     emailService as never,
     branded as never,
     args.omitPush ? undefined : ({ dispatchToUser } as never),
@@ -143,7 +141,7 @@ function build(args: Args = {}) {
   );
   return {
     service,
-    deliveryModel,
+    deliveries,
     emailService,
     dispatchToUser,
     pushText,
@@ -400,13 +398,11 @@ describe('NotificationService counts every skip decision (#5813)', () => {
       }),
     });
     await h.service.dispatch(input());
-    expect(h.deliveryModel.create).toHaveBeenCalledWith(
+    expect(h.deliveries.recordUndeliverableSkip).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: 'email',
-        idempotency_key: 'withdrawal.paid:email:wd_1:undeliverable',
-        status: 'skipped',
-        skip_reason: 'undeliverable',
-        undeliverable_reason: 'complaint',
+        idempotencyKey: 'withdrawal.paid:email:wd_1:undeliverable',
+        undeliverableReason: 'complaint',
       }),
     );
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
@@ -425,9 +421,9 @@ describe('NotificationService counts every skip decision (#5813)', () => {
       },
     });
     await h.service.dispatch(input());
-    expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
-      { idempotency_key: 'withdrawal.paid:push:wd_1' },
-      { $set: { status: 'failed' } },
+    expect(h.deliveries.settleAfterSend).toHaveBeenCalledWith(
+      'withdrawal.paid:push:wd_1',
+      { status: 'failed' },
     );
     expect(h.recorded()).toEqual([]);
   });
@@ -442,12 +438,8 @@ describe('NotificationService counts every skip decision (#5813)', () => {
           })),
         }),
       } as never,
-      {
-        findOne: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue(null),
-        }),
-      } as never,
-      h.deliveryModel as never,
+      asPreferencePort(fakePreferencePort(null)),
+      asDeliveryPort(h.deliveries),
       h.emailService as never,
       {} as never,
     );
@@ -531,12 +523,16 @@ describe('the counter can never change a send or delay it (#5813)', () => {
 
       expect(settled).not.toBe('hung');
       expect(settled).toEqual(expected);
-      expect(h.deliveryModel.create.mock.calls).toEqual(
-        baseline.deliveryModel.create.mock.calls,
-      );
-      expect(h.deliveryModel.updateOne.mock.calls).toEqual(
-        baseline.deliveryModel.updateOne.mock.calls,
-      );
+      for (const method of [
+        'claimOccurrence',
+        'recordActivity',
+        'recordUndeliverableSkip',
+        'settleAfterSend',
+      ] as const) {
+        expect(h.deliveries[method].mock.calls).toEqual(
+          baseline.deliveries[method].mock.calls,
+        );
+      }
       expect(h.emailService.sendEmail).not.toHaveBeenCalled();
       // It still tried to count all three skips.
       expect((h.counter as { record: jest.Mock }).record).toHaveBeenCalledTimes(
