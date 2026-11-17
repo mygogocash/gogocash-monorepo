@@ -620,6 +620,10 @@ function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000, system
 }
 
 const DEADMAN = /^curl https:\/\/deadman\.invalid\/fixture$/;
+// A signal test proves that clean-up does not wait for the 30-second fake
+// child, so any limit well under 30 s proves it. 3 s did not always cover a
+// loaded runner's start-up, and failed the CI gate once (#6535).
+const SIGNAL_RUN_LIMIT_MS = 15_000;
 
 async function assertProcessStopped(pid) {
   const deadline = performance.now() + 1000;
@@ -710,7 +714,9 @@ for (const [signal, code] of [["HUP", 129], ["INT", 130], ["TERM", 143]]) {
 test("mongo-r2-backup.sh > signals stop a held dump or upload without waiting for the child", (t) => {
   for (const signal of ["HUP", "INT", "TERM"]) {
     for (const key of ["FAKE_DUMP_HOLD_SIGNAL", "FAKE_UPLOAD_HOLD_SIGNAL"]) {
-      const run = runBackup(t, { env: { [key]: signal }, timeout: 3000 });
+      const started = Date.now();
+      const run = runBackup(t, { env: { [key]: signal }, timeout: SIGNAL_RUN_LIMIT_MS });
+      t.diagnostic(`held ${key} ${signal}: ${Date.now() - started} ms`);
       assert.equal(run.status, { HUP: 129, INT: 130, TERM: 143 }[signal], "cleanup must finish before the 30-second fake child");
       assert.equal(run.heldPids.length, 1);
       for (const pid of run.heldPids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
@@ -727,7 +733,9 @@ test("mongo-r2-backup.sh > signals stop a held sidecar read with or without time
   if (["/usr/bin/timeout", "/bin/timeout"].some(existsSync)) modes.push({ name: "system timeout", omit: [], systemTimeout: true });
   for (const signal of ["HUP", "INT", "TERM"]) {
     for (const mode of modes) {
-      const run = runBackup(t, { env: { BACKUP_SIDECAR: "1", FAKE_EXPORT_HOLD_SIGNAL: signal }, ...mode, timeout: 3000 });
+      const started = Date.now();
+      const run = runBackup(t, { env: { BACKUP_SIDECAR: "1", FAKE_EXPORT_HOLD_SIGNAL: signal }, ...mode, timeout: SIGNAL_RUN_LIMIT_MS });
+      t.diagnostic(`held sidecar read ${signal} (${mode.name}): ${Date.now() - started} ms`);
       assert.equal(Boolean(run.timeoutPath), !mode.omit.includes("timeout"), "fixture must explicitly control timeout availability");
       assert.equal(run.status, { HUP: 129, INT: 130, TERM: 143 }[signal]);
       assert.equal(run.heldPids.length, 1);

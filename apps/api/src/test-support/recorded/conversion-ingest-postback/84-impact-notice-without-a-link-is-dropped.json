@@ -1,0 +1,97 @@
+{
+  "call": {
+    "method": "upsertFromNetworkPostback",
+    "note": "no mint, nothing stored",
+    "source": "impact",
+    "kind": "legacy",
+    "env": {
+      "CONVERSION_UPDATE_GUARD_ENABLED": "1"
+    },
+    "payload": {
+      "Id": "IM-synthetic-1",
+      "CampaignId": 5301,
+      "CampaignName": "Synthetic Impact Shop",
+      "State": "PENDING",
+      "Payout": 8.75,
+      "Amount": 310.5,
+      "Currency": "THB",
+      "EventDate": "2026-11-15T05:00:00.000Z",
+      "SubId1": "0fa100000000000000000002"
+    }
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "partnerNotices": [
+        [
+          {
+            "outcome": "dropped",
+            "reason": "impact_notice_without_mint",
+            "conversion_id": "IM-synthetic-1",
+            "offer_id": 5301,
+            "partner": "impact"
+          }
+        ]
+      ],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
+      "fx": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": {
+            "$in": [
+              5812082112453422
+            ]
+          },
+          "source": "impact",
+          "provider_conversion_id": "IM-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "impact",
+          "user_id": {
+            "$oid": "0fa100000000000000000002"
+          },
+          "offer_id": 5301,
+          "merchant_id": 5301
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

@@ -100,10 +100,17 @@ const MIGRATIONS = [
   '0004_daily_checkin_first_claim_fences.sql',
 ];
 /** The preview trial's pool (Fronk, 17 Nov). */
-const POOL_SIZE = '20';
+const POOL_SIZE = 20;
 const DAY = '2026-09-01';
-/** Claims started together for one member and day. */
-const CLAIMS = 10;
+/**
+ * Claims started together for one member and day: twice the pool. A claim
+ * holds one connection for its transaction, so a burst larger than the pool is
+ * what shows a row read made without `tx` inside it: that read asks the pool
+ * for a second connection while every connection is held by a transaction
+ * doing the same. At 10 claims on a pool of 20 such a read passed; at 40,
+ * 195 of 200 claims were refused (`55P03`, #6743 review, #6744).
+ */
+const CLAIMS = POOL_SIZE * 2;
 /** Bursts, each for a new member. */
 const ROUNDS = 20;
 
@@ -241,7 +248,7 @@ describeLive(
       for (const key of STORE_ENV) delete process.env[key];
       process.env.DATA_STORE = 'postgres';
       process.env.POSTGRES_URL = postgresUrl(server);
-      process.env.POSTGRES_POOL_SIZE = POOL_SIZE;
+      process.env.POSTGRES_POOL_SIZE = String(POOL_SIZE);
       process.env.NODE_ENV = 'test';
       enableDailyRewards();
 
@@ -311,6 +318,15 @@ describeLive(
 
     it(`${CLAIMS} claims at once for one member and day write one check-in row and one Point, in one transaction (${ROUNDS} rounds)`, async () => {
       const now = bangkokNoon(DAY);
+      // The burst has to be larger than the pool the module really built, or
+      // a second connection taken inside a claim's transaction is never missed.
+      const { max } = moduleRef!
+        .select(DailyCheckinModule)
+        .get<Pool>(POSTGRES_POOL).options;
+      expect({
+        poolSize: max,
+        burstLargerThanPool: CLAIMS > (max ?? 0),
+      }).toEqual({ poolSize: POOL_SIZE, burstLargerThanPool: true });
       // Each transaction run that plans a member's first claim writes the
       // fence once. More fence writes than grants means claims met inside
       // their transactions (the losers ran again), not only as replays.
