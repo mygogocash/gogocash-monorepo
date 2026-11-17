@@ -59,10 +59,10 @@
     },
     {
       "id": "central-physical-cleanup",
-      "path": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "path": "apps/api/src/policy/policy-media-cleanup.mongo.adapter.ts",
       "domains": ["Category", "Offer", "Brand"],
       "classification": "registry-deletion-fenced",
-      "evidence": ["beginDeleteInSession", "deleteCommandOwnedStrict"]
+      "evidence": ["worker_token", "deleteCommandOwnedStrict"]
     },
     {
       "id": "integrity-readiness-migration",

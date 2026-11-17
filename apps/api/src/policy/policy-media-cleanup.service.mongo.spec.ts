@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import mongoose, { Types, type Connection, type Model } from 'mongoose';
+import mongoose, {
+  Types,
+  type ClientSession,
+  type Connection,
+  type Model,
+} from 'mongoose';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
@@ -91,6 +96,177 @@ const OWNED: CommandOwnedStoredMediaAsset = {
   content_type: 'image/png',
 };
 
+/**
+ * #6462 Part 5: a cleanup row proven by a committed lifecycle command, an
+ * object a media write command planned, a second one, and one a policy
+ * lifecycle command planned. Each compensating command is its own owner
+ * proof.
+ */
+function ownedBy(
+  ownerKey: string,
+  attempt: string,
+  name: string,
+  sha: string,
+  folder: string,
+): CommandOwnedStoredMediaAsset {
+  return {
+    provider: 'r2',
+    ownership: 'command-owned',
+    owner_key: ownerKey,
+    owner_attempt_token: attempt,
+    url: `https://media.example/${folder}/${name}`,
+    bucket: 'media',
+    object_key: `${folder}/${ownerKey}/${attempt}/${sha}.png`,
+    sha256: sha,
+    original_name: name,
+    content_type: 'image/png',
+  };
+}
+const WRITE_KEY = 'offer-write-m';
+const WRITE_TOKEN = 'compensation-w-m';
+const LIFECYCLE_KEY = 'aggregate-save-m';
+const LIFECYCLE_TOKEN = 'compensation-l-m';
+const OWNED_W = ownedBy(
+  WRITE_KEY,
+  'attempt-w-m',
+  'w-money.png',
+  '1'.repeat(64),
+  'brand-banners',
+);
+const OWNED_W2 = ownedBy(
+  WRITE_KEY,
+  'attempt-w-m',
+  'w2-money.png',
+  '5'.repeat(64),
+  'brand-banners',
+);
+const OWNED_L = ownedBy(
+  LIFECYCLE_KEY,
+  'attempt-l-m',
+  'l-money.png',
+  '2'.repeat(64),
+  'categories',
+);
+
+/** A write the store refused: it carries a store code. */
+function refusal(message: string): Error {
+  return Object.assign(new Error(message), { code: 121 });
+}
+
+type Write = {
+  filter: Record<string, any>;
+  update: Record<string, any>;
+  options: Record<string, any>;
+};
+
+/** What a `findOneAndUpdate` gives back when the store refuses it before it is sent. */
+function refusedQuery(failure: Error): Record<string, unknown> {
+  const rejected = () => Promise.reject(failure);
+  const query: Record<string, unknown> = {};
+  Object.assign(query, {
+    session: () => query,
+    lean: () => query,
+    exec: rejected,
+    then: (
+      onFulfilled?: (value: unknown) => unknown,
+      onRejected?: (reason: unknown) => unknown,
+    ) => rejected().then(onFulfilled, onRejected),
+    catch: (onRejected?: (reason: unknown) => unknown) =>
+      rejected().catch(onRejected),
+  });
+  return query;
+}
+
+/**
+ * The `nth` write on `model` that `picks` matches is refused with `failure`;
+ * every other write goes to the store. The model object is the one the
+ * service held before #6462 Part 5 and the adapter holds after it.
+ */
+function refuseWrite(
+  model: Model<any>,
+  picks: (write: Write) => boolean,
+  failure: Error,
+  nth = 1,
+): void {
+  const original = model.findOneAndUpdate as (...args: unknown[]) => unknown;
+  let seen = 0;
+  jest.spyOn(model, 'findOneAndUpdate').mockImplementation(((
+    ...args: unknown[]
+  ) => {
+    const [filter = {}, update = {}, options = {}] = args as [
+      Record<string, any>?,
+      Record<string, any>?,
+      Record<string, any>?,
+    ];
+    if (picks({ filter, update, options })) {
+      seen += 1;
+      if (seen === nth) return refusedQuery(failure);
+    }
+    return original.apply(model, args);
+  }) as never);
+}
+
+/** The writes each transaction site sends, told apart by what they change. */
+const JOURNAL = ({ options }: Write) => options.upsert === true;
+const WORKER_CLAIM = ({ update }: Write) =>
+  update.$set?.worker_token !== undefined;
+const UNTRACKED_HOLD = ({ update }: Write) =>
+  update.$set?.reconciliation_required === true && update.$unset === undefined;
+const REFERENCE_NOTE = ({ update }: Write) =>
+  String(update.$set?.last_error ?? '').startsWith(
+    'Media is still globally referenced',
+  );
+const CLEANUP_FINISH = ({ update }: Write) => update.$set?.status === 'deleted';
+const CLEANUP_RELEASE = ({ filter, update }: Write) =>
+  filter.worker_token !== undefined && update.$set?.status === undefined;
+const COMMAND_FAIL = ({ update }: Write) => update.$set?.status === 'failed';
+const REGISTRY_CLAIM = ({ update }: Write) =>
+  update.$set?.state === 'deleting' && update.$set?.delete_token !== undefined;
+const REGISTRY_FINISH = ({ update }: Write) => update.$set?.state === 'deleted';
+const REGISTRY_FAILURE = ({ update }: Write) =>
+  update.$set?.state === 'deleting' && update.$set?.last_error !== undefined;
+
+/**
+ * A port whose `pendingForRequest` answers only when `parties` callers have
+ * read: the overlap a race test needs, forced on every run.
+ */
+function holdingPendingReads<P extends object>(
+  port: P,
+  parties = 2,
+): { port: P; arrived: () => number } {
+  let arrived = 0;
+  let open!: () => void;
+  const allIn = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const wrapped = new Proxy(port, {
+    get(target, property) {
+      const value = Reflect.get(target, property, target) as unknown;
+      if (typeof value !== 'function') return value;
+      if (property !== 'pendingForRequest') return value.bind(target);
+      return async (...args: unknown[]) => {
+        const rows = await (
+          value as (...input: unknown[]) => Promise<unknown>
+        ).apply(target, args);
+        arrived += 1;
+        if (arrived === parties) open();
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          allIn,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error('the other caller never read')),
+              30_000,
+            );
+          }),
+        ]).finally(() => clearTimeout(timer));
+        return rows;
+      };
+    },
+  });
+  return { port: wrapped, arrived: () => arrived };
+}
+
 /** A transaction port whose runs fail with `failure` after `fn` returns. */
 function failingAfterTheWrite(
   inner: TransactionPort,
@@ -142,6 +318,12 @@ describeLocalMongo(
 
     function makeService(
       fence: PolicyIntegrityFenceService = makeFence(),
+      options: {
+        media?: { deleteCommandOwnedStrict: unknown };
+        wrapPort?: (
+          port: MongoPolicyMediaCleanupAdapter,
+        ) => MongoPolicyMediaCleanupAdapter;
+      } = {},
     ): PolicyMediaCleanupService {
       const registryAdapter = new MongoPolicyMediaAssetRegistryAdapter(
         registries,
@@ -155,13 +337,10 @@ describeLocalMongo(
         writeCommands,
       );
       return new PolicyMediaCleanupService(
-        cleanups as never,
-        lifecycles as never,
-        writeCommands as never,
-        { deleteCommandOwnedStrict: jest.fn() } as never,
+        (options.media ?? { deleteCommandOwnedStrict: jest.fn() }) as never,
         new PolicyMediaAssetRegistryService(registryAdapter, registryAdapter),
         fence,
-        adapter,
+        options.wrapPort ? options.wrapPort(adapter) : adapter,
         adapter,
       );
     }
@@ -260,6 +439,10 @@ describeLocalMongo(
         lifecycles.collection.deleteMany({}),
         writeCommands.collection.deleteMany({}),
         states.collection.deleteMany({}),
+        registries.collection.deleteMany({}),
+        categories.collection.deleteMany({}),
+        offers.collection.deleteMany({}),
+        brands.collection.deleteMany({}),
       ]);
       await states.collection.insertOne({
         key: 'category-integrity',
@@ -545,6 +728,757 @@ describeLocalMongo(
           reason: 'ambiguous-upload',
           reconciliation_required: true,
         });
+      });
+    });
+
+    // #6462 Part 5: the seven transaction sites of the two compensations and
+    // the worker's claim, finish and failure release. Each site rolls back
+    // whole when the run throws after its writes, and when one of its writes
+    // is itself refused; the strict media delete runs with no transaction
+    // open; and two callers at once give one outcome, with the overlap forced.
+    describe('#6462 Part 5: the compensations and the worker transactions', () => {
+      const REQUEST_5 = 'cleanup-request-p5';
+      const UNTRACKED_ERROR =
+        'Media registry ownership is untracked; automatic deletion is forbidden';
+      let sessions: ClientSession[];
+
+      beforeEach(() => {
+        sessions = [];
+        const original = connection.startSession.bind(connection) as (
+          ...args: unknown[]
+        ) => Promise<ClientSession>;
+        jest.spyOn(connection, 'startSession').mockImplementation((async (
+          ...args: unknown[]
+        ) => {
+          const session = await original(...args);
+          sessions.push(session);
+          return session;
+        }) as never);
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      type Stored = Record<string, Array<Record<string, any>>>;
+
+      /** Every row the cleanup can touch, read outside any transaction. */
+      async function stored(): Promise<Stored> {
+        const all = (model: Model<any>) =>
+          model.collection.find({}, { sort: { _id: 1 } }).toArray();
+        return {
+          cleanups: await all(cleanups),
+          registry: await all(registries),
+          lifecycles: await all(lifecycles),
+          writeCommands: await all(writeCommands),
+          states: await all(states),
+        };
+      }
+
+      const model = (
+        name: 'cleanups' | 'registries' | 'writeCommands' | 'lifecycles',
+      ): Model<any> =>
+        ({ cleanups, registries, writeCommands, lifecycles })[name];
+
+      type MediaCall = {
+        url: string;
+        folder: unknown;
+        openRuns: number;
+        inTransaction: number;
+        registryState: unknown;
+      };
+
+      /**
+       * The service on a counting transaction port: `failAt` makes that run
+       * throw `failure` after `fn` returns, and `snapshotAt` keeps the rows as
+       * that run begins. The media stand-in notes, for each strict delete, how
+       * many runs are open, how many sessions are in a transaction, and the
+       * registry row's state.
+       */
+      function harness(
+        options: {
+          failAt?: number;
+          failure?: Error;
+          snapshotAt?: number;
+          media?: (call: number) => Promise<void>;
+          wrapPort?: (
+            port: MongoPolicyMediaCleanupAdapter,
+          ) => MongoPolicyMediaCleanupAdapter;
+        } = {},
+      ) {
+        const inner = new MongoTransactionAdapter(connection);
+        let runs = 0;
+        let open = 0;
+        let snapshot: Stored | undefined;
+        const transactions = {
+          run: async <T>(
+            fn: (tx: TransactionToken) => Promise<T>,
+          ): Promise<T> => {
+            runs += 1;
+            const run = runs;
+            if (run === options.snapshotAt) snapshot = await stored();
+            open += 1;
+            try {
+              return await inner.run(async (tx) => {
+                const value = await fn(tx);
+                if (run === options.failAt) throw options.failure;
+                return value;
+              });
+            } finally {
+              open -= 1;
+            }
+          },
+        } as TransactionPort;
+        const mediaCalls: MediaCall[] = [];
+        const media = {
+          deleteCommandOwnedStrict: async (
+            asset: CommandOwnedStoredMediaAsset,
+            folder: unknown,
+          ) => {
+            const registry = await registries.collection.findOne({
+              url: asset.url,
+            });
+            mediaCalls.push({
+              url: asset.url,
+              folder,
+              openRuns: open,
+              inTransaction: sessions.filter((session) =>
+                session.inTransaction(),
+              ).length,
+              registryState: registry?.state,
+            });
+            if (options.media) await options.media(mediaCalls.length);
+          },
+        };
+        const service = makeService(makeFence(transactions), {
+          media,
+          wrapPort: options.wrapPort,
+        });
+        return {
+          service,
+          mediaCalls,
+          runs: () => runs,
+          snapshot: () => snapshot,
+        };
+      }
+
+      function registryOf(asset: CommandOwnedStoredMediaAsset) {
+        return {
+          url_hash: createHash('sha256').update(asset.url).digest('hex'),
+          url: asset.url,
+          state: 'active',
+          revision: 1,
+          provider: 'r2',
+          ownership: 'command-owned',
+          owner_key: asset.owner_key,
+          owner_attempt_token: asset.owner_attempt_token,
+          bucket: asset.bucket,
+          object_key: asset.object_key,
+          content_sha256: asset.sha256,
+          original_name: asset.original_name,
+          content_type: asset.content_type,
+        };
+      }
+
+      /** A compensating media write command that planned `assets`. */
+      async function seedMediaWrite(
+        assets: CommandOwnedStoredMediaAsset[],
+        tracked: boolean,
+      ): Promise<void> {
+        await writeCommands.collection.insertOne({
+          request_key: WRITE_KEY,
+          payload_hash: '3'.repeat(64),
+          owner_type: 'offer',
+          owner_id: new Types.ObjectId(),
+          operation: 'offer-update',
+          status: 'compensating',
+          attempt_token: 'attempt-w-m',
+          compensation_token: WRITE_TOKEN,
+          lease_expires_at: new Date(Date.now() + 60_000),
+          attempts: 1,
+          planned_assets: assets.map((asset, index) => ({
+            role: `role-${index}`,
+            folder: 'brand-banners',
+            asset,
+            upload_state: 'planned',
+          })),
+        });
+        if (!tracked) return;
+        for (const asset of assets) {
+          await registries.collection.insertOne(registryOf(asset));
+        }
+      }
+
+      /** A compensating lifecycle command, with or without a planned object. */
+      async function seedLifecycle(
+        planned: boolean,
+        tracked: boolean,
+      ): Promise<void> {
+        await lifecycles.collection.insertOne({
+          request_key: LIFECYCLE_KEY,
+          payload_hash: '4'.repeat(64),
+          category_id: new Types.ObjectId(),
+          operation: 'aggregate-save',
+          status: 'compensating',
+          attempt_token: 'attempt-l-m',
+          compensation_token: LIFECYCLE_TOKEN,
+          compensation_claimed_at: new Date(),
+          lease_expires_at: new Date(Date.now() + 60_000),
+          attempts: 1,
+          ...(planned
+            ? { upload_state: 'confirmed', planned_asset: OWNED_L }
+            : {}),
+        });
+        if (planned && tracked) {
+          await registries.collection.insertOne(registryOf(OWNED_L));
+        }
+      }
+
+      /** A pending row whose object a committed lifecycle command planned. */
+      async function seedProvenRow(
+        registry: 'tracked' | 'untracked' | 'referenced',
+      ): Promise<void> {
+        await cleanups.collection.insertOne({
+          owner_type: 'category',
+          owner_id: new Types.ObjectId(),
+          request_key: REQUEST_5,
+          payload_hash: 'c'.repeat(64),
+          attempt_token: 'cleanup-attempt-p5',
+          reason: 'replaced-after-commit',
+          asset: OWNED,
+          status: 'pending',
+          attempts: 0,
+          reconciliation_required: false,
+        });
+        await lifecycles.collection.insertOne({
+          request_key: OWNED.owner_key,
+          payload_hash: 'd'.repeat(64),
+          category_id: new Types.ObjectId(),
+          operation: 'aggregate-save',
+          status: 'committed',
+          attempt_token: OWNED.owner_attempt_token,
+          attempts: 1,
+          upload_state: 'confirmed',
+          planned_asset: OWNED,
+        });
+        if (registry === 'untracked') return;
+        await registries.collection.insertOne(registryOf(OWNED));
+        if (registry === 'referenced') {
+          await offers.collection.insertOne({ logo: OWNED.url });
+        }
+      }
+
+      const compensateWrite = (h: ReturnType<typeof harness>) =>
+        h.service.compensateMediaWriteCommand(WRITE_KEY, WRITE_TOKEN);
+      const compensateLifecycle = (h: ReturnType<typeof harness>) =>
+        h.service.compensateLifecycleCommand(LIFECYCLE_KEY, LIFECYCLE_TOKEN);
+
+      describe('rollback: a failure inside each transaction leaves nothing written', () => {
+        describe("site 1: compensateMediaWriteCommand's journal (main :457)", () => {
+          it('a throw after its writes leaves nothing written', async () => {
+            await seedMediaWrite([OWNED_W, OWNED_W2], true);
+            const before = await stored();
+            const thrown = new Error('a later step in the journal failed');
+            const h = harness({ failAt: 1, failure: thrown });
+            await expect(compensateWrite(h)).rejects.toBe(thrown);
+            expect(h.runs()).toBe(1);
+            expect(await stored()).toEqual(before);
+          });
+
+          it.each([1, 2])(
+            'journal write %i of 2 refused leaves nothing written, and the caller gets its error',
+            async (nth) => {
+              await seedMediaWrite([OWNED_W, OWNED_W2], true);
+              const before = await stored();
+              const refused = refusal('the store refused the journal');
+              refuseWrite(cleanups, JOURNAL, refused, nth);
+              const h = harness();
+              await expect(compensateWrite(h)).rejects.toBe(refused);
+              expect(h.runs()).toBe(1);
+              expect(await stored()).toEqual(before);
+            },
+          );
+        });
+
+        // One tracked object: the journal (run 1), the claim (2) and the
+        // finish (3) commit, so the fail mark is run 4.
+        describe("site 2: compensateMediaWriteCommand's fail mark (main :484)", () => {
+          it('a throw after its write leaves the command compensating, and the earlier runs stand', async () => {
+            await seedMediaWrite([OWNED_W], true);
+            const thrown = new Error('a later step in the fail mark failed');
+            const h = harness({ failAt: 4, failure: thrown, snapshotAt: 4 });
+            await expect(compensateWrite(h)).rejects.toBe(thrown);
+            expect(h.runs()).toBe(4);
+            expect(await stored()).toEqual(h.snapshot());
+            expect(h.snapshot()!.writeCommands[0]).toMatchObject({
+              status: 'compensating',
+              compensation_token: WRITE_TOKEN,
+            });
+            expect(h.snapshot()!.cleanups[0]).toMatchObject({
+              status: 'deleted',
+            });
+          });
+
+          it('its write refused leaves the command compensating, and the caller gets its error', async () => {
+            await seedMediaWrite([OWNED_W], true);
+            const refused = refusal('the store refused the fail mark');
+            refuseWrite(writeCommands, COMMAND_FAIL, refused);
+            const h = harness({ snapshotAt: 4 });
+            await expect(compensateWrite(h)).rejects.toBe(refused);
+            expect(h.runs()).toBe(4);
+            expect(await stored()).toEqual(h.snapshot());
+          });
+        });
+
+        describe("site 3: compensateLifecycleCommand's journal (main :508)", () => {
+          it('a throw after its writes leaves nothing written', async () => {
+            await seedLifecycle(true, true);
+            const before = await stored();
+            const thrown = new Error('a later step in the journal failed');
+            const h = harness({ failAt: 1, failure: thrown });
+            await expect(compensateLifecycle(h)).rejects.toBe(thrown);
+            expect(h.runs()).toBe(1);
+            expect(await stored()).toEqual(before);
+          });
+
+          it('its journal write refused leaves nothing written, and the caller gets its error', async () => {
+            await seedLifecycle(true, true);
+            const before = await stored();
+            const refused = refusal('the store refused the journal');
+            refuseWrite(cleanups, JOURNAL, refused);
+            const h = harness();
+            await expect(compensateLifecycle(h)).rejects.toBe(refused);
+            expect(h.runs()).toBe(1);
+            expect(await stored()).toEqual(before);
+          });
+        });
+
+        // As site 2: the fail mark is run 4.
+        describe("site 4: compensateLifecycleCommand's fail mark (main :542)", () => {
+          it('a throw after its write leaves the command compensating with its planned object, and the earlier runs stand', async () => {
+            await seedLifecycle(true, true);
+            const thrown = new Error('a later step in the fail mark failed');
+            const h = harness({ failAt: 4, failure: thrown, snapshotAt: 4 });
+            await expect(compensateLifecycle(h)).rejects.toBe(thrown);
+            expect(h.runs()).toBe(4);
+            expect(await stored()).toEqual(h.snapshot());
+            expect(h.snapshot()!.lifecycles[0]).toMatchObject({
+              status: 'compensating',
+              compensation_token: LIFECYCLE_TOKEN,
+              upload_state: 'confirmed',
+              planned_asset: OWNED_L,
+            });
+          });
+
+          it('its write refused leaves the command compensating, and the caller gets its error', async () => {
+            await seedLifecycle(true, true);
+            const refused = refusal('the store refused the fail mark');
+            refuseWrite(lifecycles, COMMAND_FAIL, refused);
+            const h = harness({ snapshotAt: 4 });
+            await expect(compensateLifecycle(h)).rejects.toBe(refused);
+            expect(h.runs()).toBe(4);
+            expect(await stored()).toEqual(h.snapshot());
+          });
+        });
+
+        describe("site 5: the worker's claim (main :625)", () => {
+          it.each(['tracked', 'untracked', 'referenced'] as const)(
+            'a throw after its writes (registry %s) leaves nothing written and deletes nothing',
+            async (registry) => {
+              await seedProvenRow(registry);
+              const before = await stored();
+              const thrown = new Error('a later step in the claim failed');
+              const h = harness({ failAt: 1, failure: thrown });
+              await expect(h.service.processRequest(REQUEST_5)).rejects.toBe(
+                thrown,
+              );
+              expect(h.runs()).toBe(1);
+              expect(await stored()).toEqual(before);
+              expect(h.mediaCalls).toEqual([]);
+            },
+          );
+
+          it.each([
+            ['the registry claim', 'tracked', 'registries', REGISTRY_CLAIM],
+            ['the worker claim', 'tracked', 'cleanups', WORKER_CLAIM],
+            ['the untracked hold', 'untracked', 'cleanups', UNTRACKED_HOLD],
+            ['the reference note', 'referenced', 'cleanups', REFERENCE_NOTE],
+          ] as const)(
+            '%s refused leaves nothing written, deletes nothing, and the caller gets its error',
+            async (_write, registry, collection, picks) => {
+              await seedProvenRow(registry);
+              const before = await stored();
+              const refused = refusal('the store refused the claim');
+              refuseWrite(model(collection), picks, refused);
+              const h = harness();
+              await expect(h.service.processRequest(REQUEST_5)).rejects.toBe(
+                refused,
+              );
+              expect(h.runs()).toBe(1);
+              expect(await stored()).toEqual(before);
+              expect(h.mediaCalls).toEqual([]);
+            },
+          );
+        });
+
+        // The finish is run 2. Its failure is caught: the failure release
+        // (run 3) records it, so the finish's own writes must be gone.
+        describe("site 6: the worker's finish (main :679)", () => {
+          async function expectReleasedWith(message: string): Promise<void> {
+            const after = await stored();
+            expect(after.registry[0]).toMatchObject({
+              state: 'deleting',
+              revision: 3,
+              last_error: message,
+            });
+            expect(after.registry[0]).not.toHaveProperty('delete_token');
+            expect(after.registry[0]).not.toHaveProperty('deleted_at');
+            expect(after.cleanups[0]).toMatchObject({
+              status: 'pending',
+              attempts: 1,
+              last_error: message,
+            });
+            expect(after.cleanups[0]).not.toHaveProperty('worker_token');
+            expect(after.cleanups[0]).not.toHaveProperty('deleted_at');
+            expect(after.states[0]).toMatchObject({ write_epoch: 2 });
+          }
+
+          it('a throw after its writes rolls the finish back, and the failure release records the throw', async () => {
+            await seedProvenRow('tracked');
+            const thrown = new Error('a later step in the finish failed');
+            const h = harness({ failAt: 2, failure: thrown });
+            await expect(h.service.processRequest(REQUEST_5)).resolves.toEqual({
+              deleted: 0,
+              pending: 1,
+            });
+            expect(h.runs()).toBe(3);
+            expect(h.mediaCalls).toHaveLength(1);
+            await expectReleasedWith(thrown.message);
+          });
+
+          it.each([
+            ['the registry finish', 'registries', REGISTRY_FINISH],
+            ['the cleanup finish', 'cleanups', CLEANUP_FINISH],
+          ] as const)(
+            '%s refused rolls the finish back, and the failure release records its error',
+            async (_write, collection, picks) => {
+              await seedProvenRow('tracked');
+              const refused = refusal('the store refused the finish');
+              refuseWrite(model(collection), picks, refused);
+              const h = harness();
+              await expect(
+                h.service.processRequest(REQUEST_5),
+              ).resolves.toEqual({ deleted: 0, pending: 1 });
+              expect(h.runs()).toBe(3);
+              await expectReleasedWith(refused.message);
+            },
+          );
+        });
+
+        // The strict delete throws, so the failure release is run 2.
+        describe("site 7: the worker's failure release (main :703)", () => {
+          const deleteFails = async () => {
+            throw new Error('R2 refused the delete');
+          };
+
+          it('a throw after its writes leaves the claim as it stood', async () => {
+            await seedProvenRow('tracked');
+            const thrown = new Error('a later step in the release failed');
+            const h = harness({
+              failAt: 2,
+              failure: thrown,
+              snapshotAt: 2,
+              media: deleteFails,
+            });
+            await expect(h.service.processRequest(REQUEST_5)).rejects.toBe(
+              thrown,
+            );
+            expect(h.runs()).toBe(2);
+            expect(await stored()).toEqual(h.snapshot());
+            expect(h.snapshot()!.cleanups[0].worker_token).toEqual(
+              expect.any(String),
+            );
+            expect(h.snapshot()!.registry[0]).toMatchObject({
+              state: 'deleting',
+              revision: 2,
+            });
+          });
+
+          it.each([
+            ['the registry failure mark', 'registries', REGISTRY_FAILURE],
+            ['the cleanup release', 'cleanups', CLEANUP_RELEASE],
+          ] as const)(
+            '%s refused leaves the claim as it stood, and the caller gets its error',
+            async (_write, collection, picks) => {
+              await seedProvenRow('tracked');
+              const refused = refusal('the store refused the release');
+              refuseWrite(model(collection), picks, refused);
+              const h = harness({ snapshotAt: 2, media: deleteFails });
+              await expect(h.service.processRequest(REQUEST_5)).rejects.toBe(
+                refused,
+              );
+              expect(h.runs()).toBe(2);
+              expect(await stored()).toEqual(h.snapshot());
+            },
+          );
+        });
+      });
+
+      describe('no media I/O inside a transaction', () => {
+        it.each([
+          [
+            'a cleanup that deletes',
+            () => seedProvenRow('tracked'),
+            (h: ReturnType<typeof harness>) =>
+              h.service.processRequest(REQUEST_5),
+            false,
+          ],
+          [
+            'a cleanup whose delete fails',
+            () => seedProvenRow('tracked'),
+            (h: ReturnType<typeof harness>) =>
+              h.service.processRequest(REQUEST_5),
+            true,
+          ],
+          [
+            'a media write compensation',
+            () => seedMediaWrite([OWNED_W, OWNED_W2], true),
+            compensateWrite,
+            false,
+          ],
+          [
+            'a lifecycle compensation',
+            () => seedLifecycle(true, true),
+            compensateLifecycle,
+            false,
+          ],
+        ] as const)(
+          '%s deletes with no run open and no session in a transaction, after its claim committed',
+          async (_flow, seed, run, deleteFails) => {
+            await seed();
+            const h = harness(
+              deleteFails
+                ? {
+                    media: async () => {
+                      throw new Error('R2 refused the delete');
+                    },
+                  }
+                : {},
+            );
+            await run(h);
+            expect(h.mediaCalls.length).toBeGreaterThan(0);
+            for (const call of h.mediaCalls) {
+              expect(call).toMatchObject({
+                openRuns: 0,
+                inTransaction: 0,
+                registryState: 'deleting',
+              });
+            }
+          },
+        );
+      });
+
+      describe('two callers at once give one outcome', () => {
+        /** The service with both callers held after their pending read. */
+        function racing() {
+          let held:
+            | { port: MongoPolicyMediaCleanupAdapter; arrived: () => number }
+            | undefined;
+          const h = harness({
+            wrapPort: (port) => {
+              held = holdingPendingReads(port);
+              return held.port;
+            },
+          });
+          return { ...h, arrived: () => held?.arrived() ?? 0 };
+        }
+
+        it('two compensations of one media write command at once: one fail mark lands, the other finds its fence gone', async () => {
+          await seedMediaWrite([], false);
+          const h = racing();
+          const results = await Promise.all([
+            compensateWrite(h),
+            compensateWrite(h),
+          ]);
+          expect(h.arrived()).toBe(2);
+          expect([...results].sort()).toEqual([false, true]);
+          const after = await stored();
+          expect(after.writeCommands).toHaveLength(1);
+          expect(after.writeCommands[0]).toMatchObject({ status: 'failed' });
+          expect(after.writeCommands[0]).not.toHaveProperty(
+            'compensation_token',
+          );
+          expect(after.states[0]).toMatchObject({ write_epoch: 4 });
+        });
+
+        it('two compensations of one lifecycle command at once: one fail mark lands, the other finds its fence gone', async () => {
+          await seedLifecycle(false, false);
+          const h = racing();
+          const results = await Promise.all([
+            compensateLifecycle(h),
+            compensateLifecycle(h),
+          ]);
+          expect(h.arrived()).toBe(2);
+          expect([...results].sort()).toEqual([false, true]);
+          const after = await stored();
+          expect(after.lifecycles).toHaveLength(1);
+          expect(after.lifecycles[0]).toMatchObject({ status: 'failed' });
+          expect(after.lifecycles[0]).not.toHaveProperty('compensation_token');
+          expect(after.states[0]).toMatchObject({ write_epoch: 4 });
+        });
+
+        it('two compensations of one media write command with a planned object at once journal it once and delete it once', async () => {
+          await seedMediaWrite([OWNED_W], true);
+          const h = racing();
+          const results = await Promise.all([
+            compensateWrite(h),
+            compensateWrite(h),
+          ]);
+          expect(h.arrived()).toBe(2);
+          expect([...results].sort()).toEqual([false, true]);
+          expect(h.mediaCalls).toHaveLength(1);
+          const after = await stored();
+          expect(after.cleanups).toHaveLength(1);
+          expect(after.cleanups[0]).toMatchObject({
+            status: 'deleted',
+            attempts: 1,
+          });
+          expect(after.writeCommands[0]).toMatchObject({ status: 'failed' });
+        });
+
+        it('two cleanups of one untracked row at once both hold it: two attempts, none lost', async () => {
+          await seedProvenRow('untracked');
+          const h = racing();
+          const results = await Promise.all([
+            h.service.processRequest(REQUEST_5),
+            h.service.processRequest(REQUEST_5),
+          ]);
+          expect(h.arrived()).toBe(2);
+          expect(results).toEqual([
+            { deleted: 0, pending: 1 },
+            { deleted: 0, pending: 1 },
+          ]);
+          const after = await stored();
+          expect(after.cleanups[0]).toMatchObject({
+            status: 'pending',
+            attempts: 2,
+            reconciliation_required: true,
+            last_error: UNTRACKED_ERROR,
+          });
+          expect(after.states[0]).toMatchObject({ write_epoch: 2 });
+        });
+
+        it('two cleanups of one referenced row at once both note it: two attempts, none lost', async () => {
+          await seedProvenRow('referenced');
+          const h = racing();
+          const results = await Promise.all([
+            h.service.processRequest(REQUEST_5),
+            h.service.processRequest(REQUEST_5),
+          ]);
+          expect(h.arrived()).toBe(2);
+          expect(results).toEqual([
+            { deleted: 0, pending: 1 },
+            { deleted: 0, pending: 1 },
+          ]);
+          const after = await stored();
+          expect(after.cleanups[0]).toMatchObject({
+            status: 'pending',
+            attempts: 2,
+            reconciliation_required: false,
+            last_error:
+              'Media is still globally referenced (1); automatic deletion was refused',
+          });
+          expect(after.registry[0]).toMatchObject({
+            state: 'active',
+            revision: 1,
+          });
+          expect(after.states[0]).toMatchObject({ write_epoch: 2 });
+        });
+
+        it('two cleanups of one tracked row at once: one claims and deletes it, the other is refused', async () => {
+          await seedProvenRow('tracked');
+          const h = racing();
+          const results = await Promise.all([
+            h.service.processRequest(REQUEST_5),
+            h.service.processRequest(REQUEST_5),
+          ]);
+          expect(h.arrived()).toBe(2);
+          expect(results.map((result) => result.deleted).sort()).toEqual([
+            0, 1,
+          ]);
+          expect(h.mediaCalls).toHaveLength(1);
+          const after = await stored();
+          expect(after.cleanups[0]).toMatchObject({
+            status: 'deleted',
+            attempts: 1,
+          });
+          expect(after.registry[0]).toMatchObject({
+            state: 'deleted',
+            revision: 3,
+          });
+        });
+
+        it.each([
+          ['finishes', false],
+          ['fails its delete and releases the row', true],
+        ] as const)(
+          'a worker whose lease ran out changes nothing after a second worker that %s',
+          async (_second, secondFails) => {
+            await seedProvenRow('tracked');
+            let resume!: () => void;
+            const held = new Promise<void>((resolve) => {
+              resume = resolve;
+            });
+            let reached!: () => void;
+            const firstInDelete = new Promise<void>((resolve) => {
+              reached = resolve;
+            });
+            const h = harness({
+              media: async (call) => {
+                if (call === 1) {
+                  reached();
+                  await held;
+                  return;
+                }
+                if (secondFails)
+                  throw new Error('R2 refused the second delete');
+              },
+            });
+            const first = h.service.processRequest(REQUEST_5);
+            await firstInDelete;
+            // The first worker's registry lease runs out while its delete is
+            // still in flight, so a second worker may claim the object.
+            await registries.collection.updateOne(
+              { url: OWNED.url },
+              {
+                $set: { delete_lease_expires_at: new Date(Date.now() - 1_000) },
+              },
+            );
+            const second = await h.service.processRequest(REQUEST_5);
+            const afterSecond = await stored();
+            resume();
+            await expect(first).rejects.toThrow(
+              'Media registry failure fence was lost',
+            );
+            expect(second).toEqual(
+              secondFails
+                ? { deleted: 0, pending: 1 }
+                : { deleted: 1, pending: 0 },
+            );
+            expect(h.mediaCalls).toHaveLength(2);
+            expect(await stored()).toEqual(afterSecond);
+            expect(afterSecond.cleanups[0]).toMatchObject(
+              secondFails
+                ? {
+                    status: 'pending',
+                    attempts: 2,
+                    last_error: 'R2 refused the second delete',
+                  }
+                : { status: 'deleted', attempts: 2 },
+            );
+            expect(afterSecond.cleanups[0]).not.toHaveProperty('worker_token');
+          },
+        );
       });
     });
   },

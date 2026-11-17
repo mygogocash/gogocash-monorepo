@@ -1,0 +1,187 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "compensateLifecycleCommand",
+    "planned_asset": "none",
+    "upload_state": "none"
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": true
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "lifecycleCommands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000421"
+          },
+          "request_key": "aggregate-save-l",
+          "payload_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+          "category_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "operation": "aggregate-save",
+          "status": "failed",
+          "attempt_token": "attempt-l",
+          "attempts": 1,
+          "last_error": "The aggregate save failed before its commit",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "aggregate-save-l",
+          "status": "compensating",
+          "compensation_token": "compensation-l"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "aggregate-save-l"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "aggregate-save-l",
+          "status": "compensating",
+          "compensation_token": "compensation-l"
+        },
+        "update": {
+          "$unset": {
+            "planned_asset": 1,
+            "upload_state": 1,
+            "compensation_token": 1,
+            "compensation_claimed_at": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}
