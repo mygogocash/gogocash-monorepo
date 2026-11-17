@@ -1,0 +1,5 @@
+# Size a live burst above the pool to see a read made outside the transaction
+
+- Lesson: When a transaction and the row reads around it share one connection pool, start more claims at once than the pool has connections (twice the pool, 40 on 20), and read the pool size from the module's real pool in the test instead of trusting a second constant. A burst that fits inside the pool cannot show a read made without the transaction token: the extra read finds a free connection, so the claim still commits.
+- Why: In #6743 the check-in claim's live burst was 10 claims on a pool of 20, so dropping `tx` from the claim's in-transaction `findByKey` (or `loadState`) passed every spec. At 40 claims on 20 connections the same mutant refuses 39 of 40 claims in the first round (`55P03`, and "Unable to start a transaction in the given time"), because every connection is held by a transaction waiting for a second one; the unmutated head passes all 20 rounds in under a second.
+- Source: #6744 (from #6743's review)
