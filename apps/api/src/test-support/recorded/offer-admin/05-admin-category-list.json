@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/admin/category/list"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "215",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d7-nxpPPSBOioao6rq2ZoTQ6qoanYo\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "655884fe0000000000000000",
+        "name": "Fashion",
+        "name_normalized": "fashion",
+        "lifecycle_status": "active",
+        "revision": 1,
+        "sort_order": 1,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "offers": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "admin_activity_events": [],
+    "rate_limit_hits": []
+  }
+}

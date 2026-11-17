@@ -1,0 +1,369 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/update-coupon",
+    "body": {
+      "name": "Recorded coupon",
+      "offer_id": "655884ea0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "code_enabled": false
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "463",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1cf-X8gXQRqzg3NxlHJwoz8grHNsWlo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "name": "Recorded coupon",
+      "description": "",
+      "code": "",
+      "code_enabled": false,
+      "offer_id": "655884ea0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "eligibility": "",
+      "min_spend": "",
+      "discount": 0,
+      "quantity": 0,
+      "unlimited_amount_enabled": true,
+      "one_time_use_enabled": true,
+      "usage_per_user": 1,
+      "quantity_used": 0,
+      "disabled": false,
+      "link": "",
+      "_id": "6af93c500102030405000001",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "rate_limit_hits",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "coupons",
+        "document": {
+          "name": "Recorded coupon",
+          "description": "",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-01",
+          "eligibility": "",
+          "min_spend": "",
+          "discount": 0,
+          "quantity": 0,
+          "unlimited_amount_enabled": true,
+          "one_time_use_enabled": true,
+          "usage_per_user": 1,
+          "quantity_used": 0,
+          "disabled": false,
+          "link": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.created",
+          "entity_type": "brand_coupon",
+          "entity_id": "6af93c500102030405000001",
+          "summary": "offer_id (none) → 655884ea0000000000000000; discount (none) → 0; quantity (none) → 0; disabled (none) → false; name (none) → Recorded coupon; code (none) → (none); code_enabled (none) → false; description (none) → (none); start_date (none) → 2026-11-01; end_date (none) → 2026-12-01; eligibility (none) → (none); min_spend (none) → (none); one_time_use_enabled (none) → true; usage_per_user (none) → 1; unlimited_amount_enabled (none) → true; link (none) → (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "offer_id",
+                "from": null,
+                "to": {
+                  "$oid": "655884ea0000000000000000"
+                }
+              },
+              {
+                "field": "discount",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "quantity",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "disabled",
+                "from": null,
+                "to": false
+              },
+              {
+                "field": "name",
+                "from": null,
+                "to": "Recorded coupon"
+              },
+              {
+                "field": "code",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "code_enabled",
+                "from": null,
+                "to": false
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "start_date",
+                "from": null,
+                "to": "2026-11-01"
+              },
+              {
+                "field": "end_date",
+                "from": null,
+                "to": "2026-12-01"
+              },
+              {
+                "field": "eligibility",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "min_spend",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "one_time_use_enabled",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "usage_per_user",
+                "from": null,
+                "to": 1
+              },
+              {
+                "field": "unlimited_amount_enabled",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "link",
+                "from": null,
+                "to": ""
+              }
+            ]
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "offers": [],
+    "coupons": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "name": "Recorded coupon",
+          "description": "",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-01",
+          "eligibility": "",
+          "min_spend": "",
+          "discount": 0,
+          "quantity": 0,
+          "unlimited_amount_enabled": true,
+          "one_time_use_enabled": true,
+          "usage_per_user": 1,
+          "quantity_used": 0,
+          "disabled": false,
+          "link": "",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "coupon_activities": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000002"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.created",
+          "entity_type": "brand_coupon",
+          "entity_id": "6af93c500102030405000001",
+          "summary": "offer_id (none) → 655884ea0000000000000000; discount (none) → 0; quantity (none) → 0; disabled (none) → false; name (none) → Recorded coupon; code (none) → (none); code_enabled (none) → false; description (none) → (none); start_date (none) → 2026-11-01; end_date (none) → 2026-12-01; eligibility (none) → (none); min_spend (none) → (none); one_time_use_enabled (none) → true; usage_per_user (none) → 1; unlimited_amount_enabled (none) → true; link (none) → (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "offer_id",
+                "from": null,
+                "to": {
+                  "$oid": "655884ea0000000000000000"
+                }
+              },
+              {
+                "field": "discount",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "quantity",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "disabled",
+                "from": null,
+                "to": false
+              },
+              {
+                "field": "name",
+                "from": null,
+                "to": "Recorded coupon"
+              },
+              {
+                "field": "code",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "code_enabled",
+                "from": null,
+                "to": false
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "start_date",
+                "from": null,
+                "to": "2026-11-01"
+              },
+              {
+                "field": "end_date",
+                "from": null,
+                "to": "2026-12-01"
+              },
+              {
+                "field": "eligibility",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "min_spend",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "one_time_use_enabled",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "usage_per_user",
+                "from": null,
+                "to": 1
+              },
+              {
+                "field": "unlimited_amount_enabled",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "link",
+                "from": null,
+                "to": ""
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "rate_limit_hits": []
+  }
+}
