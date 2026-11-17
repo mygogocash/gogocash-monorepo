@@ -495,10 +495,6 @@ describeLive(
           .run(async (tx) => {
             attempt += 1;
             runs += 1;
-            // The re-run's snapshot is the next statement. Wait until the
-            // other crossing has committed, or a slow survivor turns this
-            // 40P01 into a second 40001 and the counts move.
-            if (attempt > 1) await done[other].opened;
             await sql(
               tx,
               `SELECT set_config('deadlock_timeout', '50ms', true)`,
@@ -518,6 +514,12 @@ describeLive(
               );
             } catch (error) {
               errors.push(error);
+              // Wait here, before the retry opens its transaction. The
+              // adapter can take the REPEATABLE READ snapshot with its own
+              // statement before this callback runs, so a wait at the top of
+              // the re-run does not order that snapshot. This attempt is
+              // already aborted, and its locks are gone.
+              if (attempt === 1) await done[other].opened;
               throw error;
             }
           })
