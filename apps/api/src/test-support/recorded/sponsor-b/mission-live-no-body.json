@@ -1,0 +1,104 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions/:id/live",
+    "body": "absent"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "_id": "6397d10000000000000000b1",
+      "campaign_id": "6397d10000000000000000c1",
+      "title_th": "Sponsored mission TH",
+      "title_en": "Sponsored mission",
+      "cta_label_th": "Shop now",
+      "creative_url": "https://cdn.example/creative.webp",
+      "destination_url": "https://saas.example/open",
+      "multiplier": 2,
+      "sponsored_badge_required": true,
+      "placement": "quest_board",
+      "status": "live",
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "rows": {
+      "missions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000b1"
+            },
+            "campaign_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "title_th": "Sponsored mission TH",
+            "title_en": "Sponsored mission",
+            "cta_label_th": "Shop now",
+            "creative_url": "https://cdn.example/creative.webp",
+            "destination_url": "https://saas.example/open",
+            "multiplier": 2,
+            "sponsored_badge_required": true,
+            "placement": "quest_board",
+            "status": "live",
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000b1"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "live",
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

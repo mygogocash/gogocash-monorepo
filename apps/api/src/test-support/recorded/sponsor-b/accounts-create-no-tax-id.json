@@ -1,0 +1,17 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/accounts",
+    "tax_id": "absent"
+  },
+  "output": {
+    "ok": false,
+    "name": "TypeError",
+    "message": "Cannot read properties of undefined (reading 'trim')"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}

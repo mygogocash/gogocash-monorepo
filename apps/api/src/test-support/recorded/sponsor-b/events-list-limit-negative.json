@@ -1,0 +1,43 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/events",
+    "limit": "-5"
+  },
+  "output": {
+    "ok": true,
+    "body": [
+      {
+        "_id": "6397d10000000000000000f3",
+        "type": "track",
+        "quest_id": "quest-a",
+        "mission_id": "6397d10000000000000000b1",
+        "sponsor_campaign_id": "6397d10000000000000000c1",
+        "link_id": "6397d10000000000000000d1",
+        "click_id": "clk_new",
+        "billable": false,
+        "billable_reason": "click",
+        "occurred_at": "2026-10-10T00:00:00.000Z",
+        "received_at": "2026-10-10T00:00:00.000Z",
+        "sandbox": false,
+        "createdAt": "2026-10-01T00:00:00.000Z",
+        "updatedAt": "2026-10-01T00:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "attribution_events",
+        "filter": {},
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

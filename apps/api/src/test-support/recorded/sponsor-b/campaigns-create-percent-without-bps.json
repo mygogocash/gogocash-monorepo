@@ -1,0 +1,35 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/campaigns",
+    "cpa_percent_bps": "absent"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "cpa_percent_bps must be a non-negative integer for percent_gmv",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_accounts",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

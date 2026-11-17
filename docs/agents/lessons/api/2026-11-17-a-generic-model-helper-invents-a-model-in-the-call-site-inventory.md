@@ -1,0 +1,5 @@
+# A generic model helper invents a model in the call-site inventory
+
+- Lesson: Do not write a shared adapter helper as `function f<Doc>(model: Model<Doc>, ...)`. The call-site scan names the model from the first identifier in the written `Model<...>` type, so the calls inside the helper are counted under a model called `Doc`, the real models lose those calls, and the module row in `stage-1-modules.rows.jsonl` gets a seventh model. Keep the calls on `this.<model>` in each method, and share only the code that touches no model (the patch fields, the error, the options).
+- Why: The first sponsor adapter had one `patchOne(model, id, patch)` for five update methods. The regenerated row read `distinctModels: 7` with `{"model":"Doc","calls":2}`, and SponsorInvoice showed 4 calls where there are 6. Inlining the two calls per update method gave six models and the right counts.
+- Source: #6397 Part 5 (`apps/api/src/sponsor/sponsor-admin.mongo.adapter.ts`, `docs/migration/stage-1-modules.rows.jsonl`)

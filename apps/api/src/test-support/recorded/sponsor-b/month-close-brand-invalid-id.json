@@ -1,0 +1,22 @@
+{
+  "call": {
+    "route": "GET /admin/sponsors/campaigns/:id/month-close.csv",
+    "id": "nope"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid campaign_id",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}

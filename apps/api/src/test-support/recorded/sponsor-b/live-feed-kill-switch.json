@@ -1,0 +1,18 @@
+{
+  "call": {
+    "route": "GET /sponsor/missions/live",
+    "SPONSOR_KILL_ALL": "1"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "missions": []
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}
