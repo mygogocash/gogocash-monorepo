@@ -59,7 +59,10 @@ import {
 } from './campaign-inbox-rules';
 import { CampaignOutboxPort } from './campaign-outbox.port';
 import { CampaignRecipientPort } from './campaign-recipient.port';
-import { NotificationCampaignPort } from './notification-campaign.port';
+import {
+  NotificationCampaignPort,
+  type CampaignApprovalPin,
+} from './notification-campaign.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import type {
   SaveNotificationCampaignDto,
@@ -113,10 +116,10 @@ const SCHEDULE_MAX_ATTEMPTS = 3;
 function approvalPin(row: {
   approved_by?: string;
   approved_content_hash?: string;
-}): Record<string, string> {
+}): CampaignApprovalPin {
   return {
-    approved_by: String(row.approved_by ?? ''),
-    approved_content_hash: String(row.approved_content_hash ?? ''),
+    approvedBy: String(row.approved_by ?? ''),
+    approvedContentHash: String(row.approved_content_hash ?? ''),
   };
 }
 
@@ -322,7 +325,8 @@ export class NotificationCampaignService {
     // The index build, the list, the creation and the read by id and market
     // (#6400 Part 21), and the admin's six state changes: the edit, the two
     // cancels, the approval, the send-back and the retraction (Part 22). The
-    // send, the scheduler and the audit still use `campaignModel`.
+    // send's claim, the scheduler's lease and claim and the review marks (Part
+    // 23). Only the audit's raw handle still uses `campaignModel`.
     private readonly campaigns: NotificationCampaignPort,
     // Needed only to build the inbox indexes before an inbox send starts. A
     // send that includes `inbox` refuses (503) when it is absent.
@@ -678,35 +682,22 @@ export class NotificationCampaignService {
     const audit = await this.captureAudienceAudit(campaignId);
 
     const sendToken = randomUUID();
-    const claimed = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaignId,
-          market: scope,
-          status: { $in: [...EDITABLE_STATUSES] },
-          ...(existing.updatedAt instanceof Date
-            ? { updatedAt: existing.updatedAt }
-            : {}),
-          ...approvalPin(existing),
-        },
-        {
-          $set: {
-            status: recipientCount === 0 ? 'sent' : 'sending',
-            send_token: sendToken,
-            send_started_at: new Date(),
-            recipient_count: recipientCount,
-            dispatched_count: 0,
-            sent_at: recipientCount === 0 ? new Date() : null,
-            cancelled_at: null,
-            // The rule it was sent under (D5, #4232).
-            approval_required: true,
-            ...(adminId ? { sent_by: adminId } : {}),
-            ...(audit ? { audience_audit: audit } : {}),
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const claimed = (await this.campaigns.claimForSend(
+      campaignId,
+      scope,
+      EDITABLE_STATUSES,
+      existing.updatedAt instanceof Date ? existing.updatedAt : undefined,
+      approvalPin(existing),
+      {
+        status: recipientCount === 0 ? 'sent' : 'sending',
+        sendToken,
+        startedAt: new Date(),
+        recipientCount,
+        sentAt: recipientCount === 0 ? new Date() : null,
+        ...(adminId ? { sentBy: adminId } : {}),
+        ...(audit ? { audit } : {}),
+      },
+    )) as unknown as CampaignRow | null;
 
     if (!claimed) {
       // An edit since the gates ran, or another request won the transition
@@ -759,28 +750,11 @@ export class NotificationCampaignService {
 
   private async processOneDueSchedule(now: Date): Promise<boolean> {
     const leaseToken = randomUUID();
-    const campaign = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          status: 'scheduled',
-          scheduled_at: { $lte: now },
-          $or: [
-            { schedule_lease_expires_at: { $lte: now } },
-            { schedule_lease_expires_at: { $exists: false } },
-          ],
-        },
-        {
-          $set: {
-            schedule_lease_token: leaseToken,
-            schedule_lease_expires_at: new Date(
-              now.getTime() + SCHEDULE_LEASE_MS,
-            ),
-          },
-          $inc: { schedule_attempts: 1 },
-        },
-        { returnDocument: 'after', sort: { scheduled_at: 1 } },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const campaign = (await this.campaigns.leaseDueSchedule(
+      now,
+      leaseToken,
+      new Date(now.getTime() + SCHEDULE_LEASE_MS),
+    )) as unknown as CampaignRow | null;
     if (!campaign) return false;
 
     if (Number(campaign.schedule_attempts ?? 0) > SCHEDULE_MAX_ATTEMPTS) {
@@ -857,34 +831,19 @@ export class NotificationCampaignService {
 
     const audit = await this.captureAudienceAudit(campaign._id);
     const sendToken = randomUUID();
-    const claimed = (await this.campaignModel
-      .findOneAndUpdate(
-        {
-          _id: campaign._id,
-          status: 'scheduled',
-          schedule_lease_token: leaseToken,
-          ...approvalPin(campaign),
-        },
-        {
-          $set: {
-            status: freshCount === 0 ? 'sent' : 'sending',
-            send_token: sendToken,
-            send_started_at: now,
-            recipient_count: freshCount,
-            dispatched_count: 0,
-            sent_at: freshCount === 0 ? now : null,
-            // The rule it was sent under (D5, #4232).
-            approval_required: true,
-            ...(audit ? { audience_audit: audit } : {}),
-          },
-          $unset: {
-            schedule_lease_token: 1,
-            schedule_lease_expires_at: 1,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as unknown as CampaignRow | null;
+    const claimed = (await this.campaigns.claimScheduledSend(
+      campaign._id,
+      leaseToken,
+      approvalPin(campaign),
+      {
+        status: freshCount === 0 ? 'sent' : 'sending',
+        sendToken,
+        startedAt: now,
+        recipientCount: freshCount,
+        sentAt: freshCount === 0 ? now : null,
+        ...(audit ? { audit } : {}),
+      },
+    )) as unknown as CampaignRow | null;
     if (!claimed) return true;
 
     if (freshCount > 0) {
@@ -895,15 +854,11 @@ export class NotificationCampaignService {
           batchNumber: 1,
         });
       } catch (error) {
-        await this.campaignModel.updateOne(
-          { _id: campaign._id, status: 'sending', send_token: sendToken },
-          {
-            $set: {
-              status: 'review_required',
-              schedule_review_reason: 'scheduler_error',
-              schedule_actual_recipient_count: freshCount,
-            },
-          },
+        await this.campaigns.markSendNeedsReview(
+          campaign._id,
+          sendToken,
+          'scheduler_error',
+          freshCount,
         );
         this.logger.error(
           `Scheduled campaign batch enqueue failed (${
@@ -921,25 +876,11 @@ export class NotificationCampaignService {
     reason: NonNullable<NotificationCampaign['schedule_review_reason']>,
     actualCount?: number,
   ): Promise<void> {
-    await this.campaignModel.updateOne(
-      {
-        _id: campaign._id,
-        status: 'scheduled',
-        schedule_lease_token: leaseToken,
-      },
-      {
-        $set: {
-          status: 'review_required',
-          schedule_review_reason: reason,
-          ...(actualCount === undefined
-            ? {}
-            : { schedule_actual_recipient_count: actualCount }),
-        },
-        $unset: {
-          schedule_lease_token: 1,
-          schedule_lease_expires_at: 1,
-        },
-      },
+    await this.campaigns.markScheduleNeedsReview(
+      campaign._id,
+      leaseToken,
+      reason,
+      actualCount,
     );
   }
 

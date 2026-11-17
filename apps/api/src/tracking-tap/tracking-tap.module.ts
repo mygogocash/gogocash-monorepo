@@ -3,7 +3,9 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { TrackingTap, TrackingTapSchema } from './schemas/tracking-tap.schema';
+import { TRACKING_TAP_DROP_COUNT_PORT_PROVIDER } from './tracking-tap-drop-count.mongo.adapter';
 import { TrackingTapMemberDataService } from './tracking-tap-member-data.service';
+import { TRACKING_TAP_PORT_PROVIDER } from './tracking-tap.mongo.adapter';
 import { TrackingTapService } from './tracking-tap.service';
 
 /**
@@ -21,7 +23,12 @@ import { TrackingTapService } from './tracking-tap.service';
       { name: Offer.name, schema: OfferSchema },
     ]),
   ],
-  providers: [TrackingTapService, TrackingTapMemberDataService],
+  providers: [
+    TRACKING_TAP_PORT_PROVIDER,
+    TRACKING_TAP_DROP_COUNT_PORT_PROVIDER,
+    TrackingTapService,
+    TrackingTapMemberDataService,
+  ],
   exports: [TrackingTapService, TrackingTapMemberDataService],
 })
 export class TrackingTapModule {}

@@ -13,6 +13,8 @@ import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
+import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
+import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
@@ -131,6 +133,9 @@ describe('SupportInboxModule wiring (S10)', () => {
     // #4273 slice 2: the export and erasure reach the notes for admins.
     expect(moduleRef.get(SupportInboxNotesService)).toBeInstanceOf(
       SupportInboxNotesService,
+    );
+    expect(moduleRef.get(SupportInboxNotesPort)).toBeInstanceOf(
+      MongoSupportInboxNotesAdapter,
     );
     expect(
       (
