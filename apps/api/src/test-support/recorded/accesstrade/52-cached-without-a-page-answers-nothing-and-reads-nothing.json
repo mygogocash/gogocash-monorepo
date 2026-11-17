@@ -1,0 +1,36 @@
+{
+  "call": {
+    "method": "readCachedDestinationLink",
+    "userId": "64b000000000000000000001",
+    "offerId": 6001,
+    "merchantId": 6001
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [],
+    "offerRows": [],
+    "deeplinkRows": [
+      {
+        "_id": "fixed:65d000000000000000000011",
+        "source": "accesstrade",
+        "user_id": "64b000000000000000000001",
+        "offer_id": 6001,
+        "merchant_id": 6001,
+        "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d",
+        "deeplink": "https://go.example.test/stored/11",
+        "click_date": [
+          "2026-11-10T05:00:00.000Z"
+        ],
+        "destination_url": "https://shop.example.test/item?a=1"
+      }
+    ]
+  }
+}

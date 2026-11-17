@@ -7,18 +7,16 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
 import {
-  mongoCaseInsensitiveRegex,
   mongoFilter,
   requireObjectId,
   requireOneOf,
 } from 'src/common/mongo-query';
-import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort, type MemberTextSearch } from 'src/user/user-read.port';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
@@ -69,8 +67,7 @@ const SUBSCRIPTION_PLAN_AUDIT_FIELDS = [
 @Injectable()
 export class SubscriptionsService {
   constructor(
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     @InjectModel(SubscriptionPlan.name)
     private readonly subscriptionPlanModel: Model<SubscriptionPlan>,
     @InjectModel(Subscription.name)
@@ -174,7 +171,9 @@ export class SubscriptionsService {
   ): Promise<{ user_id: { $in: unknown[] } } | null> {
     if (isHqCountrySet(access.countrySet)) return null;
     return {
-      user_id: { $in: await this.holdersWhere(subscriptions, {}, access) },
+      user_id: {
+        $in: await this.holdersWhere(subscriptions, { kind: 'none' }, access),
+      },
     };
   }
 
@@ -190,7 +189,7 @@ export class SubscriptionsService {
    */
   private async holdersWhere(
     subscriptions: Record<string, unknown>,
-    members: Record<string, unknown>,
+    search: MemberTextSearch,
     access: AdminGeoAccess,
   ): Promise<unknown[]> {
     const holders: { _id: unknown }[] = await this.subscriptionModel
@@ -206,34 +205,27 @@ export class SubscriptionsService {
       const holderId = storedUserId(holder._id);
       if (holderId) byHex.set(holderId.toHexString(), holderId);
     }
-    return this.membersIn([...byHex.values()], members, access);
+    return this.membersIn([...byHex.values()], search, access);
   }
 
   /**
-   * Of `holderIds`, the members who match `members` and are in the admin's
+   * Of `holderIds`, the members who match `search` and are in the admin's
    * markets, in both forms a `user_id` may be stored in. A member with no
    * market stored is read as the home market (`mergeMarketScope`).
    */
   private async membersIn(
     holderIds: Types.ObjectId[],
-    members: Record<string, unknown>,
+    search: MemberTextSearch,
     access: AdminGeoAccess,
   ): Promise<unknown[]> {
     if (holderIds.length === 0) return [];
-    const inScope = await this.userModel
-      .find(
-        mongoFilter(
-          mergeMarketScope(
-            { ...members, _id: { $in: holderIds } },
-            access.countrySet,
-          ),
-        ),
-      )
-      .select('_id')
-      .lean()
-      .exec();
-    return inScope.flatMap((user) =>
-      storedForms(new Types.ObjectId(String(user._id))),
+    const inScope = await this.users.filterMemberIdsInScope(
+      holderIds.map((id) => id.toHexString()),
+      search,
+      access.countrySet,
+    );
+    return inScope.flatMap((userId) =>
+      storedForms(new Types.ObjectId(String(userId))),
     );
   }
 
@@ -443,13 +435,11 @@ export class SubscriptionsService {
     const needsUserScope =
       Boolean(query.search) || !isHqCountrySet(access.countrySet);
     if (needsUserScope) {
-      const userMatch: Record<string, unknown> = {};
-      if (query.search) {
-        const searchRegex = mongoCaseInsensitiveRegex(query.search);
-        userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
-      }
+      const search: MemberTextSearch = query.search
+        ? { kind: 'emailOrUsername', text: query.search }
+        : { kind: 'none' };
       filter.user_id = {
-        $in: await this.holdersWhere(filter, userMatch, access),
+        $in: await this.holdersWhere(filter, search, access),
       };
     }
 
@@ -527,7 +517,7 @@ export class SubscriptionsService {
     if (isHqCountrySet(access.countrySet)) return;
     const holderId = storedUserId(storedUser);
     const inScope = holderId
-      ? await this.membersIn([holderId], {}, access)
+      ? await this.membersIn([holderId], { kind: 'none' }, access)
       : [];
     if (inScope.length === 0) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);

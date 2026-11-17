@@ -1,0 +1,43 @@
+{
+  "output": {
+    "ok": true,
+    "value": [
+      [
+        "63990c000000000000000001",
+        "TH"
+      ],
+      [
+        "63990c000000000000000009",
+        null
+      ]
+    ]
+  },
+  "reads": [
+    {
+      "commandName": "find",
+      "filter": {
+        "_id": {
+          "$in": [
+            {
+              "$oid": "63990c000000000000000009"
+            },
+            {
+              "$oid": "63990c000000000000000001"
+            }
+          ]
+        }
+      },
+      "find": "users",
+      "limit": 2,
+      "maxTimeMS": 3000,
+      "projection": {
+        "_id": 1,
+        "market": 1
+      }
+    }
+  ],
+  "rowCount": {
+    "before": 35,
+    "after": 35
+  }
+}

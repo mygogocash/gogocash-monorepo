@@ -1,0 +1,59 @@
+{
+  "call": {
+    "service": "OptimiseService",
+    "method": "syncOffers",
+    "case": "offer-down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "warnings": [],
+    "offers": [],
+    "deeplinks": [],
+    "baselines": [],
+    "fees": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers_down",
+        "filter": {
+          "source": "optimise",
+          "offer_id": 1001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        }
+      }
+    ]
+  }
+}

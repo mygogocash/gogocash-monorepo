@@ -27,7 +27,7 @@ import { systemFlagRemovalRefuseEnabled } from './system-flag-removal-switch';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort } from 'src/user/user-read.port';
 import {
   anomalousApprovedConversionStatusMongoMatch,
   canonicalConversionStatus,
@@ -375,8 +375,7 @@ export class TransactionsService {
     // personal-data check (`myCashbackPeopleOf`).
     @InjectModel(UserMyCashback.name)
     private readonly myCashbackModel: Model<UserMyCashback>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
   ) {}
 
   /**
@@ -786,21 +785,13 @@ export class TransactionsService {
       .lean()
       .exec();
     if (accounts.length === 0) return people;
-    const owners = await this.userModel
-      .find(
-        {
-          'mycashback_linked_ids.0': { $exists: true },
-          mycashback_linked_ids: {
-            $in: accounts.map((account) => account._id),
-          },
-        },
-        { mycashback_linked_ids: 1 },
-      )
-      .lean()
-      .exec();
+    const owners = await this.users.findMembersByLinkedMyCashbackIds(
+      accounts.map((account) => String(account._id)),
+    );
     const ownersOf = new Map<string, Types.ObjectId[]>();
     for (const owner of owners) {
-      for (const accountId of owner.mycashback_linked_ids ?? []) {
+      for (const accountId of (owner.mycashback_linked_ids ??
+        []) as Iterable<unknown>) {
         const key = String(accountId);
         ownersOf.set(key, [...(ownersOf.get(key) ?? []), owner._id]);
       }

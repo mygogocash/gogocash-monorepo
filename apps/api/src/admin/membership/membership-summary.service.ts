@@ -7,7 +7,6 @@ import type {
 } from '@gogocash/contracts';
 
 import {
-  mongoCaseInsensitiveRegex,
   mongoFilter,
   requireObjectId,
   requireOneOf,
@@ -19,12 +18,11 @@ import {
   type GoGoPassIndexInfo,
 } from 'src/customer-billing/gogopass-index.contract';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
-import { User } from 'src/user/schemas/user.schema';
+import { UserReadPort, type MemberTextSearch } from 'src/user/user-read.port';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
 import {
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
@@ -153,8 +151,7 @@ export class MembershipSummaryService {
   constructor(
     @InjectModel(Membership.name)
     private readonly membershipModel: Model<Membership>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly users: UserReadPort,
     @InjectModel(GoGoPassBillingEvent.name)
     private readonly ledgerModel: Model<GoGoPassBillingEvent>,
   ) {}
@@ -234,18 +231,14 @@ export class MembershipSummaryService {
     access: AdminGeoAccess,
   ): Promise<Types.ObjectId[] | null> {
     if (!search && isHqCountrySet(access.countrySet)) return null;
-    const userMatch: Record<string, unknown> = {};
-    if (search) {
-      const searchRegex = mongoCaseInsensitiveRegex(search);
-      userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
-    }
-    const users = (await this.userModel
-      .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
-      .select('_id')
-      .lean()
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .exec()) as Array<{ _id?: unknown }>;
-    return users.map((user) => new Types.ObjectId(String(user._id)));
+    const text: MemberTextSearch = search
+      ? { kind: 'emailOrUsername', text: search }
+      : { kind: 'none' };
+    const ids = await this.users.listMemberIdsBySearchAndMarket(
+      text,
+      access.countrySet,
+    );
+    return ids.map((id) => new Types.ObjectId(String(id)));
   }
 
   /** The left frame: `membershipLeftFilter` among the list's members. */

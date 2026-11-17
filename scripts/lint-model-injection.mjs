@@ -164,6 +164,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'shop-links',
   // #6397 Part 2
   'saved',
+  // #6397 Part 3. Offer, Deeplink, FeeRate and PartnerFeedBaseline are
+  // owned by other modules and injected only inside the adapter.
+  'optimise',
   // #6396 Part 5
   'auth-provider-availability',
   // #6396 Part 4
@@ -172,6 +175,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'ops-alert',
   // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
   'tracking-tap',
+  // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
+  // injected only inside the adapter.
+  'impact',
+  // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
+  'admin/member-lookup',
 ]);
 
 /**
