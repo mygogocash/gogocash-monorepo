@@ -1,0 +1,130 @@
+{
+  "call": {
+    "method": "mintTrackingLink",
+    "userId": "not-an-object-id",
+    "offerId": 920001,
+    "merchantId": 11
+  },
+  "output": {
+    "ok": false,
+    "name": "UnprocessableEntityException",
+    "message": "Cashback tracking is not available for this shop right now. Please try another shop."
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "activityCalls": [],
+    "offerRows": [
+      {
+        "source": "impact",
+        "offer_id": 920001,
+        "tracking_link": "https://impact.example.test/c/920001",
+        "allows_deep_linking": true,
+        "commissions": [
+          {
+            "Commission": "5%"
+          }
+        ]
+      },
+      {
+        "source": "impact",
+        "offer_id": 920002,
+        "tracking_link": "https://impact.example.test/c/920002",
+        "allows_deep_linking": false
+      },
+      {
+        "source": "impact",
+        "offer_id": 920003,
+        "commissions": [
+          {
+            "Commission": "6%"
+          }
+        ]
+      },
+      {
+        "source": "involve",
+        "offer_id": 920004,
+        "tracking_link": "not-impact"
+      }
+    ],
+    "deeplinkRows": [
+      {
+        "merchant_id": 11,
+        "destination_hash": "2d656ddd84cec636c05787ae6029f94cb38fa8fecb8ea54530c375b52e700098",
+        "offer_id": 920001,
+        "user_id": "64b000000000000000000001",
+        "source": "impact",
+        "__v": 0,
+        "click_date": [
+          "2026-11-15T05:00:00.000Z",
+          "2026-11-15T05:00:00.000Z"
+        ],
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "deeplink": "https://impact.example.test/c/920001?subId1=64b000000000000000000001",
+        "destination_url": "https://impact.example.test/c/920001",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "source": "impact",
+        "offer_id": 920001,
+        "destination_hash": "f87fd09398ed17b7d64c18c8b45d67047b9fe4358cdf05249b2351342fddb89d",
+        "merchant_id": 11,
+        "user_id": "64b000000000000000000001",
+        "__v": 0,
+        "click_date": [
+          "2026-11-15T05:00:00.000Z",
+          "2026-11-15T05:00:00.000Z"
+        ],
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "deeplink": "https://impact.example.test/c/920001?subId1=64b000000000000000000001&u=https%3A%2F%2Fshop.example.test%2Fitem%3Fa%3D1",
+        "destination_url": "https://shop.example.test/item?a=1",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "source": "impact",
+        "offer_id": 920001,
+        "destination_hash": "2d656ddd84cec636c05787ae6029f94cb38fa8fecb8ea54530c375b52e700098",
+        "merchant_id": 11,
+        "user_id": "64b000000000000000000002",
+        "__v": 0,
+        "click_date": [
+          "2026-11-15T05:00:00.000Z"
+        ],
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "deeplink": "https://impact.example.test/c/920001?subId1=64b000000000000000000002",
+        "destination_url": "https://impact.example.test/c/920001",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "merchant_id": 99,
+        "destination_hash": "2d656ddd84cec636c05787ae6029f94cb38fa8fecb8ea54530c375b52e700098",
+        "offer_id": 920001,
+        "user_id": "64b000000000000000000001",
+        "source": "impact",
+        "__v": 0,
+        "click_date": [
+          "2026-11-15T05:00:00.000Z"
+        ],
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "deeplink": "https://impact.example.test/c/920001?subId1=64b000000000000000000001",
+        "destination_url": "https://impact.example.test/c/920001",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "merchant_id": 12,
+        "destination_hash": "9e4578457ea265798099a12522c778ebfce081f39ee37e6cc9e329ee5218751f",
+        "offer_id": 920002,
+        "user_id": "64b000000000000000000001",
+        "source": "impact",
+        "__v": 0,
+        "click_date": [
+          "2026-11-15T05:00:00.000Z"
+        ],
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "deeplink": "https://impact.example.test/c/920002?subId1=64b000000000000000000001",
+        "destination_url": "https://impact.example.test/c/920002",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ]
+  }
+}

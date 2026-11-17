@@ -5,12 +5,9 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomInt } from 'node:crypto';
 import { optimiseGeneralDestinationHash } from './optimise-general-destination';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   buildManagedAffiliateSyncUpdate,
   keepStoredPayoutCap,
@@ -26,13 +23,10 @@ import {
   auditCatalogueVisibility,
   auditPartnerSyncCommercialChange,
   catalogueSyncActor,
-  hideProgrammesMissingFromFeed,
+  type CatalogueVisibilityRow,
   isFeedRefused,
-  readFeedBaseline,
-  recordFeedVerdict,
   shortListVerdict,
 } from 'src/affiliate/catalogue-visibility';
-import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import {
@@ -40,22 +34,18 @@ import {
   capCurrencyGuardMode,
   type HeldCapCurrency,
   planCapCurrencyWrite,
-  reportHeldCapCurrencies,
-  settleCapCurrency,
   withCapCurrencyPlan,
 } from 'src/affiliate/cap-currency-guard';
 import {
   flagManualMemberRateAfterPartnerSync,
-  manualFeeFlagPercent,
   PROGRAM_FEE_FLAG_FIELDS,
 } from 'src/offer/program-fee-mode';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import {
   dispatchCatalogueShortListAlert,
   dispatchCatalogueVisibilityAlert,
 } from 'src/ops-alert/catalogue-visibility-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { OptimisePort } from './optimise.port';
 import {
   appendOptimiseUid,
   mapOptimiseCampaignToOffer,
@@ -142,10 +132,11 @@ type CampaignPageRead =
   | { kind: 'gave_up'; error: unknown; why: string };
 
 /**
- * Optimise Media network service: HTTP (throttled, apikey-authed) + Mongo
- * (offer upsert, deeplink mint/persist). Mirrors {@link InvolveService}'s
- * responsibilities behind the affiliate seam. Pure campaign->Offer translation
- * lives in optimise.mappers.ts; this file owns I/O.
+ * Optimise Media network service: HTTP (throttled, apikey-authed). The
+ * offer upsert and the deeplink store go through {@link OptimisePort}.
+ * Mirrors {@link InvolveService}'s responsibilities behind the affiliate
+ * seam. Pure campaign->Offer translation lives in optimise.mappers.ts; this
+ * file owns the HTTP and the sync order.
  *
  * NOTE: conversion ingestion (money path) is deliberately NOT here — it belongs
  * in the per-network cron (withdraw/cronjob) and is gated/validated separately.
@@ -156,21 +147,12 @@ export class OptimiseService {
   private lastCallAt = 0;
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    // #3112 S1: the short-list guard's baseline, the hide audit trail and the
-    // emails. Optional only for hand-built specs: without the baseline store
+    private readonly port: OptimisePort,
+    // #3112 S1: the hide audit trail and the emails. Optional only for
+    // hand-built specs. The baseline store lives on the port: without it
     // the guard fails closed and the sync hides nothing.
-    @Optional()
-    @InjectModel(PartnerFeedBaseline.name)
-    private readonly feedBaselines?: Model<PartnerFeedBaseline>,
     @Optional() private readonly adminActivity?: AdminActivityService,
     @Optional() private readonly opsAlerts?: OpsAlertService,
-    // #4969: Fee Structure's fee for the Manual fee flag. Optional only for
-    // hand-built specs; optimise.module.spec asserts it is registered.
-    @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   private base(): string {
@@ -403,7 +385,7 @@ export class OptimiseService {
       ]),
     ].join(' ');
     // #4969: once per run, and only while PROGRAM_MANUAL_FEE_ENABLED=1.
-    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualFeePercent = await this.port.manualFeePercent();
     // #5438: read once per run; the capped programs whose currency it kept.
     const guardMode = capCurrencyGuardMode();
     const heldCurrencies: HeldCapCurrency[] = [];
@@ -421,28 +403,21 @@ export class OptimiseService {
       // #3112 S3: the daily run keeps each stored programme's max_cap.
       const update = options.keepPayoutCap ? keepStoredPayoutCap(built) : built;
       ids.push(offerId);
-      const offerFilter: Record<string, unknown> = {
-        source: 'optimise',
-        offer_id: offerId,
-      };
-      const before = (await this.offerModel
-        .findOne(offerFilter)
-        .select(commercialSelect)
-        .lean()
-        .exec()) as unknown as Record<string, unknown> | null;
+      const before = await this.port.readOfferForSync(
+        offerId,
+        commercialSelect,
+      );
       // #5438: a capped program keeps its currency (cap-currency-guard.ts).
       const currency = planCapCurrencyWrite(guardMode, before, update.$set);
-      const written = await this.offerModel.updateOne(
-        offerFilter,
+      const written = await this.port.upsertCampaign(
+        offerId,
         withCapCurrencyPlan(update, currency),
-        { upsert: true },
       );
       // #3982: best-effort commercial history on refresh; never fails the sync.
-      if (before && written.upsertedId == null) {
+      if (before && !written.inserted) {
         const afterPatch = {
           ...currency.$set,
-          ...(await settleCapCurrency(
-            this.offerModel,
+          ...(await this.port.settleHeldCurrency(
             currency,
             before,
             heldCurrencies,
@@ -464,13 +439,10 @@ export class OptimiseService {
         });
       }
     }
-    await reportHeldCapCurrencies(this.adminActivity, this.opsAlerts, {
-      source: 'optimise',
+    await this.port.reportHeldCurrencies(this.adminActivity, this.opsAlerts, {
       actor: syncActor,
       held: heldCurrencies,
       now: new Date(),
-      // #5438 slice 3: marks each record reported once it is out.
-      offers: this.offerModel as never,
     });
     await this.hideMissingCampaigns(ids, complete);
     return {
@@ -492,7 +464,7 @@ export class OptimiseService {
     complete: boolean,
   ): Promise<void> {
     const now = new Date();
-    const baseline = await readFeedBaseline(this.feedBaselines, 'optimise');
+    const baseline = await this.port.readFeedBaseline();
     const verdict = shortListVerdict({
       feedCount: new Set(ids).size,
       feedComplete: complete,
@@ -504,7 +476,7 @@ export class OptimiseService {
         `Optimise catalogue sync hid nothing: short-list guard refused (${verdict.why}); ` +
           `list ${verdict.feedCount}, last good ${verdict.baselineCount ?? 'none'}`,
       );
-      await recordFeedVerdict(this.feedBaselines, 'optimise', verdict, now);
+      await this.port.recordFeedVerdict(verdict, now);
       await dispatchCatalogueShortListAlert(this.opsAlerts, {
         source: 'optimise',
         why: verdict.why,
@@ -519,19 +491,19 @@ export class OptimiseService {
     // would match every row).
     if (ids.length === 0) return;
     const actor = catalogueSyncActor('optimise');
-    const hidden = await hideProgrammesMissingFromFeed({
-      offerModel: this.offerModel,
-      filter: { source: 'optimise', offer_id: { $nin: [...ids] } },
-      patch: unavailableAffiliateSyncPatch(now),
+    const hidden = await this.port.hideMissing(
+      ids,
+      unavailableAffiliateSyncPatch(now),
       actor,
       now,
-    });
-    await recordFeedVerdict(this.feedBaselines, 'optimise', verdict, now);
+    );
+    await this.port.recordFeedVerdict(verdict, now);
     await auditCatalogueVisibility(this.adminActivity, {
       kind: 'hidden',
       reason: 'partner_dropped',
       actor,
-      rows: hidden,
+      // The port returns a string id. The audit only stringifies `_id`.
+      rows: hidden as unknown as CatalogueVisibilityRow[],
       now,
     });
     const live = hidden.filter((row) => row.live === true);
@@ -584,21 +556,17 @@ export class OptimiseService {
     merchantId: number;
     targetUrl: string;
   }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
-    const existing = await this.deeplinkModel
-      .findOne({
-        source: 'optimise',
-        user_id: new Types.ObjectId(req.userId),
-        offer_id: req.offerId,
-        merchant_id: req.merchantId,
-        destination_hash: this.destinationHash(req.targetUrl),
-      })
-      .lean()
-      .exec();
-    if (!existing?.deeplink) return null;
+    const existing = await this.port.findDeeplink({
+      userId: req.userId,
+      offerId: req.offerId,
+      merchantId: req.merchantId,
+      destinationHash: this.destinationHash(req.targetUrl),
+    });
+    if (!existing) return null;
     return {
       deeplink: existing.deeplink,
       // #3054 (R2-L3): best effort, and only a mint-path fallback calls it.
-      recordTap: () => this.appendTapTime(existing._id),
+      recordTap: () => this.appendTapTime(existing.id),
     };
   }
 
@@ -614,19 +582,17 @@ export class OptimiseService {
     merchantId: number;
     targetUrl: string;
   }): Promise<{ deeplink: string } | null> {
-    const userObjectId = new Types.ObjectId(req.userId);
     const destinationHash = this.destinationHash(req.targetUrl);
     const identity = {
-      source: 'optimise',
-      user_id: userObjectId,
-      offer_id: req.offerId,
-      merchant_id: req.merchantId,
-      destination_hash: destinationHash,
+      userId: req.userId,
+      offerId: req.offerId,
+      merchantId: req.merchantId,
+      destinationHash,
     };
 
-    const existing = await this.deeplinkModel.findOne(identity).lean().exec();
-    if (existing?.deeplink) {
-      this.appendTapTime(existing._id);
+    const existing = await this.port.findDeeplink(identity);
+    if (existing) {
+      this.appendTapTime(existing.id);
       return { deeplink: existing.deeplink };
     }
 
@@ -639,11 +605,10 @@ export class OptimiseService {
       });
     }
 
-    const created = await this.deeplinkModel.create({
+    const created = await this.port.insertDeeplink({
       ...identity,
       deeplink: tracked,
-      destination_url: req.targetUrl || undefined,
-      click_date: [new Date()],
+      destinationUrl: req.targetUrl || undefined,
     });
     return { deeplink: created.deeplink };
   }
@@ -654,15 +619,10 @@ export class OptimiseService {
    * first. Best-effort and not awaited: a failed write must never delay or
    * fail the member's click-out.
    */
-  private appendTapTime(rowId: unknown): void {
+  private appendTapTime(rowId: string): void {
     if (!rowId) return;
     try {
-      Promise.resolve(
-        this.deeplinkModel.updateOne(
-          { _id: rowId },
-          { $push: { click_date: new Date() } },
-        ),
-      ).catch((error: unknown) => {
+      Promise.resolve(this.port.appendTap(rowId)).catch((error: unknown) => {
         this.logger.warn(
           `Optimise tap time not recorded: ${
             error instanceof Error ? error.message : 'unknown error'

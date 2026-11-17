@@ -11,6 +11,7 @@ import {
   PartnerFeedBaselineSchema,
 } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import { OPTIMISE_PORT_PROVIDER } from './optimise.mongo.adapter';
 import { OptimiseService } from './optimise.service';
 import { OptimiseController } from './optimise.controller';
 
@@ -19,7 +20,8 @@ import { OptimiseController } from './optimise.controller';
     InvolveModule,
     // #3112 S1: the catalogue sync's hide audit trail and its short-list
     // alert. Both are @Optional() in OptimiseService, so a dropped import
-    // would fail silently; optimise.module.spec asserts them.
+    // would fail silently; optimise.module.spec asserts them. The four
+    // models are injected by the port adapter, not by the service.
     AdminActivityModule,
     OpsAlertModule,
     MongooseModule.forFeature([
@@ -33,7 +35,7 @@ import { OptimiseController } from './optimise.controller';
     ]),
   ],
   controllers: [OptimiseController],
-  providers: [OptimiseService, RateLimitGuard],
+  providers: [OPTIMISE_PORT_PROVIDER, OptimiseService, RateLimitGuard],
   exports: [OptimiseService],
 })
 export class OptimiseModule {}

@@ -1,0 +1,281 @@
+{
+  "settingsReadAbsent": [
+    {
+      "op": "find",
+      "collection": "untagged_order_alert_settings",
+      "filter": {
+        "_id": "singleton"
+      },
+      "limit": 1,
+      "sort": null,
+      "projection": null
+    }
+  ],
+  "watchReadEmpty": [
+    {
+      "op": "find",
+      "collection": "shop_orders_watch_runs",
+      "filter": {},
+      "limit": 30,
+      "sort": {
+        "_id": -1
+      },
+      "projection": {
+        "shops": 0
+      }
+    }
+  ],
+  "settingsCreate": [
+    {
+      "op": "find",
+      "collection": "untagged_order_alert_settings",
+      "filter": {
+        "_id": "singleton"
+      },
+      "limit": 1,
+      "sort": null,
+      "projection": null
+    },
+    {
+      "op": "findAndModify",
+      "collection": "untagged_order_alert_settings",
+      "filter": {
+        "_id": "singleton"
+      },
+      "update": {
+        "$setOnInsert": {
+          "_id": "singleton",
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "$set": {
+          "weekly_threshold": 7,
+          "alert_enabled": true,
+          "updated_by": "admin-1",
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      },
+      "upsert": true,
+      "new": true
+    }
+  ],
+  "settingsReadStored": [
+    {
+      "op": "find",
+      "collection": "untagged_order_alert_settings",
+      "filter": {
+        "_id": "singleton"
+      },
+      "limit": 1,
+      "sort": null,
+      "projection": null
+    }
+  ],
+  "settingsUpdate": [
+    {
+      "op": "find",
+      "collection": "untagged_order_alert_settings",
+      "filter": {
+        "_id": "singleton"
+      },
+      "limit": 1,
+      "sort": null,
+      "projection": null
+    },
+    {
+      "op": "findAndModify",
+      "collection": "untagged_order_alert_settings",
+      "filter": {
+        "_id": "singleton"
+      },
+      "update": {
+        "$setOnInsert": {
+          "_id": "singleton",
+          "createdAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "$set": {
+          "weekly_threshold": 9,
+          "alert_enabled": true,
+          "updated_by": "admin-2",
+          "updatedAt": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          }
+        }
+      },
+      "upsert": true,
+      "new": true
+    }
+  ],
+  "watchSave": [
+    {
+      "op": "update",
+      "collection": "shop_orders_watch_runs",
+      "filter": {
+        "_id": "2026-10-29"
+      },
+      "update": {
+        "_id": "2026-10-29",
+        "ran_at": {
+          "$date": "2026-10-28T17:30:00.000Z"
+        },
+        "mode": "dry-run",
+        "status": "dry_run",
+        "baseline_start": {
+          "$date": "2026-10-05T17:00:00.000Z"
+        },
+        "recent_start": {
+          "$date": "2026-10-19T17:00:00.000Z"
+        },
+        "recent_end": {
+          "$date": "2026-10-26T17:00:00.000Z"
+        },
+        "programmes": 1,
+        "judged": 1,
+        "flagged": 1,
+        "near_misses": 0,
+        "shops": [
+          {
+            "source": "involve",
+            "offer_id": 1001,
+            "shop": "Shopee",
+            "verdict": "flagged",
+            "baseline_taps": 2000,
+            "baseline_orders": 1660,
+            "recent_taps": 1000,
+            "recent_orders": 630,
+            "expected": 830,
+            "drop": 0.24,
+            "z": 5.67
+          }
+        ],
+        "shops_left_out": 0
+      },
+      "upsert": true,
+      "multi": false
+    },
+    {
+      "op": "delete",
+      "collection": "shop_orders_watch_runs",
+      "filter": {
+        "_id": {
+          "$lt": "2026-07-31"
+        }
+      },
+      "limit": 0
+    }
+  ],
+  "watchReadNewest": [
+    {
+      "op": "find",
+      "collection": "shop_orders_watch_runs",
+      "filter": {},
+      "limit": 30,
+      "sort": {
+        "_id": -1
+      },
+      "projection": {
+        "shops": 0
+      }
+    },
+    {
+      "op": "find",
+      "collection": "shop_orders_watch_runs",
+      "filter": {
+        "_id": "2026-10-29"
+      },
+      "limit": 1,
+      "sort": null,
+      "projection": null
+    }
+  ],
+  "watchReadAskedDay": [
+    {
+      "op": "find",
+      "collection": "shop_orders_watch_runs",
+      "filter": {},
+      "limit": 30,
+      "sort": {
+        "_id": -1
+      },
+      "projection": {
+        "shops": 0
+      }
+    },
+    {
+      "op": "find",
+      "collection": "shop_orders_watch_runs",
+      "filter": {
+        "_id": "2026-01-01"
+      },
+      "limit": 1,
+      "sort": null,
+      "projection": null
+    }
+  ],
+  "watchSaveReplace": [
+    {
+      "op": "update",
+      "collection": "shop_orders_watch_runs",
+      "filter": {
+        "_id": "2026-10-29"
+      },
+      "update": {
+        "_id": "2026-10-29",
+        "ran_at": {
+          "$date": "2026-10-28T17:30:00.000Z"
+        },
+        "mode": "apply",
+        "status": "sent",
+        "tap_read_reason": "timeout",
+        "baseline_start": {
+          "$date": "2026-10-05T17:00:00.000Z"
+        },
+        "recent_start": {
+          "$date": "2026-10-19T17:00:00.000Z"
+        },
+        "recent_end": {
+          "$date": "2026-10-26T17:00:00.000Z"
+        },
+        "programmes": 1,
+        "judged": 1,
+        "flagged": 1,
+        "near_misses": 0,
+        "shops": [
+          {
+            "source": "involve",
+            "offer_id": 1001,
+            "shop": "Shopee",
+            "verdict": "flagged",
+            "baseline_taps": 2000,
+            "baseline_orders": 1660,
+            "recent_taps": 1000,
+            "recent_orders": 630,
+            "expected": 830,
+            "drop": 0.24,
+            "z": 5.67
+          }
+        ],
+        "shops_left_out": 0
+      },
+      "upsert": true,
+      "multi": false
+    },
+    {
+      "op": "delete",
+      "collection": "shop_orders_watch_runs",
+      "filter": {
+        "_id": {
+          "$lt": "2026-07-31"
+        }
+      },
+      "limit": 0
+    }
+  ]
+}
