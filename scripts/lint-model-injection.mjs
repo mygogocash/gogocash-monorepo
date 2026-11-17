@@ -175,6 +175,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'ops-alert',
   // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
   'tracking-tap',
+  // #6398 Part 4
+  'accesstrade',
 ]);
 
 /**

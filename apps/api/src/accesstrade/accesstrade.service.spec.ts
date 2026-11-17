@@ -30,8 +30,11 @@ function makeService() {
     updateOne: jest.fn().mockResolvedValue({}),
   };
   const service = new AccesstradeService(
-    new MongoAccesstradeAdapter(offerModel as never, undefined),
-    deeplinkModel as never,
+    new MongoAccesstradeAdapter(
+      offerModel as never,
+      deeplinkModel as never,
+      undefined,
+    ),
   );
   return { service, offerModel, deeplinkModel };
 }

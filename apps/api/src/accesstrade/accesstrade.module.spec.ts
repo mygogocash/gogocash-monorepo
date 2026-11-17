@@ -43,10 +43,10 @@ describe('AccesstradeModule wiring (#4969)', () => {
     expect(tokens).toContain(getModelToken(FeeRate.name));
   });
 
-  // #6398 Part 4: the adapter injects Offer and (@Optional()) FeeRate, and the
-  // affiliate registry's AccesstradeAffiliateProvider reaches them through
-  // the exported AccesstradeService, so the port stays private to this module.
-  // The service still injects Deeplink until the tracking-link commit.
+  // #6398 Part 4: the service injects the port and no model. The adapter
+  // injects Offer, Deeplink and (@Optional()) FeeRate, and the affiliate
+  // registry's AccesstradeAffiliateProvider reaches them through the exported
+  // AccesstradeService, so the port stays private to this module.
   it('provides the accesstrade port, registers the models its adapter injects, and exports the service', () => {
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AccesstradeModule) as

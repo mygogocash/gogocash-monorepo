@@ -216,9 +216,9 @@ describe('AffiliateModule', () => {
 
   /**
    * #6398 Part 4: the AccessTrade provider in the registry is built on the one
-   * AccesstradeService that AccesstradeModule exports, which holds the Deeplink
-   * model and whose port adapter holds Offer and FeeRate: the three it injected
-   * itself before the move. AffiliateModule declares its own AccesstradeAffiliateProvider but
+   * AccesstradeService that AccesstradeModule exports, whose port adapter holds
+   * the Offer, Deeplink and FeeRate models: the three it injected itself before
+   * the move. AffiliateModule declares its own AccesstradeAffiliateProvider but
    * registers none of them for it.
    */
   it('#6398 > the AccessTrade provider reaches Offer, Deeplink and FeeRate through the service and its port', async () => {
@@ -245,13 +245,14 @@ describe('AffiliateModule', () => {
       accesstrade as unknown as {
         accesstradeService: {
           port: Record<string, unknown>;
-          deeplinkModel: unknown;
           adminActivity?: { constructor?: { name?: string } };
         };
       }
     ).accesstradeService;
     expect(service.port.offerModel).toBe(stubs.get(getModelToken(Offer.name)));
-    expect(service.deeplinkModel).toBe(stubs.get(getModelToken(Deeplink.name)));
+    expect(service.port.deeplinkModel).toBe(
+      stubs.get(getModelToken(Deeplink.name)),
+    );
     expect(service.port.feeRateModel).toBe(
       stubs.get(getModelToken(FeeRate.name)),
     );

@@ -68,8 +68,7 @@ function makeService(stored: Record<string, unknown> | null) {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
   const service = new AccesstradeService(
-    new MongoAccesstradeAdapter(offerModel as never, undefined),
-    {} as never,
+    new MongoAccesstradeAdapter(offerModel as never, {} as never, undefined),
     adminActivity as never,
     opsAlerts as never,
   );

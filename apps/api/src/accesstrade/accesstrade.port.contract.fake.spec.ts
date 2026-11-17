@@ -1,5 +1,6 @@
 import { type Model, Types } from 'mongoose';
 
+import type { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import type { Offer } from 'src/offer/schemas/offer.schema';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
@@ -13,15 +14,27 @@ import {
 /**
  * #6398 Part 4: the same Mongo adapter, on in-memory stand-ins, so CI runs
  * the contract without a replica set. The stand-ins answer the chains the
- * catalogue helpers already call. They are not a second port.
+ * catalogue helpers already call. They are not a second port. The Deeplink
+ * stand-in enforces the identity the unique index
+ * `affiliate_destination_identity_unique_v1` enforces on MongoDB, and raises
+ * a plain error for a second insert of it.
  */
 type Doc = Record<string, unknown>;
-type FailOp = 'findOne' | 'updateOne';
+type FailOp = 'findOne' | 'updateOne' | 'create';
+
+const IDENTITY_KEYS = [
+  'source',
+  'user_id',
+  'offer_id',
+  'merchant_id',
+  'destination_hash',
+] as const;
 
 class MemoryModel {
   constructor(
     private readonly docs: Doc[],
     private readonly fail: FailOp | null = null,
+    private readonly uniqueIdentity = false,
   ) {}
 
   findOne(filter: Doc = {}): {
@@ -115,6 +128,27 @@ class MemoryModel {
     return Promise.resolve({ matchedCount: matched });
   }
 
+  create(doc: Doc): Promise<Doc> {
+    if (this.fail === 'create')
+      return Promise.reject(new Error('accesstrade create down'));
+    if (
+      this.uniqueIdentity &&
+      this.docs.some((row) =>
+        IDENTITY_KEYS.every((key) => same(row[key], doc[key])),
+      )
+    ) {
+      return Promise.reject(
+        new Error(
+          'E11000 duplicate key (affiliate_destination_identity_unique_v1)',
+        ),
+      );
+    }
+    const stored = copyDoc(doc);
+    if (stored._id == null) stored._id = new Types.ObjectId().toHexString();
+    this.docs.push(stored);
+    return Promise.resolve(stored);
+  }
+
   private applyOne(
     filter: Doc,
     update: Doc,
@@ -160,46 +194,65 @@ function hideAt(model: MemoryModel, step: 1 | 2 | 3): MemoryModel {
 
 function adapter(
   offers: MemoryModel,
+  links: MemoryModel,
   fees: MemoryModel | undefined,
 ): MongoAccesstradeAdapter {
   return new MongoAccesstradeAdapter(
     offers as unknown as Model<Offer>,
+    links as unknown as Model<Deeplink>,
     fees as unknown as Model<FeeRate> | undefined,
   );
 }
 
 function harness(): AccesstradeContractHarness {
   const offers: Doc[] = [];
+  const links: Doc[] = [];
   const fees: Doc[] = [];
   const offerModel = (fail: FailOp | null = null) =>
     new MemoryModel(offers, fail);
+  const linkModel = (fail: FailOp | null = null) =>
+    new MemoryModel(links, fail, true);
   const feeModel = (fail: FailOp | null = null) => new MemoryModel(fees, fail);
   const broken = (fault: AccesstradeStoreFault): MongoAccesstradeAdapter => {
     if (fault === 'hide-1' || fault === 'hide-2' || fault === 'hide-3') {
       const step = Number(fault.slice(-1)) as 1 | 2 | 3;
-      return adapter(hideAt(offerModel(), step), feeModel());
+      return adapter(hideAt(offerModel(), step), linkModel(), feeModel());
     }
     if (fault === 'fee-read') {
-      return adapter(offerModel(), feeModel('findOne'));
+      return adapter(offerModel(), linkModel(), feeModel('findOne'));
+    }
+    if (fault === 'link-read') {
+      return adapter(offerModel(), linkModel('findOne'), feeModel());
+    }
+    if (fault === 'link-insert') {
+      return adapter(offerModel(), linkModel('create'), feeModel());
+    }
+    if (fault === 'tap') {
+      return adapter(offerModel(), linkModel('updateOne'), feeModel());
     }
     const offerFail = fault === 'offer-read' ? 'findOne' : 'updateOne';
-    return adapter(offerModel(offerFail), feeModel());
+    return adapter(offerModel(offerFail), linkModel(), feeModel());
   };
   return {
-    port: () => adapter(offerModel(), feeModel()),
+    port: () => adapter(offerModel(), linkModel(), feeModel()),
     reset: async () => {
       offers.length = 0;
+      links.length = 0;
       fees.length = 0;
     },
     seedOffer: async (doc) => {
       offers.push(copyDoc(doc));
     },
+    seedLink: async (doc) => {
+      links.push(copyDoc(doc));
+    },
     seedFee: async (doc) => {
       fees.push(copyDoc(doc));
     },
     offers: async () => offers.map((doc) => copyDoc(doc)),
+    links: async () => links.map((doc) => copyDoc(doc)),
     broken,
-    absentFeePort: () => adapter(offerModel(), undefined),
+    absentFeePort: () => adapter(offerModel(), linkModel(), undefined),
   };
 }
 

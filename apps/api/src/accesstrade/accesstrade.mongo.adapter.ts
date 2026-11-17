@@ -1,6 +1,6 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { type Model } from 'mongoose';
+import { type Model, Types } from 'mongoose';
 
 import {
   reportHeldCapCurrencies,
@@ -13,6 +13,7 @@ import {
   type CatalogueActivityWriter,
   type CatalogueActor,
 } from 'src/affiliate/catalogue-visibility';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { manualFeeFlagPercent } from 'src/offer/program-fee-mode';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -21,6 +22,9 @@ import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
   AccesstradePort,
+  type AccesstradeCachedLink,
+  type AccesstradeDeeplinkIdentity,
+  type AccesstradeDeeplinkInsert,
   type AccesstradeOfferRow,
   type AccesstradeSyncUpdate,
 } from './accesstrade.port';
@@ -29,12 +33,15 @@ import {
  * `AccesstradePort` on MongoDB (#6398 Part 4). The queries are the ones
  * `AccesstradeService` sent before the move. The AccessTrade HTTP calls stay
  * in the service. A store error is rethrown as the driver raised it, except
- * the fee percent, which already logs and fails closed.
+ * the fee percent, which already logs and fails closed. A second receipt for
+ * one identity raises the server's own duplicate-key error, as before: the
+ * adapter maps nothing (#6709 keeps that open).
  */
 @Injectable()
 export class MongoAccesstradeAdapter extends AccesstradePort {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
     // #4969: Fee Structure's fee for the Manual fee flag. Optional only for
     // hand-built specs; accesstrade.module.spec asserts the model is registered.
     @Optional()
@@ -152,6 +159,57 @@ export class MongoAccesstradeAdapter extends AccesstradePort {
       now,
     });
     return rows.map((row) => ({ _id: plainId(row._id) }));
+  }
+
+  async findDeeplink(
+    identity: AccesstradeDeeplinkIdentity,
+  ): Promise<AccesstradeCachedLink | null> {
+    const row = await this.deeplinkModel
+      .findOne({
+        source: 'accesstrade',
+        user_id: new Types.ObjectId(identity.userId),
+        offer_id: identity.offerId,
+        merchant_id: identity.merchantId,
+        destination_hash: identity.destinationHash,
+      })
+      .lean()
+      .exec();
+    if (!row?.deeplink) return null;
+    // A row with no id is still a hit. The tap is skipped, as a missing `_id`
+    // was skipped before the move.
+    const rawId: unknown = row._id;
+    const id = rawId == null || rawId === '' ? '' : plainId(rawId);
+    return {
+      id,
+      deeplink: String(row.deeplink),
+      ...(row.destination_url === undefined
+        ? {}
+        : { destinationUrl: row.destination_url }),
+    };
+  }
+
+  async insertDeeplink(
+    doc: AccesstradeDeeplinkInsert,
+    tappedAt: Date,
+  ): Promise<{ deeplink: string }> {
+    const created = await this.deeplinkModel.create({
+      source: 'accesstrade',
+      user_id: new Types.ObjectId(doc.userId),
+      offer_id: doc.offerId,
+      merchant_id: doc.merchantId,
+      destination_hash: doc.destinationHash,
+      deeplink: doc.deeplink,
+      destination_url: doc.destinationUrl,
+      click_date: [tappedAt],
+    });
+    return { deeplink: created.deeplink };
+  }
+
+  async appendTap(id: string, tappedAt: Date): Promise<void> {
+    await this.deeplinkModel.updateOne(
+      { _id: id },
+      { $push: { click_date: tappedAt } },
+    );
   }
 }
 

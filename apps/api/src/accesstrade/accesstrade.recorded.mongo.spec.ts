@@ -245,8 +245,11 @@ describeLocalMongo(
       const wired = input.wired ?? true;
       const feeModel = 'feeModel' in input ? input.feeModel : feeRates;
       return new AccesstradeService(
-        new MongoAccesstradeAdapter(offers as never, feeModel as never),
-        deeplinks as never,
+        new MongoAccesstradeAdapter(
+          offers as never,
+          deeplinks as never,
+          feeModel as never,
+        ),
         wired
           ? ({
               append: (entry: unknown) => {

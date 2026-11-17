@@ -16,8 +16,11 @@ import type {
  * MongoDB adapter runs it now; a later store runs the same suite.
  *
  * Each write names the row it may change and a second row its filter could
- * confuse (the other network's twin or another programme), and that second
- * row stays as it was. A hide is three writes, and each write fails in its own test.
+ * confuse (the other network's twin, another programme, another member), and
+ * that second row stays as it was. The receipt cases need the unique index
+ * `affiliate_destination_identity_unique_v1` on the Deeplink collection: the
+ * MongoDB harness builds it, and the in-memory stand-in enforces the same
+ * identity. A hide is three writes, and each write fails in its own test.
  * The AccessTrade HTTP calls are not part of this contract.
  */
 
@@ -28,19 +31,25 @@ export type AccesstradeStoreFault =
   | 'hide-1'
   | 'hide-2'
   | 'hide-3'
+  | 'link-read'
+  | 'link-insert'
+  | 'tap'
   | 'settle';
 
 export interface AccesstradeContractHarness {
   port(): AccesstradePort;
   reset(): Promise<void>;
   seedOffer(doc: Record<string, unknown>): Promise<void>;
+  seedLink(doc: Record<string, unknown>): Promise<void>;
   seedFee(doc: Record<string, unknown>): Promise<void>;
   offers(): Promise<Record<string, unknown>[]>;
+  links(): Promise<Record<string, unknown>[]>;
   broken(fault: AccesstradeStoreFault): AccesstradePort;
   absentFeePort(): AccesstradePort;
 }
 
 const NOW = new Date('2026-11-17T05:00:00.000Z');
+const TAPPED = new Date('2026-11-17T06:30:00.000Z');
 const OLD_AT = new Date('2026-10-01T00:00:00.000Z');
 
 const HIDDEN = 'aaaaaaaaaaaaaaaaaaaaaaa1';
@@ -54,6 +63,16 @@ const CAPPED = 'aaaaaaaaaaaaaaaaaaaaaaa8';
 const PLAIN = 'aaaaaaaaaaaaaaaaaaaaaaa9';
 const OPTED_OUT = 'aaaaaaaaaaaaaaaaaaaaaab1';
 const OPTIMISE = 'aaaaaaaaaaaaaaaaaaaaaab2';
+const USER = 'bbbbbbbbbbbbbbbbbbbbbbb1';
+const OTHER_USER = 'bbbbbbbbbbbbbbbbbbbbbbb2';
+const LINK = 'ccccccccccccccccccccccc1';
+const OTHER_LINK = 'ccccccccccccccccccccccc2';
+const EMPTY_LINK = 'ccccccccccccccccccccccc3';
+const NETWORK_LINK = 'ccccccccccccccccccccccc4';
+
+const HASH = '4e0c918e77ad82380e0d53f0077e82db397095c4fac5b32ff9e9e3ff4af78a9a';
+const OTHER_HASH = 'a'.repeat(64);
+const PAGE = 'https://shop.example.test/item?a=1';
 
 const ACTOR: CatalogueActor = {
   type: 'system',
@@ -62,6 +81,13 @@ const ACTOR: CatalogueActor = {
 };
 const ACTOR_ID = ACTOR.id.slice(0, 128);
 const ACTOR_LABEL = ACTOR.label.slice(0, 320);
+
+const IDENTITY = {
+  userId: USER,
+  offerId: 1001,
+  merchantId: 778,
+  destinationHash: HASH,
+};
 
 function syncUpdate(offerId: number, name: string): AccesstradeSyncUpdate {
   return {
@@ -641,6 +667,308 @@ export function describeAccesstradePortContract(
       expect((await offer(h, LIVE)).partner_hidden_was_live).toBe(true);
       expect((await offer(h, DRAFT)).partner_hidden_was_live).toBe(false);
       expect(await shots(h, others)).toEqual(before);
+    });
+
+    it("returns this member's stored link with its landing page, and not another member's, network's or identity's", async () => {
+      await h.seedLink({
+        _id: OTHER_LINK,
+        source: 'accesstrade',
+        user_id: OTHER_USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/theirs',
+        destination_url: PAGE,
+      });
+      await h.seedLink({
+        _id: NETWORK_LINK,
+        source: 'optimise',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/other-network',
+        destination_url: PAGE,
+      });
+      await expect(h.port().findDeeplink(IDENTITY)).resolves.toBeNull();
+      await h.seedLink({
+        _id: LINK,
+        source: 'accesstrade',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/mine',
+        destination_url: PAGE,
+      });
+      await h.seedLink({
+        _id: EMPTY_LINK,
+        source: 'accesstrade',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: OTHER_HASH,
+        deeplink: '',
+        destination_url: PAGE,
+      });
+
+      const mine = await h.port().findDeeplink(IDENTITY);
+      expectExactPortRow(mine, ['id', 'deeplink', 'destinationUrl']);
+      expect(mine).toEqual({
+        id: LINK,
+        deeplink: 'https://clk.example/mine',
+        destinationUrl: PAGE,
+      });
+      await expect(
+        h.port().findDeeplink({ ...IDENTITY, userId: OTHER_USER }),
+      ).resolves.toEqual({
+        id: OTHER_LINK,
+        deeplink: 'https://clk.example/theirs',
+        destinationUrl: PAGE,
+      });
+      await expect(
+        h.port().findDeeplink({ ...IDENTITY, offerId: 1002 }),
+      ).resolves.toBeNull();
+      await expect(
+        h.port().findDeeplink({ ...IDENTITY, merchantId: 779 }),
+      ).resolves.toBeNull();
+      await expect(
+        h.port().findDeeplink({ ...IDENTITY, destinationHash: OTHER_HASH }),
+      ).resolves.toBeNull();
+    });
+
+    it('returns a stored link without a landing page, as an old quicklink row has none', async () => {
+      await h.seedLink({
+        _id: LINK,
+        source: 'accesstrade',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/quicklink',
+      });
+      const row = await h.port().findDeeplink(IDENTITY);
+      expectExactPortRow(row, ['id', 'deeplink']);
+      expect(row).toEqual({
+        id: LINK,
+        deeplink: 'https://clk.example/quicklink',
+      });
+    });
+
+    it('throws when the link read fails', async () => {
+      await h.seedLink({
+        _id: LINK,
+        source: 'accesstrade',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/mine',
+      });
+      const before = await shot(() => h.links(), LINK);
+      await expect(
+        h.broken('link-read').findDeeplink(IDENTITY),
+      ).rejects.toThrow();
+      expect(await shot(() => h.links(), LINK)).toEqual(before);
+    });
+
+    it('throws when the user id is not an object id and stores nothing', async () => {
+      await h.seedLink({
+        _id: OTHER_LINK,
+        source: 'accesstrade',
+        user_id: OTHER_USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/theirs',
+      });
+      const before = await h.links();
+      await expect(
+        h.port().findDeeplink({ ...IDENTITY, userId: 'not-a-user' }),
+      ).rejects.toThrow();
+      await expect(
+        h.port().insertDeeplink(
+          {
+            ...IDENTITY,
+            userId: 'not-a-user',
+            deeplink: 'https://clk.example/new',
+            destinationUrl: PAGE,
+          },
+          TAPPED,
+        ),
+      ).rejects.toThrow();
+      expect(await h.links()).toEqual(before);
+    });
+
+    it("inserts one link, field for field, tapped at the given time, and leaves the other member's link", async () => {
+      await h.seedLink({
+        _id: OTHER_LINK,
+        source: 'accesstrade',
+        user_id: OTHER_USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/theirs',
+        destination_url: PAGE,
+        click_date: [OLD_AT],
+      });
+      const otherBefore = await shot(() => h.links(), OTHER_LINK);
+
+      const created = await h.port().insertDeeplink(
+        {
+          ...IDENTITY,
+          deeplink: `https://clk.example/new?uid=${USER}`,
+          destinationUrl: PAGE,
+        },
+        TAPPED,
+      );
+
+      expect(created).toEqual({
+        deeplink: `https://clk.example/new?uid=${USER}`,
+      });
+      const mine = (await h.links()).filter(
+        (row) => String(row.user_id) === USER,
+      );
+      expect(mine).toHaveLength(1);
+      // Mongoose adds `createdAt` and `updatedAt` (the stand-in does not).
+      const {
+        _id: _stored,
+        createdAt: _created,
+        updatedAt: _updated,
+        ...fields
+      } = mine[0];
+      expect(plain(fields)).toEqual({
+        source: 'accesstrade',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: `https://clk.example/new?uid=${USER}`,
+        destination_url: PAGE,
+        click_date: [TAPPED.toISOString()],
+      });
+      expect(await shot(() => h.links(), OTHER_LINK)).toEqual(otherBefore);
+    });
+
+    it('stores one row and raises the store duplicate-key error when one identity is inserted twice (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
+      const first = await h.port().insertDeeplink(
+        {
+          ...IDENTITY,
+          deeplink: 'https://clk.example/first',
+          destinationUrl: PAGE,
+        },
+        TAPPED,
+      );
+      expect(first).toEqual({ deeplink: 'https://clk.example/first' });
+      const stored = await h.links();
+
+      await expect(
+        h.port().insertDeeplink(
+          {
+            ...IDENTITY,
+            deeplink: 'https://clk.example/second',
+            destinationUrl: PAGE,
+          },
+          new Date(TAPPED.getTime() + 1000),
+        ),
+      ).rejects.toThrow();
+
+      expect(await h.links()).toEqual(stored);
+      expect(stored).toHaveLength(1);
+      expect(stored[0].deeplink).toBe('https://clk.example/first');
+      expect(stored[0].click_date).toEqual([TAPPED]);
+    });
+
+    it('ends 20 inserts at once for one identity with one row, one answer and 19 duplicate-key errors (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
+      const port = h.port();
+      const results = await Promise.allSettled(
+        Array.from({ length: 20 }, (_, n) =>
+          port.insertDeeplink(
+            {
+              ...IDENTITY,
+              deeplink: `https://clk.example/race-${n}`,
+              destinationUrl: PAGE,
+            },
+            new Date(TAPPED.getTime() + n),
+          ),
+        ),
+      );
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(19);
+      const rows = await h.links();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].click_date).toHaveLength(1);
+    });
+
+    it('throws when the link insert fails and stores nothing', async () => {
+      await h.seedLink({
+        _id: OTHER_LINK,
+        source: 'accesstrade',
+        user_id: OTHER_USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/theirs',
+      });
+      const before = await shot(() => h.links(), OTHER_LINK);
+      await expect(
+        h.broken('link-insert').insertDeeplink(
+          {
+            ...IDENTITY,
+            deeplink: 'https://clk.example/new',
+            destinationUrl: PAGE,
+          },
+          TAPPED,
+        ),
+      ).rejects.toThrow();
+      expect(await h.links()).toHaveLength(1);
+      expect(await shot(() => h.links(), OTHER_LINK)).toEqual(before);
+    });
+
+    it('appends the given tap time on that link only', async () => {
+      await h.seedLink({
+        _id: LINK,
+        source: 'accesstrade',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/mine',
+        click_date: [OLD_AT],
+      });
+      await h.seedLink({
+        _id: OTHER_LINK,
+        source: 'accesstrade',
+        user_id: OTHER_USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/theirs',
+        click_date: [OLD_AT],
+      });
+      const otherBefore = await shot(() => h.links(), OTHER_LINK);
+
+      await h.port().appendTap(LINK, TAPPED);
+
+      const row = (await h.links()).find((item) => String(item._id) === LINK);
+      expect(row?.click_date).toEqual([OLD_AT, TAPPED]);
+      expect(await shot(() => h.links(), OTHER_LINK)).toEqual(otherBefore);
+    });
+
+    it('throws when the tap write fails and leaves the times', async () => {
+      await h.seedLink({
+        _id: LINK,
+        source: 'accesstrade',
+        user_id: USER,
+        offer_id: 1001,
+        merchant_id: 778,
+        destination_hash: HASH,
+        deeplink: 'https://clk.example/mine',
+        click_date: [OLD_AT],
+      });
+      const before = await shot(() => h.links(), LINK);
+      await expect(h.broken('tap').appendTap(LINK, TAPPED)).rejects.toThrow();
+      expect(await shot(() => h.links(), LINK)).toEqual(before);
     });
 
     it('writes the partner currency while the programme has no cap, and unsets the cap currency and the hold', async () => {

@@ -4,10 +4,8 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import axios from 'axios';
-import { Model, Types } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   CAP_CURRENCY_GUARD_SELECT,
@@ -38,7 +36,6 @@ import {
   type OfferLookupOptions,
 } from 'src/affiliate/affiliate-provider.interface';
 import { memberTagUnavailable } from 'src/affiliate/member-tag';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   buildAccesstradeProvisioningAuth,
@@ -101,7 +98,6 @@ export class AccesstradeService {
 
   constructor(
     private readonly port: AccesstradePort,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
     // #4969: the Manual fee flag's activity log. Optional only for hand-built
     // specs; accesstrade.module.spec asserts it. Fee Structure's fee is read
     // through the port.
@@ -493,21 +489,20 @@ export class AccesstradeService {
       throw memberTagUnavailable();
     }
     const identity = {
-      source: 'accesstrade',
-      user_id: new Types.ObjectId(req.userId),
-      offer_id: req.offerId,
-      merchant_id: req.merchantId,
-      destination_hash: this.destinationHash(landingUrl),
+      userId: req.userId,
+      offerId: req.offerId,
+      merchantId: req.merchantId,
+      destinationHash: this.destinationHash(landingUrl),
     };
 
-    const existing = await this.deeplinkModel.findOne(identity).lean().exec();
-    if (existing?.deeplink) {
-      if (existing.destination_url !== landingUrl) {
+    const existing = await this.port.findDeeplink(identity);
+    if (existing) {
+      if (existing.destinationUrl !== landingUrl) {
         // Same identity, different (or no) landing page: not a creative made
         // for this member and page, so it cannot be proven to carry the tag.
         throw memberTagUnavailable();
       }
-      this.appendTapTime(existing._id);
+      this.appendTapTime(existing.id);
       return { deeplink: existing.deeplink };
     }
 
@@ -520,12 +515,10 @@ export class AccesstradeService {
       throw new BadGatewayException({ code: 'ACCESSTRADE_EMPTY_DEEPLINK' });
     }
 
-    const created = await this.deeplinkModel.create({
-      ...identity,
-      deeplink: affiliateLink,
-      destination_url: landingUrl,
-      click_date: [new Date()],
-    });
+    const created = await this.port.insertDeeplink(
+      { ...identity, deeplink: affiliateLink, destinationUrl: landingUrl },
+      new Date(),
+    );
     return { deeplink: created.deeplink };
   }
 
@@ -535,21 +528,18 @@ export class AccesstradeService {
    * first. Best-effort and not awaited: a failed write must never delay or
    * fail the member's click-out.
    */
-  private appendTapTime(rowId: unknown): void {
+  private appendTapTime(rowId: string): void {
     if (!rowId) return;
     try {
-      Promise.resolve(
-        this.deeplinkModel.updateOne(
-          { _id: rowId },
-          { $push: { click_date: new Date() } },
-        ),
-      ).catch((error: unknown) => {
-        this.logger.warn(
-          `AccessTrade tap time not recorded: ${
-            error instanceof Error ? error.message : 'unknown error'
-          }`,
-        );
-      });
+      Promise.resolve(this.port.appendTap(rowId, new Date())).catch(
+        (error: unknown) => {
+          this.logger.warn(
+            `AccessTrade tap time not recorded: ${
+              error instanceof Error ? error.message : 'unknown error'
+            }`,
+          );
+        },
+      );
     } catch (error) {
       this.logger.warn(
         `AccessTrade tap time not recorded: ${
@@ -572,23 +562,17 @@ export class AccesstradeService {
   }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
     const landingUrl = safeTrackingUrlOrNull(req.targetUrl ?? '');
     if (!landingUrl || !MEMBER_ID.test(String(req.userId ?? ''))) return null;
-    const existing = await this.deeplinkModel
-      .findOne({
-        source: 'accesstrade',
-        user_id: new Types.ObjectId(req.userId),
-        offer_id: req.offerId,
-        merchant_id: req.merchantId,
-        destination_hash: this.destinationHash(landingUrl),
-      })
-      .lean()
-      .exec();
-    if (!existing?.deeplink || existing.destination_url !== landingUrl) {
-      return null;
-    }
+    const existing = await this.port.findDeeplink({
+      userId: req.userId,
+      offerId: req.offerId,
+      merchantId: req.merchantId,
+      destinationHash: this.destinationHash(landingUrl),
+    });
+    if (!existing || existing.destinationUrl !== landingUrl) return null;
     return {
       deeplink: existing.deeplink,
       // #3054 (R2-L3): best effort, and only a mint-path fallback calls it.
-      recordTap: () => this.appendTapTime(existing._id),
+      recordTap: () => this.appendTapTime(existing.id),
     };
   }
 

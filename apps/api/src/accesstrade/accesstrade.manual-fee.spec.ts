@@ -59,8 +59,11 @@ function makeService(manualStored: Record<string, unknown> | null) {
     })),
   };
   const service = new AccesstradeService(
-    new MongoAccesstradeAdapter(offerModel as never, feeRateModel as never),
-    {} as never,
+    new MongoAccesstradeAdapter(
+      offerModel as never,
+      {} as never,
+      feeRateModel as never,
+    ),
     adminActivity as never,
   );
   jest

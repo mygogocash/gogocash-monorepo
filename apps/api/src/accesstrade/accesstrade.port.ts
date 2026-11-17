@@ -10,8 +10,7 @@ import type { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 
 /**
  * AccessTrade's port of the data-access layer (#6398 Part 4). The catalogue
- * sync and the ended-programme sweep go through it; the tracking-link store
- * follows in the next commit.
+ * sync, the ended-programme sweep and the tracking-link store go through it.
  * `MongoAccesstradeAdapter` is the MongoDB side, and every adapter runs the
  * shared contract in `accesstrade.port.contract.ts`.
  *
@@ -32,6 +31,27 @@ export type AccesstradeSyncUpdate = {
 
 /** A plain offer row of the named fields. `_id` is a string, never a bson value. */
 export type AccesstradeOfferRow = Record<string, unknown> & { _id: string };
+
+/** The deeplink identity the reuse, the mint and the cached read share. `userId` is a member id. */
+export type AccesstradeDeeplinkIdentity = {
+  userId: string;
+  offerId: number;
+  merchantId: number;
+  destinationHash: string;
+};
+
+/** A stored tracking link. `destinationUrl` is absent on an old quicklink row. */
+export type AccesstradeCachedLink = {
+  id: string;
+  deeplink: string;
+  destinationUrl?: string;
+};
+
+/** What a mint stores. */
+export type AccesstradeDeeplinkInsert = AccesstradeDeeplinkIdentity & {
+  deeplink: string;
+  destinationUrl: string;
+};
 
 export abstract class AccesstradePort {
   /**
@@ -124,4 +144,30 @@ export abstract class AccesstradePort {
     actor: CatalogueActor,
     now: Date,
   ): Promise<Array<{ _id: string }>>;
+
+  /**
+   * This member's stored accesstrade link, or null when the row is missing
+   * or its deeplink is empty. Throws when the store cannot be read, and when
+   * `userId` is not an object id, before any query.
+   */
+  abstract findDeeplink(
+    identity: AccesstradeDeeplinkIdentity,
+  ): Promise<AccesstradeCachedLink | null>;
+
+  /**
+   * Insert one accesstrade tracking link, tapped once at `tappedAt`, and
+   * return its deeplink. Throws when the write fails, when `userId` is not an
+   * object id, and with the store's own duplicate-key error when a row for
+   * the same identity exists; then nothing new is stored.
+   */
+  abstract insertDeeplink(
+    doc: AccesstradeDeeplinkInsert,
+    tappedAt: Date,
+  ): Promise<{ deeplink: string }>;
+
+  /**
+   * Append one tap time on this link only. Throws when the write fails. The
+   * service catches that and still returns the link.
+   */
+  abstract appendTap(id: string, tappedAt: Date): Promise<void>;
 }
