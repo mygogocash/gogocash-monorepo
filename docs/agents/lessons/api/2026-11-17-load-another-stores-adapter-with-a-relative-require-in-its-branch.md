@@ -1,0 +1,5 @@
+# Load another store's adapter with a relative require in its branch, not import()
+
+- Lesson: To keep a store switch out of the other store's import graph, load the adapter inside the provider factory's branch with a relative `require('./x.postgres.adapter') as typeof import('./x.postgres.adapter')`. Do not use `await import('./x')`. Prove it two ways: a `jest.mock` factory that records the load (with a control that the other branch loads it), and the `require.cache` entries after loading `src/app.module.ts` through `scripts/register-swc-runtime.cjs`, compared with main.
+- Why: The build is `swc src -d dist` with `ignoreDynamic`, so `import()` stays Node's own, and Node's module resolver does not add the `.js` of the compiled file: an extensionless `import('./daily-checkin.postgres.adapter')` threw `ERR_MODULE_NOT_FOUND` from `dist`. Jest's swc config has no `ignoreDynamic` and turns `import()` into `require`, so every spec passed. `src/...` paths are not rewritten inside `import()` or `require()` either, only in static imports, so the path must be relative.
+- Source: #6529
