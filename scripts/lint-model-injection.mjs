@@ -161,6 +161,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'shop-links',
   // #6397 Part 2
   'saved',
+  // #6397 Part 3. Offer, Deeplink, FeeRate and PartnerFeedBaseline are
+  // owned by other modules and injected only inside the adapter.
+  'optimise',
   // #6396 Part 5
   'auth-provider-availability',
   // #6396 Part 4
