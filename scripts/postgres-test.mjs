@@ -49,6 +49,9 @@ const specs = [
   "src/data-access/postgres/postgres-pool-redaction.postgres.spec.ts",
   "src/data-access/postgres/transaction.contract.postgres.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
+  "src/data-access/postgres/apply-migration.postgres.spec.ts",
+  "src/data-access/postgres/migration-runner.postgres.spec.ts",
+  "src/data-access/postgres/migrate-cli.postgres.spec.ts",
 ];
 
 const child = spawn(
