@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/involve/nope"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "34",
+      "content-type": "text/html; charset=utf-8",
+      "etag": "W/\"22-NgVuMtwcXBuF03QEvBanaNxoT1E\"",
+      "x-powered-by": "Express"
+    },
+    "body": "This action removes a #NaN involve"
+  },
+  "effects": {
+    "logs": [],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

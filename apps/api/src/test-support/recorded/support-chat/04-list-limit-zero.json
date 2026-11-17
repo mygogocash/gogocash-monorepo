@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat/messages?limit=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-2rO+jR0MnBqxBriSbYj66qyPepA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must be an integer from 1 to 50.",
+      "code": "INVALID_LIMIT",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /support/chat/messages?limit=[redacted] → 400: limit must be an integer from 1 to 50."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

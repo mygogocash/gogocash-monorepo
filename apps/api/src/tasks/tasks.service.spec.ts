@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { TasksService } from './tasks.service';
+import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -24,6 +25,7 @@ import {
 import { legacySpecialPointKey } from './legacy-reward-identity';
 import { User } from 'src/user/schemas/user.schema';
 import { MEMBER_CREDIT_STATE_PROJECTION } from 'src/admin/wallets/frozen-wallet-refusal';
+import { captureEveryLog } from 'src/test-support/capture-every-log';
 
 jest.mock('src/utils/helper', () => ({
   rateCurrencyUSD: jest.fn().mockResolvedValue({ THB: 35 }),
@@ -204,6 +206,7 @@ async function buildService(): Promise<{
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       TasksService,
+      TASKS_PORT_PROVIDER,
       { provide: getModelToken(Conversion.name), useValue: conversionModel },
       { provide: getModelToken(Offer.name), useValue: offerModel },
       { provide: getModelToken(Quest.name), useValue: questModel },
@@ -590,6 +593,209 @@ describe('TasksService', () => {
         mocks.conversionIngestService.upsertConversion,
       ).not.toHaveBeenCalled();
       expect(mocks.conversionModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    /*
+     * #6401 Part 10a: the sweep reads and writes through TasksPort. These pin,
+     * in CI, what the real-MongoDB command recording pins on a replica set:
+     * the same filters and selections, and the stored row handed to the
+     * lifecycle unchanged (an id turned into text, or a field dropped, would
+     * change what the lifecycle writes).
+     */
+    it('reads the candidates, re-reads each one and reads its journal with the filters and selections it always sent', async () => {
+      const { service, mocks } = await buildService();
+      const id = new Types.ObjectId();
+      const row = {
+        _id: id,
+        conversion_id: 61,
+        source: 'involve',
+        provider_account: 'th',
+        provider_conversion_id: 'p-61',
+        conversion_status: 'Approved',
+      };
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([{ _id: id }]),
+      });
+      mocks.conversionModel.findOne.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(row),
+      });
+      const status = {
+        $in: [/^\s*approved\s*$/i, /^\s*paid\s*$/i],
+        $ne: 'approved',
+      };
+
+      await service.changeConversionPaid();
+
+      expect(mocks.conversionModel.find).toHaveBeenCalledWith(
+        { conversion_status: status },
+        { _id: 1 },
+      );
+      expect(mocks.conversionModel.findOne).toHaveBeenCalledWith({
+        _id: id,
+        conversion_status: status,
+      });
+      expect(mocks.conversionModel.findOne.mock.calls[0][0]._id).toBe(id);
+      expect(mocks.questConversionTransitionModel.find).toHaveBeenCalledWith(
+        {
+          source: 'involve',
+          provider_account: 'th',
+          provider_conversion_id: 'p-61',
+        },
+        { transition_version: 1, to_status: 1, quarantined: 1 },
+      );
+    });
+
+    it('hands the lifecycle the stored row as read, ids and dates as stored, without _id, __v, createdAt and updatedAt', async () => {
+      const { service, mocks } = await buildService();
+      const id = new Types.ObjectId();
+      const memberId = new Types.ObjectId();
+      const boughtAt = new Date('2026-10-20T05:00:00.000Z');
+      const row = {
+        _id: id,
+        __v: 3,
+        createdAt: boughtAt,
+        updatedAt: boughtAt,
+        conversion_id: 62,
+        source: 'involve',
+        provider_account: 'th',
+        provider_conversion_id: 'p-62',
+        user_id: memberId,
+        datetime_conversion: boughtAt,
+        provider_payload: { order: 'A-62' },
+        // A padded spelling: the paid word is fenced on the status as read.
+        conversion_status: ' Paid ',
+      };
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([{ _id: id }]),
+      });
+      mocks.conversionModel.findOne.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(row),
+      });
+
+      await service.changeConversionPaid();
+
+      expect(
+        mocks.conversionIngestService.upsertConversion,
+      ).toHaveBeenCalledWith(
+        {
+          conversion_id: 62,
+          source: 'involve',
+          provider_account: 'th',
+          provider_conversion_id: 'p-62',
+          user_id: memberId,
+          datetime_conversion: boughtAt,
+          provider_payload: { order: 'A-62' },
+          conversion_status: 'approved',
+        },
+        { adapter: 'admin', authoritative: true },
+      );
+      const [payload] =
+        mocks.conversionIngestService.upsertConversion.mock.calls[0];
+      expect(payload.user_id).toBe(memberId);
+      expect(mocks.conversionModel.updateOne).toHaveBeenCalledWith(
+        { _id: id, conversion_status: ' Paid ' },
+        { $set: { partner_status: 'paid' } },
+      );
+      expect(mocks.conversionModel.updateOne.mock.calls[0][0]._id).toBe(id);
+    });
+
+    it.each<[string, (mocks: Mocks, error: Error) => void, number]>([
+      [
+        'the candidate read',
+        (mocks, error) =>
+          mocks.conversionModel.find.mockReturnValueOnce({
+            lean: jest.fn().mockRejectedValue(error),
+          }),
+        0,
+      ],
+      [
+        'the re-read',
+        (mocks, error) =>
+          mocks.conversionModel.findOne.mockReturnValueOnce({
+            lean: jest.fn().mockRejectedValue(error),
+          }),
+        0,
+      ],
+      [
+        'the paid word write',
+        (mocks, error) =>
+          mocks.conversionModel.updateOne.mockRejectedValueOnce(error),
+        0,
+      ],
+      [
+        'the journal read',
+        (mocks, error) =>
+          mocks.questConversionTransitionModel.find.mockReturnValueOnce({
+            lean: jest.fn().mockRejectedValue(error),
+          }),
+        1,
+      ],
+    ])(
+      'given %s fails > then the sweep rejects with that error and goes no further',
+      async (_step, fail, ingested) => {
+        const { service, mocks } = await buildService();
+        const rows = [
+          { _id: 'first', conversion_id: 71, conversion_status: 'paid' },
+          { _id: 'second', conversion_id: 72, conversion_status: 'paid' },
+        ];
+        mocks.conversionModel.find.mockReturnValue({
+          lean: jest.fn().mockResolvedValue(rows),
+        });
+        const storeError = Object.assign(new Error('mongo down'), {
+          code: 6,
+        });
+        // The failure is queued first, so the step under test meets it at
+        // its first call; the re-reads below answer the calls after it.
+        fail(mocks, storeError);
+        for (const row of rows) {
+          mocks.conversionModel.findOne.mockReturnValueOnce({
+            lean: jest.fn().mockResolvedValue(row),
+          });
+        }
+
+        await expect(service.changeConversionPaid()).rejects.toBe(storeError);
+        expect(
+          mocks.conversionIngestService.upsertConversion,
+        ).toHaveBeenCalledTimes(ingested);
+      },
+    );
+
+    it('writes no log line on any channel, neither for a sweep nor for a store failure', async () => {
+      const { service, mocks } = await buildService();
+      const id = new Types.ObjectId();
+      const row = {
+        _id: id,
+        conversion_id: 81,
+        source: 'involve',
+        conversion_status: 'paid',
+      };
+      mocks.conversionModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([{ _id: id }]),
+      });
+      mocks.conversionModel.findOne
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue(row) })
+        .mockReturnValueOnce({
+          lean: jest
+            .fn()
+            .mockRejectedValue(
+              Object.assign(new Error('mongo down'), { code: 6 }),
+            ),
+        });
+
+      const capture = captureEveryLog();
+      try {
+        await expect(service.changeConversionPaid()).resolves.toMatchObject({
+          modifiedCount: 1,
+        });
+        await expect(service.changeConversionPaid()).rejects.toThrow(
+          'mongo down',
+        );
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+      } finally {
+        capture.restore();
+      }
     });
   });
 

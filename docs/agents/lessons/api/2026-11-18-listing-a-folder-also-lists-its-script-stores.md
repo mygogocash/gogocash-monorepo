@@ -1,0 +1,5 @@
+# Listing a module folder also lists the script stores inside it
+
+- Lesson: Before adding a folder to `MODULES_BEHIND_THE_LAYER`, run `node scripts/lint-model-injection.mjs --module <folder>` and read every finding, not only the service's. A script store kept in the module folder (`tasks/*.mongo.ts`, which takes a `Db` and serves an operator script) is scanned too: give each of its `11000` reads its own named exception for the ticket that ports the kept scripts (`#6423`), and add those rows to the numeric-exception pin in `scripts/lint-model-injection.test.mjs`. Do not edit the store in a Part whose Plan leaves it out.
+- Why: The #6401 Plan said the lint never sees the tasks script stores, because they inject no model. The `11000` rule (#6557) reads them anyway: listing `tasks` flagged two duplicate-key reads in `tasks/legacy-reward-manifest-resolution.mongo.ts`, and the pin that names every numeric exception failed until it listed them.
+- Source: #6401 (Part 10a, `scripts/lint-model-injection.mjs`)

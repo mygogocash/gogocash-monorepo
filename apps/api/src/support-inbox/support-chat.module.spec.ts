@@ -10,6 +10,7 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { NotificationModule } from '../notification/notification.module';
 import { NotificationPreferenceService } from '../notification/notification-preference.service';
 import { PushDispatcherService } from '../notification/push-dispatcher.service';
+import { User } from '../user/schemas/user.schema';
 
 import { AdminSupportInboxNotesController } from './admin-support-inbox-notes.controller';
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
@@ -17,6 +18,8 @@ import { SupportMessage } from './schemas/support-message.schema';
 import { SupportThread } from './schemas/support-thread.schema';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
+import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
+import { SupportChatPort } from './support-chat.port';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
@@ -161,6 +164,32 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(registered).toContain(getModelToken(SupportMessage.name));
   });
 
+  // #6468 Part 4: the chat adapter has two model parameters, the thread model
+  // first and the message model second. A pair injected the wrong way round,
+  // or one model twice, sends a message to the thread collection or a read
+  // position to the message collection, and every other test builds the
+  // adapter by hand, so only this and the distinct-model check in the test
+  // below can see it.
+  it('injects the thread model first and the message model second into the chat adapter, and registers both', () => {
+    expect(injectedTokensOf(MongoSupportChatAdapter)).toEqual([
+      getModelToken(SupportThread.name),
+      getModelToken(SupportMessage.name),
+    ]);
+    const registered = registeredModelTokens();
+    expect(registered).toContain(getModelToken(SupportThread.name));
+    expect(registered).toContain(getModelToken(SupportMessage.name));
+  });
+
+  // The service keeps the models its later calls still read, the member too
+  // (User moves in #6399). The order is the one its constructor reads them in.
+  it('injects the thread, message and user models, in that order, into the chat service', () => {
+    expect(injectedTokensOf(SupportChatService)).toEqual([
+      getModelToken(SupportThread.name),
+      getModelToken(SupportMessage.name),
+      getModelToken(User.name),
+    ]);
+  });
+
   it('has no circular import: nothing it imports leads back to it', () => {
     expect(reachable(SupportInboxModule).has(SupportInboxModule)).toBe(false);
     expect(reachable(NotificationModule).has(SupportInboxModule)).toBe(false);
@@ -248,6 +277,35 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(moduleRef.get(SupportRetentionCron)).toBeInstanceOf(
       SupportRetentionCron,
     );
+    // #6468 Part 4: the member's messages and read position go through the
+    // chat port, and the chat service holds that one adapter.
+    expect(moduleRef.get(SupportChatPort)).toBeInstanceOf(
+      MongoSupportChatAdapter,
+    );
+    // The adapter holds the thread model as `threads` and the message model
+    // as `messages`: not exchanged, and not one model twice.
+    const chatModels = moduleRef.get(SupportChatPort) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+    };
+    expect(chatModels.threads).toEqual({ __model: SupportThread.name });
+    expect(chatModels.messages).toEqual({ __model: SupportMessage.name });
+    expect(
+      (
+        moduleRef.get(SupportChatService) as unknown as {
+          chatPort?: unknown;
+        }
+      ).chatPort,
+    ).toBe(moduleRef.get(SupportChatPort));
+    // The service's own thread, message and member models are three objects.
+    const serviceModels = moduleRef.get(SupportChatService) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+      users?: unknown;
+    };
+    expect(serviceModels.threads).toEqual({ __model: SupportThread.name });
+    expect(serviceModels.messages).toEqual({ __model: SupportMessage.name });
+    expect(serviceModels.users).toEqual({ __model: User.name });
     await moduleRef.close();
   });
 });

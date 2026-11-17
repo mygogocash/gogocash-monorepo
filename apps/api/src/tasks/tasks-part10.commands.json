@@ -1,0 +1,600 @@
+{
+  "sweepQuiet": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "projection": {
+        "_id": 1
+      }
+    }
+  ],
+  "sweepQuiet.ingest": [],
+  "sweepRows": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "projection": {
+        "_id": 1
+      }
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000011"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "656100000000000000000011"
+            },
+            "conversion_status": "paid"
+          },
+          "u": {
+            "$set": {
+              "partner_status": "paid",
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "quest_conversion_transitions",
+      "filter": {
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9111"
+      },
+      "projection": {
+        "transition_version": 1,
+        "to_status": 1,
+        "quarantined": 1
+      }
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000012"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "656100000000000000000012"
+            },
+            "conversion_status": "  PAID  "
+          },
+          "u": {
+            "$set": {
+              "partner_status": "paid",
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "quest_conversion_transitions",
+      "filter": {
+        "source": "involve",
+        "provider_account": "vn",
+        "provider_conversion_id": "p-9112"
+      },
+      "projection": {
+        "transition_version": 1,
+        "to_status": 1,
+        "quarantined": 1
+      }
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000013"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "quest_conversion_transitions",
+      "filter": {
+        "source": "accesstrade",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9113"
+      },
+      "projection": {
+        "transition_version": 1,
+        "to_status": 1,
+        "quarantined": 1
+      }
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000014"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "quest_conversion_transitions",
+      "filter": {
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9114"
+      },
+      "projection": {
+        "transition_version": 1,
+        "to_status": 1,
+        "quarantined": 1
+      }
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000015"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "656100000000000000000015"
+            },
+            "conversion_status": "paid"
+          },
+          "u": {
+            "$set": {
+              "partner_status": "paid",
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000016"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000017"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "find": "quest_conversion_transitions",
+      "filter": {
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9117"
+      },
+      "projection": {
+        "transition_version": 1,
+        "to_status": 1,
+        "quarantined": 1
+      }
+    }
+  ],
+  "sweepRows.ingest": [
+    [
+      {
+        "conversion_id": 9111,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9111",
+        "offer_id": 101,
+        "offer_name": "Shop Alpha",
+        "user_id": {
+          "$oid": "656100000000000000000911"
+        },
+        "aff_sub1": "user_id:656100000000000000000911",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "datetime_conversion": {
+          "$date": "2026-10-20T05:00:00.000Z"
+        }
+      },
+      {
+        "adapter": "admin",
+        "authoritative": true
+      }
+    ],
+    [
+      {
+        "conversion_id": 9112,
+        "provider_account": "vn",
+        "provider_conversion_id": "p-9112",
+        "offer_id": 101,
+        "offer_name": "Shop Alpha",
+        "user_id": {
+          "$oid": "656100000000000000000912"
+        },
+        "aff_sub1": "user_id:656100000000000000000912",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "datetime_conversion": {
+          "$date": "2026-10-20T05:00:00.000Z"
+        }
+      },
+      {
+        "adapter": "admin",
+        "authoritative": true
+      }
+    ],
+    [
+      {
+        "conversion_id": 9113,
+        "source": "accesstrade",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9113",
+        "offer_id": 101,
+        "offer_name": "Shop Alpha",
+        "user_id": {
+          "$oid": "656100000000000000000913"
+        },
+        "aff_sub1": "user_id:656100000000000000000913",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "datetime_conversion": {
+          "$date": "2026-10-20T05:00:00.000Z"
+        }
+      },
+      {
+        "adapter": "admin",
+        "authoritative": true
+      }
+    ],
+    [
+      {
+        "conversion_id": 9114,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9114",
+        "offer_id": 101,
+        "offer_name": "Shop Alpha",
+        "user_id": {
+          "$oid": "656100000000000000000914"
+        },
+        "aff_sub1": "user_id:656100000000000000000914",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "datetime_conversion": {
+          "$date": "2026-10-20T05:00:00.000Z"
+        }
+      },
+      {
+        "adapter": "admin",
+        "authoritative": true
+      }
+    ],
+    [
+      {
+        "source": "involve",
+        "provider_account": "th",
+        "offer_id": 101,
+        "offer_name": "Shop Alpha",
+        "user_id": {
+          "$oid": "656100000000000000000915"
+        },
+        "aff_sub1": "user_id:656100000000000000000915",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "datetime_conversion": {
+          "$date": "2026-10-20T05:00:00.000Z"
+        }
+      },
+      {
+        "adapter": "admin",
+        "authoritative": true
+      }
+    ],
+    [
+      {
+        "conversion_id": 9117,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9117",
+        "offer_id": 101,
+        "offer_name": "Shop Alpha",
+        "user_id": {
+          "$oid": "656100000000000000000917"
+        },
+        "aff_sub1": "user_id:656100000000000000000917",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "datetime_conversion": {
+          "$date": "2026-10-20T05:00:00.000Z"
+        }
+      },
+      {
+        "adapter": "admin",
+        "authoritative": true
+      }
+    ]
+  ],
+  "sweepStoreDown": [
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "projection": {
+        "_id": 1
+      }
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "_id": {
+          "$oid": "656100000000000000000031"
+        },
+        "conversion_status": {
+          "$in": [
+            {
+              "$regex": "^\\s*approved\\s*$",
+              "$flags": "i"
+            },
+            {
+              "$regex": "^\\s*paid\\s*$",
+              "$flags": "i"
+            }
+          ],
+          "$ne": "approved"
+        }
+      },
+      "limit": 1,
+      "singleBatch": true
+    },
+    {
+      "update": "conversions",
+      "updates": [
+        {
+          "q": {
+            "_id": {
+              "$oid": "656100000000000000000031"
+            },
+            "conversion_status": "paid"
+          },
+          "u": {
+            "$set": {
+              "partner_status": "paid",
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        }
+      ],
+      "ordered": true
+    },
+    {
+      "find": "tasks_part10_failing_transitions",
+      "filter": {
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9131"
+      },
+      "projection": {
+        "transition_version": 1,
+        "to_status": 1,
+        "quarantined": 1
+      }
+    }
+  ],
+  "sweepStoreDown.ingest": [
+    [
+      {
+        "conversion_id": 9131,
+        "source": "involve",
+        "provider_account": "th",
+        "provider_conversion_id": "p-9131",
+        "offer_id": 101,
+        "offer_name": "Shop Alpha",
+        "user_id": {
+          "$oid": "656100000000000000000931"
+        },
+        "aff_sub1": "user_id:656100000000000000000931",
+        "conversion_status": "approved",
+        "currency": "THB",
+        "sale_amount": 250,
+        "payout": 20,
+        "datetime_conversion": {
+          "$date": "2026-10-20T05:00:00.000Z"
+        }
+      },
+      {
+        "adapter": "admin",
+        "authoritative": true
+      }
+    ]
+  ],
+  "sweepJournalOff": [],
+  "sweepJournalOff.ingest": []
+}

@@ -1,0 +1,202 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "journalCommandOwnedAssets",
+    "session": "caller transaction",
+    "replay": true
+  },
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "generated-1",
+        "attempt_token": "aggregate-cleanup-attempt-a",
+        "asset": {
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "aggregate-a",
+          "owner_attempt_token": "attempt-a",
+          "url": "https://media.example/categories/b.png",
+          "bucket": "media",
+          "object_key": "categories/aggregate-a/attempt-a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "original_name": "b.png",
+          "content_type": "image/png"
+        },
+        "payload_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "request_key": "aggregate-cleanup-a",
+        "reason": "replaced-after-commit",
+        "__v": 0,
+        "attempts": 0,
+        "category_id": "646240000000000000000002",
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "owner_id": "646240000000000000000002",
+        "owner_type": "category",
+        "reconciliation_required": false,
+        "status": "pending",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      },
+      {
+        "_id": "generated-2",
+        "attempt_token": "aggregate-cleanup-attempt-a",
+        "asset": {
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "aggregate-a",
+          "owner_attempt_token": "attempt-a",
+          "url": "https://media.example/categories/a.png",
+          "bucket": "media",
+          "object_key": "categories/aggregate-a/attempt-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "original_name": "a.png",
+          "content_type": "image/png"
+        },
+        "payload_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "request_key": "aggregate-cleanup-a",
+        "reason": "replaced-after-commit",
+        "__v": 0,
+        "attempts": 0,
+        "category_id": "646240000000000000000002",
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "owner_id": "646240000000000000000002",
+        "owner_type": "category",
+        "reconciliation_required": false,
+        "status": "pending",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "aggregate-cleanup-a"
+          },
+          "payload_hash": {
+            "$eq": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "attempt_token": {
+            "$eq": "aggregate-cleanup-attempt-a"
+          },
+          "reason": {
+            "$eq": "replaced-after-commit"
+          },
+          "asset.object_key": {
+            "$eq": "categories/aggregate-a/attempt-a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "offer",
+            "owner_id": {
+              "$oid": "646240000000000000000003"
+            },
+            "request_key": "aggregate-cleanup-a",
+            "payload_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "attempt_token": "aggregate-cleanup-attempt-a",
+            "reason": "replaced-after-commit",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "aggregate-a",
+              "owner_attempt_token": "attempt-a",
+              "url": "https://media.example/categories/b.png",
+              "bucket": "media",
+              "object_key": "categories/aggregate-a/attempt-a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "original_name": "b.png",
+              "content_type": "image/png"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "aggregate-cleanup-a"
+          },
+          "payload_hash": {
+            "$eq": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "attempt_token": {
+            "$eq": "aggregate-cleanup-attempt-a"
+          },
+          "reason": {
+            "$eq": "replaced-after-commit"
+          },
+          "asset.object_key": {
+            "$eq": "categories/aggregate-a/attempt-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "offer",
+            "owner_id": {
+              "$oid": "646240000000000000000003"
+            },
+            "request_key": "aggregate-cleanup-a",
+            "payload_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "attempt_token": "aggregate-cleanup-attempt-a",
+            "reason": "replaced-after-commit",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "aggregate-a",
+              "owner_attempt_token": "attempt-a",
+              "url": "https://media.example/categories/a.png",
+              "bucket": "media",
+              "object_key": "categories/aggregate-a/attempt-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "original_name": "a.png",
+              "content_type": "image/png"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

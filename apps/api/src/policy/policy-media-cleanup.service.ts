@@ -5,19 +5,24 @@ import { createHash } from 'node:crypto';
 import { ClientSession, Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MEDIA_FOLDER, MediaFolder } from 'src/media/media-folders.config';
 import {
   CommandOwnedStoredMediaAsset,
   StoredMediaService,
 } from 'src/media/stored-media.service';
-import {
-  mongoEq,
-  requireOneOf,
-  requireTrimmedString,
-} from 'src/common/mongo-query';
+import { requireOneOf, requireTrimmedString } from 'src/common/mongo-query';
 
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
+import {
+  AUTOMATIC_CLEANUP_REASONS,
+  PolicyMediaCleanupPort,
+  type PolicyMediaCleanupJournalEntry,
+  type PolicyMediaCleanupOwnerProof,
+  type PolicyMediaCleanupRow,
+} from './policy-media-cleanup.port';
+import { PolicyMediaCleanupCallerSession } from './policy-media-cleanup.session';
 import {
   PolicyLifecycleCommand,
   PolicyLifecycleCommandDocument,
@@ -100,13 +105,10 @@ type CleanupRow = {
   reconciliation_required?: boolean;
 };
 
+// The port's list is the one the pending reads send, so journal validation
+// and the automatic worker cannot drift apart.
 const AUTOMATIC_REASONS: AutomaticCleanupReason[] = [
-  'precommit-failure',
-  'replaced-after-commit',
-  'retired-purge',
-  'content-delete',
-  'category-purge',
-  ...LEGACY_REPLACEMENT_CLEANUP_REASONS,
+  ...AUTOMATIC_CLEANUP_REASONS,
 ];
 const CLEANUP_OWNER_TYPES = ['brand', 'category', 'offer'] as const;
 const CLEANUP_REASONS = [
@@ -267,6 +269,23 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isTransactionToken(
+  scope: ClientSession | TransactionToken | null | undefined,
+): scope is TransactionToken {
+  return (
+    typeof scope === 'object' &&
+    scope !== null &&
+    (scope as TransactionToken).kind === 'transaction-token'
+  );
+}
+
+/**
+ * Where a journal row is written: a transaction token (the port), `null`
+ * for no transaction (the port), or a caller's own MongoDB session, which
+ * may be absent (the session bridge, as today).
+ */
+type JournalScope = ClientSession | TransactionToken | null | undefined;
+
 @Injectable()
 export class PolicyMediaCleanupService {
   private readonly logger = new Logger(PolicyMediaCleanupService.name);
@@ -281,12 +300,22 @@ export class PolicyMediaCleanupService {
     private readonly media: StoredMediaService,
     private readonly registry: PolicyMediaAssetRegistryService,
     private readonly integrityFence: PolicyIntegrityFenceService,
+    private readonly cleanups: PolicyMediaCleanupPort,
+    private readonly callerSessions: PolicyMediaCleanupCallerSession,
   ) {}
 
   async journalLegacyReplacements(
     input: LegacyReplacementJournal,
+    tx: TransactionToken,
+  ): Promise<unknown[]>;
+  async journalLegacyReplacements(
+    input: LegacyReplacementJournal,
     session: ClientSession,
-  ) {
+  ): Promise<unknown[]>;
+  async journalLegacyReplacements(
+    input: LegacyReplacementJournal,
+    scope: ClientSession | TransactionToken,
+  ): Promise<unknown[]> {
     const normalizedInput = normalizedCleanupIdentity(input);
     const rows: unknown[] = [];
     for (const asset of cleanupAssets(normalizedInput.references)) {
@@ -295,7 +324,7 @@ export class PolicyMediaCleanupService {
         await this.upsertJournal(
           { ...normalizedInput, payload_hash: hash },
           asset,
-          session,
+          scope,
           false,
         ),
       );
@@ -305,8 +334,16 @@ export class PolicyMediaCleanupService {
 
   async journalCommandOwnedAssets(
     input: CommandOwnedCleanupJournal,
+    tx: TransactionToken,
+  ): Promise<unknown[]>;
+  async journalCommandOwnedAssets(
+    input: CommandOwnedCleanupJournal,
     session: ClientSession,
-  ) {
+  ): Promise<unknown[]>;
+  async journalCommandOwnedAssets(
+    input: CommandOwnedCleanupJournal,
+    scope: ClientSession | TransactionToken,
+  ): Promise<unknown[]> {
     const normalizedInput: CommandOwnedCleanupJournal = {
       ...normalizedCleanupIdentity(input),
       payload_hash: requirePayloadHash(input.payload_hash),
@@ -317,9 +354,7 @@ export class PolicyMediaCleanupService {
       if (!asset) {
         throw new Error('Refusing to journal invalid command-owned media');
       }
-      rows.push(
-        await this.upsertJournal(normalizedInput, asset, session, false),
-      );
+      rows.push(await this.upsertJournal(normalizedInput, asset, scope, false));
     }
     return rows;
   }
@@ -340,7 +375,7 @@ export class PolicyMediaCleanupService {
         await this.upsertJournal(
           { ...identity, payload_hash: hash },
           asset,
-          undefined,
+          null,
           true,
         ),
       );
@@ -351,48 +386,33 @@ export class PolicyMediaCleanupService {
   private async upsertJournal(
     input: CleanupJournalRecord,
     asset: CleanupAsset,
-    session?: ClientSession,
+    scope: JournalScope,
     reconciliationRequired = false,
   ) {
-    const row = await this.cleanupModel
-      .findOneAndUpdate(
-        {
-          request_key: mongoEq(input.request_key),
-          payload_hash: mongoEq(input.payload_hash),
-          attempt_token: mongoEq(input.attempt_token),
-          reason: mongoEq(input.reason),
-          'asset.object_key': mongoEq(asset.object_key),
-        },
-        {
-          $setOnInsert: {
-            owner_type: input.owner_type,
-            owner_id: input.owner_id,
-            ...(input.owner_type === 'category'
-              ? { category_id: input.owner_id }
-              : {}),
-            request_key: input.request_key,
-            payload_hash: input.payload_hash,
-            attempt_token: input.attempt_token,
-            reason: input.reason,
-            asset,
-            status: 'pending',
-            attempts: 0,
-            reconciliation_required: reconciliationRequired,
-            ...(reconciliationRequired
-              ? {
-                  last_error:
-                    'Transaction outcome is uncertain; fresh media was retained for explicit reconciliation',
-                }
-              : {}),
-          },
-        },
-        {
-          upsert: true,
-          returnDocument: 'after',
-          ...(session ? { session } : {}),
-        },
-      )
-      .lean();
+    const entry: PolicyMediaCleanupJournalEntry = {
+      owner_type: input.owner_type,
+      owner_id: input.owner_id,
+      request_key: input.request_key,
+      payload_hash: input.payload_hash,
+      attempt_token: input.attempt_token,
+      reason: input.reason,
+      asset,
+      reconciliation_required: reconciliationRequired,
+      ...(reconciliationRequired
+        ? {
+            last_error:
+              'Transaction outcome is uncertain; fresh media was retained for explicit reconciliation',
+          }
+        : {}),
+    };
+    let row: PolicyMediaCleanupRow | null;
+    if (isTransactionToken(scope)) {
+      row = await this.cleanups.journalOnce(entry, scope);
+    } else if (scope === null) {
+      row = await this.cleanups.journalOnce(entry, null);
+    } else {
+      row = await this.callerSessions.journalOnceInSession(entry, scope);
+    }
     if (!row) throw new Error('Policy media cleanup journal was not created');
     return row;
   }
@@ -404,27 +424,17 @@ export class PolicyMediaCleanupService {
       'cleanup request key',
     );
     await this.integrityFence.assertReady();
-    const rows = (await this.cleanupModel
-      .find({
-        request_key: mongoEq(normalizedRequestKey),
-        status: 'pending',
-        reconciliation_required: { $ne: true },
-        reason: { $in: AUTOMATIC_REASONS },
-      })
-      .lean()) as unknown as CleanupRow[];
+    const rows = (await this.cleanups.pendingForRequest(
+      normalizedRequestKey,
+    )) as unknown as CleanupRow[];
     return this.processRows(rows);
   }
 
   async retryPendingLegacyReplacements(limit = 25) {
     await this.integrityFence.assertReady();
-    const rows = (await this.cleanupModel
-      .find({
-        status: 'pending',
-        reconciliation_required: { $ne: true },
-        reason: { $in: AUTOMATIC_REASONS },
-      })
-      .limit(Math.min(Math.max(limit, 1), 100))
-      .lean()) as unknown as CleanupRow[];
+    const rows = (await this.cleanups.pendingBatch(
+      Math.min(Math.max(limit, 1), 100),
+    )) as unknown as CleanupRow[];
     return this.processRows(rows);
   }
 
@@ -578,31 +588,15 @@ export class PolicyMediaCleanupService {
   }
 
   private async quarantine(row: CleanupRow, lastError: string) {
-    const updated = await this.integrityFence.withIntegrityMutation((session) =>
-      this.cleanupModel.findOneAndUpdate(
-        this.rowFence(row),
-        {
-          $set: { reconciliation_required: true, last_error: lastError },
-          $inc: { attempts: 1 },
-          $unset: { worker_token: 1, lease_expires_at: 1 },
-        },
-        { returnDocument: 'after', session },
-      ),
+    const updated = await this.integrityFence.withIntegrityMutationWithTx(
+      (tx) => this.cleanups.quarantine(row, lastError, tx),
     );
     if (!updated) throw new Error('Cleanup quarantine fence was lost');
   }
 
   private async release(row: CleanupRow, lastError: string) {
-    const updated = await this.integrityFence.withIntegrityMutation((session) =>
-      this.cleanupModel.findOneAndUpdate(
-        this.rowFence(row),
-        {
-          $set: { last_error: lastError },
-          $inc: { attempts: 1 },
-          $unset: { worker_token: 1, lease_expires_at: 1 },
-        },
-        { returnDocument: 'after', session },
-      ),
+    const updated = await this.integrityFence.withIntegrityMutationWithTx(
+      (tx) => this.cleanups.release(row, lastError, tx),
     );
     if (!updated) throw new Error('Cleanup release fence was lost');
   }
@@ -732,38 +726,18 @@ export class PolicyMediaCleanupService {
     row: CleanupRow,
     asset: CommandOwnedStoredMediaAsset,
   ) {
-    const allowedStatus =
-      row.reason === 'precommit-failure'
-        ? { $in: ['compensating', 'failed'] }
-        : 'committed';
-    const lifecycle = await this.lifecycleCommandModel
-      .findOne({
-        request_key: asset.owner_key,
-        attempt_token: asset.owner_attempt_token,
-        status: allowedStatus,
-        'planned_asset.owner_key': asset.owner_key,
-        'planned_asset.owner_attempt_token': asset.owner_attempt_token,
-        'planned_asset.object_key': asset.object_key,
-        'planned_asset.url': asset.url,
-        'planned_asset.sha256': asset.sha256,
-      } as never)
-      .lean();
-    if (lifecycle) return true;
-    const mediaWrite = await this.writeCommandModel
-      .findOne({
-        status: allowedStatus,
-        planned_assets: {
-          $elemMatch: {
-            'asset.owner_key': asset.owner_key,
-            'asset.owner_attempt_token': asset.owner_attempt_token,
-            'asset.object_key': asset.object_key,
-            'asset.url': asset.url,
-            'asset.sha256': asset.sha256,
-          },
-        },
-      } as never)
-      .lean();
-    return Boolean(mediaWrite);
+    // A precommit-failure cleanup is proven by an owner command that never
+    // committed (compensating or failed); every other reason by a committed one.
+    const proof: PolicyMediaCleanupOwnerProof = {
+      owner: row.reason === 'precommit-failure' ? 'abandoned' : 'committed',
+      owner_key: asset.owner_key,
+      owner_attempt_token: asset.owner_attempt_token,
+      object_key: asset.object_key,
+      url: asset.url,
+      sha256: asset.sha256,
+    };
+    if (await this.cleanups.lifecycleCommandOwns(proof)) return true;
+    return this.cleanups.mediaWriteCommandOwns(proof);
   }
 
   private folderFor(

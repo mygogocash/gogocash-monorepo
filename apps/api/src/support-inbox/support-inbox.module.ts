@@ -49,6 +49,7 @@ import {
 } from './schemas/support-thread.schema';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
+import { SUPPORT_CHAT_PORT_PROVIDER } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
@@ -105,6 +106,7 @@ import { SupportWebhookController } from './support-webhook.controller';
     SUPPORT_INBOX_NOTES_PORT_PROVIDER,
     SUPPORT_WAKE_PUSH_PORT_PROVIDER,
     SUPPORT_RETENTION_PORT_PROVIDER,
+    SUPPORT_CHAT_PORT_PROVIDER,
     SupportInboxService,
     SupportInboxNotesService,
     SupportChatService,
