@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { MongoOfferCatalogueReadAdapter } from './offer-catalogue-read.mongo.adapter';
+import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
 import { OfferService } from './offer.service';
 
 /*
@@ -238,7 +240,14 @@ function makeService(categories: Row[] = CATEGORIES, offers: Row[] = OFFERS) {
     ),
   };
   const service = Object.create(OfferService.prototype) as OfferService;
-  Object.assign(service as unknown as Row, { categoryModel, offerModel });
+  // The stand-in models sit under the real adapters, so what these tests see
+  // of each call is what the adapters send (#6463 Part 9).
+  Object.assign(service as unknown as Row, {
+    categoryModel,
+    offerModel,
+    categoryRead: new MongoOfferCategoryReadAdapter(categoryModel as never),
+    catalogueRead: new MongoOfferCatalogueReadAdapter(offerModel as never),
+  });
   return { service, categoryModel, offerModel };
 }
 
@@ -290,6 +299,37 @@ describe('OfferService.getAdminCategoryListSummary (#4361)', () => {
     ['Travel', C3],
     ['Health+Beauty', C4],
   ];
+
+  it('lists the summary items, as the admin list lists the categories, in display order: placed by sort_order, then the unplaced oldest first', async () => {
+    // Stored out of display order: a placed row, a placed row with the lower
+    // index, then two unplaced rows, the newer one first.
+    const stored = [
+      category(C1, { name: 'Food', lifecycle_status: 'active', sort_order: 2 }),
+      category(C2, {
+        name: 'Fashion',
+        lifecycle_status: 'active',
+        sort_order: 0,
+      }),
+      category(C3, {
+        name: 'Travel',
+        lifecycle_status: 'active',
+        createdAt: new Date('2026-02-01T00:00:00.000Z'),
+      }),
+      category(C4, {
+        name: 'Health+Beauty',
+        lifecycle_status: 'active',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      }),
+    ];
+    const { service } = makeService(stored);
+
+    const rows = await service.getAdminCategoryList('');
+    const items = await itemsOf(service, '');
+
+    const displayOrder = [C2, C1, C4, C3];
+    expect(rows.map((row) => String(row._id))).toEqual(displayOrder);
+    expect(Object.keys(items)).toEqual(displayOrder);
+  });
 
   it.each(BROWSED)(
     'counts the brands of %s with the very filter, and to the very total, of the customer browse',

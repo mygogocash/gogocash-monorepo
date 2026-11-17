@@ -1,0 +1,211 @@
+{
+  "call": "listClaimBrandOptions:",
+  "output": {
+    "ok": true,
+    "value": {
+      "data": [
+        {
+          "id": "64c000000000000000000402",
+          "brand": "Alpha Bonus",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000501",
+          "brand": "Alpha Brand",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000401",
+          "brand": "Beta Bonus",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000502",
+          "brand": "Claim Shop",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000302",
+          "brand": "Extra One",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000303",
+          "brand": "Extra Unsorted",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000508",
+          "brand": "Ghost Linked",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000503",
+          "brand": "Global Claim",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000509",
+          "brand": "Legacy Shop",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000505",
+          "brand": "Pending Claim",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000304",
+          "brand": "Shop 304",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000305",
+          "brand": "Shop 305",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000306",
+          "brand": "Shop 306",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000307",
+          "brand": "Shop 307",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000308",
+          "brand": "Shop 308",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000309",
+          "brand": "Shop 309",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000404",
+          "brand": "Shop 404",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000405",
+          "brand": "Shop 405",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000406",
+          "brand": "Shop 406",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000407",
+          "brand": "Shop 407",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000408",
+          "brand": "Shop 408",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000409",
+          "brand": "Shop 409",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000601",
+          "brand": "Shop 601",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000602",
+          "brand": "Shop 602",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000603",
+          "brand": "Shop 603",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000604",
+          "brand": "Shop 604",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000605",
+          "brand": "Shop 605",
+          "live": false
+        },
+        {
+          "id": "64c000000000000000000606",
+          "brand": "Shop 606",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000403",
+          "brand": "Top Bonus",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000504",
+          "brand": "Wildcard Claim",
+          "live": true
+        },
+        {
+          "id": "64c000000000000000000506",
+          "brand": "Zeta Shop",
+          "live": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "disabled": 1,
+          "status": 1,
+          "brand_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c000000000000000009001"
+              },
+              {
+                "$oid": "64c000000000000000009002"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{},\"sort\":{\"offer_name_display\":1,\"offer_name\":1},\"projection\":{\"offer_name_display\":1,\"offer_name\":1,\"disabled\":1,\"status\":1,\"brand_id\":1}}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c000000000000000009001\"},{\"$oid\":\"64c000000000000000009002\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1}}"
+    ]
+  }
+}

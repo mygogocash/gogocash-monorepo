@@ -1,0 +1,39 @@
+{
+  "call": "getAdminCategoryListSummary:count-down",
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "store down"
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "sort_order": 1,
+          "createdAt": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}]},\"projection\":{\"_id\":1,\"name\":1,\"sort_order\":1,\"createdAt\":1},\"maxTimeMS\":5000}"
+    ]
+  }
+}
