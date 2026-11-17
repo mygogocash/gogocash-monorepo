@@ -1,0 +1,22 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions",
+    "destination": "partner link"
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "destination_url is a partner tracking link. Partner links reach members only through GoGoCash's own tracked links, so use the merchant's own page or an in-app destination instead.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": []
+  }
+}

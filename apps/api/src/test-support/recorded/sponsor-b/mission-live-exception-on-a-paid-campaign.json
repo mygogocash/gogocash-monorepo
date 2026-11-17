@@ -1,0 +1,173 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/missions/:id/live",
+    "exception": true,
+    "campaign": "paid"
+  },
+  "output": {
+    "ok": true,
+    "body": {
+      "_id": "6397d10000000000000000b1",
+      "campaign_id": "6397d10000000000000000c1",
+      "title_th": "Sponsored mission TH",
+      "title_en": "Sponsored mission",
+      "cta_label_th": "Shop now",
+      "creative_url": "https://cdn.example/creative.webp",
+      "destination_url": "https://saas.example/open",
+      "multiplier": 2,
+      "sponsored_badge_required": true,
+      "placement": "quest_board",
+      "status": "live",
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-11-17T08:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "rows": {
+      "campaigns": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "account_id": {
+              "$oid": "6397d10000000000000000a1"
+            },
+            "quest_id": "quest-a",
+            "month": "2026-11",
+            "sku": "spark",
+            "slot_fee_satang": 500000,
+            "cpa_type": "fixed_thb",
+            "cpa_value_satang": 2500,
+            "attr_window_days": 7,
+            "multiplier_cap": 3,
+            "margin_worksheet_url": "https://example.test/margin",
+            "status": "paid",
+            "slot_exception_unpaid_live": true,
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "missions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000b1"
+            },
+            "campaign_id": {
+              "$oid": "6397d10000000000000000c1"
+            },
+            "title_th": "Sponsored mission TH",
+            "title_en": "Sponsored mission",
+            "cta_label_th": "Shop now",
+            "creative_url": "https://cdn.example/creative.webp",
+            "destination_url": "https://saas.example/open",
+            "multiplier": 2,
+            "sponsored_badge_required": true,
+            "placement": "quest_board",
+            "status": "live",
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [
+      {
+        "actor_type": "admin",
+        "actor_id": "admin-7",
+        "actor_label": "Kunanon",
+        "action": "sponsor_live_unpaid_exception",
+        "entity_type": "sponsored_mission",
+        "entity_id": "6397d10000000000000000b1",
+        "summary": "sponsor_live_unpaid_exception actor=admin-7 mission=6397d10000000000000000b1 campaign=6397d10000000000000000c1",
+        "metadata": {
+          "campaign_id": "6397d10000000000000000c1",
+          "slot_exception_unpaid_live": true
+        }
+      }
+    ],
+    "logs": [
+      [
+        "Logger.prototype.warn",
+        "sponsor_live_unpaid_exception actor=admin-7 mission=6397d10000000000000000b1 campaign=6397d10000000000000000c1"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "update": {
+          "$set": {
+            "slot_exception_unpaid_live": true,
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "sponsored_missions",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000b1"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "live",
+            "updatedAt": {
+              "$date": "2026-11-17T08:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

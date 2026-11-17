@@ -1,0 +1,78 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/links/:id/revoke",
+    "race": "deleted",
+    "already": "inactive"
+  },
+  "output": {
+    "ok": false,
+    "name": "DocumentNotFoundError",
+    "message": "No document found for query \"{ _id: new ObjectId('6397d10000000000000000d1') }\" on model \"SponsorLink\""
+  },
+  "effects": {
+    "rows": {
+      "links": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "6397d10000000000000000d1"
+            },
+            "mission_id": {
+              "$oid": "6397d10000000000000000b1"
+            },
+            "code": "code-d1",
+            "destination_kind": "saas_redirect",
+            "affiliate_network": "involve",
+            "subid_map_json": {
+              "network": "involve",
+              "click_id_param": "aff_sub2",
+              "protected_params": [
+                "aff_sub",
+                "aff_sub1"
+              ],
+              "notes": "kept"
+            },
+            "is_active": false,
+            "createdAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-10-01T00:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_links",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000d1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_links",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000d1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

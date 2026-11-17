@@ -1,0 +1,56 @@
+{
+  "call": {
+    "route": "GET /sponsor/missions/live",
+    "store": "links down"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsored_missions",
+        "filter": {
+          "status": "live",
+          "placement": "quest_board",
+          "sponsored_badge_required": true
+        },
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "sponsor_links_down",
+        "filter": {
+          "mission_id": {
+            "$in": [
+              {
+                "$oid": "6397d10000000000000000b2"
+              },
+              {
+                "$oid": "6397d10000000000000000b1"
+              },
+              {
+                "$oid": "6397d10000000000000000b6"
+              },
+              {
+                "$oid": "6397d10000000000000000b7"
+              }
+            ]
+          },
+          "is_active": true
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

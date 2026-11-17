@@ -1,0 +1,53 @@
+{
+  "call": {
+    "route": "POST /admin/sponsors/invoices/cpa",
+    "store": "readonly"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Namespace db.sponsor_invoices_ro is a view, not a collection"
+  },
+  "effects": {
+    "rows": {},
+    "audit": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "sponsor_campaigns",
+        "filter": {
+          "_id": {
+            "$oid": "6397d10000000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "sponsor_invoices_ro",
+        "document": {
+          "campaign_id": {
+            "$oid": "6397d10000000000000000c1"
+          },
+          "kind": "cpa",
+          "amount_satang": 123400,
+          "currency": "THB",
+          "status": "draft",
+          "prepared_by": "kong",
+          "entity_legal_name": "GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP / \u0e2b\u0e08\u0e01. \u0e42\u0e01\u0e42\u0e01 \u0e42\u0e2e\u0e25\u0e14\u0e34\u0e49\u0e07",
+          "entity_reg": "0323568000161",
+          "createdAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T08:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ]
+  }
+}
