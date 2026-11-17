@@ -212,6 +212,53 @@ describe('MongoOfferCatalogueReadAdapter on the fake store (CI)', () => {
       }
     });
 
+    // The shared contract expects "some error" from the broken store, because
+    // MongoDB's own failure has another message. On the fake that also admits
+    // a TypeError from a chain method the broken store lacks, so the store's
+    // own error is pinned here, for every read of the port (#6463 Part 12).
+    it('fails every read with the store error, never a TypeError from a method the broken store lacks', async () => {
+      const broken = new MongoOfferCatalogueReadAdapter(
+        brokenOfferStore() as never,
+      );
+      const reads: Record<string, () => Promise<unknown>> = {
+        findExtraStoreOffers: () => broken.findExtraStoreOffers(),
+        findClaimBrandOffers: () => broken.findClaimBrandOffers(undefined),
+        findClaimBrandOffersForCountry: () => broken.findClaimBrandOffers('TH'),
+        findLiveOffersByIds: () =>
+          broken.findLiveOffersByIds(['64c000000000000000000001']),
+        findLegacyExtraPointOffers: () => broken.findLegacyExtraPointOffers(),
+        countLiveBrandsInCategory: () =>
+          broken.countLiveBrandsInCategory('Food'),
+        countTermsBrandsOfCategory: () =>
+          broken.countTermsBrandsOfCategory({
+            id: '64c000000000000000000009',
+            name: 'Food',
+          }),
+        findNamesByProviderOfferIds: () =>
+          broken.findNamesByProviderOfferIds([7]),
+      };
+
+      const ends: Record<string, string> = {};
+      for (const [name, read] of Object.entries(reads)) {
+        ends[name] = await read().then(
+          () => 'answered',
+          (error: unknown) =>
+            error instanceof Error
+              ? `${error.name}: ${error.message}`
+              : String(error),
+        );
+      }
+
+      expect(ends).toEqual(
+        Object.fromEntries(
+          Object.keys(reads).map((name) => [
+            name,
+            'Error: database unavailable',
+          ]),
+        ),
+      );
+    });
+
     it('keeps an ObjectId out of the rows it hands out', async () => {
       store.insert([
         storedWithObjectIds(
