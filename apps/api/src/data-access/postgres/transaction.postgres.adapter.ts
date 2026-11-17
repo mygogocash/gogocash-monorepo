@@ -37,10 +37,11 @@ export const TRANSACTION_MAX_WAIT_MS = 5_000;
 export const TRANSACTION_TIMEOUT_MS = 12_000;
 
 /**
- * Server-side lock wait, set with `SET LOCAL` inside every transaction.
- * Shorter than `TRANSACTION_TIMEOUT_MS`, so a blocked statement ends on the
- * server before Prisma reports that the transaction expired. Longer than the
- * shared contract's 2 s coordination, so that wait is not cut off.
+ * Server-side lock wait, set inside every transaction with
+ * `set_config(..., true)`, the local form of `SET LOCAL`. Shorter than
+ * `TRANSACTION_TIMEOUT_MS`, so a blocked statement ends on the server before
+ * Prisma reports that the transaction expired. Longer than the shared
+ * contract's 2 s coordination, so that wait is not cut off.
  */
 export const LOCK_TIMEOUT = '6s';
 
@@ -129,13 +130,296 @@ function backoffMs(failedRuns: number): number {
   return randomInt(0, Math.floor(cap) + 1);
 }
 
-function statementOf(arg: unknown): string {
-  if (typeof arg === 'string') return arg.trim().toUpperCase();
+/**
+ * Turns the statement-text guard off. A test uses this so a callback can end
+ * the transaction and the `now()` backstop is the only check left.
+ */
+let textGuardEnabled = true;
+export function setPostgresTransactionTextGuardForTests(
+  enabled: boolean,
+): void {
+  textGuardEnabled = enabled;
+}
+
+/** The SQL text of a string, a Prisma `Sql` value, or a tagged template. */
+function statementText(arg: unknown): string {
+  if (typeof arg === 'string') return arg;
+  if (Array.isArray(arg)) {
+    return arg
+      .filter((part): part is string => typeof part === 'string')
+      .join('');
+  }
   if (typeof arg === 'object' && arg !== null) {
     const text = (arg as { text?: unknown }).text;
-    if (typeof text === 'string') return text.trim().toUpperCase();
+    if (typeof text === 'string') return text;
   }
   return '';
+}
+
+function statementOf(arg: unknown): string {
+  return statementText(arg).trim().toUpperCase();
+}
+
+const CONTROL_WORDS = new Set([
+  'BEGIN',
+  'START',
+  'COMMIT',
+  'END',
+  'ROLLBACK',
+  'ABORT',
+  'SAVEPOINT',
+  'RELEASE',
+]);
+
+function skipWhitespaceAndComments(sql: string, index: number): number {
+  let i = index;
+  while (i < sql.length) {
+    const c = sql[i];
+    if (c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f') {
+      i += 1;
+      continue;
+    }
+    if (sql.startsWith('--', i)) {
+      const nl = sql.indexOf('\n', i + 2);
+      i = nl === -1 ? sql.length : nl + 1;
+      continue;
+    }
+    if (sql.startsWith('/*', i)) {
+      const end = sql.indexOf('*/', i + 2);
+      i = end === -1 ? sql.length : end + 2;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function readWord(
+  sql: string,
+  index: number,
+): { word: string; next: number } | null {
+  if (!/[A-Za-z_]/.test(sql[index] ?? '')) return null;
+  let i = index + 1;
+  while (i < sql.length && /[A-Za-z0-9_$]/.test(sql[i] ?? '')) i += 1;
+  return { word: sql.slice(index, i), next: i };
+}
+
+function dollarDelimiter(sql: string, index: number): string | null {
+  if (sql[index] !== '$') return null;
+  let i = index + 1;
+  while (i < sql.length && /[A-Za-z0-9_]/.test(sql[i] ?? '')) i += 1;
+  if (sql[i] !== '$') return null;
+  return sql.slice(index, i + 1);
+}
+
+function skipQuoted(sql: string, index: number, quote: string): number {
+  let i = index + 1;
+  while (i < sql.length) {
+    if (sql[i] === quote) {
+      if (sql[i + 1] === quote) {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function skipEscapeString(sql: string, quoteIndex: number): number {
+  let i = quoteIndex + 1;
+  while (i < sql.length) {
+    if (sql[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (sql[i] === "'") {
+      if (sql[i + 1] === "'") {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function skipUntilArgEnd(sql: string, index: number): number {
+  let i = index;
+  let depth = 0;
+  while (i < sql.length) {
+    const c = sql[i];
+    if ((c === ',' || c === ')') && depth === 0) return i;
+    if (c === "'" || c === '"') {
+      i = skipQuoted(sql, i, c);
+      continue;
+    }
+    if ((c === 'E' || c === 'e') && sql[i + 1] === "'") {
+      i = skipEscapeString(sql, i + 1);
+      continue;
+    }
+    if (c === '$') {
+      const delim = dollarDelimiter(sql, i);
+      if (delim) {
+        const end = sql.indexOf(delim, i + delim.length);
+        i = end === -1 ? sql.length : end + delim.length;
+        continue;
+      }
+    }
+    if (sql.startsWith('--', i) || sql.startsWith('/*', i)) {
+      i = skipWhitespaceAndComments(sql, i);
+      continue;
+    }
+    if (c === '(') {
+      depth += 1;
+      i += 1;
+      continue;
+    }
+    if (c === ')') {
+      depth -= 1;
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function stripComments(sql: string): string {
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    if (sql.startsWith('--', i)) {
+      const nl = sql.indexOf('\n', i + 2);
+      i = nl === -1 ? sql.length : nl + 1;
+      out += ' ';
+      continue;
+    }
+    if (sql.startsWith('/*', i)) {
+      const end = sql.indexOf('*/', i + 2);
+      i = end === -1 ? sql.length : end + 2;
+      out += ' ';
+      continue;
+    }
+    out += sql[i];
+    i += 1;
+  }
+  return out;
+}
+
+/** `set_config(name, value, false)` keeps the setting on the session. */
+function setConfigThirdIsFalse(sql: string, openParen: number): boolean {
+  let i = openParen + 1;
+  const args: string[] = [];
+  while (args.length < 3 && i < sql.length) {
+    i = skipWhitespaceAndComments(sql, i);
+    if (i >= sql.length || sql[i] === ')') break;
+    const start = i;
+    i = skipUntilArgEnd(sql, i);
+    args.push(sql.slice(start, i));
+    i = skipWhitespaceAndComments(sql, i);
+    if (sql[i] !== ',') break;
+    i += 1;
+  }
+  if (args.length < 3) return false;
+  return /^false$/i.test(stripComments(args[2] ?? '').trim());
+}
+
+function forbiddenSetConfig(sql: string, index: number): boolean {
+  const after = skipWhitespaceAndComments(sql, index);
+  return sql[after] === '(' && setConfigThirdIsFalse(sql, after);
+}
+
+function forbiddenAtStart(
+  sql: string,
+  word: { word: string; next: number },
+): boolean {
+  const upper = word.word.toUpperCase();
+  const after = skipWhitespaceAndComments(sql, word.next);
+  if (upper === 'SET') {
+    const next = readWord(sql, after);
+    return !next || next.word.toUpperCase() !== 'LOCAL';
+  }
+  if (upper === 'RESET') return true;
+  if (upper === 'PREPARE') {
+    const next = readWord(sql, after);
+    return next !== null && next.word.toUpperCase() === 'TRANSACTION';
+  }
+  if (upper === 'SET_CONFIG') return forbiddenSetConfig(sql, after);
+  return CONTROL_WORDS.has(upper);
+}
+
+/**
+ * A transaction-control word at the start of any statement, a session `SET`
+ * or `RESET`, or `set_config(..., false)`. Words inside strings, identifiers
+ * and comments are not statements.
+ */
+function statementIsForbidden(sql: string): boolean {
+  let i = 0;
+  let atStart = true;
+  while (i < sql.length) {
+    if (atStart) {
+      i = skipWhitespaceAndComments(sql, i);
+      if (i >= sql.length) return false;
+      const word = readWord(sql, i);
+      if (word) {
+        if (forbiddenAtStart(sql, word)) return true;
+        i = word.next;
+        atStart = false;
+        continue;
+      }
+      atStart = false;
+    }
+    const c = sql[i];
+    if (c === ';') {
+      atStart = true;
+      i += 1;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      i = skipQuoted(sql, i, c);
+      continue;
+    }
+    if (
+      (c === 'E' || c === 'e' || c === 'N' || c === 'n') &&
+      sql[i + 1] === "'"
+    ) {
+      i = skipEscapeString(sql, i + 1);
+      continue;
+    }
+    if ((c === 'U' || c === 'u') && sql[i + 1] === '&' && sql[i + 2] === "'") {
+      i = skipQuoted(sql, i + 2, "'");
+      continue;
+    }
+    if (c === '$') {
+      const delim = dollarDelimiter(sql, i);
+      if (delim) {
+        const end = sql.indexOf(delim, i + delim.length);
+        i = end === -1 ? sql.length : end + delim.length;
+        continue;
+      }
+    }
+    if (sql.startsWith('--', i) || sql.startsWith('/*', i)) {
+      i = skipWhitespaceAndComments(sql, i);
+      continue;
+    }
+    if (/[A-Za-z_]/.test(c ?? '')) {
+      const word = readWord(sql, i);
+      if (
+        word &&
+        word.word.toUpperCase() === 'SET_CONFIG' &&
+        forbiddenSetConfig(sql, word.next)
+      ) {
+        return true;
+      }
+      i = word ? word.next : i + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return false;
 }
 
 function destroyClient(client: PoolClient): void {
@@ -154,12 +438,12 @@ function destroyClient(client: PoolClient): void {
 /**
  * A proxy around Prisma's transaction client. After the run settles, a method
  * call throws before it can reach the connection: the client `fn` kept must
- * not write in autocommit, and must not write inside a later run.
+ * not write in autocommit, and must not write inside a later run. While the
+ * run is open, the proxy also refuses a statement that would end the
+ * transaction or leave a session setting, and it refuses `$transaction`.
  */
 function refusesControl(arg: unknown): boolean {
-  const text = statementOf(arg);
-  if (/^(COMMIT|ROLLBACK|BEGIN|END|ABORT|START)\b/.test(text)) return true;
-  return /^SET\b/.test(text) && !/^SET\s+LOCAL\b/.test(text);
+  return statementIsForbidden(statementText(arg));
 }
 
 function guardClient(
@@ -168,11 +452,19 @@ function guardClient(
 ): PostgresTransactionClient {
   return new Proxy(tx, {
     get(target, prop, receiver) {
+      if (prop === '$transaction') {
+        return () => {
+          if (state.closed) throw new Error(ENDED);
+          throw new Error(
+            'a transaction function must not start a nested transaction',
+          );
+        };
+      }
       const value = Reflect.get(target, prop, receiver);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         if (state.closed) throw new Error(ENDED);
-        if (refusesControl(args[0])) {
+        if (textGuardEnabled && refusesControl(args[0])) {
           throw new Error(
             'a transaction function must not commit, roll back, or set a session parameter',
           );
@@ -181,6 +473,32 @@ function guardClient(
       };
     },
   });
+}
+
+const STAMP_WITH_LOCK = `SELECT set_config('lock_timeout', $1, true) AS applied,
+  (extract(epoch FROM now()) * 1000000)::bigint::text AS started`;
+const STAMP_ONLY =
+  'SELECT (extract(epoch FROM now()) * 1000000)::bigint::text AS started';
+
+/**
+ * `now()` as microseconds since the epoch. It is constant for one
+ * transaction, and a later transaction has a different value. Text keeps the
+ * microseconds Prisma would drop on a Date, and the epoch is not affected by
+ * a `SET LOCAL` of TimeZone or DateStyle.
+ */
+async function transactionStamp(
+  tx: PostgresTransactionClient,
+  withLockTimeout: boolean,
+): Promise<string> {
+  const rows = await tx.$queryRawUnsafe<Array<{ started?: unknown }>>(
+    withLockTimeout ? STAMP_WITH_LOCK : STAMP_ONLY,
+    ...(withLockTimeout ? [LOCK_TIMEOUT] : []),
+  );
+  const started = rows[0]?.started;
+  if (typeof started !== 'string' || started.length === 0) {
+    throw new Error('the Postgres transaction did not report its timestamp');
+  }
+  return started;
 }
 
 function arm(client: PoolClient): void {
@@ -287,6 +605,14 @@ function handleFor(pool: Pool): Promise<PostgresTransactionClient> {
  * The interactive-transaction client inside a token (the counterpart of
  * `mongoSessionOf`). Throws on a token this adapter did not make, on one whose
  * run has ended, and, at once, on a token a duplicate poisoned.
+ *
+ * `fn` must never end the transaction or leave a setting on the connection.
+ * It must not send `BEGIN`, `START`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`,
+ * `SAVEPOINT`, `RELEASE` or `PREPARE TRANSACTION`, including after a
+ * semicolon or a leading comment, and it must not call `$transaction`. It
+ * must not send `SET` without `LOCAL`, `RESET`, or `set_config` whose third
+ * argument is false. Insert-if-absent uses `ON CONFLICT`, as the contract's
+ * `insertIfAbsent` does. `SET LOCAL` and `set_config(..., true)` are allowed.
  */
 export function postgresClientOf(
   tx: TransactionToken,
@@ -367,8 +693,16 @@ function asDuplicate(error: unknown): unknown {
  * with source `session` after COMMIT. `SET LOCAL` does not. Nothing here sets
  * a session GUC, so the connection is fit for a transaction-mode pooler.
  *
- * `lock_timeout` is also `SET LOCAL`. Prisma's `timeout` does not cancel a
- * statement that is waiting on a row lock.
+ * `lock_timeout` is `set_config(..., true)` in the same statement that reads
+ * `now()`. That is local to the transaction, so the connection stays fit for
+ * a transaction-mode pooler. Prisma's `timeout` does not cancel a statement
+ * that is waiting on a row lock.
+ *
+ * `fn` must not end the transaction or set a session value. The guarded
+ * client refuses those statements. Text matching cannot see every form, so
+ * after `fn` returns `now()` is read again. A different timestamp means `fn`
+ * ended the transaction, and `run` rejects before COMMIT. One extra round
+ * trip: the first read replaces the old `SET LOCAL lock_timeout` statement.
  *
  * `fn` runs again, up to `MAX_ATTEMPTS`, after 40001 or 40P01, whether `fn`
  * or COMMIT raised it, in any of Prisma's three error shapes. A connection
@@ -419,12 +753,16 @@ export class PostgresTransactionAdapter extends TransactionPort {
             await tx.$executeRawUnsafe(
               'SET LOCAL TRANSACTION ISOLATION LEVEL REPEATABLE READ',
             );
-            await tx.$executeRawUnsafe(
-              `SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`,
-            );
+            const started = await transactionStamp(tx, true);
             const value = await fn(token);
             const poisoned = POISONED.get(token);
             if (poisoned) throw poisoned;
+            const ended = await transactionStamp(tx, false);
+            if (ended !== started) {
+              throw new Error(
+                'the Postgres transaction ended inside the transaction function',
+              );
+            }
             return value;
           } catch (error) {
             const poisoned = POISONED.get(token);

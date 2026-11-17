@@ -252,7 +252,7 @@
 
 {"file":"apps/api/src/impact/impact-refresh-admin-rows.ts","rawDriverCalls":[{"enclosing":"countImpactRefreshAdminRows","ordinal":1,"via":"collection()","target":"OFFERS"}]}
 
-{"file":"apps/api/src/impact/impact.provider.ts","countedUses":[{"kind":"upsert","enclosing":"ImpactAffiliateProvider.recordMintReceipt","count":1}]}
+{"file":"apps/api/src/impact/impact.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoImpactAdapter.recordMintReceipt","count":1}]}
 
 {"file":"apps/api/src/involve/conversion-ingest.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"ConversionIngestService.storeConversion","count":1},{"kind":"upsert","enclosing":"ConversionIngestService.storeConversion","count":1}]}
 

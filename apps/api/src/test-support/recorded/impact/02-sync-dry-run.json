@@ -1,0 +1,104 @@
+{
+  "call": {
+    "method": "syncOffers",
+    "switch": "dry-run"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "upserted": 0
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "impact_catalogue_refresh_terms mode=dry-run offer_id=910001 from=[\"35% - 45%\"] to=[\"40%\"]"
+      },
+      {
+        "level": "log",
+        "message": "impact_catalogue_refresh_no_active_contract offer_ids=910005"
+      },
+      {
+        "level": "log",
+        "message": "impact_catalogue_refresh mode=dry-run stored=3 contracts=4 refreshable=2 changed=1 unchanged=1 written=0 save_failed=0 unmatched=0 no_active_contract=1 ambiguous_contracts=0 campaign_terms=0 terms_conditional=0 terms_unreadable=0 rate_under_one=0 payout_groups_field_seen=0 not_stored=2 contract_unreadable=0"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "impact",
+          "sync_mode": {
+            "$ne": "manual"
+          }
+        },
+        "limit": 2001,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "commissions": 1
+        }
+      }
+    ],
+    "activityCalls": [],
+    "offerRows": [
+      {
+        "source": "impact",
+        "offer_id": 910001,
+        "brand_id": "65b000000000000000000001",
+        "fee_mode": "manual",
+        "commission_store": 35,
+        "countries_iso": [
+          "TH"
+        ],
+        "sync_mode": "managed",
+        "commissions": [
+          {
+            "Commission": "35% - 45%"
+          }
+        ]
+      },
+      {
+        "source": "impact",
+        "offer_id": 910002,
+        "sync_mode": "managed",
+        "commissions": [
+          {
+            "Commission": "10%"
+          }
+        ]
+      },
+      {
+        "source": "impact",
+        "offer_id": 910003,
+        "sync_mode": "manual",
+        "commissions": [
+          {
+            "Commission": "7%"
+          }
+        ]
+      },
+      {
+        "source": "involve",
+        "offer_id": 910004,
+        "commissions": [
+          {
+            "Commission": "4%"
+          }
+        ]
+      },
+      {
+        "source": "impact",
+        "offer_id": 910005,
+        "commissions": [
+          {
+            "Commission": "2%"
+          }
+        ]
+      }
+    ],
+    "deeplinkRows": []
+  }
+}

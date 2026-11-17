@@ -1,0 +1,289 @@
+{
+  "call": {
+    "method": "syncOffers",
+    "feeSwitch": "1",
+    "note": "both auto"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "upserted": 2
+    }
+  },
+  "effects": {
+    "tapAppends": 0,
+    "logs": [],
+    "partnerCalls": [
+      {
+        "method": "get",
+        "path": "/publishers/auth/synthetic"
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/affiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      },
+      {
+        "method": "get",
+        "path": "/v1/publishers/me/sites/555/campaigns/unaffiliated",
+        "params": {
+          "limit": 20,
+          "page": 1
+        }
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 5101,
+          "fee_mode": "manual"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "fee_mode": 1,
+          "commission_store": 1,
+          "commissions": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 5101
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5101,
+            "merchant_id": 5101,
+            "provider_external_id": "5101",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://track.example.test/c/5101",
+            "partner_display_name": "Programme 5101",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "CPA_SALES": "10%"
+              }
+            ],
+            "currency": "THB",
+            "commission_tracking": "CPA_SALES",
+            "source": "accesstrade",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 5102,
+          "fee_mode": "manual"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "fee_mode": 1,
+          "commission_store": 1,
+          "commissions": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 5102
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5102,
+            "merchant_id": 5102,
+            "provider_external_id": "5102",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://track.example.test/c/5102",
+            "partner_display_name": "Programme 5102",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "CPA_SALES": "5%"
+              }
+            ],
+            "currency": "THB",
+            "commission_tracking": "CPA_SALES",
+            "source": "accesstrade",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ],
+    "offerRows": [
+      {
+        "_id": "fixed:65c000000000000000005101",
+        "source": "accesstrade",
+        "offer_id": 5101,
+        "merchant_id": 5101,
+        "offer_name": "Programme 5101",
+        "status": "approved",
+        "brand_id": "65b000000000000000000001",
+        "fee_mode": "auto",
+        "commission_store": 90,
+        "commissions": [
+          {
+            "CPA_SALES": "10%"
+          }
+        ],
+        "countries_iso": [
+          "TH"
+        ],
+        "commission_tracking": "CPA_SALES",
+        "currency": "THB",
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-15T05:14:00.000Z",
+        "sync_mode": "managed",
+        "updatedAt": "2026-11-15T05:14:00.000Z"
+      },
+      {
+        "_id": "fixed:65c000000000000000005102",
+        "source": "accesstrade",
+        "offer_id": 5102,
+        "merchant_id": 5102,
+        "offer_name": "Programme 5102",
+        "status": "approved",
+        "fee_mode": "auto",
+        "commission_tracking": "CPA_SALES",
+        "commissions": [
+          {
+            "CPA_SALES": "5%"
+          }
+        ],
+        "currency": "THB",
+        "partner_last_sync_error": null,
+        "partner_last_sync_state": "succeeded",
+        "partner_last_synced_at": "2026-11-15T05:14:00.000Z",
+        "sync_mode": "managed",
+        "updatedAt": "2026-11-15T05:14:00.000Z"
+      }
+    ],
+    "deeplinkRows": []
+  }
+}

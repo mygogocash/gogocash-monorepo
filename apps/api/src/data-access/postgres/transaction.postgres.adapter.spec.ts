@@ -25,6 +25,7 @@ import {
   isPostgresUniqueViolation,
   postgresClientOf,
   postgresDuplicateIn,
+  setPostgresTransactionTextGuardForTests,
   type PostgresTransactionClient,
 } from './transaction.postgres.adapter';
 
@@ -958,5 +959,176 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
     expect(runs).toBe(1);
     expect(await count('control-before')).toBe(0);
     expect(await count('control-after')).toBe(0);
+  });
+
+  describe('a callback cannot end the transaction or set a session value', () => {
+    afterEach(() => {
+      setPostgresTransactionTextGuardForTests(true);
+    });
+
+    const refuse = async (
+      key: string,
+      send: (tx: TransactionToken) => Promise<unknown>,
+      message: RegExp,
+    ) => {
+      const port = new PostgresTransactionAdapter(plainPool(1));
+      await expect(
+        port.run(async (tx) => {
+          await insert(tx, `${key}-before`);
+          await send(tx);
+          await insert(tx, `${key}-after`);
+          throw new Error('planned');
+        }),
+      ).rejects.toThrow(message);
+      expect(await count(`${key}-before`)).toBe(0);
+      expect(await count(`${key}-after`)).toBe(0);
+    };
+
+    it('refuses a tagged-template COMMIT and commits nothing', async () => {
+      await refuse(
+        'tpl-commit',
+        (tx) => postgresClientOf(tx).$executeRaw`COMMIT`,
+        /must not commit/,
+      );
+    });
+
+    it('refuses a tagged-template ROLLBACK and commits nothing', async () => {
+      await refuse(
+        'tpl-rollback',
+        (tx) => postgresClientOf(tx).$queryRaw`ROLLBACK`,
+        /must not commit/,
+      );
+    });
+
+    it('refuses a COMMIT after another statement and commits nothing', async () => {
+      await refuse(
+        'semi-commit',
+        (tx) => postgresClientOf(tx).$executeRawUnsafe('SELECT 1; COMMIT'),
+        /must not commit/,
+      );
+    });
+
+    it('refuses a COMMIT hidden by a leading comment and commits nothing', async () => {
+      await refuse(
+        'comment-commit',
+        (tx) => postgresClientOf(tx).$executeRawUnsafe('/* x */ COMMIT'),
+        /must not commit/,
+      );
+    });
+
+    it('refuses a nested $transaction and commits nothing', async () => {
+      await refuse(
+        'nested-tx',
+        (tx) =>
+          postgresClientOf(tx).$transaction(
+            async (inner) => {
+              await inner.$executeRawUnsafe('COMMIT');
+            },
+            { maxWait: 2_000, timeout: 5_000 },
+          ),
+        /nested transaction/,
+      );
+    });
+
+    it('refuses set_config with false and leaves the session lock_timeout unchanged', async () => {
+      const pool = plainPool(1);
+      const port = new PostgresTransactionAdapter(pool);
+      await expect(
+        port.run(async (tx) => {
+          await insert(tx, 'setcfg-before');
+          await postgresClientOf(tx).$queryRawUnsafe(
+            "SELECT set_config('lock_timeout', '1234ms', false)",
+          );
+          await insert(tx, 'setcfg-after');
+          return 'applied';
+        }),
+      ).rejects.toThrow(/session parameter/);
+      expect(await count('setcfg-before')).toBe(0);
+      expect(await count('setcfg-after')).toBe(0);
+      const client = await pool.connect();
+      try {
+        const shown = await client.query('SHOW lock_timeout');
+        expect(shown.rows[0].lock_timeout).not.toBe('1234ms');
+        const source = await client.query(
+          "SELECT source FROM pg_settings WHERE name = 'lock_timeout'",
+        );
+        expect(source.rows[0].source).not.toBe('session');
+      } finally {
+        client.release();
+      }
+    });
+
+    it('refuses a session SET and leaves the session lock_timeout unchanged', async () => {
+      const pool = plainPool(1);
+      const port = new PostgresTransactionAdapter(pool);
+      await expect(
+        port.run(async (tx) => {
+          await insert(tx, 'session-set-before');
+          await postgresClientOf(tx).$executeRawUnsafe(
+            "SET lock_timeout = '2345ms'",
+          );
+          await insert(tx, 'session-set-after');
+          return 'applied';
+        }),
+      ).rejects.toThrow(/session parameter/);
+      expect(await count('session-set-before')).toBe(0);
+      expect(await count('session-set-after')).toBe(0);
+      const client = await pool.connect();
+      try {
+        const shown = await client.query('SHOW lock_timeout');
+        expect(shown.rows[0].lock_timeout).not.toBe('2345ms');
+        const source = await client.query(
+          "SELECT source FROM pg_settings WHERE name = 'lock_timeout'",
+        );
+        expect(source.rows[0].source).not.toBe('session');
+      } finally {
+        client.release();
+      }
+    });
+
+    it('refuses RESET and commits nothing', async () => {
+      await refuse(
+        'reset-lock',
+        (tx) => postgresClientOf(tx).$executeRawUnsafe('RESET lock_timeout'),
+        /session parameter/,
+      );
+    });
+
+    it('rejects when the callback ends the transaction without the text guard', async () => {
+      setPostgresTransactionTextGuardForTests(false);
+      const port = new PostgresTransactionAdapter(plainPool(1));
+      await expect(
+        port.run(async (tx) => {
+          await insert(tx, 'backstop-before');
+          await postgresClientOf(tx).$executeRawUnsafe('COMMIT');
+          await insert(tx, 'backstop-after');
+          return 'slipped';
+        }),
+      ).rejects.toThrow(/ended inside the transaction function/);
+    });
+
+    it('allows SET LOCAL, a commit word inside a string or a name, and ON CONFLICT', async () => {
+      const port = new PostgresTransactionAdapter(plainPool(1));
+      await port.run(async (tx) => {
+        await postgresClientOf(tx).$executeRawUnsafe(
+          "SET LOCAL lock_timeout = '4s'",
+        );
+        await q(tx, "SELECT 'commit' AS word");
+        await q(tx, 'SELECT 1 AS commit');
+        await q(tx, "SELECT 'x; COMMIT' AS text");
+        await q(
+          tx,
+          `INSERT INTO ${table()} (key, value) VALUES ('legit-conflict', 1)
+           ON CONFLICT (key) DO NOTHING`,
+        );
+        await q(
+          tx,
+          `UPDATE ${table()} SET value = 2 WHERE key = 'legit-conflict'`,
+        );
+        await q(tx, `SELECT set_config('deadlock_timeout', '50ms', true)`);
+      });
+      expect(await count('legit-conflict')).toBe(1);
+      expect(await valueOf('legit-conflict')).toBe(2);
+    });
   });
 });

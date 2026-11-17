@@ -58,13 +58,16 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
     OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
-      // #3111: ImpactAffiliateProvider, declared in this module, writes the mint receipt.
+      // #3111: the Impact mint receipt. Since #6398 Part 3 it is written by
+      // ImpactModule's adapter, and nothing in this module injects Deeplink;
+      // the registration stays so that Part changes no wiring.
       { name: Deeplink.name, schema: DeeplinkSchema },
       { name: User.name, schema: UserSchema },
       // #2880: the backup partner reads the brand's main links.
       { name: Brand.name, schema: BrandSchema },
       // #4969: Fee Structure's fee for the Manual fee flag, read @Optional()
-      // by the multi-link rate refresh and the Impact provider declared here.
+      // by the multi-link rate refresh. The Impact provider reads it through
+      // ImpactModule's adapter since #6398 Part 3.
       { name: FeeRate.name, schema: FeeRateSchema },
     ]),
   ],
