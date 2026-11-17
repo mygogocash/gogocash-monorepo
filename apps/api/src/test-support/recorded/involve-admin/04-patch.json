@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/involve/7",
+    "body": {
+      "offer_name": "Renamed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "32",
+      "content-type": "text/html; charset=utf-8",
+      "etag": "W/\"20-tUKr89GcpyP2pCUGop6T46clFbA\"",
+      "x-powered-by": "Express"
+    },
+    "body": "This action updates a #7 involve"
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "debug",
+        "message": "updateInvolveDto: {\"offer_name\":\"Renamed\"}"
+      }
+    ],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

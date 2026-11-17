@@ -1,0 +1,97 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/conversion/7001",
+    "body": {
+      "page": 1,
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-Tib1hi0RxsD+rhdhUGJFP7dVxFo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:18:00.000Z",
+      "path": "/involve/conversion/7001"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "console",
+        "level": "error",
+        "message": "Error get conversion: { status_code: 500, message: 'conversions down' }"
+      },
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "POST /involve/conversion/7001 <U+2192> 500: conversions down"
+      }
+    ],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      },
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/conversions/all",
+        "body": {
+          "page": 1,
+          "limit": 10,
+          "filters": {
+            "offer_id": 7001
+          }
+        },
+        "authorization": "recorded-token",
+        "timeout": 20000
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      },
+      {
+        "op": "set",
+        "key": "access_token_involve",
+        "value": "recorded-token",
+        "ttl": 6600000
+      },
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": "recorded-token"
+      }
+    ],
+    "email": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {}
+  }
+}

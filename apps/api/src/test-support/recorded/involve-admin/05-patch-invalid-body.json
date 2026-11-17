@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/involve/7",
+    "body": {
+      "offer_id": "nope"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-BA1EydnPqG/CB5+IcN9IIErFE2Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "offer_id must be an integer number",
+      "timestamp": "2026-11-15T05:05:00.000Z",
+      "path": "/involve/7"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "PATCH /involve/7 <U+2192> 400: Bad Request Exception"
+      }
+    ],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

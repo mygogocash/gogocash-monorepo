@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/favorite/1/10"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-BtAEkRTDlfaKZpfuOt/z/B1nT4o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "6556fe430000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "favoriteoffers",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "6556fe430000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"favoriteoffers\",\"filter\":{\"user_id\":{\"$oid\":\"6556fe430000000000000000\"}},\"skip\":0,\"limit\":10}",
+      "{\"aggregate\":\"favoriteoffers\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"6556fe430000000000000000\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "favoriteoffers": []
+  }
+}

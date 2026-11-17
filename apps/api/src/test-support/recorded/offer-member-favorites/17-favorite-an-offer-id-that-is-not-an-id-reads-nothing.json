@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/favorite/not-an-object-id",
+    "body": {}
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "133",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"85-23R8hVC4Mav/R+Uqa98O4YUwnqY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/favorite/not-an-object-id"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [],
+    "exact": [],
+    "favoriteoffers": []
+  }
+}

@@ -44,6 +44,7 @@ import { LandingRailMarketIndexReporter } from './landing-rail-market-index.repo
 import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
+import { OFFER_FAVORITE_PORT_PROVIDER } from './offer-favorite.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
@@ -87,6 +88,7 @@ import {
   InvolveCampaign,
   InvolveCampaignSchema,
 } from 'src/involve-xtra/schemas/involve-campaign.schema';
+import { UserDataModule } from 'src/user/user-data.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -108,6 +110,9 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
     OpsAlertModule,
     CountriesModule,
+    // The member check of `POST /offer/my-offers` reads through UserReadPort
+    // (#6463 Part 11, #6399 Part 0).
+    UserDataModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },
@@ -170,6 +175,8 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     // The browse list and its count, the market dedupe candidates, the
     // mintability lookup, the shop page and the admin detail (#6463 Part 10).
     OFFER_BROWSE_READ_PORT_PROVIDER,
+    // A member's favorites: the toggle, the list and its count (#6463 Part 11).
+    OFFER_FAVORITE_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,

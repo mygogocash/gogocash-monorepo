@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/import-offer",
+    "body": {
+      "offer_id": 5200
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "201",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c9-4HURYZQowqH4Y4aSdmJxLI3Z6jg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Could not reach Involve to look up this brand. Nothing was saved. Please try again in a few minutes.",
+      "timestamp": "2026-11-15T05:19:00.000Z",
+      "path": "/involve/import-offer"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "console",
+        "level": "error",
+        "message": "Error get offers: We couldn't complete your request right now. Please try again in a moment or contact support if it keeps happening."
+      },
+      {
+        "channel": "console",
+        "level": "error",
+        "message": "[involve] single-offer import could not read the catalogue: We couldn't complete your request right now. Please try again in a moment or contact support if it keeps happening."
+      },
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "POST /involve/import-offer <U+2192> 503: Could not reach Involve to look up this brand. Nothing was saved. Please try again in a few minutes."
+      }
+    ],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      }
+    ],
+    "email": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 5200
+            },
+            {
+              "provider_offer_id": 5200
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "status": 1,
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "partner_display_name": 1
+        }
+      }
+    ],
+    "rows": {}
+  }
+}
