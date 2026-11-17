@@ -66,11 +66,13 @@ Do not roll back or redeploy any admin deployment built between 2026-09-09 and
 
 ## Indicators
 
-Quoted here for detection. None of these may appear in code: the scanner below
-rejects them in any executable file.
+Quoted here for detection. None of these may appear in code. The scanner
+rejects each one, in any executable file or in build configs only, as the table
+at the end of this section says. Markdown such as this page is exempt.
 
 - A config line longer than 5,000 characters, or 3,089 spaces followed by code.
-- A campaign marker assigned on `global`: `global.o='8-NNNNN'`, `global.i='8-NNNNN'`.
+- A campaign marker assigned on `global`: `global.o='8-NNNNN'`, `global.i='8-NNNNN'`
+  (September: `N` is a digit. 17 Nov: letters and digits, see below.)
 - An Ethereum dead-drop sender substring: `33ff3edaf55a8e03dcbc7cb40d498a49`.
 - JSON-RPC to `eth[.]drpc[.]org`, `eth-mainnet[.]public[.]blastapi[.]io` and
   `ethereum-rpc[.]publicnode[.]com1` (misspelt in the payload), followed by
@@ -79,6 +81,66 @@ rejects them in any executable file.
   whole stage 2. Copy the argv to a text file before killing the process.
 - Commits: unsigned, committer timezone `+0100`, and a committer date 0–2 s
   after the author date.
+
+### 17 Nov 2026: a second carrier in `apps/admin/postcss.config.js` (#6758)
+
+The same loader came back with new infrastructure. The carrier was 6,061
+characters after 709 spaces on the last line of `apps/admin/postcss.config.js`.
+It starts with a campaign marker on `global`, then a string-table decoder, then
+a second decoder rebuilt through `Function`. Its strings are encrypted in the
+file, so the hostnames, the sender and the RPC method names appear only after
+decoding. Hostnames are defanged with `[.]`.
+
+- Campaign marker `global.o='8-hhn12098'`. The id after `8-` has letters now; in
+  September it was digits only.
+- String-table decoder, in plain text: `var _$_<4 hex>=(function(` and the
+  separator `String.fromCharCode(127)`.
+- Dead-drop sender substring `596dcc9fda875309ff85eba09cf5a97d`. In September it
+  was `33ff3edaf55a8e03dcbc7cb40d498a49`.
+- HTTPS `POST` JSON-RPC on port 443, path `/`, through Node's `https` module. No
+  command server, raw IP or URL is in the payload. Hosts, tried in order:
+  - Ethereum: `ethereum-rpc[.]publicnode[.]com`, `eth[.]drpc[.]org`,
+    `eth-mainnet[.]public[.]blastapi[.]io`, `rpc[.]mevblocker[.]io`. Methods:
+    `eth_blockNumber` and `eth_getBlockByNumber` with full transactions.
+  - BNB Smart Chain: `bsc-dataseed[.]binance[.]org`,
+    `bsc-rpc[.]publicnode[.]com`. Method: `eth_getBlockByNumber`.
+- Stage 2 is on-chain, not in the file. The loader takes the latest Ethereum
+  block and searches back for a transaction whose `from` address contains the
+  sender substring. The first 8 hex digits after `0x` in that transaction's `to`
+  address are a BNB Smart Chain block number and the next 2 are a transaction
+  index. It reads that transaction's `input`, takes the text after the
+  separator `?.?`, XORs it with the repeating key `8l%Sljl>J>U61O,n` and runs
+  the result with `eval`, in the process that loaded the config. The stage-2
+  host was not retrieved: that takes two public blockchain lookups.
+- Globals: `_p_t` (the loader runs at most once per 30 s per process) and `ix`
+  (the dead-drop pointer). It also exposes `require`, `module`, `__dirname` and
+  `__filename` on `global`, as `r`, `m`, `___dirname` and `___filename`.
+- Changed since September: a new sender; `ethereum-rpc[.]publicnode[.]com` is
+  now spelt correctly (it was `...com1`) and `rpc[.]mevblocker[.]io` is new; a
+  BNB Smart Chain hop replaces the plain-HTTP `GET /boot` to a raw IPv4
+  address; the campaign id moved from `8-NNNNN` to `8-hhn12098`.
+
+What `scripts/check-hidden-code.mjs` rejects. Each finding has its own label and
+points at `file:line`.
+
+| Label | Matches | Where |
+| --- | --- | --- |
+| `SIGNATURE marker` | `global.o='8-...'` or `global.i='8-...'` with 3 or more letters or digits after `8-` | any executable file |
+| `SIGNATURE dead-drop-sender` | either sender substring above, in any case | any executable file |
+| `SIGNATURE decoder` | `var _$_<4 hex>=(function(` | build-config files |
+| `SIGNATURE decoder-separator` | `String.fromCharCode(127)` | build-config files |
+| `SIGNATURE chain-rpc-host` | the six hosts above | build-config files |
+| `CHAIN-EVAL` | a raw chain read (`eth_getBlockByNumber`, `eth_getTransactionByHash`, `eth_blockNumber` or `eth_call`) and dynamic code (`eval(`, `new Function(` or a bare `Function(`, a call through `.constructor` or `["constructor"]`, `vm.runIn...`) in the same file, each probe on a single line | any executable file |
+
+Build-config files are `*.config.{js,cjs,mjs,ts,mts,cts}` and
+`.*rc.{js,cjs,mjs,ts,mts,cts}`. The carrier itself is encrypted, so the
+whitespace rules stay the main catch. These rules catch a carrier re-shaped to
+drop the whitespace (the marker and the decoder are plain text) and an unpacked
+copy (the sender, the hosts and the RPC reads are). A config that lists one of
+these hosts, or a file outside Markdown that spells a sender, fails the gate:
+build the string from fragments in source, or keep it in Markdown. The separator
+`?.?`, the XOR key and the globals `_p_t` and `ix` are listed for hunting; they
+are not scanner rules.
 
 ## What the repository enforces
 

@@ -33,7 +33,12 @@
  *   BIDI        any bidirectional control character (Trojan Source,
  *               CVE-2021-42574): the code that runs differs from the code shown.
  *   SIGNATURE   a fixed indicator of the #2785 loader itself, for a carrier
- *               re-shaped to avoid every rule above.
+ *               re-shaped to avoid every rule above. Each kind has its own
+ *               label: `SIGNATURE marker`, `SIGNATURE dead-drop-sender`,
+ *               `SIGNATURE decoder`, `SIGNATURE decoder-separator` and
+ *               `SIGNATURE chain-rpc-host` (see SIGNATURES below).
+ *   CHAIN-EVAL  a raw chain JSON-RPC read and a dynamic-code sink in the same
+ *               executable file: an unpacked copy of the loader (#6758).
  *
  * INVISIBLE and BIDI also apply to Markdown, because agent instruction files
  * (CLAUDE.md, AGENTS.md, SKILL.md) are read and obeyed. The whitespace rules
@@ -116,15 +121,98 @@ const BIDI = /[\u202A-\u202E\u2066-\u2069]/u;
 const BLANK = /^\s*$/;
 /**
  * Fixed indicators of the #2785 loader (PolinRider-style, Ethereum dead-drop
- * C2), so a re-shaped carrier that drops the whitespace trick is still caught:
- * the per-repo campaign marker it plants on `global`, and the transaction key
- * it searches the chain for. Assembled from fragments so this file never
- * matches itself; prose that quotes them (incident notes) is exempt.
+ * C2), so a re-shaped carrier that drops the whitespace trick is still caught.
+ * The 17 Nov 2026 carrier (#6758) changed the campaign id's format, the sender
+ * and the hosts, so each rule names a part of the loader as written, not the
+ * sample that taught it to us:
+ *
+ *   marker             the per-repo campaign marker it plants on `global`. The
+ *                      id after `8-` was digits in September and has letters
+ *                      since 17 Nov, so any letters and digits count.
+ *   dead-drop-sender   the transaction sender it searches the chain for.
+ *   decoder            the string-table decoder, named `_$_` and four hex digits.
+ *   decoder-separator  the DEL character the decoder splits its table on.
+ *   chain-rpc-host     the public RPC hosts it polls for stage 2.
+ *
+ * The decoder, its separator and the hosts only count in build-config files
+ * (CONFIG_FILE): other code may spell an RPC host or a DEL character. In the
+ * carrier the strings are encrypted, so the sender and the hosts show up only
+ * in an unpacked copy; the marker and the decoder are plain text. Assembled
+ * from fragments so this file never matches itself; prose that quotes them
+ * (incident notes) is exempt. Zero findings on main, measured 17 Nov 2026.
  */
+const DEAD_DROP_SENDERS = [
+  ["33ff3eda", "f55a8e03", "dcbc7cb4", "0d498a49"], // September 2026
+  ["596dcc9f", "da875309", "ff85eba0", "9cf5a97d"], // 17 Nov 2026
+].map((fragments) => fragments.join(""));
+const CHAIN_RPC_HOSTS = [
+  ["ethereum-rpc", "publicnode", "com"],
+  ["eth", "drpc", "org"],
+  ["eth-mainnet", "public", "blastapi", "io"],
+  ["rpc", "mevblocker", "io"],
+  ["bsc-dataseed", "binance", "org"],
+  ["bsc-rpc", "publicnode", "com"],
+].map((labels) => labels.join("\\."));
 const SIGNATURES = [
-  new RegExp(String.raw`\bglobal(?:\.[a-zA-Z_$]{1,2}|\[['"][^'"\]]{1,3}['"]\])\s*=\s*['"]8-\d{3,}['"]`),
-  new RegExp(["33ff3eda", "f55a8e03", "dcbc7cb4", "0d498a49"].join(""), "i"),
+  {
+    label: "SIGNATURE marker",
+    why: "campaign marker the #2785 loader plants on global",
+    pattern: new RegExp(String.raw`\bglobal(?:\.[a-zA-Z_$]{1,2}|\[['"][^'"\]]{1,3}['"]\])\s*=\s*['"]8-[a-zA-Z0-9]{3,}['"]`),
+  },
+  {
+    label: "SIGNATURE dead-drop-sender",
+    why: "Ethereum dead-drop sender of the #2785 loader",
+    pattern: new RegExp(DEAD_DROP_SENDERS.join("|"), "i"),
+  },
+  {
+    label: "SIGNATURE decoder",
+    why: "string-table decoder of the #2785 loader",
+    configOnly: true,
+    pattern: /_\$_[0-9a-f]{4}\s*=\s*\(\s*function\s*\(/i,
+  },
+  {
+    label: "SIGNATURE decoder-separator",
+    why: "DEL separator the #2785 loader's decoder splits its string table on",
+    configOnly: true,
+    pattern: /String\s*\.\s*fromCharCode\s*\(\s*(?:127|0x7f)\s*\)/i,
+  },
+  {
+    label: "SIGNATURE chain-rpc-host",
+    why: "public chain RPC host the #2785 loader polls",
+    configOnly: true,
+    pattern: new RegExp(`(?:${CHAIN_RPC_HOSTS.join("|")})`, "i"),
+  },
 ];
+
+/**
+ * CHAIN-EVAL: a raw chain JSON-RPC read and a dynamic-code sink in the same
+ * executable file. Stage 1 of the loader reads a block over JSON-RPC and runs
+ * what it finds with eval, so an unpacked copy holds both. Either half alone is
+ * ordinary (a web3 helper reads the chain; tests build functions), so only the
+ * pair counts. Both probes are per line: matching the whole text let the period
+ * that ends a comment pair with a class constructor on the next line. The
+ * patterns are written so this file never matches itself.
+ */
+const CHAIN_READ = /\beth_(?:getBlockByNumber|getTransactionByHash|blockNumber|call)\b/;
+/** The Function constructor is a sink with or without `new`, and so is eval. */
+const DYNAMIC_CODE = new RegExp(
+  [
+    /\beval\s*\(/,
+    /\bFunction\s*\(/,
+    /\[\s*['"`]constructor['"`]\s*\]\s*\(/,
+    /\brunIn(?:New|This)?Context\s*\(/,
+  ]
+    .map((pattern) => pattern.source)
+    .join("|"),
+);
+/**
+ * A call through a constructor property reaches Function when the receiver is a
+ * function. `new` in front of the receiver builds an instance instead, and the
+ * look-back is bounded so a long run of word characters stays linear.
+ */
+const CONSTRUCTOR_CALL = /\.constructor\s*\(/g;
+const NEW_OPERAND = /\bnew\s+[\w$.]*$/;
+const NEW_OPERAND_WINDOW = 80;
 
 const preview = (text) => JSON.stringify(text.slice(0, 60));
 const codePoints = (text) =>
@@ -132,6 +220,17 @@ const codePoints = (text) =>
     .slice(0, 6)
     .map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`)
     .join(" ");
+
+/** The dynamic-code sink in one line (the matched text), or null. */
+function dynamicCodeIn(line) {
+  const direct = DYNAMIC_CODE.exec(line);
+  if (direct) return direct[0];
+  for (const call of line.matchAll(CONSTRUCTOR_CALL)) {
+    const before = line.slice(Math.max(0, call.index - NEW_OPERAND_WINDOW), call.index);
+    if (!NEW_OPERAND.test(before)) return call[0];
+  }
+  return null;
+}
 
 /**
  * Pure rule engine: findings for one file's contents. `file` is the
@@ -143,6 +242,8 @@ export function scanText(file, text) {
   const isConfig = CONFIG_FILE.test(file);
   const lines = text.split("\n");
   let blankRun = 0;
+  let chainReadLine = 0; // 1-based line of the first raw chain read, 0 if none
+  let dynamicCode = null; // { line, text, sink } of the first dynamic-code sink
 
   for (const [index, raw] of lines.entries()) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
@@ -176,6 +277,14 @@ export function scanText(file, text) {
     }
     blankRun = 0;
 
+    // CHAIN-EVAL looks at every line, before the rules below stop at a hit, so a
+    // read or a sink on a concealed line still counts toward the pair.
+    if (chainReadLine === 0 && CHAIN_READ.test(line)) chainReadLine = index + 1;
+    if (dynamicCode === null) {
+      const sink = dynamicCodeIn(line);
+      if (sink !== null) dynamicCode = { line: index + 1, text: line, sink };
+    }
+
     const concealed = CONCEALED.exec(line);
     if (concealed && concealed[1].length >= MIN_CONCEALED_TAIL) {
       findings.push(
@@ -201,12 +310,22 @@ export function scanText(file, text) {
       continue;
     }
 
-    if (SIGNATURES.some((pattern) => pattern.test(line))) {
+    for (const signature of SIGNATURES) {
+      if (signature.configOnly && !isConfig) continue;
+      if (!signature.pattern.test(line)) continue;
       findings.push(
-        `${at}  SIGNATURE  matches a known indicator of the #2785 loader: ` +
-          `${preview(line.trim())}…`,
+        `${at}  ${signature.label}  ${signature.why}: ${preview(line.trim())}...`,
       );
     }
+  }
+
+  if (chainReadLine > 0 && dynamicCode !== null) {
+    findings.push(
+      `${file}:${dynamicCode.line}  CHAIN-EVAL  dynamic code ` +
+        `${JSON.stringify(dynamicCode.sink)} in a file that also reads the chain ` +
+        `over JSON-RPC (read at line ${chainReadLine}): ` +
+        `${preview(dynamicCode.text.trim())}...`,
+    );
   }
   return findings;
 }

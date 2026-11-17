@@ -16,11 +16,12 @@
 // behavior under test IS the git boundary: only tracked files can ship.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { scanText } from "./check-hidden-code.mjs";
 
 const script = fileURLToPath(
   new URL("./check-hidden-code.mjs", import.meta.url),
@@ -486,5 +487,369 @@ test("check-hidden-code > given the script called through a symlinked folder > t
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(link, { recursive: true, force: true });
+  }
+});
+
+// ---- #6758: the 17 Nov loader ------------------------------------------------
+//
+// On 17 Nov 2026 a second carrier landed in apps/admin/postcss.config.js: 6,061
+// characters after 709 spaces on the last line. Its campaign marker has letters
+// in the id, which the digits-only rule missed, and its strings are encrypted in
+// the file, so the hostnames, the sender and the RPC method names appear only
+// after decoding. The whitespace rules stay the main catch. These rules cover a
+// carrier re-shaped to drop the whitespace (the marker and the decoder are plain
+// text) and an unpacked copy (the sender, hosts and RPC reads are plain text).
+//
+// Every indicator is built from fragments, so neither this file nor the scanner
+// matches its own rules; the last test in this section proves it. The table rows
+// call scanText directly because they pin a pattern, not the git boundary; the
+// end-to-end tests in this section still run the real script.
+const frag = (...parts) => parts.join("");
+const lines = (...rows) => `${rows.join("\n")}\n`;
+const CONFIG = "apps/admin/postcss.config.js";
+const SOURCE = "apps/admin/src/rpc.ts";
+
+/** "file:line" of every finding that carries `label`. */
+const where = (findings, label) =>
+  findings
+    .filter((finding) => finding.includes(`  ${label}  `))
+    .map((finding) => finding.slice(0, finding.indexOf("  ")));
+
+/** The campaign marker on `target` (".o", ".i", "['o']") with `id` after 8-. */
+const campaignMarker = (target, id) => `${frag("glo", "bal")}${target}='8-${id}';`;
+/** The opening of the string-table decoder, named `_$_` plus four hex digits. */
+const decoder = (hex) => `var ${"_$"}_${hex}=(function(l,u){`;
+const SEPARATOR = frag("String.from", "CharCode(127)");
+const SEPTEMBER_SENDER = frag("33ff3eda", "f55a8e03", "dcbc7cb4", "0d498a49");
+const NOVEMBER_SENDER = frag("596dcc9f", "da875309", "ff85eba0", "9cf5a97d");
+const HOSTS = [
+  ["ethereum-rpc", "publicnode", "com"],
+  ["eth", "drpc", "org"],
+  ["eth-mainnet", "public", "blastapi", "io"],
+  ["rpc", "mevblocker", "io"],
+  ["bsc-dataseed", "binance", "org"],
+  ["bsc-rpc", "publicnode", "com"],
+].map((labels) => labels.join("."));
+const READS = [
+  frag("eth_getBlock", "ByNumber"),
+  frag("eth_getTransaction", "ByHash"),
+  frag("eth_block", "Number"),
+  frag("eth_", "call"),
+];
+const SINKS = {
+  eval: frag("ev", "al(payload)"),
+  "new Function": frag("new Func", "tion(payload)()"),
+  "a bare Function call": frag("Func", "tion(payload)()"),
+  "a .constructor call": frag("(() => {}).const", "ructor(payload)()"),
+  "a ['constructor'] call": frag("[]['filter']['const", "ructor'](payload)()"),
+  "vm.runInContext": frag("vm.runIn", "Context(payload, sandbox)"),
+  "vm.runInNewContext": frag("vm.runInNew", "Context(payload, sandbox)"),
+  "vm.runInThisContext": frag("vm.runInThis", "Context(payload)"),
+};
+/** A file that reads the chain on line 1 and runs dynamic code on line 3. */
+const chainEval = (read, sink) =>
+  lines(`const method = "${read}";`, "const payload = await send(method);", `${sink};`);
+/** A carrier re-shaped to drop the whitespace: marker, decoder and separator on one short line. */
+const RESHAPED_CARRIER =
+  `${campaignMarker(".o", "hhn12098")}${decoder("1e42")}` +
+  `var f=${SEPARATOR};return l.split(f)})("x",1);`;
+
+// Rule A: the marker's id may have letters, not only digits.
+test("check-hidden-code > given the 17 Nov campaign marker, whose id has letters, on an ordinary-looking line > then the gate fails and names a marker", () => {
+  const result = gateOn(CONFIG, `${CLEAN_POSTCSS}${campaignMarker(".o", "hhn12098")}\n`);
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stdout, /postcss\.config\.js:6\s+SIGNATURE marker/);
+});
+
+for (const [target, id] of [
+  [".o", "hhn12098"],
+  [".i", "hhn12098"],
+  [".o", "abc"],
+  [".i", "QW3rtY"],
+  ["['o']", "hhn12098"],
+  ['["i"]', "hhn12098"],
+]) {
+  test(`check-hidden-code > given global${target} set to the id 8-${id} > then rule A names a marker`, () => {
+    const found = scanText(SOURCE, lines(campaignMarker(target, id)));
+    assert.deepEqual(where(found, "SIGNATURE marker"), [`${SOURCE}:1`], found.join("\n"));
+  });
+}
+
+test("check-hidden-code > given the older marker with a digits-only id > then rule A still fails it, as before", () => {
+  const found = scanText(SOURCE, lines(campaignMarker(".o", "14693")));
+  assert.equal(found.length, 1, found.join("\n"));
+  assert.match(found[0], /^apps\/admin\/src\/rpc\.ts:1\s+SIGNATURE\b/);
+});
+
+for (const [why, text] of [
+  ["only two characters follow 8-", campaignMarker(".o", "ab")],
+  ["the id does not start with 8-", `${frag("glo", "bal")}.o='7-hhn12098';`],
+  ["the property name is longer than a marker's", campaignMarker(".counter", "hhn12098")],
+  ["the word before the property only ends in global", `my${campaignMarker(".o", "hhn12098")}`],
+]) {
+  test(`check-hidden-code > given an assignment where ${why} > then rule A passes it`, () => {
+    assert.deepEqual(scanText(SOURCE, lines(text)), []);
+  });
+}
+
+// Rule B: the string-table decoder and its separator, in build configs only.
+test("check-hidden-code > given the string-table decoder shape in a build config > then rule B fails it as a decoder", () => {
+  const found = scanText(CONFIG, lines("module.exports = {};", `${decoder("1e42")}return l})("x",1);`));
+  assert.deepEqual(where(found, "SIGNATURE decoder"), [`${CONFIG}:2`], found.join("\n"));
+});
+
+for (const [why, text] of [
+  ["upper-case hex digits", `${decoder("1E42")}return l})("x",1);`],
+  ["spaces around the punctuation", `var ${"_$"}_1e42 = ( function (l,u){ return l })("x",1);`],
+  ["no declaration keyword", `${"_$"}_1e42=(function(l,u){return l})("x",1);`],
+]) {
+  test(`check-hidden-code > given a decoder with ${why} in a build config > then rule B still fails it`, () => {
+    const found = scanText(CONFIG, lines(text));
+    assert.deepEqual(where(found, "SIGNATURE decoder"), [`${CONFIG}:1`], found.join("\n"));
+  });
+}
+
+test("check-hidden-code > given the decoder's DEL separator in a build config > then rule B fails it as a separator", () => {
+  const found = scanText(CONFIG, lines(`var f=${SEPARATOR};`));
+  assert.deepEqual(where(found, "SIGNATURE decoder-separator"), [`${CONFIG}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given the DEL separator written in hex in a build config > then rule B still fails it", () => {
+  const found = scanText(CONFIG, lines(`var f=${frag("String.from", "CharCode(0x7f)")};`));
+  assert.deepEqual(where(found, "SIGNATURE decoder-separator"), [`${CONFIG}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given the DEL separator with spaces around its punctuation in a build config > then rule B still fails it", () => {
+  const found = scanText(CONFIG, lines(`var f=${frag("String . from", "CharCode ( 127 )")};`));
+  assert.deepEqual(where(found, "SIGNATURE decoder-separator"), [`${CONFIG}:1`], found.join("\n"));
+});
+
+for (const [why, text] of [
+  ["the name has no hex digits", `${decoder("zzzz")}return l})("x",1);`],
+  ["the name has three hex digits", `${decoder("1e4")}return l})("x",1);`],
+  ["the name has five hex digits", `${decoder("1e42f")}return l})("x",1);`],
+  ["the character code is not 127", `var f=${frag("String.from", "CharCode(126)")};`],
+]) {
+  test(`check-hidden-code > given a build config where ${why} > then rule B passes it`, () => {
+    assert.deepEqual(scanText(CONFIG, lines(text)), []);
+  });
+}
+
+test("check-hidden-code > given the decoder shape in ordinary source > then rule B passes it, because it only guards build configs", () => {
+  assert.deepEqual(scanText(SOURCE, lines(`${decoder("1e42")}return l})("x",1);`)), []);
+});
+
+test("check-hidden-code > given the DEL separator in ordinary source > then rule B passes it, because it only guards build configs", () => {
+  assert.deepEqual(scanText(SOURCE, lines(`var f=${SEPARATOR};`)), []);
+});
+
+test("check-hidden-code > given a carrier re-shaped to drop the whitespace, with only the marker and the decoder left > then rules A and B alone fail the gate", () => {
+  const result = gateOn(CONFIG, `${CLEAN_POSTCSS}${RESHAPED_CARRIER}\n`);
+  assert.equal(result.status, 1, result.stdout);
+  for (const label of ["SIGNATURE marker", "SIGNATURE decoder", "SIGNATURE decoder-separator"]) {
+    assert.match(result.stdout, new RegExp(`postcss\\.config\\.js:6\\s+${label}\\b`), label);
+  }
+  assert.doesNotMatch(result.stdout, /CONCEALED|INDENTED|PADDED|OVERSIZED/);
+});
+
+test("check-hidden-code > --ref > given a re-shaped carrier committed then cleaned > then the object store scan fails on rules A and B", () => {
+  const root = repo();
+  try {
+    write(root, CONFIG, `${CLEAN_POSTCSS}${RESHAPED_CARRIER}\n`);
+    track(root, CONFIG);
+    commit(root, "re-shaped carrier");
+    write(root, CONFIG, CLEAN_POSTCSS);
+
+    const result = runChecker(root, "--ref", "HEAD");
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, /HEAD: FAILED/);
+    assert.match(result.stdout, /postcss\.config\.js:6\s+SIGNATURE marker/);
+    assert.match(result.stdout, /postcss\.config\.js:6\s+SIGNATURE decoder\b/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Rule C: the dead-drop sender, in any executable file.
+test("check-hidden-code > given the 17 Nov dead-drop sender in source > then rule C names it", () => {
+  const found = scanText(SOURCE, lines(`const from = "${NOVEMBER_SENDER}";`));
+  assert.deepEqual(where(found, "SIGNATURE dead-drop-sender"), [`${SOURCE}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given the 17 Nov dead-drop sender in upper case > then rule C still names it", () => {
+  const found = scanText(SOURCE, lines(`const from = "${NOVEMBER_SENDER.toUpperCase()}";`));
+  assert.deepEqual(where(found, "SIGNATURE dead-drop-sender"), [`${SOURCE}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given the 17 Nov dead-drop sender inside a longer address > then rule C still names it, because the loader matches a substring", () => {
+  const found = scanText(SOURCE, lines(`const from = "0x${"ab".repeat(4)}${NOVEMBER_SENDER}";`));
+  assert.deepEqual(where(found, "SIGNATURE dead-drop-sender"), [`${SOURCE}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given September's dead-drop sender > then it carries the same label as the 17 Nov one", () => {
+  const found = scanText(SOURCE, lines(`const from = "${SEPTEMBER_SENDER}";`));
+  assert.deepEqual(where(found, "SIGNATURE dead-drop-sender"), [`${SOURCE}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given both dead-drop senders quoted in Markdown > then the gate passes, because prose does not run", () => {
+  const found = scanText("docs/security/incident.md", `- ${SEPTEMBER_SENDER}\n- ${NOVEMBER_SENDER}\n`);
+  assert.deepEqual(found, []);
+});
+
+// Rule D: the public chain hosts, in build configs only.
+for (const host of HOSTS) {
+  test(`check-hidden-code > given ${host} named in a build config > then rule D fails it`, () => {
+    const file = "apps/app/app.config.ts";
+    const found = scanText(file, lines(`export const rpc = "https://${host}/";`));
+    assert.deepEqual(where(found, "SIGNATURE chain-rpc-host"), [`${file}:1`], found.join("\n"));
+  });
+}
+
+test("check-hidden-code > given a chain host in upper case in a build config > then rule D still fails it", () => {
+  const found = scanText(CONFIG, lines(`const rpc = "https://${HOSTS[3].toUpperCase()}/";`));
+  assert.deepEqual(where(found, "SIGNATURE chain-rpc-host"), [`${CONFIG}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given September's misspelt host in a build config > then rule D still fails it, because it matches the name's start", () => {
+  const found = scanText(CONFIG, lines(`const rpc = "https://${HOSTS[0]}1";`));
+  assert.deepEqual(where(found, "SIGNATURE chain-rpc-host"), [`${CONFIG}:1`], found.join("\n"));
+});
+
+test("check-hidden-code > given a chain host in ordinary source > then rule D passes it, because it only guards build configs", () => {
+  for (const host of HOSTS) {
+    assert.deepEqual(scanText(SOURCE, lines(`export const rpc = "https://${host}/";`)), [], host);
+  }
+});
+
+test("check-hidden-code > given a chain host in a Markdown note > then rule D passes it, because prose does not run", () => {
+  for (const host of HOSTS) {
+    assert.deepEqual(scanText("docs/security/incident.md", `- https://${host}/\n`), [], host);
+  }
+});
+
+test("check-hidden-code > given a name that only looks like a listed host, with other characters where the dots are > then rule D passes it", () => {
+  const lookalike = HOSTS[1].replaceAll(".", "-");
+  assert.deepEqual(scanText(CONFIG, lines(`const rpc = "https://${lookalike}/";`)), []);
+});
+
+test("check-hidden-code > given a host that is not on the list in a build config > then rule D passes it", () => {
+  assert.deepEqual(scanText(CONFIG, lines('const rpc = "https://rpc.example.invalid/";')), []);
+});
+
+// Rule E: a raw chain read and dynamic code in the same executable file.
+for (const read of READS) {
+  test(`check-hidden-code > given ${read} read next to eval in one file > then rule E fails it and names both lines`, () => {
+    const found = scanText(SOURCE, chainEval(read, SINKS.eval));
+    assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:3`], found.join("\n"));
+    assert.match(found.join("\n"), /read at line 1\b/);
+  });
+}
+
+for (const [name, sink] of Object.entries(SINKS)) {
+  test(`check-hidden-code > given a chain read next to ${name} in one file > then rule E fails it`, () => {
+    const found = scanText(SOURCE, chainEval(READS[0], sink));
+    assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:3`], found.join("\n"));
+  });
+}
+
+test("check-hidden-code > given the read and the dynamic code on one line > then rule E fails it at that line", () => {
+  const found = scanText(SOURCE, lines(`${SINKS.eval.replace("payload", `send("${READS[1]}")`)};`));
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:1`], found.join("\n"));
+  assert.match(found.join("\n"), /read at line 1\b/);
+});
+
+test("check-hidden-code > given several reads and several sinks in one file > then rule E gives one finding, at the first sink, naming the first read", () => {
+  const found = scanText(
+    SOURCE,
+    lines(
+      "const payload = load();",
+      `const first = "${READS[0]}";`,
+      `${SINKS.eval};`,
+      `const second = "${READS[1]}";`,
+      `${SINKS["new Function"]};`,
+    ),
+  );
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:3`], found.join("\n"));
+  assert.match(found.join("\n"), /read at line 2\b/);
+});
+
+test("check-hidden-code > given dynamic code hidden behind a run of spaces in a file that reads the chain > then rule E still pairs them, next to the concealment finding", () => {
+  const hidden = `const a = 1;${" ".repeat(40)}${SINKS.eval};${"x".repeat(300)}`;
+  const found = scanText(SOURCE, lines(`const method = "${READS[0]}";`, hidden));
+  assert.deepEqual(where(found, "CONCEALED"), [`${SOURCE}:2`], found.join("\n"));
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:2`], found.join("\n"));
+});
+
+test("check-hidden-code > given a chain read next to dynamic code in an extensionless git hook > then the gate fails, because rule E guards any executable file", () => {
+  const result = gateOn(".githooks/pre-push", `#!/usr/bin/env node\n${chainEval(READS[0], SINKS.eval)}`);
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stdout, /\.githooks\/pre-push:4\s+CHAIN-EVAL/);
+});
+
+test("check-hidden-code > given dynamic code and no chain read > then rule E passes it", () => {
+  for (const [name, sink] of Object.entries(SINKS)) {
+    assert.deepEqual(scanText(SOURCE, lines("const payload = load();", `${sink};`)), [], name);
+  }
+});
+
+test("check-hidden-code > given a chain read and no dynamic code > then rule E passes it", () => {
+  for (const read of READS) {
+    assert.deepEqual(scanText(SOURCE, lines(`const method = "${read}";`, "send(method);")), [], read);
+  }
+});
+
+for (const [why, method] of [
+  ["a name with a prefix", frag("x", READS[3])],
+  ["a name with a suffix", frag(READS[3], "x")],
+]) {
+  test(`check-hidden-code > given dynamic code next to ${why} that only contains a chain read > then rule E passes it`, () => {
+    assert.deepEqual(scanText(SOURCE, chainEval(method, SINKS.eval)), []);
+  });
+}
+
+for (const [why, rows] of [
+  ["a name that only ends in Function", ["if (isFunction(handler)) handler();"]],
+  ["a name that only contains eval", ["const out = retrieval(payload);"]],
+  ["a call to new this.constructor", [frag("return new this.const", "ructor(payload);")]],
+  ["a class constructor declaration", ["class Client {", "  constructor(url) {", "    this.url = url;", "  }", "}"]],
+  [
+    "a sentence ending in a period above a class constructor",
+    ["// The old route was deleted in #2216.", "  constructor(private readonly url: string) {}"],
+  ],
+]) {
+  test(`check-hidden-code > given a chain read next to ${why} > then rule E passes it`, () => {
+    assert.deepEqual(scanText(SOURCE, lines(`const method = "${READS[3]}";`, ...rows)), []);
+  });
+}
+
+test("check-hidden-code > given new this.constructor early in a long line > then rule E passes it, because the look-back clamps to the start of the line", () => {
+  const long = `${frag("return new this.const", "ructor(payload);")} // ${"x".repeat(120)}`;
+  assert.deepEqual(scanText(SOURCE, lines(`const method = "${READS[3]}";`, long)), []);
+});
+
+test("check-hidden-code > given new this.constructor and a real constructor call on one line > then rule E still fails it", () => {
+  const row = frag("return new this.const", "ructor(a) && (() => {}).const", "ructor(payload)();");
+  const found = scanText(SOURCE, lines(`const method = "${READS[3]}";`, row));
+  assert.deepEqual(where(found, "CHAIN-EVAL"), [`${SOURCE}:2`], found.join("\n"));
+});
+
+test("check-hidden-code > given the read and the dynamic code in a Markdown write-up > then rule E passes it, because prose does not run", () => {
+  assert.deepEqual(scanText("docs/security/incident.md", chainEval(READS[0], SINKS.eval)), []);
+});
+
+test("check-hidden-code > given the read in one file and the dynamic code in another > then rule E passes both, because the pair is per file", () => {
+  assert.deepEqual(scanText("apps/admin/src/read.ts", lines(`const method = "${READS[0]}";`, "send(method);")), []);
+  assert.deepEqual(scanText("apps/admin/src/run.ts", lines("const payload = load();", `${SINKS.eval};`)), []);
+});
+
+// The scanner and this file are scanned like any other, in the pre-commit hook,
+// the Docker build contexts and the hourly branch sweep.
+test("check-hidden-code > the scanner and this test file match none of the signature rules, even when named as a build config", () => {
+  for (const name of ["check-hidden-code.mjs", "check-hidden-code.test.mjs"]) {
+    const text = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+    for (const as of [`scripts/${name}`, `scripts/${name.replace(/\.mjs$/, ".config.mjs")}`]) {
+      const hits = scanText(as, text).filter((finding) => /\s(SIGNATURE|CHAIN-EVAL)\b/.test(finding));
+      assert.deepEqual(hits, [], `${as} matches its own rules`);
+    }
   }
 });
