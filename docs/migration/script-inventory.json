@@ -806,12 +806,11 @@
       "writesOnlyThroughImports": false,
       "callers": [
         "API source or test",
-        "another script",
         "knowledge page",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: API source or test, another script, knowledge page, package script."
+      "reason": "Named by: API source or test, knowledge page, package script."
     },
     {
       "file": "apps/api/scripts/count-mixed-object-id-collections.ts",

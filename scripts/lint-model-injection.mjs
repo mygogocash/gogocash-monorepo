@@ -175,12 +175,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'ops-alert',
   // #6398 Part 1. The Offer read for a tap's countries stays an exception below.
   'tracking-tap',
-  // #6398 Part 2. Its three foreign-model injections are exceptions below.
-  // One file here still counts `offers` documents through a raw driver handle
-  // that a script passes in (impact-refresh-admin-rows.ts, used by
-  // apps/api/scripts/count-impact-refresh-admin-rows.ts): this lint reads
-  // model injections and does not see it. It is read-only.
-  'impact',
 ]);
 
 /**
@@ -505,24 +499,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Offer.name)',
     ticket: '#6463',
     why: 'A tap records the countries of its offer, read from the offers collection, and the offer module moves behind the layer in #6463.',
-  },
-  {
-    file: 'impact/impact.provider.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6463',
-    why: 'The catalogue refresh reads and rewrites stored Impact programmes, and the mint and refreshOffer read one by offer id. Offer belongs to the offer module, which moves behind the layer in #6463.',
-  },
-  {
-    file: 'impact/impact.provider.ts',
-    call: '@InjectModel(Deeplink.name)',
-    ticket: '#6398',
-    why: 'The mint writes its issued-link receipt with one upsert on Deeplink. Deeplink belongs to the involve schemas and several modules write it (involve, accesstrade, optimise, impact), so its shared port is its own design step, recorded on #6398; this injection stays until that port exists.',
-  },
-  {
-    file: 'impact/impact.provider.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6405',
-    why: 'The Manual fee flag reads the FeeRate singleton once per applying refresh. FeeRate belongs to the withdraw module, which moves behind the layer in #6405.',
   },
   ...[
     'User.name',
