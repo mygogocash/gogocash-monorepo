@@ -15,6 +15,15 @@ import type {
  * A track upsert writes only its own conversion. A free-form field is not on
  * this port: meta_json is the partner-event port, and subid_map_json is the
  * go port. A store failure throws; it is never an empty click or a stored row.
+ *
+ * Every condition of a filter has its own decoy: a row that meets every other
+ * condition and misses that one alone. The last-click read has four (member,
+ * type, billable reason, time bound), the confirm patch has two (conversion,
+ * type) and the open upsert has two (conversion, type). A decoy that misses
+ * two conditions at once would let a dropped condition pass. The confirm
+ * upsert's own filter (type, conversion) has no decoy yet: the store refuses
+ * its update before it reads the filter (#6714), so no test can tell a dropped
+ * condition from a kept one. The fix for #6714 adds those decoys.
  */
 export interface SponsorAttributionContractHarness {
   port(): SponsorAttributionPort;
@@ -70,6 +79,48 @@ const OTHER_CLICK_AT = new Date('2026-11-17T04:00:00.000Z');
 const TRACK_AT = new Date('2026-11-17T03:00:00.000Z');
 const QUERY_AT = new Date('2026-11-17T05:00:00.000Z');
 const AUDIT = new Date('2026-11-10T00:00:00.000Z');
+/** After the wanted click (AT) and at or before the query time. */
+const DECOY_AT = new Date('2026-11-17T04:00:00.000Z');
+
+type ClickSeed = Parameters<SponsorAttributionContractHarness['seedClick']>[0];
+type EventSeed = Parameters<SponsorAttributionContractHarness['seedEvent']>[0];
+
+/**
+ * The click the last-click read must return. A decoy is this row with ONE
+ * field changed (and a later time, so the newest-first sort picks it as soon
+ * as its one missed condition stops being checked).
+ */
+const WANTED_CLICK: ClickSeed = {
+  id: '6397a1000000000000000031',
+  userId: USER,
+  occurredAt: AT,
+  questId: 'quest-a',
+  clickId: 'clk_wanted',
+  missionId: MISSION,
+  sponsorCampaignId: CAMPAIGN,
+  linkId: LINK,
+};
+
+/** A stored row of conversion conv-1; a test changes only what it is about. */
+function eventSeed(
+  over: Pick<EventSeed, 'id'> & Partial<EventSeed>,
+): EventSeed {
+  return {
+    type: 'confirm',
+    conversionId: 'conv-1',
+    billable: false,
+    billableReason: 'pending_track',
+    occurredAt: EARLIER,
+    receivedAt: EARLIER,
+    createdAt: AUDIT,
+    updatedAt: AUDIT,
+    userId: USER,
+    questId: 'quest-a',
+    missionId: MISSION,
+    sponsorCampaignId: CAMPAIGN,
+    ...over,
+  };
+}
 
 function fields(
   over: Partial<AttributionWriteFields> = {},
@@ -168,6 +219,55 @@ export function describeSponsorAttributionPortContract(
       await expect(
         h.port().findLastClick('user-missing', AT),
       ).resolves.toBeNull();
+    });
+
+    // One decoy per condition of the last-click filter. Each is the wanted
+    // click with that one field changed, and is newer than it, so the
+    // newest-first sort returns it as soon as its one missed condition is no
+    // longer checked.
+    it.each<[string, Partial<ClickSeed>]>([
+      ['its member', { userId: OTHER }],
+      ['its type', { type: 'track' }],
+      ['its billable reason', { billableReason: 'pending_track' }],
+      ['being after the conversion time', { occurredAt: LATER }],
+    ])(
+      'findLastClick skips a row that differs only in %s',
+      async (_condition, change) => {
+        await h.seedClick(WANTED_CLICK);
+        await h.seedClick({
+          ...WANTED_CLICK,
+          id: '6397a1000000000000000032',
+          clickId: 'clk_decoy',
+          occurredAt: DECOY_AT,
+          ...change,
+        });
+        const click = await h.port().findLastClick(USER, QUERY_AT);
+        expect(click?.clickId).toBe('clk_wanted');
+        expect(click?.occurredAt).toEqual(AT);
+      },
+    );
+
+    it('findLastClick returns a click exactly at the conversion time and not one after it', async () => {
+      await h.seedClick({
+        ...WANTED_CLICK,
+        clickId: 'clk_before',
+        occurredAt: EARLIER,
+      });
+      await h.seedClick({
+        ...WANTED_CLICK,
+        id: '6397a1000000000000000033',
+        clickId: 'clk_on_the_bound',
+        occurredAt: QUERY_AT,
+      });
+      await h.seedClick({
+        ...WANTED_CLICK,
+        id: '6397a1000000000000000034',
+        clickId: 'clk_after',
+        occurredAt: LATER,
+      });
+      const click = await h.port().findLastClick(USER, QUERY_AT);
+      expect(click?.clickId).toBe('clk_on_the_bound');
+      expect(click?.occurredAt).toEqual(QUERY_AT);
     });
 
     it('returns one campaign and not the other', async () => {
@@ -365,6 +465,36 @@ export function describeSponsorAttributionPortContract(
       expect(row?.updatedAt).toBeInstanceOf(Date);
     });
 
+    it('patches the confirm of its conversion and leaves a row of another type and a confirm of another conversion untouched', async () => {
+      // One decoy per condition, both stored before the confirm with lower
+      // _ids: an update patches the first row it matches, so a patch that no
+      // longer checks the type, or the conversion, would hit its decoy first.
+      await h.seedEvent(
+        eventSeed({ id: '6397a1000000000000000041', type: 'track' }),
+      );
+      await h.seedEvent(
+        eventSeed({
+          id: '6397a1000000000000000042',
+          conversionId: 'conv-other',
+        }),
+      );
+      await h.seedEvent(eventSeed({ id: '6397a1000000000000000043' }));
+      const before = await h.storedEvents();
+      await h
+        .port()
+        .patchConfirm(
+          'conv-1',
+          touch({ occurredAt: LATER, receivedAt: LATER }),
+        );
+      const after = await h.storedEvents();
+      expect(unchanged(before, after, '6397a1000000000000000041')).toBe(true);
+      expect(unchanged(before, after, '6397a1000000000000000042')).toBe(true);
+      const row = after.find((item) => item._id === '6397a1000000000000000043');
+      expect(row?.billable).toBe(true);
+      expect(row?.billable_reason).toBe('confirmed');
+      expect(row?.occurred_at).toEqual(LATER);
+    });
+
     it('upserts a track onto its own conversion and leaves the other untouched', async () => {
       await h.seedEvent({
         id: '6397a1000000000000000026',
@@ -413,6 +543,59 @@ export function describeSponsorAttributionPortContract(
       expect(tracks).toHaveLength(1);
       expect(tracks[0]?.occurred_at).toEqual(LATER);
       expect(tracks[0]?.createdAt).toEqual(row?.createdAt);
+    });
+
+    it('upserts a track beside the other types of the same conversion and leaves them untouched', async () => {
+      // Both rows share conv-1 and differ from the track in type alone.
+      await h.seedEvent(
+        eventSeed({ id: '6397a1000000000000000051', type: 'confirm' }),
+      );
+      await h.seedEvent(
+        eventSeed({
+          id: '6397a1000000000000000052',
+          type: 'reject',
+          billableReason: 'rejected',
+        }),
+      );
+      const before = await h.storedEvents();
+      await h.port().upsertOpen(
+        fields({
+          type: 'track',
+          billable: true,
+          billableReason: 'pending_track',
+        }),
+      );
+      const after = await h.storedEvents();
+      expect(unchanged(before, after, '6397a1000000000000000051')).toBe(true);
+      expect(unchanged(before, after, '6397a1000000000000000052')).toBe(true);
+      expect(after).toHaveLength(3);
+      expect(
+        after.filter(
+          (item) => item.type === 'track' && item.conversion_id === 'conv-1',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('upserts a reject beside the track of the same conversion and leaves the track untouched', async () => {
+      await h.seedEvent(
+        eventSeed({ id: '6397a1000000000000000053', type: 'track' }),
+      );
+      const before = await h.storedEvents();
+      await h.port().upsertOpen(
+        fields({
+          type: 'reject',
+          billable: false,
+          billableReason: 'rejected',
+        }),
+      );
+      const after = await h.storedEvents();
+      expect(unchanged(before, after, '6397a1000000000000000053')).toBe(true);
+      expect(after).toHaveLength(2);
+      const rejects = after.filter(
+        (item) => item.type === 'reject' && item.conversion_id === 'conv-1',
+      );
+      expect(rejects).toHaveLength(1);
+      expect(rejects[0]?.billable_reason).toBe('rejected');
     });
 
     it('two writers of a track upsert leave the other conversion untouched', async () => {

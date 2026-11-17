@@ -1,6 +1,7 @@
 import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
 
 import type {
+  PartnerClickQuery,
   PartnerEventInsert,
   SponsorPartnerEventsPort,
 } from './sponsor-partner-events.port';
@@ -13,6 +14,12 @@ import type {
  * comes back the same. Two writers of one idempotency key leave one SaaS
  * row, and a different key stays as it was, including its audit timestamps.
  * The port promises no row cap. A store failure throws.
+ *
+ * Every condition of a filter has its own decoy: a row that meets every other
+ * condition and misses that one alone. The click read has six (click id,
+ * type, quest, mission, campaign, time bound). The idempotency read has two
+ * (key, type) and reads a row of each of the three SaaS types. A decoy that
+ * misses two conditions at once would let a dropped condition pass.
  */
 export interface SponsorPartnerEventsContractHarness {
   port(): SponsorPartnerEventsPort;
@@ -48,11 +55,46 @@ const MISSION = '6397a3000000000000000001';
 const CAMPAIGN = '6397a3000000000000000002';
 const OTHER_CAMPAIGN = '6397a3000000000000000003';
 const LINK = '6397a3000000000000000004';
+const OTHER_MISSION = '6397a3000000000000000005';
 const AT = new Date('2026-11-16T05:00:00.000Z');
 const EARLIER = new Date('2026-11-01T05:00:00.000Z');
 const LATER = new Date('2026-11-18T05:00:00.000Z');
 const AUDIT = new Date('2026-11-10T00:00:00.000Z');
 const QUERY_AT = new Date('2026-11-17T05:00:00.000Z');
+/** After the wanted click (AT) and at or before the query time. */
+const DECOY_AT = new Date('2026-11-17T04:00:00.000Z');
+
+type EventSeed = Parameters<
+  SponsorPartnerEventsContractHarness['seedEvent']
+>[0];
+
+/**
+ * The click the click read must return. A decoy is this row with ONE field
+ * changed (and a later time, so the newest-first sort picks it as soon as its
+ * one missed condition stops being checked).
+ */
+const WANTED_CLICK: EventSeed = {
+  id: '6397a3000000000000000041',
+  type: 'click',
+  idempotencyKey: 'idem-wanted',
+  clickId: 'clk_1',
+  questId: 'quest-a',
+  missionId: MISSION,
+  sponsorCampaignId: CAMPAIGN,
+  occurredAt: AT,
+  userId: 'user-wanted',
+  linkId: LINK,
+  createdAt: AUDIT,
+  updatedAt: AUDIT,
+};
+
+const CLICK_QUERY: PartnerClickQuery = {
+  clickId: 'clk_1',
+  questId: 'quest-a',
+  missionId: MISSION,
+  campaignId: CAMPAIGN,
+  occurredAt: QUERY_AT,
+};
 
 const FREE_FORM: Record<string, unknown> = {
   body_sha256: 'abc',
@@ -228,6 +270,86 @@ export function describeSponsorPartnerEventsPortContract(
         }),
       ).resolves.toBeNull();
     });
+
+    // One decoy per condition of the click filter. Each is the wanted click
+    // with that one field changed, and is newer than it, so the newest-first
+    // sort returns it as soon as its one missed condition is no longer
+    // checked.
+    it.each<[string, Partial<EventSeed>]>([
+      ['its click id', { clickId: 'clk_other' }],
+      ['its type', { type: 'activated' }],
+      ['its quest', { questId: 'quest-b' }],
+      ['its mission', { missionId: OTHER_MISSION }],
+      ['its campaign', { sponsorCampaignId: OTHER_CAMPAIGN }],
+      ['being after the conversion time', { occurredAt: LATER }],
+    ])(
+      'findClick skips a row that differs only in %s',
+      async (_condition, change) => {
+        await h.seedEvent(WANTED_CLICK);
+        await h.seedEvent({
+          ...WANTED_CLICK,
+          id: '6397a3000000000000000042',
+          idempotencyKey: 'idem-decoy',
+          userId: 'user-decoy',
+          occurredAt: DECOY_AT,
+          ...change,
+        });
+        const click = await h.port().findClick(CLICK_QUERY);
+        expect(click?.userId).toBe('user-wanted');
+        expect(click?.occurredAt).toEqual(AT);
+      },
+    );
+
+    it('findClick returns a click exactly at the conversion time and not one after it', async () => {
+      await h.seedEvent({
+        ...WANTED_CLICK,
+        idempotencyKey: 'idem-before',
+        userId: 'user-before',
+        occurredAt: EARLIER,
+      });
+      await h.seedEvent({
+        ...WANTED_CLICK,
+        id: '6397a3000000000000000043',
+        idempotencyKey: 'idem-on-the-bound',
+        userId: 'user-on-the-bound',
+        occurredAt: QUERY_AT,
+      });
+      await h.seedEvent({
+        ...WANTED_CLICK,
+        id: '6397a3000000000000000044',
+        idempotencyKey: 'idem-after',
+        userId: 'user-after',
+        occurredAt: LATER,
+      });
+      const click = await h.port().findClick(CLICK_QUERY);
+      expect(click?.userId).toBe('user-on-the-bound');
+      expect(click?.occurredAt).toEqual(QUERY_AT);
+    });
+
+    it.each(['trial_started', 'activated', 'paid_converted'])(
+      'findByIdempotency reads the %s row by its key',
+      async (type) => {
+        await h.seedEvent({
+          id: '6397a3000000000000000051',
+          type,
+          idempotencyKey: 'idem-typed',
+          questId: 'quest-a',
+          missionId: MISSION,
+          sponsorCampaignId: CAMPAIGN,
+          occurredAt: AT,
+          billable: true,
+          billableReason: type,
+          createdAt: AUDIT,
+          updatedAt: AUDIT,
+        });
+        await expect(
+          h.port().findByIdempotency('idem-typed'),
+        ).resolves.toMatchObject({
+          id: '6397a3000000000000000051',
+          billableReason: type,
+        });
+      },
+    );
 
     it('returns one campaign window, including zero, and not the other', async () => {
       await h.seedCampaign({ id: CAMPAIGN, attrWindowDays: 0 });
