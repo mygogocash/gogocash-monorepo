@@ -45,8 +45,9 @@ const SCHEMA = 'txf9';
 const TABLE = 'tx_contract_rows';
 const POOL_LABEL = '[postgres pool]';
 const QUERY_STEP = 'a statement on the database failed';
-const STATEMENT_TIMEOUT_MS = '15000';
-const IDLE_IN_TRANSACTION_TIMEOUT_MS = '10000';
+// Not the config defaults (15000 and 10000). The session must show the env.
+const STATEMENT_TIMEOUT_MS = '14000';
+const IDLE_IN_TRANSACTION_TIMEOUT_MS = '9000';
 const ADAPTER_POOL_SIZE = '4';
 
 function pgError(message: string, code: string): Error {
@@ -210,29 +211,26 @@ describeLive(
       );
       const pool = adapterPool;
       const connect = pool.connect.bind(pool);
+      const hooked = new WeakSet<object>();
+      // The planned COMMIT failure is the only test that needs this hook.
+      // Assign it on the physical client, and only while a failure is pending,
+      // so the adapter's own query wrapper stays the one production runs.
       pool.connect = (async () => {
         const client = await connect();
+        if (commitFailures === 0 || hooked.has(client)) return client;
+        hooked.add(client);
         const query = client.query.bind(client);
-        return new Proxy(client, {
-          get(inner, key) {
-            const value = Reflect.get(inner, key, inner);
-            if (key === 'query') {
-              return async (...args: unknown[]) => {
-                if (statementOf(args[0]) === 'COMMIT' && commitFailures > 0) {
-                  commitFailures -= 1;
-                  // The transaction is still open: Prisma only releases the
-                  // connection when COMMIT fails, so undo it here first.
-                  await (query as (text: string) => Promise<unknown>)(
-                    'ROLLBACK',
-                  );
-                  throw pgError('planned commit conflict', '40001');
-                }
-                return (query as (...a: unknown[]) => unknown)(...args);
-              };
-            }
-            return typeof value === 'function' ? value.bind(inner) : value;
-          },
-        });
+        client.query = (async (...args: unknown[]) => {
+          if (statementOf(args[0]) === 'COMMIT' && commitFailures > 0) {
+            commitFailures -= 1;
+            // The transaction is still open: Prisma only releases the
+            // connection when COMMIT fails, so undo it here first.
+            await (query as (text: string) => Promise<unknown>)('ROLLBACK');
+            throw pgError('planned commit conflict', '40001');
+          }
+          return (query as (...a: unknown[]) => unknown)(...args);
+        }) as typeof client.query;
+        return client;
       }) as pg.Pool['connect'];
     });
 
@@ -480,42 +478,56 @@ describeLive(
       };
       const aLocked = gate();
       const bLocked = gate();
+      const done = { a: gate(), b: gate() };
       const errors: unknown[] = [];
       let reruns = 0;
       let runs = 0;
       const crossing = (
+        name: 'a' | 'b',
+        other: 'a' | 'b',
         first: string,
         second: string,
         mine: ReturnType<typeof gate>,
         theirs: ReturnType<typeof gate>,
       ) => {
         let attempt = 0;
-        return txPort.run(async (tx) => {
-          attempt += 1;
-          runs += 1;
-          await sql(tx, `SELECT set_config('deadlock_timeout', '50ms', true)`);
-          try {
-            await lock(tx, first);
-            if (attempt === 1) {
-              mine.open();
-              await theirs.opened;
-            }
-            await lock(tx, second);
-            if (attempt > 1) reruns += 1;
+        return txPort
+          .run(async (tx) => {
+            attempt += 1;
+            runs += 1;
+            // The re-run's snapshot is the next statement. Wait until the
+            // other crossing has committed, or a slow survivor turns this
+            // 40P01 into a second 40001 and the counts move.
+            if (attempt > 1) await done[other].opened;
             await sql(
               tx,
-              `UPDATE ${table()} SET value = 1 WHERE key = $1`,
-              first,
+              `SELECT set_config('deadlock_timeout', '50ms', true)`,
             );
-          } catch (error) {
-            errors.push(error);
-            throw error;
-          }
-        });
+            try {
+              await lock(tx, first);
+              if (attempt === 1) {
+                mine.open();
+                await theirs.opened;
+              }
+              await lock(tx, second);
+              if (attempt > 1) reruns += 1;
+              await sql(
+                tx,
+                `UPDATE ${table()} SET value = 1 WHERE key = $1`,
+                first,
+              );
+            } catch (error) {
+              errors.push(error);
+              throw error;
+            }
+          })
+          .then(() => {
+            done[name].open();
+          });
       };
       await Promise.all([
-        crossing('dead-1', 'dead-2', aLocked, bLocked),
-        crossing('dead-2', 'dead-1', bLocked, aLocked),
+        crossing('a', 'b', 'dead-1', 'dead-2', aLocked, bLocked),
+        crossing('b', 'a', 'dead-2', 'dead-1', bLocked, aLocked),
       ]);
       expect(errors).toHaveLength(1);
       expectProductionConflict(errors[0], '40P01');
