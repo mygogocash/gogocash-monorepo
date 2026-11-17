@@ -1,0 +1,708 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/create-affiliate",
+    "body": {
+      "offer_id": 1001,
+      "merchant_id": 2001,
+      "deeplink": ""
+    },
+    "headers": {
+      "x-gogocash-client": "android/1.0.10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "399",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"18f-pXfuFZu/xRvflpehQHWO5aB83L0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": 1001,
+      "merchant_id": 2001,
+      "user_id": "6556fe410000000000000000",
+      "deeplink": "https://invol.co/mint-023",
+      "click_date": [
+        "2026-11-15T08:50:00.000Z"
+      ],
+      "source": "involve",
+      "destination_url": "",
+      "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+      "_id": "6af972380102030405000002",
+      "createdAt": "2026-11-15T08:50:00.000Z",
+      "updatedAt": "2026-11-15T08:50:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "outbound": [
+      {
+        "method": "POST",
+        "path": "/authenticate",
+        "body": {
+          "secret": "recorded-involve-secret",
+          "key": "general"
+        },
+        "timeout": 20000
+      },
+      {
+        "method": "POST",
+        "path": "/deeplink/generate",
+        "authorization": "Bearer recorded-token-1",
+        "body": {
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "url": "",
+          "deeplink": "",
+          "aff_sub": "user_id:6556fe410000000000000000"
+        },
+        "timeout": 20000
+      }
+    ],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve"
+      },
+      {
+        "op": "set",
+        "key": "access_token_involve",
+        "ttl": 6600000
+      }
+    ],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_create_affiliate",
+          "partner": "involve",
+          "userId": "6556fe410000000000000000",
+          "offerId": 1001,
+          "merchantId": 2001,
+          "client": {
+            "platform": "android",
+            "version": "1.0.10"
+          },
+          "hasTapId": true
+        },
+        "result": "success"
+      },
+      {
+        "service": "analytics",
+        "method": "capture",
+        "args": [
+          "affiliate_deeplink_generated",
+          {
+            "userId": "6556fe410000000000000000",
+            "distinctId": "6556fe410000000000000000",
+            "locale": "en",
+            "platform": "api"
+          },
+          {
+            "offer_id": 1001,
+            "merchant_id": 2001,
+            "source_flow": "web_app",
+            "occurred_local_date": "2026-11-15",
+            "occurred_local_hour": 15,
+            "occurred_local_dow": 0,
+            "inventory_kind": "offer"
+          }
+        ]
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "text": "affiliate_deeplink_provider_call outcome=success duration_ms=0 status_code=200"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 1001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "provider_offer_id",
+        "query": {
+          "offer_id": 1001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "source": "involve"
+                },
+                {
+                  "source": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "destination_url": ""
+                },
+                {
+                  "destination_url": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "source": {
+                "$ne": "involve_xtra_click"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id",
+              "merchants": {
+                "$addToSet": "$merchant_id"
+              }
+            }
+          },
+          {
+            "$project": {
+              "n": {
+                "$size": "$merchants"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": {
+            "$ne": "involve_xtra_click"
+          },
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-10-16T08:50:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "op": "distinct",
+        "collection": "deeplinks",
+        "key": "merchant_id",
+        "query": {
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "source": {
+            "$ne": "involve_xtra_click"
+          }
+        }
+      },
+      {
+        "op": "listIndexes",
+        "collection": "deeplinks"
+      },
+      {
+        "op": "insert",
+        "collection": "affiliate_mint_reservations",
+        "document": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "destination_url": "",
+          "status": "reserved",
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "lease_expires_at": {
+            "$date": "2026-11-15T08:52:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2027-02-13T08:50:00.000Z"
+          },
+          "created_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "partner_availability": {
+                "$ne": "unavailable"
+              }
+            },
+            {
+              "partner_hidden_reason": "mint_failures",
+              "consecutive_mint_failures": {
+                "$gte": 10
+              }
+            }
+          ],
+          "offer_id": 1001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "c2193ec7df82d0ad8df6149d602c50c81477390d1959c379d2b2e9bf36990434",
+          "status": "reserved",
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "lease_expires_at": {
+            "$gt": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            }
+          },
+          "provider_started_at": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "provider_started",
+            "provider_started_at": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            },
+            "lease_expires_at": {
+              "$date": "2026-11-15T08:52:00.000Z"
+            },
+            "updated_at": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            }
+          },
+          "$unset": {
+            "expires_at": ""
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "c2193ec7df82d0ad8df6149d602c50c81477390d1959c379d2b2e9bf36990434",
+          "status": "provider_started",
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "lease_expires_at": {
+            "$gt": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "provider_succeeded",
+            "tracked_deeplink": "https://invol.co/mint-023",
+            "provider_succeeded_at": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            },
+            "updated_at": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            }
+          },
+          "$unset": {
+            "expires_at": ""
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "6556fea40000000000000000"
+          }
+        },
+        "update": {
+          "$set": {
+            "consecutive_mint_failures": 0,
+            "mint_circuit_last_failure_at": null,
+            "mint_circuit_updated_at": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "c2193ec7df82d0ad8df6149d602c50c81477390d1959c379d2b2e9bf36990434",
+          "status": {
+            "$in": [
+              "provider_succeeded",
+              "committed"
+            ]
+          },
+          "tracked_deeplink": "https://invol.co/mint-023",
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "attempt_token": "00000000-0000-4000-8000-000000000002"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "deeplinks",
+        "document": {
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "deeplink": "https://invol.co/mint-023",
+          "click_date": [
+            {
+              "$date": "2026-11-15T08:50:00.000Z"
+            }
+          ],
+          "source": "involve",
+          "destination_url": "",
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "createdAt": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "update",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "c2193ec7df82d0ad8df6149d602c50c81477390d1959c379d2b2e9bf36990434",
+          "status": {
+            "$in": [
+              "provider_succeeded",
+              "committed"
+            ]
+          },
+          "tracked_deeplink": "https://invol.co/mint-023"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "committed_at": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            },
+            "updated_at": {
+              "$date": "2026-11-15T08:50:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2027-02-13T08:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows:deeplinks": [
+      {
+        "op": "inserted",
+        "row": {
+          "click_date": [
+            {
+              "$date": "2026-11-15T08:50:00.000Z"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "deeplink": "https://invol.co/mint-023",
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "destination_url": "",
+          "merchant_id": 2001,
+          "offer_id": 1001,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          }
+        }
+      }
+    ],
+    "rows:affiliate_mint_reservations": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": "c2193ec7df82d0ad8df6149d602c50c81477390d1959c379d2b2e9bf36990434",
+          "source": "involve",
+          "user_id": {
+            "$oid": "6556fe410000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "destination_url": "",
+          "status": "committed",
+          "owner_token": "00000000-0000-4000-8000-000000000001",
+          "attempt_token": "00000000-0000-4000-8000-000000000002",
+          "lease_expires_at": {
+            "$date": "2026-11-15T08:52:00.000Z"
+          },
+          "created_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "provider_started_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "provider_succeeded_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "tracked_deeplink": "https://invol.co/mint-023",
+          "committed_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2027-02-13T08:50:00.000Z"
+          }
+        }
+      }
+    ],
+    "rows:offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6556fea40000000000000000"
+          },
+          "offer_id": 1001,
+          "merchant_id": 2001,
+          "offer_name": "Recorded Shop",
+          "offer_name_display": "Recorded Shop",
+          "source": "involve",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "available",
+          "cashback_allowed": true,
+          "preview_url": "https://shop.example.test/",
+          "tracking_link": "https://invol.co/rec-1001",
+          "merchant_domains": [
+            "shop.example.test"
+          ],
+          "countries": [
+            "Thailand"
+          ],
+          "countries_iso": [
+            "TH"
+          ],
+          "consecutive_mint_failures": 0,
+          "mint_circuit_last_failure_at": null,
+          "mint_circuit_updated_at": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:50:00.000Z"
+          }
+        }
+      }
+    ],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}

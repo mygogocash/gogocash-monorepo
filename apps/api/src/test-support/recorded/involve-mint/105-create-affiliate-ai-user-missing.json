@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/create-affiliate-ai/nobody%40example.test",
+    "body": {
+      "email": "nobody@example.test",
+      "offer_id": 1001,
+      "merchant_id": 2001
+    },
+    "headers": {
+      "x-gogocash-client": "android/1.0.10"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-t70nFHBPPD1x598wI6q+Ie6ea5A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2026-11-15T22:30:00.000Z",
+      "path": "/involve/create-affiliate-ai/nobody%40example.test"
+    }
+  },
+  "effects": {
+    "outbound": [],
+    "cache": [],
+    "collaborators": [
+      {
+        "service": "tracking-tap",
+        "method": "observe",
+        "context": {
+          "flow": "involve_create_affiliate_ai",
+          "partner": "involve",
+          "offerId": 1001,
+          "merchantId": 2001,
+          "client": {
+            "platform": "android",
+            "version": "1.0.10"
+          },
+          "hasTapId": true
+        },
+        "result": "failure",
+        "error": {
+          "status": 404,
+          "response": {
+            "message": "User not found",
+            "error": "Not Found",
+            "statusCode": 404
+          }
+        }
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "text": "POST /involve/create-affiliate-ai/nobody%40example.test U+2192 404: User not found NotFoundException: User not found"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "email": "nobody@example.test"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows:deeplinks": [],
+    "rows:affiliate_mint_reservations": [],
+    "rows:offers": [],
+    "rows:gogosense_activation_events": [],
+    "rows:admin_activity_events": []
+  }
+}
