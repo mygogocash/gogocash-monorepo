@@ -1,7 +1,7 @@
 {
   "call": {
     "method": "upsertFromAuthoritativePull",
-    "note": "guard unset: the upsert fails with a duplicate key after a rival of the same member stored the order; the winner is read, nothing conflicts, and the notice is written over it",
+    "note": "guard unset: the upsert fails with a duplicate key (injected) after a rival of the same member stored the order; the winner is read, nothing conflicts, and the notice is written over it",
     "source": "involve",
     "kind": "legacy",
     "env": {},

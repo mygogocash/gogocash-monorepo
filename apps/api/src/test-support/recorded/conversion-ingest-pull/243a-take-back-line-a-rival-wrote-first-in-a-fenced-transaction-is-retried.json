@@ -1,7 +1,7 @@
 {
   "call": {
     "method": "upsertFromAuthoritativePull",
-    "note": "line on, task-v2 under a fence: E11000 inside the transaction aborts it, the hook is run again in a new one and reads the line",
+    "note": "line on, task-v2 under a fence: the line the rival wrote after the transaction snapshot is a WriteConflict (112, TransientTransactionError), not a duplicate key: withTransaction aborts the transaction, runs the hook again in a new one, and that one reads the line",
     "source": "involve",
     "kind": "v2",
     "env": {

@@ -15,6 +15,7 @@ import {
 import { mapImpactActionToConversionPayload } from 'src/impact/impact.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
 import type { ConversionLifecycleOptions } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { lineEffectHash } from 'src/withdraw/partner-reversal-line';
@@ -124,7 +125,7 @@ jest.mock('src/utils/helper', () => ({
  * times and a 4th for the last lock's short transaction; a task-v2 run calls
  * it once in the lifecycle's transaction, and again for the last lock's.
  *
- * Rivals (240 to 245a): a second connection that does not monitor commands
+ * Rivals (240 to 246c): a second connection that does not monitor commands
  * writes a row, or a take-back line, just before the store call the step names,
  * so a duplicate key and a lost race are reached on purpose and the rival's
  * write is no command of the step. MongoDB gives a duplicate key only where the
@@ -133,14 +134,18 @@ jest.mock('src/utils/helper', () => ({
  * write of the guarded legacy path matches the rival's row instead of failing.
  * The branches that read the winner back (`lose`) and the lifecycle's retry of
  * a duplicate key from the take-back hook (`code: 11000`) are therefore reached
- * with the engine's own error code injected (243b, 243c, 245, 245a).
+ * with the engine's own error code injected (243b, 243c, 245, 245a). So is the
+ * duplicate key of the task-v2 transaction's own conversion write (246 to 246c):
+ * the lifecycle reads the merchant order's claim, runs the transaction again
+ * once when the claim is this order's own, parks the order when another order
+ * holds it (246a, 246b), and lets an unrelated duplicate reach the caller (246c).
  *
  * Numbers: 01 to 24 statuses, lock, take-back and restore; 30 to 49 attribution,
  * holds and the no-click rule; 50 to 56 activations; 57 a changed identity; 58
  * to 64 members; 65 to 69 prices; 70 to 80 stamps and holds; 86 to 87 the
  * merchant order claim; 100 to 124 AccessTrade, Optimise and Impact; 130 to
  * 137 store failures; 140 to 151 task-v2; 160 to 181 the write fence; 200 to
- * 217 `upsertConversion`; 220 to 225 the whole-row upsert; 240 to 245 rivals.
+ * 217 `upsertConversion`; 220 to 225 the whole-row upsert; 240 to 246c rivals.
  * A step's clock is 12:00 on 17 Nov 2026 in Bangkok plus its own number in
  * minutes (a letter suffix shares its number's clock). Every id is synthetic,
  * hosts end in `example.test`, Involve's zone-less stamps are built from an
@@ -924,6 +929,17 @@ describeLocalMongo(
         p({ aff_sub1: tag(USER2), conversion_status: 'rejected' }),
         { stage: released },
       );
+      await pull(
+        '40c-pull-counts-the-receipt-of-a-reviewed-release-on-a-row-still-held',
+        'the receipt stands but the row is still quarantined: the pull clears the flag and the order moves on',
+        p({ aff_sub1: tag(USER2), conversion_status: 'approved' }),
+        {
+          stage: stages(
+            stagePull(p({ aff_sub1: tag(USER2) })),
+            setRow({ conversion_id: 7001 }, release),
+          ),
+        },
+      );
     });
 
     // ------------------------------------------------- Involve: no click record
@@ -961,6 +977,25 @@ describeLocalMongo(
         'the stored receipt keeps the order matched',
         accepted,
         { world: noMints, stage: stagePull(accepted, NO_CLICK) },
+      );
+      // The reverse of 41c, and the rule's rollout effect: the order was stored
+      // while the switch was off (held for lack of a click, as 42 holds it) and
+      // the switch is on when it is pulled again.
+      await pull(
+        '41d-switch-turned-on-later-lifts-the-hold-of-a-stored-unmatched-order',
+        'held with the switch off, pulled again with it on: accepted, the flag cleared, the receipt written, held_before=yes',
+        accepted,
+        { world: noMints, env: NO_CLICK, stage: stagePull(accepted) },
+      );
+      await pull(
+        '41e-update-guard-on-switch-turned-on-later-lifts-the-hold',
+        'the same with the update guard on both times',
+        accepted,
+        {
+          world: noMints,
+          env: { ...NO_CLICK, ...GUARD },
+          stage: stagePull(accepted, GUARD),
+        },
       );
       await pull(
         '42-switch-off-holds-the-order-and-reads-no-member',
@@ -1330,6 +1365,61 @@ describeLocalMongo(
           },
         },
       );
+      // An earlier pull that found no rate (the same stand-in step 68 uses).
+      const storedWithNoRate = (row: Row) => async () => {
+        fxRate = null;
+        await pick('legacy').upsertFromAuthoritativePull(
+          wireRow(row),
+          'involve',
+        );
+        fxRate = 0.74;
+      };
+      // #3097: an unpriced APPROVED order is not ledger money. It is held at
+      // pending with the machine flag, and the partner's word is kept.
+      const sgdApproved = p({
+        currency: 'SGD',
+        payout: 12.345,
+        sale_amount: 412.75,
+        conversion_status: 'approved',
+      });
+      await pull(
+        '67a-approved-order-with-no-rate-is-held-at-pending-and-keeps-the-partners-word',
+        'no quote: stored pending with ingest_fx_pending, raw.provider_conversion_status keeps approved',
+        sgdApproved,
+        { fx: null },
+      );
+      await pull(
+        '68a-later-pull-prices-the-approved-order-that-waited',
+        'the pull that finds a rate clears the machine flag and the order is approved',
+        sgdApproved,
+        { stage: storedWithNoRate(sgdApproved) },
+      );
+      // A guard that held the order keeps its own reason and its own status.
+      const sgdHeld = p({
+        aff_sub1: tag(USER2),
+        currency: 'SGD',
+        payout: 12.345,
+        sale_amount: 412.75,
+        conversion_status: 'approved',
+      });
+      await pull(
+        '67b-held-order-with-no-rate-keeps-the-guards-reason',
+        'no link for the member and no quote: stays quarantined as unmatched_attribution, the pending flag is set but never replaces the reason',
+        sgdHeld,
+        { fx: null },
+      );
+      await pull(
+        '68b-later-pull-prices-the-held-order-and-keeps-the-guards-reason',
+        'a rate is found: the pending flag is cleared, the guard reason stays (only the writer that set a reason clears it)',
+        sgdHeld,
+        { stage: storedWithNoRate(sgdHeld) },
+      );
+      await pull(
+        '68c-later-pull-prices-a-held-order-whose-member-has-a-link-now-and-leaves-the-guards-flag',
+        'a link was issued since, so this pull holds nothing: the pricing write clears only the pending flag, and the stored hold flag and reason stand (as in 39)',
+        sgdHeld,
+        { stage: stages(storedWithNoRate(sgdHeld), mintAdded(USER2)) },
+      );
       await pull(
         '69-order-with-a-non-numeric-amount-is-refused-and-left-for-retry',
         'payout is not a number: nothing is written',
@@ -1497,6 +1587,70 @@ describeLocalMongo(
         programmeRow,
         { world: flagged },
       );
+      // The switch is on, outside the hold's own arm (#3118 item 5): only a NEW
+      // order on a flagged programme is held, and only that one reads the
+      // programme.
+      await pull(
+        '76b-switch-on-a-programme-that-allows-cashback-holds-nothing',
+        'offer 10 allows cashback: the programme is read and the order is stored as it is',
+        p(),
+        { env: PROGRAMME },
+      );
+      await pull(
+        '76c-switch-turned-on-later-does-not-hold-an-order-already-stored',
+        'stored before the switch: the decision never reaches back, so the programme is not read',
+        programmeRow,
+        { world: flagged, env: PROGRAMME, stage: stagePull(programmeRow) },
+      );
+      // A reviewed release made in a window with the switch off, beside the hold
+      // time an earlier window with the switch on wrote.
+      const reviewedRelease = setRow(
+        { conversion_id: 7001 },
+        {
+          hold_release: {
+            at: new Date('2026-11-16T05:00:00.000Z'),
+            by: 'synthetic-reviewer',
+            reason: 'unmatched_attribution',
+          },
+          conversion_status: 'pending',
+          flagged: false,
+        },
+      );
+      await pull(
+        '76d-released-programme-hold-is-not-held-again',
+        'the reviewed release stands over the stored hold time: not held again, no programme_cashback_hold_kept line',
+        programmeRow,
+        {
+          world: flagged,
+          env: PROGRAMME,
+          stage: stages(stagePull(programmeRow, PROGRAMME), reviewedRelease),
+        },
+      );
+      // An order held at its first approval (SEC-9) that also carries the hold
+      // time of an earlier window with the switch on: the pull confirms the
+      // first approval and would store its receipt beside the kept hold.
+      const heldAtFirstApproval = (offer: string, holdField: string) =>
+        stages(
+          stagePostback({
+            conversion_id: '7001',
+            offer_id: offer,
+            status: 'approved',
+          }),
+          setRow(
+            { conversion_id: 7001 },
+            { [holdField]: new Date('2026-11-16T05:00:00.000Z') },
+          ),
+        );
+      await pull(
+        '76e-kept-programme-hold-drops-the-receipt-the-pull-confirms',
+        'the hold is kept, the receipt of the SEC-9 confirmation is dropped and logged',
+        p({ offer_id: 30, merchant_id: 99, conversion_status: 'approved' }),
+        {
+          world: flagged,
+          env: PROGRAMME,
+          stage: heldAtFirstApproval('30', 'programme_cashback_held_at'),
+        },
+      );
       const capped = plus({
         offers: [
           {
@@ -1553,6 +1707,40 @@ describeLocalMongo(
         {
           world: capped,
           env: { PROGRAM_CAP_CURRENCY_GUARD_ENABLED: 'dry-run' },
+        },
+      );
+      // The guard is on, outside the hold's own arm (#5438 slice 2): the same
+      // four cases as the programme hold above.
+      await pull(
+        '78c-guard-on-a-purchase-in-the-programs-cap-currency-is-not-held',
+        'a THB purchase on a THB-capped program, guard 1: the program is read and no mismatch is found',
+        p({ offer_id: 40, merchant_id: 98 }),
+        { world: capped, env: CAP_GUARD },
+      );
+      await pull(
+        '78d-guard-turned-on-later-does-not-hold-a-purchase-already-stored',
+        'stored before the guard: the decision never reaches back, so the program is not read',
+        usd,
+        { world: capped, env: CAP_GUARD, stage: stagePull(usd) },
+      );
+      await pull(
+        '78e-released-cap-currency-hold-is-not-held-again',
+        'the reviewed release stands over the stored hold time: not held again, no cap_currency_purchase_hold_kept line',
+        usd,
+        {
+          world: capped,
+          env: CAP_GUARD,
+          stage: stages(stagePull(usd, CAP_GUARD), reviewedRelease),
+        },
+      );
+      await pull(
+        '78f-kept-cap-currency-hold-drops-the-receipt-the-pull-confirms',
+        'the hold is kept, the receipt of the SEC-9 confirmation is dropped and logged',
+        p({ offer_id: 40, merchant_id: 98, conversion_status: 'approved' }),
+        {
+          world: capped,
+          env: CAP_GUARD,
+          stage: heldAtFirstApproval('40', 'cap_currency_held_at'),
         },
       );
       await pull(
@@ -2145,6 +2333,21 @@ describeLocalMongo(
         p({ aff_sub1: tag(USER2), conversion_status: 'approved' }),
         { kind: 'v2', world: plus({ dropMints: true }), env: NO_CLICK },
       );
+      await pull(
+        '147a-v2-switch-turned-on-later-lifts-the-hold-of-a-stored-unmatched-order',
+        'held by the task-v2 writer with the switch off, pulled again with it on: accepted, the flag cleared, the receipt written',
+        p({ aff_sub1: tag(USER2), conversion_status: 'approved' }),
+        {
+          kind: 'v2',
+          world: plus({ dropMints: true }),
+          env: NO_CLICK,
+          stage: stagePull(
+            p({ aff_sub1: tag(USER2), conversion_status: 'approved' }),
+            {},
+            'v2',
+          ),
+        },
+      );
       const identityWorld = plus({
         offers: [
           {
@@ -2249,6 +2452,12 @@ describeLocalMongo(
         'locks off: the hook runs the first lock and the line and both do nothing',
         p({ conversion_status: 'approved' }),
         { fence: {}, stage: stagePull(p()) },
+      );
+      await pull(
+        '162a-fenced-approval-of-an-order-with-a-merchant-order-checks-the-fence-before-the-claim',
+        'adv_sub2 names the order: the fence is checked again right before the claim is written, and once more before the order',
+        p({ conversion_status: 'approved', adv_sub2: 'ORDER-90001' }),
+        { fence: {}, stage: stagePull(p({ adv_sub2: 'ORDER-90001' })) },
       );
       await pull(
         '163-fenced-approval-locks-the-order-in-a-short-transaction',
@@ -2423,7 +2632,10 @@ describeLocalMongo(
     it('records a pull whose write fence is lost part way', async () => {
       // The fence calls of a legacy run: 1 before the hook, 2 in the hook after
       // the first lock, 3 before the first write, 4 in the last lock's short
-      // transaction. A task-v2 run: 1 in the hook, 2 in the last lock's.
+      // transaction. An approved order that names a merchant order makes one
+      // more call, right before the claim is written (180d: call 3 is that
+      // check and the first write is 4). A task-v2 run: 1 in the hook, 2 in
+      // the last lock's.
       const refusedAt = [
         ['180-fenced-lost-before-anything-is-written', 1],
         ['180a-fenced-lost-after-the-first-lock-before-the-notice', 2],
@@ -2445,6 +2657,15 @@ describeLocalMongo(
           fence: { lostAt: 4 },
           env: LOCK,
           stage: stagePull(p({ payout: 37.58 })),
+        },
+      );
+      await pull(
+        '180d-fenced-lost-before-the-merchant-order-is-claimed',
+        'adv_sub2 names the order, so the legacy run makes one more fence call before the claim: the fence refuses at call 3 and neither the claim nor the notice is written, the error reaches the caller',
+        p({ conversion_status: 'approved', adv_sub2: 'ORDER-90001' }),
+        {
+          fence: { lostAt: 3 },
+          stage: stagePull(p({ adv_sub2: 'ORDER-90001' })),
         },
       );
       await pull(
@@ -2586,9 +2807,12 @@ describeLocalMongo(
     const SWEEP: Caller = { adapter: 'admin', authoritative: true };
 
     /**
-     * The digest of a synthetic order is shown as a word in the recorded call,
-     * so no recording holds a 64-digit hash (the secret scan reads one as a
-     * key). The service gets the real payload.
+     * The digest of a synthetic order is shown as a word in the recorded call
+     * (the secret scan reads a 64-digit hash under a key as a secret). The
+     * service gets the real payload, and stored rows and commands lose their
+     * digests to `normalizeIds`. One 64-digit hash is left in the recordings:
+     * the log line of step 205 names the provider id `admin-order:<digest>`, a
+     * sha256 of synthetic values inside a message, under no key.
      */
     const maskDigests = (row: Row): unknown =>
       JSON.parse(
@@ -3036,7 +3260,7 @@ describeLocalMongo(
       );
       await pull(
         '245-legacy-first-write-that-loses-the-race-reads-the-winner-with-the-guard-off',
-        'guard unset: the upsert fails with a duplicate key after a rival of the same member stored the order; the winner is read, nothing conflicts, and the notice is written over it',
+        'guard unset: the upsert fails with a duplicate key (injected) after a rival of the same member stored the order; the winner is read, nothing conflicts, and the notice is written over it',
         p(),
         {
           stage: storedThenRemoved,
@@ -3049,7 +3273,7 @@ describeLocalMongo(
       );
       await pull(
         '245a-legacy-first-write-that-loses-the-race-is-judged-again-with-the-guard-on',
-        'guard on: the insert-only write fails with a duplicate key, the winner is read, and the notice is judged again on it (a backwards move is refused)',
+        'guard on: the insert-only write fails with a duplicate key (injected), the winner is read, and the notice is judged again on it (a backwards move is refused)',
         p(),
         {
           env: GUARD,
@@ -3118,7 +3342,7 @@ describeLocalMongo(
       );
       await pull(
         '243a-take-back-line-a-rival-wrote-first-in-a-fenced-transaction-is-retried',
-        'line on, task-v2 under a fence: E11000 inside the transaction aborts it, the hook is run again in a new one and reads the line',
+        'line on, task-v2 under a fence: the line the rival wrote after the transaction snapshot is a WriteConflict (112, TransientTransactionError), not a duplicate key: withTransaction aborts the transaction, runs the hook again in a new one, and that one reads the line',
         p({ conversion_status: 'rejected' }),
         {
           kind: 'v2',
@@ -3186,6 +3410,95 @@ describeLocalMongo(
               } as never);
             },
           },
+        },
+      );
+
+      // The duplicate key the task-v2 transaction's own conversion write raises
+      // (fix round 1 of the review). A real server answers a key written after
+      // the transaction's snapshot with WriteConflict, which the driver retries
+      // itself (243a), so the duplicate is injected on the conversion write, as
+      // in 243b. The lifecycle then reads the claim of the merchant order: its
+      // own claim is retried once, another order's claim parks the order, and no
+      // claim at all is an unrelated failure that reaches the caller.
+      const claimedOrder = p({
+        conversion_status: 'approved',
+        adv_sub2: 'ORDER-90001',
+      });
+      // The same approval with another payout: a new notice, so the lifecycle
+      // writes it (an identical approval is a duplicate and writes nothing).
+      const repriced = { ...claimedOrder, payout: 40 };
+      const approvedWithClaim = stagePull(claimedOrder, {}, 'v2');
+      const takeBackOpen = stages(
+        approvedWithClaim,
+        stagePull(
+          p({ conversion_status: 'rejected', adv_sub2: 'ORDER-90001' }),
+          REVERSAL,
+          'v2',
+        ),
+      );
+      const conversionWriteDuplicate: Fail = {
+        collection: 'conversions',
+        op: 'findOneAndUpdate',
+        code: 11000,
+      };
+      // The claim changes hands just before the write that then fails: the
+      // rival acts first, and `lose` makes the write fail with the duplicate key.
+      const claimChangesHands: Rival = {
+        ...firstWrite,
+        lose: true,
+        act: async (side) => {
+          await side.collection('conversion_merchant_order_claims').updateOne(
+            { provider_conversion_id: '7001' },
+            {
+              $set: {
+                provider_conversion_id: '6999',
+                canonical_identity: canonicalConversionIdentity({
+                  source: 'involve',
+                  conversion_id: 6999,
+                }),
+              },
+            },
+          );
+        },
+      };
+      await pull(
+        '246-v2-duplicate-key-of-the-transactions-own-write-is-retried-when-the-order-holds-its-claim',
+        "task-v2 under a fence, line on, an approval that restores a take-back: the conversion write fails with a duplicate key (injected), the claim is this order's own, the transaction runs again once and commits with the restored money",
+        repriced,
+        {
+          kind: 'v2',
+          fence: {},
+          env: REVERSAL,
+          stage: takeBackOpen,
+          fail: conversionWriteDuplicate,
+        },
+      );
+      await pull(
+        '246a-v2-duplicate-key-of-the-transactions-own-write-parks-the-order-when-another-order-holds-the-claim',
+        'the same, but the claim names another order and the write fails with the duplicate key (injected): the transaction is rolled back with the restored money, the order is quarantined as a merchant order conflict, before_write_rolled_back',
+        repriced,
+        {
+          kind: 'v2',
+          fence: {},
+          env: REVERSAL,
+          stage: takeBackOpen,
+          rival: claimChangesHands,
+        },
+      );
+      await pull(
+        '246b-v2-duplicate-key-of-the-transactions-own-write-parks-the-order-with-no-fence',
+        'no fence, so no hook: another order holds the claim and the write fails with the duplicate key (injected): the order is quarantined, and the answer carries no before_write_rolled_back',
+        repriced,
+        { kind: 'v2', stage: approvedWithClaim, rival: claimChangesHands },
+      );
+      await pull(
+        '246c-v2-duplicate-key-of-the-transactions-own-write-reaches-the-caller-when-no-claim-stands',
+        'the first approval of an order that names a merchant order: the claim is rolled back with the transaction, so the duplicate is no claim conflict (injected) and is not retried',
+        claimedOrder,
+        {
+          kind: 'v2',
+          stage: stagePull(p({ adv_sub2: 'ORDER-90001' }), {}, 'v2'),
+          fail: conversionWriteDuplicate,
         },
       );
     });

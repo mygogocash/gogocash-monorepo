@@ -1,7 +1,7 @@
 {
   "call": {
     "method": "upsertFromAuthoritativePull",
-    "note": "guard on: the insert-only write fails with a duplicate key, the winner is read, and the notice is judged again on it (a backwards move is refused)",
+    "note": "guard on: the insert-only write fails with a duplicate key (injected), the winner is read, and the notice is judged again on it (a backwards move is refused)",
     "source": "involve",
     "kind": "legacy",
     "env": {
