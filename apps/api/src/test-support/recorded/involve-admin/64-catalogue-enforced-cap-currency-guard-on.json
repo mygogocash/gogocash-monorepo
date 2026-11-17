@@ -1,0 +1,1169 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/involve"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "647",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"287-Pj3EoefpSOMl95kqkC9Kc2bNvdw\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "offer_id": 5116,
+        "merchant_id": 5116,
+        "offer_name": "Programme 5116",
+        "description": "Recorded programme",
+        "currency": "USD",
+        "commissions": [
+          {
+            "commission": "5%"
+          }
+        ],
+        "tracking_link": "https://shop.example.test/track/5116",
+        "preview_url": "https://shop.example.test/preview/5116",
+        "validation_terms": 30,
+        "payment_terms": 60,
+        "countries": "TH"
+      },
+      {
+        "offer_id": 5120,
+        "merchant_id": 5120,
+        "offer_name": "Programme 5120",
+        "description": "Recorded programme",
+        "currency": "USD",
+        "commissions": [
+          {
+            "commission": "5%"
+          }
+        ],
+        "tracking_link": "https://shop.example.test/track/5120",
+        "preview_url": "https://shop.example.test/preview/5120",
+        "validation_terms": 30,
+        "payment_terms": 60,
+        "countries": "TH"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "warn",
+        "message": "cap_currency_held mode=on source=involve offer=0fb100000000000000000031 kept=THB partner=USD"
+      }
+    ],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      },
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/offers/all",
+        "body": {
+          "page": 1,
+          "limit": 100,
+          "filters": {
+            "application_status": "Approved",
+            "offer_status": "Active",
+            "offer_type": "cps"
+          }
+        },
+        "authorization": "recorded-token",
+        "timeout": 20000
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      },
+      {
+        "op": "set",
+        "key": "access_token_involve",
+        "value": "recorded-token",
+        "ttl": 6600000
+      },
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": "recorded-token"
+      }
+    ],
+    "email": [
+      {
+        "to": [
+          "ops@example.test"
+        ],
+        "subject": "1 capped program(s) kept their currency: Involve sent another one",
+        "tags": {
+          "event": "ops.affiliate.partner_currency_held",
+          "category": "ops"
+        },
+        "idempotencyKey": "ops.affiliate.partner_currency_held:email:f2b91a0b95b3b85aa9427c13d91617c6",
+        "text": "The partner now sends these programs in another currency, and each has a Max cap or an upsize Max cap. The caps were typed in the program currency, so the sync kept it. Rates and other partner fields were saved.\n\nPrograms:\n<U+2022> Stored 5116: caps in THB while the partner sends USD\n\nBatch ref : f2b91a0b95b3b85aa9427c13d91617c6\n\nA new purchase that comes in the new currency is held, so the caps never count it in the wrong currency; the member sees it On hold. Purchases already held stay held after the caps are re-entered: there is no Release for them yet, and only switching the guard off pays them.\nTo accept the new currency on the redesigned program page (the \"brands\" piece of the admin design mix), a Super Admin opens the program and types the caps again in it: the currency and the caps are saved together.\nOn the classic admin, clear both caps and save, let a partner sync save the new currency, then type the caps again in the currency the program page shows. While both caps are cleared, a new purchase on the program is capped only by the Fee Structure Max cap: for an Involve program, a super admin runs the full Involve sync right after clearing the caps; AccessTrade and Optimise programs wait for the next catalogue run.\nThis email comes once for each change: a later run that finds the same currency sends nothing more.\n\nOpen brands: https://admin.gogocash.co/brands\n\nThis is an automated internal GoGoCash operations alert. Do not reply."
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_category_sources"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policies"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_lifecycle_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1,
+          "partner_availability": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5116
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5116
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5116,
+            "merchant_id": 5116,
+            "provider_external_id": "5116",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://shop.example.test/track/5116",
+            "preview_url": "https://shop.example.test/preview/5116",
+            "partner_display_name": "Programme 5116",
+            "partner_description": "Recorded programme",
+            "currency": "USD",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "validation_terms": 30,
+            "payment_terms": 60,
+            "source": "involve",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000031"
+          },
+          "max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          },
+          "upsize_max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          }
+        },
+        "update": {
+          "$unset": {
+            "cap_currency": 1,
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "USD",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000031"
+          },
+          "cap_currency": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "cap_currency": "THB",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000031"
+          },
+          "currency": "THB",
+          "$nor": [
+            {
+              "partner_currency_held.currency": "USD",
+              "partner_currency_held.kept": "THB"
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held": {
+              "currency": "USD",
+              "kept": "THB",
+              "since": {
+                "$date": "2026-11-15T06:04:00.000Z"
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5120
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5120
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5120,
+            "merchant_id": 5120,
+            "provider_external_id": "5120",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://shop.example.test/track/5120",
+            "preview_url": "https://shop.example.test/preview/5120",
+            "partner_display_name": "Programme 5120",
+            "partner_description": "Recorded programme",
+            "currency": "USD",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "validation_terms": 30,
+            "payment_terms": 60,
+            "source": "involve",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000032"
+          },
+          "max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          },
+          "upsize_max_cap": {
+            "$not": {
+              "$gt": 0
+            }
+          }
+        },
+        "update": {
+          "$unset": {
+            "cap_currency": 1,
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "USD",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:04:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "catalogue-sync:involve",
+          "actor_label": "Involve catalogue sync",
+          "action": "offer.partner_sync.updated",
+          "entity_type": "offer",
+          "entity_id": "0fb100000000000000000032",
+          "summary": "Involve Asia changed currency on Stored 5120: THB <U+2192> USD <U+00B7> Partner sync",
+          "metadata": {
+            "changes": [
+              {
+                "field": "currency",
+                "from": "THB",
+                "to": "USD"
+              }
+            ],
+            "source": "involve",
+            "offer_id": 5120
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$nin": [
+              5116,
+              5120
+            ]
+          },
+          "$nor": [
+            {
+              "provider_offer_id": {
+                "$in": [
+                  5116,
+                  5120
+                ]
+              }
+            }
+          ],
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "status": 1,
+          "disabled": 1,
+          "cashback_allowed": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$nin": [
+              5116,
+              5120
+            ]
+          },
+          "$nor": [
+            {
+              "provider_offer_id": {
+                "$in": [
+                  5116,
+                  5120
+                ]
+              }
+            }
+          ],
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000031"
+          },
+          "partner_currency_held.currency": "USD",
+          "partner_currency_held.kept": "THB",
+          "partner_currency_held.entry_at": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held.entry_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:04:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "catalogue-sync:involve",
+          "actor_label": "Involve catalogue sync",
+          "action": "offer.partner_sync.currency_held",
+          "entity_type": "offer",
+          "entity_id": "0fb100000000000000000031",
+          "summary": "Involve sync kept Stored 5116 in THB: the partner now sends USD, and the program has a cap. To accept it, type the caps again in USD on the program page <U+00B7> Partner sync",
+          "metadata": {
+            "dry_run": false,
+            "source": "involve",
+            "offer_id": 5116,
+            "currency_kept": "THB",
+            "partner_currency": "USD",
+            "cap_currency": "THB",
+            "partner_cap_currency": "USD",
+            "max_cap": 500,
+            "upsize_max_cap": null
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000031"
+          },
+          "partner_currency_held.currency": "USD",
+          "partner_currency_held.kept": "THB",
+          "partner_currency_held.reported_at": {
+            "$in": [
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_currency_held.reported_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "insert",
+        "collection": "opsalertdeliveries",
+        "document": {
+          "event_key": "ops.affiliate.partner_currency_held",
+          "recipient": "ops@example.test",
+          "channel": "email",
+          "idempotency_key": "ops.affiliate.partner_currency_held:email:f2b91a0b95b3b85aa9427c13d91617c6",
+          "status": "claimed",
+          "batch_size": 1,
+          "createdAt": {
+            "$date": "2026-11-15T06:04:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:04:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "role": {
+            "$in": [
+              "superadmin",
+              "super_admin",
+              "approver",
+              "admin"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 0,
+          "email": 1,
+          "role": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "opsalertdeliveries",
+        "filter": {
+          "idempotency_key": "ops.affiliate.partner_currency_held:email:f2b91a0b95b3b85aa9427c13d91617c6"
+        },
+        "update": {
+          "$set": {
+            "status": "sent",
+            "provider_message_id": "provider-message-1",
+            "sent_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          },
+          "$set": {
+            "last_good_count": 2,
+            "last_good_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string"
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1
+        }
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-1"
+            },
+            "action": "offer.partner_sync.updated",
+            "actor_id": "catalogue-sync:involve",
+            "actor_label": "Involve catalogue sync",
+            "actor_type": "system",
+            "entity_id": "0fb100000000000000000032",
+            "entity_type": "offer",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "currency",
+                  "from": "THB",
+                  "to": "USD"
+                }
+              ],
+              "offer_id": 5120,
+              "source": "involve"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "summary": "Involve Asia changed currency on Stored 5120: THB <U+2192> USD <U+00B7> Partner sync"
+          }
+        },
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-2"
+            },
+            "action": "offer.partner_sync.currency_held",
+            "actor_id": "catalogue-sync:involve",
+            "actor_label": "Involve catalogue sync",
+            "actor_type": "system",
+            "entity_id": "0fb100000000000000000031",
+            "entity_type": "offer",
+            "metadata": {
+              "cap_currency": "THB",
+              "currency_kept": "THB",
+              "dry_run": false,
+              "max_cap": 500,
+              "offer_id": 5116,
+              "partner_cap_currency": "USD",
+              "partner_currency": "USD",
+              "source": "involve",
+              "upsize_max_cap": null
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "summary": "Involve sync kept Stored 5116 in THB: the partner now sends USD, and the program has a cap. To accept it, type the caps again in USD on the program page <U+00B7> Partner sync"
+          }
+        }
+      ],
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "0fb100000000000000000031"
+            },
+            "cap_currency": "THB",
+            "cashback_allowed": true,
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "max_cap": 500,
+            "merchant_id": 5116,
+            "offer_id": 5116,
+            "offer_name": "Programme 5116",
+            "offer_name_display": "Stored 5116",
+            "partner_availability": "available",
+            "partner_currency_held": {
+              "currency": "USD",
+              "entry_at": {
+                "$date": "2026-11-15T06:04:00.000Z"
+              },
+              "kept": "THB",
+              "reported_at": {
+                "$date": "2026-11-15T06:04:00.000Z"
+              },
+              "since": {
+                "$date": "2026-11-15T06:04:00.000Z"
+              }
+            },
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "payment_terms": 60,
+            "source": "involve",
+            "status": "approved",
+            "sync_mode": "managed",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "validation_terms": 30
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "0fb100000000000000000032"
+            },
+            "cashback_allowed": true,
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "USD",
+            "disabled": false,
+            "merchant_id": 5120,
+            "offer_id": 5120,
+            "offer_name": "Programme 5120",
+            "offer_name_display": "Stored 5120",
+            "partner_availability": "available",
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "payment_terms": 60,
+            "source": "involve",
+            "status": "approved",
+            "sync_mode": "managed",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "validation_terms": 30
+          }
+        }
+      ],
+      "opsalertdeliveries": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-3"
+            },
+            "batch_size": 1,
+            "channel": "email",
+            "createdAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "event_key": "ops.affiliate.partner_currency_held",
+            "idempotency_key": "ops.affiliate.partner_currency_held:email:f2b91a0b95b3b85aa9427c13d91617c6",
+            "provider_message_id": "provider-message-1",
+            "recipient": "ops@example.test",
+            "sent_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "status": "sent",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        }
+      ],
+      "partner_feed_baselines": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "involve",
+            "createdAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "last_good_at": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "last_good_count": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        }
+      ],
+      "policy_integrity_states": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "0fe100000000000000000001"
+            },
+            "applied_at": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "key": "category-integrity",
+            "migration_version": 2,
+            "status": "ready",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            },
+            "write_epoch": 1
+          }
+        }
+      ]
+    }
+  }
+}

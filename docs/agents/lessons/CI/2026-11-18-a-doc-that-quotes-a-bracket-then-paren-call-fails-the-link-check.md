@@ -1,0 +1,5 @@
+# A Markdown note that quotes a call like a bracket followed by a parenthesis fails the link check, even in a code span
+
+- Lesson: `scripts/check-markdown-links.mjs` reads every closing bracket that is directly followed by a parenthesised target as a link, and it has no code-span or fence handling, so a note that quotes a computed-member call (a quoted name in brackets, then a call with one argument) fails `npm run check:links` with `broken link "x"`. Describe the form in words, such as a call through the bracketed name, or keep the bracket and the parenthesis apart, and run `npm run check:links` before the commit, not only inside the push.
+- Why: On #6760 the push gate passed hidden code, agent doctor, delivery guards, hidden-code tests, dependency hygiene, DoS acceptance and knip, then stopped at its last stage, `md links`, on one line of the incident note. The run had waited about three minutes for a heavy slot, and the failure was a one-line doc edit that a direct run would have shown in seconds.
+- Source: #6760 (fix round 1)

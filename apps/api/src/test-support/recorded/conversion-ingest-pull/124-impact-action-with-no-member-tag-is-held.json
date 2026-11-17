@@ -1,0 +1,548 @@
+{
+  "call": {
+    "method": "upsertFromAuthoritativePull",
+    "note": "no SubId1",
+    "source": "impact",
+    "kind": "legacy",
+    "env": {
+      "CONVERSION_UPDATE_GUARD_ENABLED": "1"
+    },
+    "raw": {
+      "Id": "IM-synthetic-1",
+      "CampaignId": 5301,
+      "CampaignName": "Synthetic Impact Shop",
+      "State": "PENDING",
+      "Payout": 8.75,
+      "Amount": 310.5,
+      "Currency": "THB",
+      "EventDate": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "conversion_id": 5812082112453422,
+      "provider_conversion_id": "IM-synthetic-1",
+      "offer_id": 5301,
+      "offer_name": "Synthetic Impact Shop",
+      "merchant_id": 5301,
+      "conversion_status": "quarantined",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "currency": "THB",
+      "sale_amount": 310.5,
+      "payout": 8.75,
+      "raw": {
+        "Id": "IM-synthetic-1",
+        "CampaignId": 5301,
+        "CampaignName": "Synthetic Impact Shop",
+        "State": "PENDING",
+        "Payout": 8.75,
+        "Amount": 310.5,
+        "Currency": "THB",
+        "EventDate": "2026-11-15T05:00:00.000Z",
+        "source": "impact_pull",
+        "original_conversion_status": "pending"
+      },
+      "source": "impact",
+      "flagged": true,
+      "flag_reason": "unattributed_manual_link",
+      "flag_source": "system",
+      "order_number_keys": []
+    }
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "analytics": [
+        [
+          "conversion_orphaned",
+          {
+            "requestDistinctId": "system",
+            "platform": "api"
+          },
+          {
+            "network": "impact",
+            "reason": "unattributed_manual_link",
+            "offer_id": 5301,
+            "merchant_id": 5301,
+            "amount_band": "0-100"
+          }
+        ]
+      ],
+      "notifications": [],
+      "provisionalScore": [
+        [
+          {
+            "conversion_id": 5812082112453422,
+            "provider_conversion_id": "IM-synthetic-1",
+            "offer_id": 5301,
+            "offer_name": "Synthetic Impact Shop",
+            "merchant_id": 5301,
+            "conversion_status": "quarantined",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "currency": "THB",
+            "sale_amount": 310.5,
+            "payout": 8.75,
+            "raw": {
+              "Id": "IM-synthetic-1",
+              "CampaignId": 5301,
+              "CampaignName": "Synthetic Impact Shop",
+              "State": "PENDING",
+              "Payout": 8.75,
+              "Amount": 310.5,
+              "Currency": "THB",
+              "EventDate": "2026-11-15T05:00:00.000Z",
+              "source": "impact_pull",
+              "original_conversion_status": "pending"
+            },
+            "source": "impact",
+            "flagged": true,
+            "flag_reason": "unattributed_manual_link",
+            "flag_source": "system",
+            "order_number_keys": []
+          },
+          null,
+          {
+            "authoritative": true
+          }
+        ]
+      ],
+      "sponsorAttribution": [
+        [
+          {
+            "conversion_id": 5812082112453422,
+            "provider_conversion_id": "IM-synthetic-1",
+            "offer_id": 5301,
+            "offer_name": "Synthetic Impact Shop",
+            "merchant_id": 5301,
+            "conversion_status": "quarantined",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "currency": "THB",
+            "sale_amount": 310.5,
+            "payout": 8.75,
+            "raw": {
+              "Id": "IM-synthetic-1",
+              "CampaignId": 5301,
+              "CampaignName": "Synthetic Impact Shop",
+              "State": "PENDING",
+              "Payout": 8.75,
+              "Amount": 310.5,
+              "Currency": "THB",
+              "EventDate": "2026-11-15T05:00:00.000Z",
+              "source": "impact_pull",
+              "original_conversion_status": "pending"
+            },
+            "source": "impact",
+            "flagged": true,
+            "flag_reason": "unattributed_manual_link",
+            "flag_source": "system",
+            "order_number_keys": []
+          }
+        ]
+      ],
+      "trackingTaps": [
+        [
+          null,
+          {
+            "conversion_id": 5812082112453422,
+            "provider_conversion_id": "IM-synthetic-1",
+            "offer_id": 5301,
+            "offer_name": "Synthetic Impact Shop",
+            "merchant_id": 5301,
+            "conversion_status": "quarantined",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "currency": "THB",
+            "sale_amount": 310.5,
+            "payout": 8.75,
+            "raw": {
+              "Id": "IM-synthetic-1",
+              "CampaignId": 5301,
+              "CampaignName": "Synthetic Impact Shop",
+              "State": "PENDING",
+              "Payout": 8.75,
+              "Amount": 310.5,
+              "Currency": "THB",
+              "EventDate": "2026-11-15T05:00:00.000Z",
+              "source": "impact_pull",
+              "original_conversion_status": "pending"
+            },
+            "source": "impact",
+            "flagged": true,
+            "flag_reason": "unattributed_manual_link",
+            "flag_source": "system"
+          }
+        ]
+      ],
+      "partnerNotices": [],
+      "rejectionReasons": [
+        [
+          {
+            "conversion_id": 5812082112453422,
+            "provider_conversion_id": "IM-synthetic-1",
+            "offer_id": 5301,
+            "offer_name": "Synthetic Impact Shop",
+            "merchant_id": 5301,
+            "conversion_status": "quarantined",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "currency": "THB",
+            "sale_amount": 310.5,
+            "payout": 8.75,
+            "raw": {
+              "Id": "IM-synthetic-1",
+              "CampaignId": 5301,
+              "CampaignName": "Synthetic Impact Shop",
+              "State": "PENDING",
+              "Payout": 8.75,
+              "Amount": 310.5,
+              "Currency": "THB",
+              "EventDate": "2026-11-15T05:00:00.000Z",
+              "source": "impact_pull",
+              "original_conversion_status": "pending"
+            },
+            "source": "impact",
+            "flagged": true,
+            "flag_reason": "unattributed_manual_link",
+            "flag_source": "system",
+            "order_number_keys": []
+          },
+          "impact"
+        ]
+      ],
+      "revisionFence": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [],
+      "enabledForIngestion": [
+        []
+      ],
+      "fx": [],
+      "writeFence": [],
+      "adminActivity": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": {
+            "$in": [
+              5812082112453422
+            ]
+          },
+          "source": "impact",
+          "provider_conversion_id": "IM-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 5812082112453422,
+          "source": "impact",
+          "provider_conversion_id": "IM-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_status": 1,
+          "flag_reason": 1,
+          "user_id": 1,
+          "aff_sub1": 1,
+          "hold_release": 1,
+          "hold_keep": 1,
+          "raw.hold_kept_at": 1,
+          "programme_cashback_held_at": 1,
+          "cap_currency_held_at": 1,
+          "raw.released_at": 1,
+          "raw.released_by": 1,
+          "raw.released_from_status": 1,
+          "raw.release_note": 1,
+          "raw.compensation_adjustment_id": 1,
+          "raw.compensated_at": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 5812082112453422,
+          "source": "impact",
+          "provider_conversion_id": "IM-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_status": 1,
+          "flag_reason": 1,
+          "user_id": 1,
+          "aff_sub1": 1,
+          "hold_release": 1,
+          "hold_keep": 1,
+          "raw.hold_kept_at": 1,
+          "programme_cashback_held_at": 1,
+          "cap_currency_held_at": 1,
+          "raw.released_at": 1,
+          "raw.released_by": 1,
+          "raw.released_from_status": 1,
+          "raw.release_note": 1,
+          "raw.compensation_adjustment_id": 1,
+          "raw.compensated_at": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "source": "impact",
+          "provider_account": "default",
+          "provider_conversion_id": "IM-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "conversions",
+        "filter": {
+          "source": "impact",
+          "provider_account": "default",
+          "provider_conversion_id": "IM-synthetic-1"
+        },
+        "update": {
+          "$setOnInsert": {
+            "conversion_id": 5812082112453422,
+            "offer_name": "Synthetic Impact Shop",
+            "conversion_status": "quarantined",
+            "datetime_conversion": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "sale_amount": 310.5,
+            "payout": 8.75,
+            "raw": {
+              "Id": "IM-synthetic-1",
+              "CampaignId": 5301,
+              "CampaignName": "Synthetic Impact Shop",
+              "State": "PENDING",
+              "Payout": 8.75,
+              "Amount": 310.5,
+              "Currency": "THB",
+              "EventDate": "2026-11-15T05:00:00.000Z",
+              "source": "impact_pull",
+              "original_conversion_status": "pending"
+            },
+            "flagged": true,
+            "flag_reason": "unattributed_manual_link",
+            "flag_source": "system",
+            "order_number_keys": [],
+            "source": "impact",
+            "provider_account": "default",
+            "provider_conversion_id": "IM-synthetic-1",
+            "offer_id": 5301,
+            "merchant_id": 5301,
+            "createdAt": {
+              "$date": "2026-11-17T07:04:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T07:04:00.000Z"
+            },
+            "__v": 0,
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "lifecycle_transition_version": 0,
+            "quest_synthetic_reward": false
+          }
+        },
+        "upsert": true,
+        "new": false
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "source": "impact",
+          "provider_account": "default",
+          "provider_conversion_id": "IM-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "createdAt": 1,
+          "offer_name": 1,
+          "quest_synthetic_reward": 1,
+          "catalog_currency": 1,
+          "catalog_policy_version": 1,
+          "original_currency": 1,
+          "currency": 1,
+          "offer_id": 1,
+          "source": 1,
+          "catalog_offer_id": 1,
+          "catalog_offer_source": 1,
+          "attribution_source": 1,
+          "catalog_max_cap": 1,
+          "datetime_conversion": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "terms_member_rate": 1,
+          "terms_snapshot_at": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              5301
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "source": 1,
+          "max_cap": 1,
+          "upsize_max_cap": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 5301
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "source": 1,
+          "commission_store": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "generated-id-1"
+          },
+          "terms_fee_percent": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "terms_fee_percent": 30,
+            "terms_snapshot_at": {
+              "$date": "2026-11-17T07:04:00.000Z"
+            },
+            "terms_max_cap": 100000,
+            "terms_member_rate": 2,
+            "updatedAt": {
+              "$date": "2026-11-17T07:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "__v": 0,
+          "_id": "generated-id-1",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 5812082112453422,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-17T07:04:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unattributed_manual_link",
+          "flag_source": "system",
+          "flagged": true,
+          "lifecycle_transition_version": 0,
+          "merchant_id": 5301,
+          "offer_id": 5301,
+          "offer_name": "Synthetic Impact Shop",
+          "order_number_keys": [],
+          "payout": 8.75,
+          "provider_account": "default",
+          "provider_conversion_id": "IM-synthetic-1",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "Amount": 310.5,
+            "CampaignId": 5301,
+            "CampaignName": "Synthetic Impact Shop",
+            "Currency": "THB",
+            "EventDate": "2026-11-15T05:00:00.000Z",
+            "Id": "IM-synthetic-1",
+            "Payout": 8.75,
+            "State": "PENDING",
+            "original_conversion_status": "pending",
+            "source": "impact_pull"
+          },
+          "sale_amount": 310.5,
+          "source": "impact",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 100000,
+          "terms_member_rate": 2,
+          "terms_snapshot_at": "2026-11-17T07:04:00.000Z",
+          "updatedAt": "2026-11-17T07:04:00.000Z"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

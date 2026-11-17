@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/involve/checkOfferDuplicate"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-4V3bNG0AFcZ8NoeOKycScNzK/a8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:03:00.000Z",
+      "path": "/involve/checkOfferDuplicate"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "GET /involve/checkOfferDuplicate <U+2192> 500: store down"
+      }
+    ],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

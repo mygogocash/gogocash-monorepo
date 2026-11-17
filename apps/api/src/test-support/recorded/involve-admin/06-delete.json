@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/involve/7"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "32",
+      "content-type": "text/html; charset=utf-8",
+      "etag": "W/\"20-h21g+7Tt1675ge1j7t8ODqb/adg\"",
+      "x-powered-by": "Express"
+    },
+    "body": "This action removes a #7 involve"
+  },
+  "effects": {
+    "logs": [],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}

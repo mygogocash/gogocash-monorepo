@@ -45,7 +45,6 @@ import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
 import {
-  anomalousApprovedConversionStatusMongoMatch,
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
@@ -55,10 +54,10 @@ import {
   canonicalConversionAddress,
   type CanonicalConversionAddress,
 } from 'src/quest-task-engine/conversion-provider-identity';
-import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 import { tryLoadOfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.util';
 import { assertInvolveReconciliationEnabled } from 'src/admin/involve-reconciliation-gate';
+import { TasksPort } from './tasks.port';
 
 @Injectable()
 export class TasksService {
@@ -78,8 +77,13 @@ export class TasksService {
     private readonly pointService: PointService,
     private readonly notifications: NotificationService,
     private readonly analytics: AnalyticsService,
-    @InjectModel(QuestConversionTransition.name)
-    private questConversionTransitionModel: Model<QuestConversionTransition>,
+    /*
+     * The paid-to-approved sweep's conversion reads and writes and its
+     * transition journal reads (#6401 Part 10a). It takes the place of the
+     * QuestConversionTransition model, so the positional arguments after it
+     * do not move.
+     */
+    private readonly store: TasksPort,
     private readonly questTaskTransactions: QuestTaskTransactionService,
     /*
      * The admin Referral programme settings. @Optional() and LAST, so adding
@@ -163,23 +167,8 @@ export class TasksService {
     }
 
     // Same scope as the backfill migration: every stored spelling of approved
-    // that is NOT already canonical. The `$ne` is load-bearing: without it this
-    // would re-ingest every already-canonical row through the lifecycle.
-    const candidates = await this.conversionModel
-      .find(
-        {
-          conversion_status: {
-            // TOLERANT here on purpose: this is the remediation sweep, not a hot
-            // read. With the exact read matcher it could never find a 'Paid' or
-            // '  PAID  ' row, so those rows could never be journaled — and the
-            // backfill would then skip them for lacking a transition. Deadlock.
-            ...anomalousApprovedConversionStatusMongoMatch(),
-            $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
-          },
-        },
-        { _id: 1 },
-      )
-      .lean();
+    // that is NOT already canonical (the tolerant filter is the adapter's).
+    const candidates = await this.store.nonCanonicalApprovedConversionIds();
 
     const upserted: string[] = [];
     const notUpserted: string[] = [];
@@ -191,19 +180,9 @@ export class TasksService {
       // and then replayed a stale payload with `authoritative: true`, so a
       // postback that reversed a row to `rejected` mid-sweep was forced back to
       // `approved` — making deliberately reversed cashback withdrawable again.
-      const fresh = (await this.conversionModel
-        .findOne({
-          _id: candidate._id,
-          conversion_status: {
-            // TOLERANT here on purpose: this is the remediation sweep, not a hot
-            // read. With the exact read matcher it could never find a 'Paid' or
-            // '  PAID  ' row, so those rows could never be journaled — and the
-            // backfill would then skip them for lacking a transition. Deadlock.
-            ...anomalousApprovedConversionStatusMongoMatch(),
-            $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
-          },
-        })
-        .lean()) as unknown as Record<string, unknown> | null;
+      const fresh = await this.store.nonCanonicalApprovedConversion(
+        candidate._id,
+      );
       if (!fresh) {
         skippedChangedUnderfoot.push(String(candidate._id));
         continue;
@@ -214,16 +193,14 @@ export class TasksService {
       // and the upsert strips the field, so it can only be written this way.
       const paidWord = partnerPaidWordToKeep(fresh);
       if (paidWord !== null) {
-        await this.conversionModel.updateOne(
-          {
-            _id: candidate._id,
-            conversion_status: fresh.conversion_status as string,
-          },
-          { $set: paidWord },
+        await this.store.keepPartnerPaidWord(
+          candidate._id,
+          fresh.conversion_status as string,
+          paidWord,
         );
       }
 
-      const sourcePayload = { ...fresh };
+      const sourcePayload: Record<string, unknown> = { ...fresh };
       delete sourcePayload._id;
       delete sourcePayload.__v;
       delete sourcePayload.createdAt;
@@ -254,16 +231,7 @@ export class TasksService {
       // for a row whose old approved transition was followed by a reversal,
       // while the migration then rejects that same row: the operator receipt
       // would claim a success the backfill disagrees with.
-      const transitions = await this.questConversionTransitionModel
-        .find(
-          {
-            source: address.source,
-            provider_account: address.provider_account,
-            provider_conversion_id: address.provider_conversion_id,
-          },
-          { transition_version: 1, to_status: 1, quarantined: 1 },
-        )
-        .lean();
+      const transitions = await this.store.conversionTransitions(address);
       let latest: {
         transition_version?: number;
         to_status?: string;
