@@ -1,0 +1,163 @@
+{
+  "call": {
+    "service": "OptimiseService",
+    "method": "syncOffers",
+    "case": "baseline-down"
+  },
+  "output": {
+    "upserted": 1,
+    "feedRows": [
+      {
+        "offer_id": 1001
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [
+      [
+        "Optimise catalogue sync hid nothing: short-list guard refused (baseline_unavailable); list 1, last good none"
+      ]
+    ],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6397000000000000000000a1"
+          },
+          "source": "optimise",
+          "offer_id": 1001,
+          "merchant_id": 778,
+          "offer_name": "Hidden Campaign",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "sync_mode": "managed",
+          "updatedAt": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "deeplinks": [],
+    "baselines": [],
+    "fees": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": 1001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": 1001
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 1001,
+            "merchant_id": 778,
+            "provider_external_id": "1001",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "partner_display_name": "Hidden Campaign",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "commissions": [],
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "source": "optimise",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines_down",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ]
+  }
+}

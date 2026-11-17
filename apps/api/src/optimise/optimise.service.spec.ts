@@ -1,5 +1,6 @@
 import { BadGatewayException, Logger } from '@nestjs/common';
 import axios from 'axios';
+import { MongoOptimiseAdapter } from './optimise.mongo.adapter';
 import {
   OPTIMISE_CATALOG_MAX_PAGES,
   OptimiseService,
@@ -51,9 +52,12 @@ function makeService(
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const opsAlerts = { dispatch: jest.fn().mockResolvedValue({}) };
   const service = new OptimiseService(
-    offerModel as never,
-    deeplinkModel as never,
-    feedBaselines as never,
+    new MongoOptimiseAdapter(
+      offerModel as never,
+      deeplinkModel as never,
+      feedBaselines as never,
+      undefined,
+    ),
     adminActivity as never,
     opsAlerts as never,
   );

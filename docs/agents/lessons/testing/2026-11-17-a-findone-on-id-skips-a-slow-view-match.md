@@ -1,0 +1,5 @@
+# A findOne on _id skips a slow-view $match
+
+- Lesson: `createSlowView` sleeps inside a `$match` the server can place after an `_id` lookup, so `findOne` of a missing id returns before any row sleeps. Keep the sleep in that `$match`. A `$function` inside `$set` is not a `maxTimeMS` yield point: the server finishes every row and returns. Follow the `$match` with `{ $set: { _id: { $concat: ['$_id', ''] } } }` so the output `_id` filter cannot skip the sleep. A find with an empty filter still times out on the stock view, because nothing can be pushed under the `$match`.
+- Why: On MongoDB 8.3.7 (`npm run test:mongo`), the shop-orders watch list timed out on `createSlowView` while `findDay('2099-01-01')` returned null. Moving the sleep into `$set` made both reads run about 4080 ms (20 rows times 200 ms) and return success. The `$match` plus `$set` of `_id` made both throw code 50 in about 3070 ms.
+- Source: #6401 Part 5 (`apps/api/src/ops-alert/shop-orders-watch-runs.port.contract.mongo.spec.ts`)
