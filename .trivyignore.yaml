@@ -1,5 +1,98 @@
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-112366
+    purls:
+      - "pkg:npm/picomatch@2.3.2"
+      - "pkg:npm/picomatch@4.0.7"
+    expired_at: 2026-11-25
+    statement: >-
+      Reachability derived 2026-11-18 from the lockfile, the installed source
+      and the first-party code; independent review is on the PR.
+      GHSA-fc5q-39xc-vjpf: a glob PATTERN such as +(*) or +(*a) compiles to a
+      regex that backtracks exponentially on a short crafted string. Every
+      release through 4.0.7 (npm latest) is affected and none is fixed, so
+      there is no pin to take. The DoS needs an attacker-chosen pattern, and
+      no served process is given one: no copy is in the production closure of
+      apps/api (the API and worker image), apps/admin, the MCP servers or the
+      web worker, and no first-party code imports a glob matcher. Only
+      apps/app has consumers, through Expo CLI and Metro build tooling whose
+      patterns come from repo config and installed package.json sideEffects,
+      never from a request, row, feed, upload or runtime env value. Residual
+      risk accepted: a hostile pattern could stall a build or a test run, not a
+      served process. Exit: when picomatch publishes a fixed release and it
+      clears min-release-age=7, pin every copy in the root overrides block and
+      delete this entry, its ACCEPTED_TRIVY_EXCEPTIONS row and the picomatch
+      pins in dependency-hygiene.test.mjs in the same PR. Expires 2026-11-25:
+      re-derive reachability and scan with no ignore file before any renewal,
+      do not extend.
 
+# CVE-2026-112366 (picomatch 2.3.2 and 4.0.7, GHSA-fc5q-39xc-vjpf) waived
+# 2026-11-18, expires 2026-11-25. Advisory: picomatch through 4.0.7 skips
+# single-branch repeated extglobs in analyzeRepeatedExtglob (lib/parse.js), so
+# a glob such as +(*) or +(*a) compiles to a regex that backtracks
+# exponentially on a short crafted string (CWE-1333, CVSS 3.1 7.5,
+# availability only). GitHub reviewed it on 2026-11-17T15:56Z and the Trivy DB
+# built at 2026-11-17T19:04Z reports it HIGH; DevSecOps trivy-fs has failed on
+# every head since about 02:55 ICT on 2026-11-18. No fix applies:
+# the advisory lists no patched version, npm latest is 4.0.7 (2026-08-24),
+# 2.3.2 is the newest 2.x, and the fix it references (micromatch/picomatch#194)
+# is open and unmerged on 2026-11-18, so there is nothing to bump to inside
+# min-release-age=7. Trivy 0.72.0 with CI's flags and no ignore file, on the
+# tracked files of main at 79b2f3a50b, reports exactly these two HIGH
+# findings, both in package-lock.json, and no other HIGH or CRITICAL finding.
+#
+# Reachability. The attack needs an attacker-chosen PATTERN, not a path tested
+# against a fixed pattern, and no glob setting in the repo's jest, vitest,
+# vite, Metro, knip, Next, swc or package.json config is an extglob. The
+# lockfile half is pinned by the picomatch tests in dependency-hygiene.test.mjs.
+# Chains from package-lock.json, peer edges dropped as legacy-peer-deps=true
+# does:
+#   node_modules/picomatch 4.0.7: apps/app > expo > @expo/cli and
+#     @expo/metro-config; apps/app > react-native > tinyglobby. Dev only: knip,
+#     vitest (with vite), @swc/cli > tinyglobby.
+#   micromatch/node_modules/picomatch 2.3.2: apps/app > expo > @expo/metro >
+#     metro-file-map > micromatch. Dev only: repomix > globby > micromatch.
+#   jest-worker/node_modules/picomatch 2.3.2: apps/app > expo > @expo/cli >
+#     @expo/metro-file-map > jest-worker > jest-util 29.7.0. picomatch loads
+#     lazily inside jest-util's globsToMatcher, which jest-worker never calls.
+#   anymatch/node_modules/picomatch 2.3.2 (dev: true in the lock): apps/api >
+#     jest > @jest/core > jest-haste-map > anymatch.
+# By runtime:
+#   API and worker, one image (apps/api/Dockerfile). It runs npm ci
+#     --include=dev and copies node_modules wholesale, so all four copies sit
+#     on disk for Trivy's image scan. None is in the production closure of
+#     apps/api: of its 802 packages (the production closure plus @swc/core,
+#     which the operational-script hook loads) none names picomatch, micromatch,
+#     anymatch, tinyglobby, fast-glob, globby, readdirp, chokidar, fdir or
+#     @parcel/watcher in its installed source, and nothing under apps/api,
+#     packages or scripts imports one. prettier/index.mjs bundles the parser,
+#     but @react-email/render 2.2.0 loads only prettier/standalone and
+#     prettier/plugins/html.
+#   Admin server. apps/admin reaches picomatch only through vitest (dev) and
+#     the runner image holds Next's traced standalone output. Next's own
+#     compiled copy (next/dist/compiled/picomatch, not a purl waived here)
+#     matches images.remotePatterns, whose hostnames are a constant plus the
+#     operator-set NEXT_PUBLIC_IMAGE_OPT_HOSTS and whose pathname is "/**",
+#     against request URLs: the pattern never comes from a request.
+#   App web. nginx:alpine with dist/ only (apps/app/Dockerfile.web:59,
+#     Dockerfile.web.depot:325, Dockerfile.web.railway:266): no node_modules,
+#     and no app code imports a matcher.
+#   Metro, Expo CLI, EAS. Build tools in the apps/app closure. Their patterns
+#     are the Expo config's updates.assetPatternsToBeBundled, Metro's watcher
+#     globs (**/package.json and **/*.<extension>, metro-file-map Watcher.js)
+#     and the sideEffects arrays of installed package.json files: repo or
+#     install-time input, never a request, row, feed, upload or runtime env.
+#   MCP servers, customer-web-worker, the backup image: no chain, or no Node.
+# Not waived and not hidden by this entry: parsers bundled into other packages,
+# which Trivy cannot see (prettier/index.mjs, next/dist/compiled/picomatch,
+# resolve-workspace-root, playwright's expect, the prisma CLI and engine
+# packages). The pattern analysis above applies to them too.
+# Exit: when picomatch publishes a fixed release and it clears
+# min-release-age=7, pin every copy in the root overrides block, then delete
+# this entry, its ACCEPTED_TRIVY_EXCEPTIONS row and the picomatch pins in the
+# same PR. If nothing is published by 2026-11-25 the entry expires and trivy-fs
+# fails again: scan a clean export with no ignore file and re-derive
+# reachability before renewing.
+#
 # CVE-2026-101916 (@grpc/grpc-js 1.9.16) retired 2026-11-14, the day before it
 # expired. #3579 (2026-10-18, two days after the waiver was written) added the
 # root override "@grpc/grpc-js@>=1.9.0 <1.10.0": "1.14.5" beside the 1.14.x one,
