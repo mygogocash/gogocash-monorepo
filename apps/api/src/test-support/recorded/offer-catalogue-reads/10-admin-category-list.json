@@ -1,0 +1,83 @@
+{
+  "call": "getAdminCategoryList:",
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "64c000000000000000008002",
+        "name": "Fashion",
+        "name_normalized": "fashion",
+        "icon_key": "fashion",
+        "lifecycle_status": "active",
+        "sort_order": 0,
+        "banner": "https://cdn.example/fashion-banner.png",
+        "banner_asset": {
+          "url": "https://cdn.example/fashion-banner.png"
+        },
+        "createdAt": "2026-01-02T00:00:00.000Z"
+      },
+      {
+        "_id": "64c000000000000000008001",
+        "name": "Food",
+        "name_normalized": "food",
+        "icon_key": "food",
+        "lifecycle_status": "active",
+        "revision": 3,
+        "sort_order": 1,
+        "image": "https://cdn.example/food.png",
+        "image_asset": {
+          "url": "https://cdn.example/food.png",
+          "content_type": "image/png"
+        },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-02-01T00:00:00.000Z"
+      },
+      {
+        "_id": "64c000000000000000008007",
+        "name": "Health+Beauty",
+        "lifecycle_status": "active",
+        "sort_order": 2,
+        "createdAt": "2026-01-06T00:00:00.000Z"
+      },
+      {
+        "_id": "64c000000000000000008004",
+        "name": "Gadgets",
+        "icon_key": "electronics",
+        "lifecycle_status": "active",
+        "createdAt": "2026-01-01T12:00:00.000Z"
+      },
+      {
+        "_id": "64c000000000000000008003",
+        "name": "Travel",
+        "icon_key": "travel",
+        "createdAt": "2026-01-03T00:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}]}}"
+    ]
+  }
+}

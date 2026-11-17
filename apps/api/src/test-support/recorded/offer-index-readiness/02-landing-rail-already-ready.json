@@ -1,0 +1,96 @@
+{
+  "call": {
+    "method": "LandingRailMarketIndexReporter.ensureMarketUniqueIndex",
+    "case": "compound index already present; VN and TH only"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [
+      [
+        "landing_rail_market_index_ready db=offer_index_readiness_6463"
+      ]
+    ],
+    "warnings": [],
+    "landingRailRows": [],
+    "bannerRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "$or": [
+            {
+              "market": {
+                "$exists": false
+              }
+            },
+            {
+              "market": null
+            },
+            {
+              "market": ""
+            }
+          ]
+        },
+        "update": {
+          "$set": {
+            "market": "TH"
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "listIndexes",
+        "collection": "landingrailconfigs"
+      },
+      {
+        "op": "createIndexes",
+        "collection": "landingrailconfigs",
+        "indexes": [
+          {
+            "unique": true,
+            "name": "uniq_railid_market",
+            "key": {
+              "railId": 1,
+              "market": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

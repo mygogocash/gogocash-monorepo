@@ -78,6 +78,9 @@ import {
 } from './safe-tracking-link';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
+import { OfferCatalogueReadPort } from './offer-catalogue-read.port';
+import { OfferCategoryReadPort } from './offer-category-read.port';
+import { OfferStoragePort } from './offer-storage.port';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
 import {
@@ -119,9 +122,8 @@ import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { customerLiveOfferClauses } from './customer-live-offer-filter';
 import {
-  liveBrandsInCategoryFilter,
+  activeCategoryFilter,
   offerCategoryClause,
-  termsBrandsOfCategoryFilter,
 } from './offer-category-filters';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
 import {
@@ -130,7 +132,6 @@ import {
   sameCategoryNameFilter,
 } from './category-terms';
 import {
-  ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
   noSummaryPart,
 } from 'src/admin/summary/admin-v2-summary';
@@ -240,7 +241,6 @@ import {
 } from './mintability';
 import {
   PUBLIC_OFFER_DETAIL_FIELDS,
-  PUBLIC_OFFER_EXTRA_POINT_SELECT,
   PUBLIC_OFFER_LIST_SELECT,
   pickPublicOfferDetail,
   pickPublicOfferListItem,
@@ -956,6 +956,29 @@ export class OfferService implements OnApplicationBootstrap {
   @Inject(CountriesService)
   private readonly countries?: CountriesService;
 
+  /**
+   * Startup legacy-index drop (#6463 Part 7). Property-injected because this
+   * constructor's arity is load-bearing for positional `new OfferService`.
+   * OfferModule provides the port, so a missing one fails boot.
+   */
+  @Inject(OfferStoragePort)
+  private readonly offerStorage!: OfferStoragePort;
+
+  /**
+   * The category lists' reads (#6463 Part 9). Property-injected for the same
+   * constructor-arity reason as `offerStorage`. OfferModule provides the
+   * port, so a missing one fails boot.
+   */
+  @Inject(OfferCategoryReadPort)
+  private readonly categoryRead!: OfferCategoryReadPort;
+
+  /**
+   * The extra-store, extra-point, claim-brand and category-count reads
+   * (#6463 Part 9). Property-injected like `categoryRead`.
+   */
+  @Inject(OfferCatalogueReadPort)
+  private readonly catalogueRead!: OfferCatalogueReadPort;
+
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
       return SEEDED_COUNTRY_CODES;
@@ -1033,10 +1056,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   private async migrateLegacyOfferIndex(): Promise<void> {
     try {
-      const indexes = await this.offerModel.collection.indexes();
-      const legacy = indexes.find((idx) => idx.name === 'offer_id_1');
-      if (legacy) {
-        await this.offerModel.collection.dropIndex('offer_id_1');
+      const dropped = await this.offerStorage.dropLegacyOfferIndex();
+      if (dropped) {
         this.logger.log(
           'Dropped legacy `offer_id_1` unique index; compound `source_1_offer_id_1` will be created by Mongoose.',
         );
@@ -1341,22 +1362,10 @@ export class OfferService implements OnApplicationBootstrap {
    * would otherwise render as duplicate labels.
    */
   async listClaimBrandOptions(country?: string) {
-    const filter: Record<string, unknown> = {};
     // Same country clause as browse (#1891) — the claim dropdown is the
-    // reachable set, so the two paths cannot drift apart. That includes the
-    // legacy regex arm: on an un-backfilled catalogue this dropdown would
-    // otherwise be empty, and a member with a real missing order would have
-    // nothing to select.
-    const countryClause = countryEligibilityClause(country);
-    if (countryClause) {
-      filter.$and = [countryClause];
-    }
-
-    const rows = await this.offerModel
-      .find(filter)
-      .select('offer_name_display offer_name disabled status brand_id')
-      .sort({ offer_name_display: 1, offer_name: 1 })
-      .lean();
+    // reachable set, so the two paths cannot drift apart. The catalogue port
+    // applies it, so a blank country reads every offer.
+    const rows = await this.catalogueRead.findClaimBrandOffers(country);
     // #2839: the shop name the member sees. Two rows that show the same name
     // ("Adidas" and "Adidas MY - CPS") collapse to one option below.
     const brandNames = await loadLinkedBrandNames(this.brandModel, rows);
@@ -1418,16 +1427,9 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async findAllExtra() {
-    // The customer catalogue rule, the same one `findAll` applies, so the
-    // cashback guard (#2874) cannot be missed here.
-    const filter: any = customerLiveOfferClauses();
-    filter.extra_store = true;
-
-    const dataExtra = await this.offerModel
-      .find(filter)
-      .select(PUBLIC_OFFER_LIST_SELECT)
-      .sort({ extra_store_sort: 1 })
-      .lean();
+    // The catalogue port applies the customer catalogue rule, the same one
+    // `findAll` applies, so the cashback guard (#2874) cannot be missed here.
+    const dataExtra = await this.catalogueRead.findExtraStoreOffers();
 
     const presented = await this.projectLinkedBrandPresentation(
       dataExtra,
@@ -1518,7 +1520,7 @@ export class OfferService implements OnApplicationBootstrap {
         createdAt?: Date;
       }> = await this.categoryModel
         .find({
-          ...this.activeCategoryFilter(''),
+          ...activeCategoryFilter(''),
           name: sameCategoryNameFilter(name),
         })
         .select('_id name sort_order createdAt')
@@ -2253,30 +2255,15 @@ export class OfferService implements OnApplicationBootstrap {
     search: string,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2CategoriesSummary>> {
-    const categories: Array<{
-      _id: unknown;
-      name?: unknown;
-      sort_order?: number | null;
-      createdAt?: Date;
-    }> = await this.categoryModel
-      .find(this.activeCategoryFilter(search))
-      .select('_id name sort_order createdAt')
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .lean()
-      .exec();
+    const categories = await this.categoryRead.findActiveForSummary(search);
     categories.sort(compareCategoriesByDisplayOrder);
-    const count = (filter: Record<string, unknown>) =>
-      this.offerModel
-        .countDocuments(filter as never)
-        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-        .exec();
     const items = await Promise.all(
       categories.map(async (category) => {
         const id = String(category._id);
         const name = String(category.name ?? '');
         const [brands, termsBrands] = await Promise.all([
-          count(liveBrandsInCategoryFilter(name)),
-          count(termsBrandsOfCategoryFilter({ id, name })),
+          this.catalogueRead.countLiveBrandsInCategory(name),
+          this.catalogueRead.countTermsBrandsOfCategory({ id, name }),
         ]);
         return [id, { counts: { brands, terms_brands: termsBrands } }] as const;
       }),
@@ -2291,32 +2278,14 @@ export class OfferService implements OnApplicationBootstrap {
     );
   }
 
-  private async findActiveCategories(search: string) {
-    const categories = await this.categoryModel
-      .find(this.activeCategoryFilter(search))
-      .lean();
-    return [...categories].sort(compareCategoriesByDisplayOrder);
-  }
-
   /**
-   * The category lists' one filter (#2842), shared with the summary (#4361)
-   * so its items are the list's rows: active or legacy categories, and a
-   * search as an escaped, case-insensitive part of the name, never trimmed.
+   * The category lists' rows (#2842), shared with the summary (#4361) so its
+   * items are the list's rows: the port reads the active or legacy categories
+   * for a search, and the service puts them in display order.
    */
-  private activeCategoryFilter(search: string): Record<string, unknown> {
-    const filter: Record<string, unknown> = {
-      $or: [
-        { lifecycle_status: 'active' },
-        { lifecycle_status: { $exists: false } },
-      ],
-    };
-    if (search) {
-      filter['name'] = {
-        $regex: escapeRegexLiteral(search),
-        $options: 'i',
-      };
-    }
-    return filter;
+  private async findActiveCategories(search: string) {
+    const categories = await this.categoryRead.findActive(search);
+    return [...categories].sort(compareCategoriesByDisplayOrder);
   }
 
   async findMyOffer(user_id: string, payload: GetMyOfferDto) {
@@ -3469,13 +3438,9 @@ export class OfferService implements OnApplicationBootstrap {
       const orderedOfferIds = tasks.map((task: Partial<QuestTask>) =>
         this.questTaskOfferObjectId(task),
       ) as Types.ObjectId[];
-      const offers = await this.offerModel
-        .find({
-          _id: { $in: orderedOfferIds },
-          ...ACTIVE_OFFER_FILTER,
-        } as any)
-        .select(PUBLIC_OFFER_LIST_SELECT)
-        .lean();
+      const offers = await this.catalogueRead.findLiveOffersByIds(
+        orderedOfferIds.map((id) => id.toHexString()),
+      );
       const presentedOffers = await this.withAutoBrandCardTags(
         await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
       );
@@ -3522,11 +3487,7 @@ export class OfferService implements OnApplicationBootstrap {
       return [];
     }
 
-    const offers = await this.offerModel
-      .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
-      .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
-      .sort({ extra_point: -1, offer_name: 1 })
-      .lean();
+    const offers = await this.catalogueRead.findLegacyExtraPointOffers();
     const presented = await this.withAutoBrandCardTags(
       await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
     );

@@ -1,0 +1,705 @@
+{
+  "call": "getAdminCategoryListSummary:",
+  "output": {
+    "ok": true,
+    "value": {
+      "answer": {
+        "summary": {
+          "counts": {},
+          "totals": {},
+          "items": {
+            "64c000000000000000008002": {
+              "counts": {
+                "brands": 3,
+                "terms_brands": 2
+              }
+            },
+            "64c000000000000000008001": {
+              "counts": {
+                "brands": 2,
+                "terms_brands": 1
+              }
+            },
+            "64c000000000000000008007": {
+              "counts": {
+                "brands": 0,
+                "terms_brands": 0
+              }
+            },
+            "64c000000000000000008004": {
+              "counts": {
+                "brands": 0,
+                "terms_brands": 0
+              }
+            },
+            "64c000000000000000008003": {
+              "counts": {
+                "brands": 0,
+                "terms_brands": 0
+              }
+            }
+          },
+          "asOf": "2026-11-15T05:00:00.000Z"
+        }
+      },
+      "itemOrder": [
+        "64c000000000000000008002",
+        "64c000000000000000008001",
+        "64c000000000000000008007",
+        "64c000000000000000008004",
+        "64c000000000000000008003"
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "sort_order": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Fashion",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Fashion",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Food",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Food",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Gadgets",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Gadgets",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Health\\+Beauty",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Health\\+Beauty",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "categories": {
+                        "$regex": "Travel",
+                        "$options": "i"
+                      }
+                    },
+                    {
+                      "offer_display_tags.brand_category_enabled": true,
+                      "offer_display_tags.brand_category_label": {
+                        "$regex": "Travel",
+                        "$options": "i"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "policy_category_id": "64c000000000000000008001"
+                    },
+                    {
+                      "policy_category_id": {
+                        "$in": [
+                          null,
+                          ""
+                        ]
+                      },
+                      "$or": [
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$regex": "^\\s*Food\\s*$",
+                            "$options": "i"
+                          }
+                        },
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$not": {
+                              "$regex": "\\S",
+                              "$options": ""
+                            }
+                          },
+                          "categories": {
+                            "$regex": "^\\s*Food\\s*$",
+                            "$options": "i"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "policy_category_id": "64c000000000000000008002"
+                    },
+                    {
+                      "policy_category_id": {
+                        "$in": [
+                          null,
+                          ""
+                        ]
+                      },
+                      "$or": [
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$regex": "^\\s*Fashion\\s*$",
+                            "$options": "i"
+                          }
+                        },
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$not": {
+                              "$regex": "\\S",
+                              "$options": ""
+                            }
+                          },
+                          "categories": {
+                            "$regex": "^\\s*Fashion\\s*$",
+                            "$options": "i"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "policy_category_id": "64c000000000000000008003"
+                    },
+                    {
+                      "policy_category_id": {
+                        "$in": [
+                          null,
+                          ""
+                        ]
+                      },
+                      "$or": [
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$regex": "^\\s*Travel\\s*$",
+                            "$options": "i"
+                          }
+                        },
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$not": {
+                              "$regex": "\\S",
+                              "$options": ""
+                            }
+                          },
+                          "categories": {
+                            "$regex": "^\\s*Travel\\s*$",
+                            "$options": "i"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "policy_category_id": "64c000000000000000008004"
+                    },
+                    {
+                      "policy_category_id": {
+                        "$in": [
+                          null,
+                          ""
+                        ]
+                      },
+                      "$or": [
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$regex": "^\\s*Gadgets\\s*$",
+                            "$options": "i"
+                          }
+                        },
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$not": {
+                              "$regex": "\\S",
+                              "$options": ""
+                            }
+                          },
+                          "categories": {
+                            "$regex": "^\\s*Gadgets\\s*$",
+                            "$options": "i"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "policy_category_id": "64c000000000000000008007"
+                    },
+                    {
+                      "policy_category_id": {
+                        "$in": [
+                          null,
+                          ""
+                        ]
+                      },
+                      "$or": [
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$regex": "^\\s*Health\\+Beauty\\s*$",
+                            "$options": "i"
+                          }
+                        },
+                        {
+                          "offer_display_tags.brand_category_label": {
+                            "$not": {
+                              "$regex": "\\S",
+                              "$options": ""
+                            }
+                          },
+                          "categories": {
+                            "$regex": "^\\s*Health\\+Beauty\\s*$",
+                            "$options": "i"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "disabled": {
+                "$ne": true
+              },
+              "status": {
+                "$nin": [
+                  "pending_review",
+                  "rejected"
+                ]
+              },
+              "partner_availability": {
+                "$ne": "unavailable"
+              },
+              "cashback_allowed": {
+                "$ne": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}]},\"projection\":{\"_id\":1,\"name\":1,\"sort_order\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Fashion\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Fashion\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Food\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Food\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Gadgets\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Gadgets\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Health\\\\+Beauty\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Health\\\\+Beauty\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"categories\":{\"$regex\":\"Travel\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_enabled\":true,\"offer_display_tags.brand_category_label\":{\"$regex\":\"Travel\",\"$options\":\"i\"}}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"policy_category_id\":\"64c000000000000000008001\"},{\"policy_category_id\":{\"$in\":[null,\"\"]},\"$or\":[{\"offer_display_tags.brand_category_label\":{\"$regex\":\"^\\\\s*Food\\\\s*$\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_label\":{\"$not\":{\"$regex\":\"\\\\S\",\"$flags\":\"\"}},\"categories\":{\"$regex\":\"^\\\\s*Food\\\\s*$\",\"$options\":\"i\"}}]}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"policy_category_id\":\"64c000000000000000008002\"},{\"policy_category_id\":{\"$in\":[null,\"\"]},\"$or\":[{\"offer_display_tags.brand_category_label\":{\"$regex\":\"^\\\\s*Fashion\\\\s*$\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_label\":{\"$not\":{\"$regex\":\"\\\\S\",\"$flags\":\"\"}},\"categories\":{\"$regex\":\"^\\\\s*Fashion\\\\s*$\",\"$options\":\"i\"}}]}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"policy_category_id\":\"64c000000000000000008003\"},{\"policy_category_id\":{\"$in\":[null,\"\"]},\"$or\":[{\"offer_display_tags.brand_category_label\":{\"$regex\":\"^\\\\s*Travel\\\\s*$\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_label\":{\"$not\":{\"$regex\":\"\\\\S\",\"$flags\":\"\"}},\"categories\":{\"$regex\":\"^\\\\s*Travel\\\\s*$\",\"$options\":\"i\"}}]}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"policy_category_id\":\"64c000000000000000008004\"},{\"policy_category_id\":{\"$in\":[null,\"\"]},\"$or\":[{\"offer_display_tags.brand_category_label\":{\"$regex\":\"^\\\\s*Gadgets\\\\s*$\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_label\":{\"$not\":{\"$regex\":\"\\\\S\",\"$flags\":\"\"}},\"categories\":{\"$regex\":\"^\\\\s*Gadgets\\\\s*$\",\"$options\":\"i\"}}]}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"offers\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"policy_category_id\":\"64c000000000000000008007\"},{\"policy_category_id\":{\"$in\":[null,\"\"]},\"$or\":[{\"offer_display_tags.brand_category_label\":{\"$regex\":\"^\\\\s*Health\\\\+Beauty\\\\s*$\",\"$options\":\"i\"}},{\"offer_display_tags.brand_category_label\":{\"$not\":{\"$regex\":\"\\\\S\",\"$flags\":\"\"}},\"categories\":{\"$regex\":\"^\\\\s*Health\\\\+Beauty\\\\s*$\",\"$options\":\"i\"}}]}]}],\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ]
+  }
+}

@@ -66,8 +66,9 @@ const SELECT_COLUMNS = raw(
 /**
  * `DailyCheckinPort` on PostgreSQL through Prisma (#6602 Part 3). It does the
  * same as `MongoDailyCheckinAdapter`, one raw statement for each call that one
- * sends, every value a bound parameter. Today only tests build it: no module
- * provides it.
+ * sends, every value a bound parameter. `DailyCheckinModule` provides it when
+ * `DATA_STORE=postgres` (`daily-checkin-store.providers.ts`, #6529 Part 4);
+ * the specs also build it by hand.
  *
  * `schema` is the schema to read and write when it is not the connection's
  * default. It is written into each statement as a quoted identifier, after it

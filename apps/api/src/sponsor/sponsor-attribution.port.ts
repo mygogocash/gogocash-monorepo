@@ -5,11 +5,11 @@
  * MongoSponsorAttributionAdapter is the MongoDB side.
  *
  * A click is the newest row at or before the conversion time, for that
- * member, with billable_reason `click`. The confirm upsert is the update the
- * service already sent: `billable` is in both `$setOnInsert` and `$set`, so
- * the store refuses it and the row is not written. 'raced' is only the unique
- * fence, which that refusal never reaches. The patch writes one confirm.
- * A track or reject upsert has no unique fence. Any other store failure
+ * member, with billable_reason `click`. The confirm upsert stores one row per
+ * conversion: the insert writes every field, and a match moves only the two
+ * times and, when billable, the billable stamp (#6714). 'raced' is the unique
+ * fence refusing a second insert; the caller then patches the row the winner
+ * stored. A track or reject upsert has no unique fence. Any other store failure
  * throws. No row is a balance write.
  */
 
@@ -79,8 +79,11 @@ export abstract class SponsorAttributionPort {
 
   /**
    * Insert the confirm, or match the one this conversion already has.
-   * 'raced' is the unique fence refusing a second insert. A matching
-   * upsert is 'stored' and applies `touch`. Any other store error is rethrown.
+   * An insert stores `fields`, with `touch` over them. A match applies only
+   * `touch`: the fields stored on insert never change, and a touch that is
+   * not billable leaves the billable stamp as it was. Both are 'stored'.
+   * 'raced' is the unique fence refusing a second insert. Any other store
+   * error is rethrown.
    */
   abstract upsertConfirm(
     fields: AttributionWriteFields,

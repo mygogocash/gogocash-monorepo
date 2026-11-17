@@ -1,14 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Collection } from 'mongoose';
-import { Model } from 'mongoose';
 
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
-  AFFILIATE_MINT_RESERVATION_COLLECTION,
-  type AffiliateMintReservation,
-} from 'src/involve/schemas/affiliate-mint-reservation.schema';
+  AlertSweepsPort,
+  type StuckMintReservation,
+} from './alert-sweeps.port';
 import { digestOf } from './occurrence-digest';
 import { OpsAlertService } from './ops-alert.service';
 
@@ -19,26 +14,13 @@ const MAX_BATCH = 200;
 /** Brands listed inline before the alert switches to "…and N more". */
 const MAX_NAMED = 25;
 
-interface StuckRow {
-  _id: string;
-  offer_id: number;
-  user_id?: unknown;
-  lease_expires_at: Date;
-}
-
-interface OfferNameRow {
-  offer_id: number;
-  offer_name_display?: string;
-  offer_name?: string;
-}
-
 /**
  * How many distinct PEOPLE are waiting, which is not the row count: one member
  * blocked on two brands is two rows and one person. A row with no `user_id`
  * counts as its own person rather than collapsing with every other unknown —
  * under-reporting an outage is the worse failure.
  */
-function countDistinctUsers(rows: StuckRow[]): number {
+function countDistinctUsers(rows: StuckMintReservation[]): number {
   const keys = rows.map((row) =>
     row.user_id ? `u:${String(row.user_id)}` : `r:${String(row._id)}`,
   );
@@ -82,10 +64,7 @@ export class StuckMintReservationAlertService {
   private readonly logger = new Logger(StuckMintReservationAlertService.name);
 
   constructor(
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
+    private readonly sweeps: AlertSweepsPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -93,10 +72,7 @@ export class StuckMintReservationAlertService {
   private async brandNames(offerIds: number[]): Promise<Map<number, string>> {
     const unique = [...new Set(offerIds)];
     if (unique.length === 0) return new Map();
-    const rows = (await this.offerModel
-      .find({ offer_id: { $in: unique } })
-      .select({ _id: 0, offer_id: 1, offer_name: 1, offer_name_display: 1 })
-      .lean()) as unknown as OfferNameRow[];
+    const rows = await this.sweeps.offerNamesForIds(unique);
     const byId = new Map<number, string>();
     for (const row of rows) {
       const name = (row.offer_name_display || row.offer_name || '').trim();
@@ -105,28 +81,13 @@ export class StuckMintReservationAlertService {
     return byId;
   }
 
-  private reservations(): Collection<AffiliateMintReservation> {
-    return this.deeplinkModel.db.collection<AffiliateMintReservation>(
-      AFFILIATE_MINT_RESERVATION_COLLECTION,
-    );
-  }
-
   async sweepAndAlert(): Promise<{
     alerted: number;
     status: 'sent' | 'skipped' | 'noop' | 'failed';
   }> {
     try {
       const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
-      const rows = (await this.reservations()
-        .find({
-          status: 'provider_started',
-          lease_expires_at: { $lte: cutoff },
-          ops_alerted_at: { $exists: false },
-        })
-        .project({ _id: 1, offer_id: 1, user_id: 1, lease_expires_at: 1 })
-        .sort({ lease_expires_at: 1 })
-        .limit(MAX_BATCH)
-        .toArray()) as unknown as StuckRow[];
+      const rows = await this.sweeps.stuckMintReservations(cutoff, MAX_BATCH);
 
       if (rows.length === 0) {
         return { alerted: 0, status: 'noop' };
@@ -173,9 +134,9 @@ export class StuckMintReservationAlertService {
         return { alerted: 0, status: 'failed' };
       }
 
-      await this.reservations().updateMany(
-        { _id: { $in: rows.map((r) => r._id) } },
-        { $set: { ops_alerted_at: new Date() } },
+      await this.sweeps.stampReservationsAlerted(
+        rows.map((r) => r._id),
+        new Date(),
       );
 
       if (rows.length === MAX_BATCH) {

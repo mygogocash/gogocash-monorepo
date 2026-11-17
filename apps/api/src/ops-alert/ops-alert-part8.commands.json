@@ -1,0 +1,1512 @@
+{
+  "quiet": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "$and": [
+              {
+                "$and": [
+                  {
+                    "conversion_status": {
+                      "$in": [
+                        "approved",
+                        "paid"
+                      ]
+                    },
+                    "add_point": {
+                      "$ne": true
+                    },
+                    "payout": {
+                      "$gt": 0
+                    }
+                  },
+                  {
+                    "quest_synthetic_reward": {
+                      "$ne": true
+                    }
+                  },
+                  {
+                    "offer_name": {
+                      "$nin": [
+                        "reward_conversion_quest",
+                        "referral_bonus_conversion"
+                      ]
+                    }
+                  },
+                  {
+                    "legacy_point_reconciliation_status": {
+                      "$ne": "quarantined"
+                    }
+                  },
+                  {
+                    "$or": [
+                      {
+                        "user_id": {
+                          "$exists": true,
+                          "$ne": null
+                        }
+                      },
+                      {
+                        "aff_sub1": {
+                          "$regex": "^user_id:[0-9a-fA-F]{24}$"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "$nor": [
+                  {
+                    "$or": [
+                      {
+                        "lifecycle_occurred_at": {
+                          "$gte": {
+                            "$date": "2026-08-18T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      },
+                      {
+                        "lifecycle_occurred_at": {
+                          "$exists": false
+                        },
+                        "datetime_conversion": {
+                          "$gte": {
+                            "$date": "2026-08-18T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {},
+      "maxTimeMS": 20000
+    },
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "$and": [
+              {
+                "$and": [
+                  {
+                    "conversion_status": {
+                      "$in": [
+                        "approved",
+                        "paid"
+                      ]
+                    },
+                    "add_point": {
+                      "$ne": true
+                    },
+                    "payout": {
+                      "$gt": 0
+                    }
+                  },
+                  {
+                    "quest_synthetic_reward": {
+                      "$ne": true
+                    }
+                  },
+                  {
+                    "offer_name": {
+                      "$nin": [
+                        "reward_conversion_quest",
+                        "referral_bonus_conversion"
+                      ]
+                    }
+                  },
+                  {
+                    "legacy_point_reconciliation_status": {
+                      "$ne": "quarantined"
+                    }
+                  },
+                  {
+                    "$or": [
+                      {
+                        "user_id": {
+                          "$exists": true,
+                          "$ne": null
+                        }
+                      },
+                      {
+                        "aff_sub1": {
+                          "$regex": "^user_id:[0-9a-fA-F]{24}$"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "$nor": [
+                  {
+                    "$or": [
+                      {
+                        "lifecycle_occurred_at": {
+                          "$gte": {
+                            "$date": "2026-11-14T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      },
+                      {
+                        "lifecycle_occurred_at": {
+                          "$exists": false
+                        },
+                        "datetime_conversion": {
+                          "$gte": {
+                            "$date": "2026-11-14T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {},
+      "maxTimeMS": 20000
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": "pending",
+            "purchase_date": {
+              "$gte": {
+                "$date": "2026-08-18T23:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-08-25T23:00:00.000Z"
+              }
+            },
+            "partner_record_status": null
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "firstPurchase": {
+              "$min": "$purchase_date"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "firstPurchase": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "firstPurchase": 1,
+            "count": -1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": "pending"
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "oldest": {
+              "$min": "$createdAt"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "oldest": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "count": -1,
+            "oldest": 1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": {
+              "$in": [
+                "under_review",
+                "investigating"
+              ]
+            },
+            "partner_submitted_at": {
+              "$type": "date",
+              "$lte": {
+                "$date": "2026-10-17T23:00:00.000Z"
+              }
+            },
+            "partner_record_status": null
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "oldestSent": {
+              "$min": "$partner_submitted_at"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "oldestSent": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "oldestSent": 1,
+            "count": -1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "disabled": {
+          "$ne": true
+        },
+        "status": {
+          "$nin": [
+            "pending_review",
+            "rejected"
+          ]
+        },
+        "partner_availability": {
+          "$ne": "unavailable"
+        },
+        "cashback_allowed": {
+          "$ne": false
+        },
+        "source": {
+          "$in": [
+            "involve",
+            "optimise",
+            "accesstrade"
+          ]
+        },
+        "brand_id": {
+          "$ne": null
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "brand_id": 1,
+        "source": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1,
+        "countries": 1,
+        "countries_iso": 1,
+        "is_global": 1,
+        "disabled": 1,
+        "status": 1,
+        "partner_availability": 1,
+        "cashback_allowed": 1,
+        "partner_last_synced_at": 1,
+        "partner_last_sync_state": 1,
+        "partner_last_sync_error": 1,
+        "updatedAt": 1
+      }
+    }
+  ],
+  "busy": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "$and": [
+              {
+                "$and": [
+                  {
+                    "conversion_status": {
+                      "$in": [
+                        "approved",
+                        "paid"
+                      ]
+                    },
+                    "add_point": {
+                      "$ne": true
+                    },
+                    "payout": {
+                      "$gt": 0
+                    }
+                  },
+                  {
+                    "quest_synthetic_reward": {
+                      "$ne": true
+                    }
+                  },
+                  {
+                    "offer_name": {
+                      "$nin": [
+                        "reward_conversion_quest",
+                        "referral_bonus_conversion"
+                      ]
+                    }
+                  },
+                  {
+                    "legacy_point_reconciliation_status": {
+                      "$ne": "quarantined"
+                    }
+                  },
+                  {
+                    "$or": [
+                      {
+                        "user_id": {
+                          "$exists": true,
+                          "$ne": null
+                        }
+                      },
+                      {
+                        "aff_sub1": {
+                          "$regex": "^user_id:[0-9a-fA-F]{24}$"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "$nor": [
+                  {
+                    "$or": [
+                      {
+                        "lifecycle_occurred_at": {
+                          "$gte": {
+                            "$date": "2026-08-18T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      },
+                      {
+                        "lifecycle_occurred_at": {
+                          "$exists": false
+                        },
+                        "datetime_conversion": {
+                          "$gte": {
+                            "$date": "2026-08-18T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {},
+      "maxTimeMS": 20000
+    },
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "$and": [
+              {
+                "$and": [
+                  {
+                    "conversion_status": {
+                      "$in": [
+                        "approved",
+                        "paid"
+                      ]
+                    },
+                    "add_point": {
+                      "$ne": true
+                    },
+                    "payout": {
+                      "$gt": 0
+                    }
+                  },
+                  {
+                    "quest_synthetic_reward": {
+                      "$ne": true
+                    }
+                  },
+                  {
+                    "offer_name": {
+                      "$nin": [
+                        "reward_conversion_quest",
+                        "referral_bonus_conversion"
+                      ]
+                    }
+                  },
+                  {
+                    "legacy_point_reconciliation_status": {
+                      "$ne": "quarantined"
+                    }
+                  },
+                  {
+                    "$or": [
+                      {
+                        "user_id": {
+                          "$exists": true,
+                          "$ne": null
+                        }
+                      },
+                      {
+                        "aff_sub1": {
+                          "$regex": "^user_id:[0-9a-fA-F]{24}$"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "$nor": [
+                  {
+                    "$or": [
+                      {
+                        "lifecycle_occurred_at": {
+                          "$gte": {
+                            "$date": "2026-11-14T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      },
+                      {
+                        "lifecycle_occurred_at": {
+                          "$exists": false
+                        },
+                        "datetime_conversion": {
+                          "$gte": {
+                            "$date": "2026-11-14T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {},
+      "maxTimeMS": 20000
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": "pending",
+            "purchase_date": {
+              "$gte": {
+                "$date": "2026-08-18T23:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-08-25T23:00:00.000Z"
+              }
+            },
+            "partner_record_status": null
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "firstPurchase": {
+              "$min": "$purchase_date"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "firstPurchase": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "firstPurchase": 1,
+            "count": -1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": "pending"
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "oldest": {
+              "$min": "$createdAt"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "oldest": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "count": -1,
+            "oldest": 1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": {
+              "$in": [
+                "under_review",
+                "investigating"
+              ]
+            },
+            "partner_submitted_at": {
+              "$type": "date",
+              "$lte": {
+                "$date": "2026-10-17T23:00:00.000Z"
+              }
+            },
+            "partner_record_status": null
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "oldestSent": {
+              "$min": "$partner_submitted_at"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "oldestSent": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "oldestSent": 1,
+            "count": -1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "conversions",
+      "filter": {
+        "conversion_id": {
+          "$in": [
+            9004,
+            9005,
+            9001
+          ]
+        },
+        "source": {
+          "$in": [
+            "involve",
+            null
+          ]
+        }
+      },
+      "projection": {
+        "_id": 0,
+        "conversion_id": 1,
+        "source": 1,
+        "conversion_status": 1,
+        "partner_status": 1,
+        "partner_paid_at": 1,
+        "partner_approved_at": 1
+      },
+      "maxTimeMS": 20000
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "disabled": {
+          "$ne": true
+        },
+        "status": {
+          "$nin": [
+            "pending_review",
+            "rejected"
+          ]
+        },
+        "partner_availability": {
+          "$ne": "unavailable"
+        },
+        "cashback_allowed": {
+          "$ne": false
+        },
+        "source": {
+          "$in": [
+            "involve",
+            "optimise",
+            "accesstrade"
+          ]
+        },
+        "brand_id": {
+          "$ne": null
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "brand_id": 1,
+        "source": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1,
+        "countries": 1,
+        "countries_iso": 1,
+        "is_global": 1,
+        "disabled": 1,
+        "status": 1,
+        "partner_availability": 1,
+        "cashback_allowed": 1,
+        "partner_last_synced_at": 1,
+        "partner_last_sync_state": 1,
+        "partner_last_sync_error": 1,
+        "updatedAt": 1
+      }
+    }
+  ],
+  "noOrderToLookUp": [
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "$and": [
+              {
+                "$and": [
+                  {
+                    "conversion_status": {
+                      "$in": [
+                        "approved",
+                        "paid"
+                      ]
+                    },
+                    "add_point": {
+                      "$ne": true
+                    },
+                    "payout": {
+                      "$gt": 0
+                    }
+                  },
+                  {
+                    "quest_synthetic_reward": {
+                      "$ne": true
+                    }
+                  },
+                  {
+                    "offer_name": {
+                      "$nin": [
+                        "reward_conversion_quest",
+                        "referral_bonus_conversion"
+                      ]
+                    }
+                  },
+                  {
+                    "legacy_point_reconciliation_status": {
+                      "$ne": "quarantined"
+                    }
+                  },
+                  {
+                    "$or": [
+                      {
+                        "user_id": {
+                          "$exists": true,
+                          "$ne": null
+                        }
+                      },
+                      {
+                        "aff_sub1": {
+                          "$regex": "^user_id:[0-9a-fA-F]{24}$"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "$nor": [
+                  {
+                    "$or": [
+                      {
+                        "lifecycle_occurred_at": {
+                          "$gte": {
+                            "$date": "2026-08-18T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      },
+                      {
+                        "lifecycle_occurred_at": {
+                          "$exists": false
+                        },
+                        "datetime_conversion": {
+                          "$gte": {
+                            "$date": "2026-08-18T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {},
+      "maxTimeMS": 20000
+    },
+    {
+      "aggregate": "conversions",
+      "pipeline": [
+        {
+          "$match": {
+            "$and": [
+              {
+                "$and": [
+                  {
+                    "conversion_status": {
+                      "$in": [
+                        "approved",
+                        "paid"
+                      ]
+                    },
+                    "add_point": {
+                      "$ne": true
+                    },
+                    "payout": {
+                      "$gt": 0
+                    }
+                  },
+                  {
+                    "quest_synthetic_reward": {
+                      "$ne": true
+                    }
+                  },
+                  {
+                    "offer_name": {
+                      "$nin": [
+                        "reward_conversion_quest",
+                        "referral_bonus_conversion"
+                      ]
+                    }
+                  },
+                  {
+                    "legacy_point_reconciliation_status": {
+                      "$ne": "quarantined"
+                    }
+                  },
+                  {
+                    "$or": [
+                      {
+                        "user_id": {
+                          "$exists": true,
+                          "$ne": null
+                        }
+                      },
+                      {
+                        "aff_sub1": {
+                          "$regex": "^user_id:[0-9a-fA-F]{24}$"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "$nor": [
+                  {
+                    "$or": [
+                      {
+                        "lifecycle_occurred_at": {
+                          "$gte": {
+                            "$date": "2026-11-14T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      },
+                      {
+                        "lifecycle_occurred_at": {
+                          "$exists": false
+                        },
+                        "datetime_conversion": {
+                          "$gte": {
+                            "$date": "2026-11-14T23:00:00.000Z"
+                          },
+                          "$lt": {
+                            "$date": "2026-11-16T23:00:00.000Z"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "$group": {
+            "_id": 1,
+            "n": {
+              "$sum": 1
+            }
+          }
+        }
+      ],
+      "cursor": {},
+      "maxTimeMS": 20000
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": "pending",
+            "purchase_date": {
+              "$gte": {
+                "$date": "2026-08-18T23:00:00.000Z"
+              },
+              "$lt": {
+                "$date": "2026-08-25T23:00:00.000Z"
+              }
+            },
+            "partner_record_status": null
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "firstPurchase": {
+              "$min": "$purchase_date"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "firstPurchase": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "firstPurchase": 1,
+            "count": -1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": "pending"
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "oldest": {
+              "$min": "$createdAt"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "oldest": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "count": -1,
+            "oldest": 1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "aggregate": "missionorders",
+      "pipeline": [
+        {
+          "$match": {
+            "status": {
+              "$in": [
+                "under_review",
+                "investigating"
+              ]
+            },
+            "partner_submitted_at": {
+              "$type": "date",
+              "$lte": {
+                "$date": "2026-10-17T23:00:00.000Z"
+              }
+            },
+            "partner_record_status": null
+          }
+        },
+        {
+          "$group": {
+            "_id": "$offer_id",
+            "count": {
+              "$sum": 1
+            },
+            "oldestSent": {
+              "$min": "$partner_submitted_at"
+            },
+            "snapshotName": {
+              "$first": "$offer_snapshot.name"
+            },
+            "snapshotSource": {
+              "$first": "$offer_snapshot.source"
+            }
+          }
+        },
+        {
+          "$lookup": {
+            "from": "offers",
+            "localField": "_id",
+            "foreignField": "_id",
+            "as": "offer"
+          }
+        },
+        {
+          "$project": {
+            "count": 1,
+            "oldestSent": 1,
+            "snapshotName": 1,
+            "snapshotSource": 1,
+            "offerName": {
+              "$ifNull": [
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name_display",
+                    0
+                  ]
+                },
+                {
+                  "$arrayElemAt": [
+                    "$offer.offer_name",
+                    0
+                  ]
+                }
+              ]
+            },
+            "offerSource": {
+              "$arrayElemAt": [
+                "$offer.source",
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$sort": {
+            "oldestSent": 1,
+            "count": -1
+          }
+        }
+      ],
+      "cursor": {}
+    },
+    {
+      "find": "offers",
+      "filter": {
+        "disabled": {
+          "$ne": true
+        },
+        "status": {
+          "$nin": [
+            "pending_review",
+            "rejected"
+          ]
+        },
+        "partner_availability": {
+          "$ne": "unavailable"
+        },
+        "cashback_allowed": {
+          "$ne": false
+        },
+        "source": {
+          "$in": [
+            "involve",
+            "optimise",
+            "accesstrade"
+          ]
+        },
+        "brand_id": {
+          "$ne": null
+        }
+      },
+      "projection": {
+        "_id": 1,
+        "brand_id": 1,
+        "source": 1,
+        "offer_id": 1,
+        "offer_name": 1,
+        "offer_name_display": 1,
+        "countries": 1,
+        "countries_iso": 1,
+        "is_global": 1,
+        "disabled": 1,
+        "status": 1,
+        "partner_availability": 1,
+        "cashback_allowed": 1,
+        "partner_last_synced_at": 1,
+        "partner_last_sync_state": 1,
+        "partner_last_sync_error": 1,
+        "updatedAt": 1
+      }
+    }
+  ]
+}

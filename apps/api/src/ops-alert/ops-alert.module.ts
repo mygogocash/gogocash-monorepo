@@ -46,6 +46,8 @@ import {
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
 import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
+import { ALERT_SWEEPS_PORT_PROVIDER } from './alert-sweeps.mongo.adapter';
+import { DAILY_REPORT_PORT_PROVIDER } from './daily-report.mongo.adapter';
 import { PARTNER_ORDER_NOTICE_PORT_PROVIDER } from './partner-order-notice.mongo.adapter';
 import { SCHEDULER_HEALTH_PORT_PROVIDER } from './scheduler-health.mongo.adapter';
 import { SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER } from './shop-orders-watch-runs.mongo.adapter';
@@ -190,8 +192,9 @@ import {
     ReferralBonusPendingDigestService,
     ReferralBonusPendingDigestCron,
     // #2878 daily 06:00 report. Read-only: claims and tap records are reached
-    // through the Offer model's connection by collection name, so no new
-    // model is registered here and TrackingTapModule is not imported.
+    // through the Offer model's connection by collection name (the claims
+    // through `DAILY_REPORT_PORT_PROVIDER` below), so no new model is
+    // registered here and TrackingTapModule is not imported.
     { provide: FAILED_TAPS_READER, useClass: TrackingTapsFailedTapsReader },
     // #6645: read only. The adapter is stateless, so a second registration of
     // it here beside AnalyticsModule's own is harmless. This module binds the
@@ -211,6 +214,14 @@ import {
     // report and the shop-orders watch. The adapter takes the Offer and
     // Conversion models registered above.
     TAP_REPORTS_PORT_PROVIDER,
+    // #6401 Part 7: the pending-offer and stuck-reservation sweeps and the
+    // untagged-order report. The adapter takes the Offer, Deeplink and
+    // Conversion models registered above.
+    ALERT_SWEEPS_PORT_PROVIDER,
+    // #6401 Part 8: the claim, offer and conversion reads of the daily report.
+    // The adapter takes the Offer model registered above and reaches the
+    // claims and the conversions by collection name through its connection.
+    DAILY_REPORT_PORT_PROVIDER,
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.

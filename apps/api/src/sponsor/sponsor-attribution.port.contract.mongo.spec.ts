@@ -8,6 +8,11 @@ import { createFailingView } from 'src/test-support/mongo-port-contract';
 
 import { MongoSponsorAttributionAdapter } from './sponsor-attribution.mongo.adapter';
 import { describeSponsorAttributionPortContract } from './sponsor-attribution.port.contract';
+import { SponsorAttributionService } from './sponsor-attribution.service';
+import {
+  SPONSOR_REQUIRED_INDEXES,
+  sponsorIndexMatches,
+} from './sponsor-index.contract';
 import {
   ATTRIBUTION_EVENT_COLLECTION,
   AttributionEvent,
@@ -20,8 +25,9 @@ import {
 } from './schemas/sponsor-campaign.schema';
 
 /**
- * #6397 Part 4: the attribution port on a real MongoDB replica set. Skipped
- * unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
+ * #6397 Part 4: the attribution port on a real MongoDB replica set, and the
+ * confirm fence it races against (#6714). Skipped unless QA_LOCAL_MONGO_URI
+ * is a loopback URI (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -145,6 +151,12 @@ describeLocalMongo(
           .toArray();
         return rows.map((row) => plainStored(row));
       },
+      storedKinds: async () => {
+        const rows = await events.collection
+          .find({}, { sort: { _id: 1 } })
+          .toArray();
+        return rows.map((row) => storedKinds(row));
+      },
       brokenEvents: () =>
         new MongoSponsorAttributionAdapter(brokenEvents, campaigns),
       brokenCampaigns: () =>
@@ -175,6 +187,115 @@ describeLocalMongo(
       expect(campaigns.collection.name).toBe(SPONSOR_CAMPAIGN_COLLECTION);
     });
 
+    it('builds the confirm fence from the schema exactly as migrate:sponsor-indexes requires it', async () => {
+      // The race in the contract proves this index, so it must be the one
+      // production gets from the migration (#6721), not a hand-written copy.
+      const required = SPONSOR_REQUIRED_INDEXES.find(
+        (index) => index.name === 'uniq_attribution_conversion_confirm',
+      );
+      expect(required?.collection).toBe(ATTRIBUTION_EVENT_COLLECTION);
+      const indexes = await events.collection.indexes();
+      const fence = indexes.filter(
+        (index) => index.name === 'uniq_attribution_conversion_confirm',
+      );
+      expect(fence).toHaveLength(1);
+      expect(sponsorIndexMatches(fence[0]!, required!)).toBe(true);
+    });
+
+    it('two deliveries of one approved conversion at once, through the service, leave one billable confirm in each of 20 rounds', async () => {
+      await events.deleteMany({});
+      await campaigns.deleteMany({});
+      await campaigns.collection.insertOne({
+        _id: new Types.ObjectId('6714a1000000000000000001'),
+        attr_window_days: 7,
+        offer_id: 101,
+        merchant_id: 202,
+      });
+      await events.collection.insertOne({
+        _id: new Types.ObjectId('6714a1000000000000000011'),
+        type: 'click',
+        quest_id: 'quest-a',
+        mission_id: new Types.ObjectId('6714a1000000000000000003'),
+        sponsor_campaign_id: new Types.ObjectId('6714a1000000000000000001'),
+        link_id: new Types.ObjectId('6714a1000000000000000005'),
+        click_id: 'clk_race',
+        user_id_internal: 'user-6714',
+        billable: false,
+        billable_reason: 'click',
+        occurred_at: new Date('2026-11-16T05:00:00.000Z'),
+        received_at: new Date('2026-11-16T05:00:00.000Z'),
+        sandbox: false,
+      });
+      // The real adapter. Each confirm upsert waits until both deliveries
+      // have read their click and campaign, so the two writes start together
+      // (unheld, the reads drifted them apart: no round raced before round
+      // 54 of 200), and each answer is noted.
+      const adapter = new MongoSponsorAttributionAdapter(events, campaigns);
+      const upsert = adapter.upsertConfirm.bind(adapter);
+      const answers: Array<{ occurredAt: number; result: string }> = [];
+      let waiting: Array<() => void> = [];
+      adapter.upsertConfirm = async (fields, touch) => {
+        await new Promise<void>((go) => {
+          const alone = setTimeout(go, 5_000);
+          waiting.push(() => {
+            clearTimeout(alone);
+            go();
+          });
+          if (waiting.length === 2) waiting.forEach((release) => release());
+        });
+        const result = await upsert(fields, touch);
+        answers.push({ occurredAt: fields.occurredAt.getTime(), result });
+        return result;
+      };
+      const service = new SponsorAttributionService(adapter);
+      const priced = (conversionId: string, at: string) => ({
+        conversion_id: conversionId,
+        conversion_status: 'approved',
+        user_id: 'user-6714',
+        offer_id: 101,
+        merchant_id: 202,
+        datetime_conversion: at,
+      });
+      let racedRounds = 0;
+      for (let round = 0; round < 20; round += 1) {
+        const conversionId = `conv-6714-race-${round}`;
+        answers.length = 0;
+        waiting = [];
+        // Both deliveries start before either is awaited.
+        await Promise.all([
+          service.observeConversion(
+            priced(conversionId, '2026-11-17T05:00:00.000Z'),
+          ),
+          service.observeConversion(
+            priced(conversionId, '2026-11-17T06:00:00.000Z'),
+          ),
+        ]);
+        // observeConversion logs a failed write instead of throwing it: an
+        // answer from each delivery shows that neither upsert failed.
+        expect(answers).toHaveLength(2);
+        const rows = await events
+          .find({ conversion_id: conversionId })
+          .lean()
+          .exec();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          type: 'confirm',
+          billable: true,
+          billable_reason: 'confirmed',
+        });
+        const raced = answers.filter((answer) => answer.result === 'raced');
+        expect(raced.length).toBeLessThan(2);
+        if (raced.length === 1) {
+          racedRounds += 1;
+          // The raced delivery's patch came after the winner's insert.
+          expect(new Date(rows[0]!.occurred_at).getTime()).toBe(
+            raced[0]!.occurredAt,
+          );
+        }
+      }
+      expect(racedRounds).toBeGreaterThan(0);
+    });
+
     it('sends the newest-first sort on the click read', async () => {
       const sorts: unknown[] = [];
       const client = connection.getClient();
@@ -201,6 +322,30 @@ describeLocalMongo(
     });
   },
 );
+
+function storedKinds(row: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (key === '__v') continue;
+    out[key] = kindOf(value);
+  }
+  return out;
+}
+
+function kindOf(value: unknown): string {
+  if (value === null) return 'null';
+  if (value instanceof Date) return 'date';
+  if ((value as { _bsontype?: unknown } | undefined)?._bsontype === 'ObjectId')
+    return 'id';
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return typeof value;
+  }
+  return 'other';
+}
 
 function plainStored(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};

@@ -342,44 +342,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
   },
-  // #6401 Part 7
-  {
-    file: 'ops-alert/offer-pending-review-alert.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The pending-offer sweep still reads and stamps offers. Part 7 moves that sweep onto the alert-sweeps port.',
-  },
-  {
-    file: 'ops-alert/stuck-mint-reservation-alert.service.ts',
-    call: '@InjectModel(Deeplink.name)',
-    ticket: '#6401',
-    why: 'The stuck-mint sweep still reads deeplinks. Part 7 moves that sweep onto the alert-sweeps port.',
-  },
-  {
-    file: 'ops-alert/stuck-mint-reservation-alert.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The stuck-mint sweep still reads offers. Part 7 moves that sweep onto the alert-sweeps port.',
-  },
-  {
-    file: 'ops-alert/untagged-orders-weekly.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The untagged weekly report still reads conversions. Part 7 moves that report onto the alert-sweeps port.',
-  },
-  {
-    file: 'ops-alert/untagged-orders-weekly.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The untagged weekly report still reads offers. Part 7 moves that report onto the alert-sweeps port.',
-  },
-  // #6401 Part 8
-  {
-    file: 'ops-alert/ops-daily-report.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The daily report still reads offers. Part 8 moves that report onto the daily-report port.',
-  },
   // #6401 Part 9
   {
     file: 'ops-alert/overdue-confirmation.service.ts',

@@ -1,0 +1,42 @@
+{
+  "call": "getCategoryList:health+",
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "64c000000000000000008007",
+        "name": "Health+Beauty"
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ],
+          "name": {
+            "$regex": "health\\+",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"categories\",\"filter\":{\"$or\":[{\"lifecycle_status\":\"active\"},{\"lifecycle_status\":{\"$exists\":false}}],\"name\":{\"$regex\":\"health\\\\+\",\"$options\":\"i\"}}}"
+    ]
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "call": {
+    "method": "upsertFromNetworkPostback",
+    "note": "predecessor read rejects",
+    "source": "accesstrade",
+    "kind": "legacy",
+    "env": {
+      "CONVERSION_UPDATE_GUARD_ENABLED": "1"
+    },
+    "payload": {
+      "conversionId": "AT-synthetic-1",
+      "campaignId": 5101,
+      "campaignName": "Synthetic AccessTrade Shop",
+      "uid": "0fa100000000000000000001",
+      "conversionTime": "2026-11-15T05:00:00.000Z",
+      "status": "pending",
+      "totalAmount": 980.25,
+      "reward": 24.5
+    }
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "partnerNotices": [
+        [
+          {
+            "outcome": "save_failed",
+            "reason": "lookup_exception",
+            "conversion_id": "AT-synthetic-1",
+            "offer_id": 5101,
+            "partner": "accesstrade"
+          }
+        ]
+      ],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
+      "fx": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": {
+            "$in": [
+              8468497338076569,
+              2035894025
+            ]
+          },
+          "source": "accesstrade",
+          "provider_conversion_id": "AT-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "accesstrade",
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 5101,
+          "merchant_id": 5101
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

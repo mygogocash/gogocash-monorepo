@@ -56,6 +56,9 @@ const specs = [
   "src/data-access/postgres/transaction-store.boot.postgres.spec.ts",
   "src/data-access/postgres/prisma-pg-leak.spec.ts",
   "src/daily-checkin/daily-checkin-claim.module.postgres.spec.ts",
+  "src/data-access/postgres/core-money-unique-keys.postgres.spec.ts",
+  "src/data-access/postgres/money-vectors.postgres.spec.ts",
+  "src/data-access/postgres/schema-drift.postgres.spec.ts",
 ];
 
 const child = spawn(

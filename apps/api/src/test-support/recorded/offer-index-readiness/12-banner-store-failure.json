@@ -1,0 +1,56 @@
+{
+  "call": {
+    "method": "SpecificPageBannerMarketIndexReporter.ensureMarketUniqueIndex",
+    "case": "failing view"
+  },
+  "output": {
+    "$undefined": true
+  },
+  "effects": {
+    "logs": [],
+    "warnings": [
+      [
+        "specific_page_banner_market_index_check_skipped: Namespace offer_index_readiness_6463.specific_page_banners_failing is a view, not a collection — market overlay writes can fail with E11000 until `migrate:specific-page-banner-market-index` runs."
+      ]
+    ],
+    "landingRailRows": [],
+    "bannerRows": [],
+    "offerRows": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "specific_page_banners_failing"
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null
+      }
+    ]
+  }
+}

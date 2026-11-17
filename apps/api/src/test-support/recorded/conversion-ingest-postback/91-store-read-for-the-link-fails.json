@@ -1,0 +1,85 @@
+{
+  "call": {
+    "method": "upsertFromPostback",
+    "note": "deeplinks read rejects",
+    "kind": "legacy",
+    "env": {},
+    "query": {
+      "conversion_id": "7001",
+      "offer_id": "10",
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "payout": "37.55",
+      "sale_amount": "1250.5",
+      "aff_sub": "user_id:0fa100000000000000000001"
+    }
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "partnerNotices": [
+        [
+          {
+            "outcome": "save_failed",
+            "reason": "lookup_exception",
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "partner": "involve"
+          }
+        ]
+      ],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
+      "fx": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 10,
+          "source": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}
