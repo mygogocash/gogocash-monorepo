@@ -20,10 +20,12 @@
  * environment here uses rs0. --dry-run opens no connection. Output is
  * counts, states and error codes.
  *
- * The refused write is one insert on a direct connection. The read, after the
- * hold is in place, lists the copy's collections and reads one document from
- * each on a replica-set connection with readPreference=secondaryPreferred,
- * which is how the API reads during the freeze. Zero collections is not ok.
+ * The probe write is a deleteOne of a fresh id on freeze_probe.proof, on a
+ * direct connection. That id is not in the collection, so the delete changes
+ * nothing and does not create the database. The read, after the hold is in
+ * place, lists the copy's collections and reads one document from each on a
+ * replica-set connection with readPreference=secondaryPreferred, which is how
+ * the API reads during the freeze. Zero collections is not ok.
  *
  * FREEZE_HOLD_SECONDS (default 3600, minimum 15, maximum 3600) is how long
  * each freeze lasts. The default is the longest hold, so a stall, a killed
@@ -46,7 +48,7 @@ const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
-const { MongoClient } = createRequire(
+const { MongoClient, ObjectId } = createRequire(
   path.join(REPO_ROOT, "apps/api/package.json"),
 )("mongodb");
 
@@ -76,7 +78,7 @@ const STEP_DOWN_REFUSALS = new Set([
 
 const NEEDED_ACTIONS = [
   "find",
-  "insert",
+  "remove",
   "listCollections",
   "replSetStateChange",
   "serverStatus",
@@ -533,13 +535,13 @@ async function finish(uri, held, result, io, signal) {
   return { code: result.code, held };
 }
 
-/** One insert. No retry: abort must already have seen a primary. */
+/** Delete an id that is not there. It changes nothing. No retry: abort must already have seen a primary. */
 async function oneWrite(client) {
   try {
     await client
       .db(READ_DB)
       .collection("proof")
-      .insertOne({ probe: 1 }, { maxTimeMS: 3_000 });
+      .deleteOne({ _id: new ObjectId() }, { maxTimeMS: 3_000 });
     return { ok: true, codeName: "ok" };
   } catch (error) {
     return { ok: false, codeName: classify(error).codeName };

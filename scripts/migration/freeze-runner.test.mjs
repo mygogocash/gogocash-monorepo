@@ -236,10 +236,17 @@ async function shopCount(uri) {
   }
 }
 
-async function proofDoc(uri) {
+async function assertNoProbeLeft(uri) {
   const client = await connect(uri);
   try {
-    return await client.db("freeze_probe").collection("proof").findOne({ probe: 1 });
+    const listed = await client.db("admin").command({
+      listDatabases: 1,
+      nameOnly: true,
+    });
+    const present = (listed.databases ?? []).some((db) => db.name === "freeze_probe");
+    if (!present) return;
+    const documents = await client.db("freeze_probe").collection("proof").countDocuments();
+    assert.equal(documents, 0);
   } finally {
     await client.close();
   }
@@ -637,7 +644,7 @@ describe("freeze runner rules", () => {
       },
     });
     assert.equal(readOnly.ok, false);
-    assert.equal(readOnly.missing.includes("insert"), true);
+    assert.equal(readOnly.missing.includes("remove"), true);
     assert.equal(readOnly.missing.includes("replSetStateChange"), true);
     assert.equal(userCanFreeze({}).ok, false);
   });
@@ -823,7 +830,7 @@ describe("freeze runner on one member", { concurrency: 1 }, () => {
       assert.match(result.text, /step: writes restored/);
       assertClean(result.text);
       assert.equal(await isPrimary(handle.uri), true);
-      assert.ok(await proofDoc(handle.uri));
+      await assertNoProbeLeft(handle.uri);
       assert.equal((await probeWrite(handle.uri)).ok, true);
     });
   });
@@ -840,8 +847,24 @@ describe("freeze runner on one member", { concurrency: 1 }, () => {
       assert.doesNotMatch(result.text, /failed: Error/);
       assert.doesNotMatch(result.text, /failed: MongoServerError/);
       assertClean(result.text);
-      assert.ok(await proofDoc(handle.uri));
+      await assertNoProbeLeft(handle.uri);
       assert.equal((await probeWrite(handle.uri)).ok, true);
+    });
+  });
+
+  replicaTest("a release and an abort leave no freeze_probe data", async () => {
+    await withServer(async (handle) => {
+      const run = startRunner(handle, [], 15);
+      const released = await finished(run, 30_000);
+      assert.equal(released.code, 1, scrub(released.text));
+      assert.match(released.text, /step: prove write: refused \(NotWritablePrimary\)/);
+      assert.match(released.text, /step: release hold: ok/);
+      await assertNoProbeLeft(handle.uri);
+      const abort = startRunner(handle, ["--abort"], 15);
+      const aborted = await finished(abort, 20_000);
+      assert.equal(aborted.code, 0, scrub(aborted.text));
+      assert.match(aborted.text, /step: prove write: ok/);
+      await assertNoProbeLeft(handle.uri);
     });
   });
 
@@ -978,7 +1001,7 @@ describe("freeze runner on one member", { concurrency: 1 }, () => {
           configureFailPoint: "failCommand",
           mode: "alwaysOn",
           data: {
-            failCommands: ["insert"],
+            failCommands: ["delete"],
             errorCode: 13,
             namespace: "freeze_probe.proof",
           },
