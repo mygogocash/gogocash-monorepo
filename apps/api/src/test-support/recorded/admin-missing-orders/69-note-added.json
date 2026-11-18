@@ -1,0 +1,229 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/missing-orders/66a530000000000000000001/notes",
+    "body": {
+      "text": " Called the partner "
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1005",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3ed-Cs69tTy0vANtS6egOp9HE3YxkCY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "66a530000000000000000001",
+      "userId": "66a510000000000000000001",
+      "userName": "Synthetic Member 1",
+      "email": "synthetic-1@example.invalid",
+      "phone": "0000000000",
+      "merchantId": "66a520000000000000000001",
+      "merchantName": "Alpha Synthetic Shop",
+      "offerSource": "involve",
+      "providerOfferId": 6101,
+      "orderId": "ORD-1001",
+      "orderAmount": 1001,
+      "currency": "THB",
+      "purchaseDate": "2026-11-01T00:00:00.000Z",
+      "expectedCashback": null,
+      "overrideCashback": null,
+      "submittedDate": "2026-11-10T01:00:00.000Z",
+      "remarks": "Synthetic remark 1",
+      "status": "under_review",
+      "assignedTo": null,
+      "evidence": [],
+      "notes": [
+        {
+          "adminId": "recorder-admin",
+          "adminName": "recorder@gogocash.co",
+          "note": " Called the partner ",
+          "timestamp": "2026-11-15T06:11:00.000Z"
+        }
+      ],
+      "resolutionNote": null,
+      "rejectionReason": null,
+      "resolvedAt": null,
+      "schemaVersion": 2,
+      "partnerTracking": null,
+      "partnerSubmittedAt": "2026-11-15T05:57:00.000Z",
+      "partnerSubmittedByName": "recorder@gogocash.co",
+      "partnerSubmittedTo": "Involve Asia",
+      "partnerRecord": null,
+      "partnerSettlement": null,
+      "resolvedBy": null
+    }
+  },
+  "effects": {
+    "claims": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66a530000000000000000001"
+          },
+          "user_id": {
+            "$oid": "66a510000000000000000001"
+          },
+          "offer_id": {
+            "$oid": "66a520000000000000000001"
+          },
+          "customer_snapshot": {
+            "name": "Synthetic Member 1",
+            "email": "synthetic-1@example.invalid",
+            "phone": "0000000000"
+          },
+          "offer_snapshot": {
+            "source": "involve",
+            "provider_offer_id": 6101,
+            "name": "Alpha Synthetic Shop"
+          },
+          "order_id": "ORD-1001",
+          "purchase_date": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "order_amount": 1001,
+          "currency": "THB",
+          "remarks": "Synthetic remark 1",
+          "evidence_refs": [],
+          "notes": [
+            {
+              "admin_id": "recorder-admin",
+              "admin_name": "recorder@gogocash.co",
+              "text": " Called the partner ",
+              "created_at": {
+                "$date": "2026-11-15T06:11:00.000Z"
+              }
+            }
+          ],
+          "status": "under_review",
+          "schema_version": 2,
+          "createdAt": {
+            "$date": "2026-11-10T01:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:11:00.000Z"
+          },
+          "partner_submitted_at": {
+            "$date": "2026-11-15T05:57:00.000Z"
+          },
+          "partner_submitted_by": "recorder-admin",
+          "partner_submitted_by_name": "recorder@gogocash.co",
+          "partner_submitted_to": "Involve Asia"
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:11:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "missing_order.note_added",
+          "entity_type": "missing_order",
+          "entity_id": "66a530000000000000000001",
+          "summary": "Added a note to missing-order claim 66a530000000000000000001",
+          "metadata": {
+            "market": "TH",
+            "subject_ids": [
+              "66a510000000000000000001"
+            ]
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:11:00.000Z"
+            }
+          },
+          "$push": {
+            "notes": {
+              "admin_id": "recorder-admin",
+              "admin_name": "recorder@gogocash.co",
+              "text": " Called the partner ",
+              "created_at": {
+                "$date": "2026-11-15T06:11:00.000Z"
+              }
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:11:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "missing_order.note_added",
+          "entity_type": "missing_order",
+          "entity_id": "66a530000000000000000001",
+          "summary": "Added a note to missing-order claim 66a530000000000000000001",
+          "metadata": {
+            "market": "TH",
+            "subject_ids": [
+              "66a510000000000000000001"
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "logs": []
+  }
+}

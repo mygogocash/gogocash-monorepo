@@ -1,0 +1,196 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000006",
+    "body": {
+      "marketplace": "shopee",
+      "shop_url": "https://shopee.co.th/synthetic-shop-e",
+      "offer_id": "66a410000000000000000001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "452",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c4-7sMjfRf9PA+JV2R//z+Njcj137Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "66a420000000000000000006",
+      "shop_name": "Synthetic Shop E",
+      "marketplace": "shopee",
+      "country": "TH",
+      "shop_url": "https://shopee.co.th/synthetic-shop-e",
+      "cashback_rate": 2,
+      "logo_url": null,
+      "programme": {
+        "offer_id": "66a410000000000000000001",
+        "name": "Synthetic Shopee TH",
+        "partner": "Involve Asia"
+      },
+      "source": "admin",
+      "xtra_valid_from": null,
+      "xtra_valid_until": null,
+      "enabled": true,
+      "created_at": "2026-11-01T00:00:00.000Z",
+      "updated_at": "2026-11-15T06:04:00.000Z"
+    }
+  },
+  "effects": {
+    "shops": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66a420000000000000000006"
+          },
+          "marketplace": "shopee",
+          "country": "TH",
+          "offer_id": {
+            "$oid": "66a410000000000000000001"
+          },
+          "cashback_rate": 2,
+          "logo_url": null,
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": true,
+          "admin_edited_at": null,
+          "imported_at": null,
+          "created_by": "admin-seed",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:04:00.000Z"
+          },
+          "shop_name": "Synthetic Shop E",
+          "shop_url": "https://shopee.co.th/synthetic-shop-e",
+          "shop_key": "shopee.co.th/synthetic-shop-e"
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:04:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.updated",
+          "entity_type": "shop_link",
+          "entity_id": "66a420000000000000000006",
+          "summary": "Changed marketplace, shop_url, offer_id on shop Synthetic Shop E",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "fields": [
+              "marketplace",
+              "shop_url",
+              "offer_id"
+            ]
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000006"
+          }
+        },
+        "update": {
+          "$set": {
+            "updated_by": "recorder-admin",
+            "marketplace": "shopee",
+            "offer_id": {
+              "$oid": "66a410000000000000000001"
+            },
+            "shop_url": "https://shopee.co.th/synthetic-shop-e",
+            "shop_key": "shopee.co.th/synthetic-shop-e",
+            "updatedAt": {
+              "$date": "2026-11-15T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:04:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.updated",
+          "entity_type": "shop_link",
+          "entity_id": "66a420000000000000000006",
+          "summary": "Changed marketplace, shop_url, offer_id on shop Synthetic Shop E",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "fields": [
+              "marketplace",
+              "shop_url",
+              "offer_id"
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

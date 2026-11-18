@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/partner-lists"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "414",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19e-nplWoCPqWGuqwKC04zpBxpAV8zo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "source": "involve",
+          "partner": "Involve",
+          "last_good_count": null,
+          "last_good_at": null,
+          "minimum_count": null,
+          "refused": null,
+          "can_accept": false,
+          "cannot_accept_reason": "nothing_refused",
+          "last_accepted": null
+        },
+        {
+          "source": "optimise",
+          "partner": "Optimise",
+          "last_good_count": null,
+          "last_good_at": null,
+          "minimum_count": null,
+          "refused": null,
+          "can_accept": false,
+          "cannot_accept_reason": "nothing_refused",
+          "last_accepted": null
+        }
+      ]
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": {
+            "$in": [
+              "involve",
+              "optimise"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

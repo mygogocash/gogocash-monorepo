@@ -1,0 +1,184 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/missing-orders/66a530000000000000000016/notes",
+    "body": {
+      "text": ""
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "796",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"31c-4wjE/yXYEDjtjhImh0ZJFTSVIXU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "66a530000000000000000016",
+      "userId": "",
+      "userName": "",
+      "email": null,
+      "phone": null,
+      "merchantId": "",
+      "merchantName": "",
+      "offerSource": "",
+      "providerOfferId": null,
+      "orderId": "",
+      "orderAmount": 0,
+      "currency": "THB",
+      "purchaseDate": "",
+      "expectedCashback": null,
+      "overrideCashback": null,
+      "submittedDate": "2026-11-02T01:00:00.000Z",
+      "remarks": "",
+      "status": "under_review",
+      "assignedTo": null,
+      "evidence": [],
+      "notes": [
+        {
+          "adminId": "recorder-admin",
+          "adminName": "recorder@gogocash.co",
+          "note": "",
+          "timestamp": "2026-11-15T06:12:00.000Z"
+        }
+      ],
+      "resolutionNote": null,
+      "rejectionReason": null,
+      "resolvedAt": null,
+      "schemaVersion": 1,
+      "partnerTracking": null,
+      "partnerSubmittedAt": "2026-11-15T06:09:00.000Z",
+      "partnerSubmittedByName": "recorder@gogocash.co",
+      "partnerSubmittedTo": null,
+      "partnerRecord": null,
+      "partnerSettlement": null,
+      "resolvedBy": null
+    }
+  },
+  "effects": {
+    "claims": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66a530000000000000000016"
+          },
+          "status": "under_review",
+          "purchase_date": "not a date",
+          "createdAt": {
+            "$date": "2026-11-02T01:00:00.000Z"
+          },
+          "partner_submitted_at": {
+            "$date": "2026-11-15T06:09:00.000Z"
+          },
+          "partner_submitted_by": "recorder-admin",
+          "partner_submitted_by_name": "recorder@gogocash.co",
+          "partner_submitted_to": null,
+          "updatedAt": {
+            "$date": "2026-11-15T06:12:00.000Z"
+          },
+          "notes": [
+            {
+              "admin_id": "recorder-admin",
+              "admin_name": "recorder@gogocash.co",
+              "text": "",
+              "created_at": {
+                "$date": "2026-11-15T06:12:00.000Z"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:12:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "missing_order.note_added",
+          "entity_type": "missing_order",
+          "entity_id": "66a530000000000000000016",
+          "summary": "Added a note to missing-order claim 66a530000000000000000016",
+          "metadata": {
+            "subject_ids": []
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000016"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000016"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:12:00.000Z"
+            }
+          },
+          "$push": {
+            "notes": {
+              "admin_id": "recorder-admin",
+              "admin_name": "recorder@gogocash.co",
+              "text": "",
+              "created_at": {
+                "$date": "2026-11-15T06:12:00.000Z"
+              }
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:12:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "missing_order.note_added",
+          "entity_type": "missing_order",
+          "entity_id": "66a530000000000000000016",
+          "summary": "Added a note to missing-order claim 66a530000000000000000016",
+          "metadata": {
+            "subject_ids": []
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "logs": []
+  }
+}

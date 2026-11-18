@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-1U/9PK9QZvPG7XIk3pDPXz/y+z0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:16:00.000Z",
+      "path": "/admin/shop-links"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {
+              "enabled": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/shop-links U+2192 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

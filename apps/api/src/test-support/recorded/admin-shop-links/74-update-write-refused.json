@@ -1,0 +1,98 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000005",
+    "body": {
+      "shop_name": "X"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-pIskF+PR5VtfyUazEurO7n7dUTY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:15:00.000Z",
+      "path": "/admin/shop-links/66a420000000000000000005"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000005"
+          }
+        },
+        "update": {
+          "$set": {
+            "updated_by": "recorder-admin",
+            "shop_name": "X",
+            "updatedAt": {
+              "$date": "2026-11-15T06:15:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/shop-links/66a420000000000000000005 U+2192 500: Plan executor error during findAndModify :: caused by :: Document failed validation",
+          "MongoServerError: Plan executor error during findAndModify :: caused by :: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

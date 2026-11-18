@@ -1,0 +1,238 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links?search=66a210000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1096",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"448-44xc0clCaz4pHZt/aTJxK8IqUyg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "66a220000000000000000002",
+          "user_id": "66a210000000000000000001",
+          "email": "synthetic-1@example.invalid",
+          "source": "optimise",
+          "offer_id": 5002,
+          "offer_name": "",
+          "deeplink": "https://example.invalid/t/2",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-14T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000001",
+          "user_id": "66a210000000000000000001",
+          "email": "synthetic-1@example.invalid",
+          "source": "involve",
+          "offer_id": 5001,
+          "offer_name": "Synthetic Offer 5001",
+          "deeplink": "https://example.invalid/t/1",
+          "clicks": 2,
+          "last_click_at": "2026-11-10T01:00:00.000Z",
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-12T02:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000008",
+          "user_id": "66a210000000000000000001",
+          "email": "synthetic-1@example.invalid",
+          "source": "involve_xtra_click",
+          "offer_id": 5001,
+          "offer_name": "Synthetic Offer 5001",
+          "deeplink": "https://example.invalid/t/8",
+          "clicks": 1,
+          "last_click_at": "2026-11-10T03:00:00.000Z",
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-10T00:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 3,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:10:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member tracking links",
+          "metadata": {
+            "result_count": 3,
+            "query_kind": "objectid",
+            "query_len": 24,
+            "subject_ids": [
+              "66a210000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:10:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "email": {
+            "$regex": "66a210000000000000000001",
+            "$options": "i"
+          }
+        },
+        "limit": 500,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {
+                  "$or": [
+                    {
+                      "source": "66a210000000000000000001"
+                    },
+                    {
+                      "user_id": {
+                        "$oid": "66a210000000000000000001"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "source": "66a210000000000000000001"
+                },
+                {
+                  "user_id": {
+                    "$oid": "66a210000000000000000001"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "limit": 20,
+        "sort": {
+          "updatedAt": -1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a210000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              5002,
+              5001
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:10:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member tracking links",
+          "metadata": {
+            "result_count": 3,
+            "query_kind": "objectid",
+            "query_len": 24,
+            "subject_ids": [
+              "66a210000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:10:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ]
+  }
+}

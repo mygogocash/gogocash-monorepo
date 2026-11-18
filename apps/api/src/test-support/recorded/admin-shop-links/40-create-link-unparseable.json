@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links",
+    "body": {
+      "shop_name": " Synthetic New Shop ",
+      "marketplace": "shopee",
+      "country": "th",
+      "shop_url": "not a link",
+      "cashback_rate": 2.5,
+      "offer_id": "66a410000000000000000001",
+      "logo_url": " https://example.invalid/logo.png ",
+      "xtra_valid_from": "2026-11-01T00:00:00.000Z",
+      "xtra_valid_until": "2026-12-31T00:00:00.000Z",
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-qPqBcy+3KbWBcCYyNz/Nl68lBZc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Paste the full link to the shop, e.g. https://shopee.co.th/…",
+      "timestamp": "2026-11-15T05:41:00.000Z",
+      "path": "/admin/shop-links"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links U+2192 400: Paste the full link to the shop, e.g. https://shopee.co.th/U+2026",
+          "BadRequestException: Paste the full link to the shop, e.g. https://shopee.co.th/U+2026"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links?limit=abc"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-aENiu1H+uM9iv+xmrVSEU5SoRBA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must be a number string",
+      "timestamp": "2026-11-15T05:08:00.000Z",
+      "path": "/admin/tracking-links?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}

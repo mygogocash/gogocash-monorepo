@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links",
+    "body": {
+      "shop_name": " Synthetic New Shop ",
+      "marketplace": "shopee",
+      "country": "th",
+      "shop_url": " https://www.shopee.co.th/Synthetic-New-Shop/?utm_source=x ",
+      "cashback_rate": 2.5,
+      "offer_id": "66a410000000000000000001",
+      "logo_url": " https://example.invalid/logo.png ",
+      "xtra_valid_from": "2026-W46-4",
+      "xtra_valid_until": "2026-12-31T00:00:00.000Z",
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-TmD90y/OKuvSaN+mea048UMGKC4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Xtra dates must be valid dates.",
+      "timestamp": "2026-11-15T05:51:00.000Z",
+      "path": "/admin/shop-links"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links U+2192 400: Xtra dates must be valid dates.",
+          "BadRequestException: Xtra dates must be valid dates."
+        ]
+      }
+    ]
+  }
+}

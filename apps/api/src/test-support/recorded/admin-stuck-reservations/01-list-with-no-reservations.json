@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/affiliate/stuck-reservations"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-+8fWKjR0FU1D0F93RnP036d9kBU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": []
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "status": "provider_started",
+          "lease_expires_at": {
+            "$lte": {
+              "$date": "2026-11-15T04:46:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

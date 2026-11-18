@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import",
+    "body": {
+      "country": "TH",
+      "plan_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "confirm": true
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "215",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d7-iWw6TPfZ3YZ8j6YtIoZEHX8Yh/E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Shops cannot be saved yet: the duplicate check is not set up. Run npm run migrate:shop-link-indexes first.",
+      "timestamp": "2026-11-15T05:37:00.000Z",
+      "path": "/admin/shop-links/xtra-import"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "active": true,
+          "country": {
+            "$regex": "^(th|thailand)$",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "cashbackRate": 1,
+          "periodStart": 1,
+          "periodEnd": 1,
+          "offerId": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "marketplace": "shopee",
+          "country": "TH"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "involve_shop_id": 1,
+          "shop_key": 1,
+          "shop_name": 1,
+          "shop_url": 1,
+          "offer_id": 1,
+          "cashback_rate": 1,
+          "logo_url": 1,
+          "xtra_valid_from": 1,
+          "xtra_valid_until": 1,
+          "admin_edited_at": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000001"
+              },
+              {
+                "$oid": "66a410000000000000000005"
+              },
+              {
+                "$oid": "66a410000000000000000007"
+              },
+              {
+                "$oid": "66a410000000000000000008"
+              },
+              {
+                "$oid": "66a410000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "shop_links",
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links/xtra-import U+2192 503: Shops cannot be saved yet: the duplicate check is not set up. Run npm run migrate:shop-link-indexes first.",
+          "ServiceUnavailableException: Shops cannot be saved yet: the duplicate check is not set up. Run npm run migrate:shop-link-indexes first."
+        ]
+      }
+    ]
+  }
+}

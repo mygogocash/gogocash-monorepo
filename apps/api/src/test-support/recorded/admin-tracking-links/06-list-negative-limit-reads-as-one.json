@@ -1,0 +1,165 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links?limit=-5"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "376",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"178-LerGtjSn/C2dGUHa0rbQKKXyTQE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "66a220000000000000000002",
+          "user_id": "66a210000000000000000001",
+          "email": "synthetic-1@example.invalid",
+          "source": "optimise",
+          "offer_id": 5002,
+          "offer_name": "",
+          "deeplink": "https://example.invalid/t/2",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-14T00:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 9,
+        "page": 1,
+        "limit": 1,
+        "totalPages": 9
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:06:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member tracking links",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "66a210000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:06:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": 1,
+        "sort": {
+          "updatedAt": -1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a210000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              5002
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:06:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member tracking links",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "66a210000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:06:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ]
+  }
+}

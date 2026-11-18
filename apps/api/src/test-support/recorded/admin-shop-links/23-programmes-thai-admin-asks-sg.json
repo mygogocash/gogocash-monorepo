@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links/programmes?marketplace=shopee&country=SG"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "195",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c3-+ej822wyfg5bnJnvQv9iT0gGN18\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:23:00.000Z",
+      "path": "/admin/shop-links/programmes?marketplace=[redacted]&country=[redacted]"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/shop-links/programmes?marketplace=[redacted]&country=[redacted] U+2192 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

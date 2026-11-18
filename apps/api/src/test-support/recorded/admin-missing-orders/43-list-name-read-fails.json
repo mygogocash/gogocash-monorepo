@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders?userId=66a510000000000000000004"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-P9c09waAAoVuIWlY0Kc48x7GLqU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:45:00.000Z",
+      "path": "/admin/missing-orders?userId=[redacted]"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "66a510000000000000000004"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "user_id": {
+            "$oid": "66a510000000000000000004"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "createdAt": -1
+        },
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/missing-orders?userId=[redacted] U+2192 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

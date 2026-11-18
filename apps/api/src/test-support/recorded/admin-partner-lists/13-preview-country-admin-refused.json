@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept/preview",
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-2+waRl1VQ5MQdXtHgijNT+VuFDQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Accepting a partner list is HQ-only: it changes what every market hides.",
+      "timestamp": "2026-11-15T05:13:00.000Z",
+      "path": "/admin/partner-lists/optimise/accept/preview"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": []
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept/preview",
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-QHjdm5qYk7yxHrUvPKoJ+Vk1NnU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:14:00.000Z",
+      "path": "/admin/partner-lists/optimise/accept/preview"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": []
+  }
+}

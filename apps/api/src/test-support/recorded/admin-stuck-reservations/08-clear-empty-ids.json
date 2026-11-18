@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": []
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "26",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1a-OTH9YpxoejnarLrS+q6v4LvA2as\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cleared": 0,
+      "refused": []
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": []
+  }
+}

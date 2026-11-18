@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links/programmes"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "213",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d5-o5kmHaHSCLrlSkSH09KbkPbkQRM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "marketplace must be one of the following values: shopee, lazada, country must be a 2-letter code, e.g. TH",
+      "timestamp": "2026-11-15T05:22:00.000Z",
+      "path": "/admin/shop-links/programmes"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/shop-links/programmes U+2192 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

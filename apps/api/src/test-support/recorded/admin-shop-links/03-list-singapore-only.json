@@ -1,0 +1,138 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links?country=sg"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "558",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"22e-BN94FMmOyphbv1v7X+2Q9cBynGA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "66a420000000000000000005",
+          "shop_name": "Synthetic Shop D",
+          "marketplace": "shopee",
+          "country": "SG",
+          "shop_url": "https://shopee.sg/synthetic-shop-d",
+          "cashback_rate": 4,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000002",
+            "name": "Synthetic Shopee SG",
+            "partner": "Involve Asia"
+          },
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": true,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        }
+      ],
+      "total": 1,
+      "on": 1,
+      "page": 1,
+      "limit": 20,
+      "totalPages": 1
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {
+              "country": "SG"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {
+              "country": "SG",
+              "enabled": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "country": "SG"
+        },
+        "limit": 20,
+        "sort": {
+          "enabled": -1,
+          "shop_name": 1,
+          "_id": 1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

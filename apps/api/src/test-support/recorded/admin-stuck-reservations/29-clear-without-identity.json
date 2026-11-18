@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        "fake-reservation-0001"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "202",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ca-35UVvN1dZ2iDyIzQcqAkguy2Sa8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "An authenticated administrator identity is required to clear a stuck reservation.",
+      "timestamp": "2026-11-15T05:29:00.000Z",
+      "path": "/admin/affiliate/stuck-reservations/clear"
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": []
+  }
+}

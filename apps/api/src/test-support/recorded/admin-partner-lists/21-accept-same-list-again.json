@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept",
+    "body": {
+      "reason": " Checked with the partner: the smaller list is real ",
+      "confirm": true,
+      "refused_at": "2026-11-12T00:00:00.000Z",
+      "refused_count": 300
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-sqnvclZ+PfjBwBUoXctBN6N/elU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "already_accepted",
+      "source": "optimise",
+      "last_good_count": 300,
+      "previous_last_good_count": 500,
+      "accepted_at": "2026-11-15T05:20:00.000Z",
+      "accepted_by_label": "recorder@gogocash.co"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

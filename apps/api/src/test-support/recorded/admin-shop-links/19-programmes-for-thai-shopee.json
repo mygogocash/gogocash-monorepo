@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links/programmes?marketplace=shopee&country=th"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "680",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2a8-iF5vAI8mVc5jCyDxHilOq1Vqzsc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "offer_id": "66a410000000000000000011",
+          "name": "66a410000000000000000011",
+          "partner": "Optimise",
+          "state": "live"
+        },
+        {
+          "offer_id": "66a410000000000000000010",
+          "name": "Synthetic Display TH",
+          "partner": "Manual link",
+          "state": "live"
+        },
+        {
+          "offer_id": "66a410000000000000000007",
+          "name": "Synthetic Paused TH",
+          "partner": "Involve Asia",
+          "state": "inactive"
+        },
+        {
+          "offer_id": "66a410000000000000000001",
+          "name": "Synthetic Shopee TH",
+          "partner": "Involve Asia",
+          "state": "live"
+        },
+        {
+          "offer_id": "66a410000000000000000008",
+          "name": "Synthetic Waiting TH",
+          "partner": "Involve Asia",
+          "state": "pending_review"
+        },
+        {
+          "offer_id": "66a410000000000000000006",
+          "name": "Synthetic Worldwide",
+          "partner": "Involve Asia",
+          "state": "live"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "merchant_domains": {
+            "$exists": true,
+            "$ne": []
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

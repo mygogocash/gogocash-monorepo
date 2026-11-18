@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-RTLbofHQwH7yYwrZNDZsrFtrN9s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:24:00.000Z",
+      "path": "/admin/tracking-links"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ]
+  }
+}

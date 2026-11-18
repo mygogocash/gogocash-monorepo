@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links",
+    "body": {
+      "shop_name": " Synthetic New Shop ",
+      "marketplace": "lazada",
+      "country": "th",
+      "shop_url": "https://www.lazada.co.th/synthetic",
+      "cashback_rate": 2.5,
+      "offer_id": "66a410000000000000000003",
+      "logo_url": " https://example.invalid/logo.png ",
+      "xtra_valid_from": "2026-11-01T00:00:00.000Z",
+      "xtra_valid_until": "2026-12-31T00:00:00.000Z",
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-T+poTIjx10MWR4IkWEdJtkv60hE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Use the shop's own page on lazada.co.th, e.g. https://www.lazada.co.th/shop/shopname",
+      "timestamp": "2026-11-15T05:43:00.000Z",
+      "path": "/admin/shop-links"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links U+2192 400: Use the shop's own page on lazada.co.th, e.g. https://www.lazada.co.th/shop/shopname",
+          "BadRequestException: Use the shop's own page on lazada.co.th, e.g. https://www.lazada.co.th/shop/shopname"
+        ]
+      }
+    ]
+  }
+}

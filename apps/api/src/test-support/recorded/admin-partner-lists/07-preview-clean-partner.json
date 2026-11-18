@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/involve/accept/preview",
+    "body": {}
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "235",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"eb-nKbhIm3FSk5a/1q/opGuitDupzA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "source": "involve",
+      "partner": "Involve",
+      "last_good_count": 1000,
+      "last_good_at": "2026-11-10T00:00:00.000Z",
+      "minimum_count": 800,
+      "refused": null,
+      "can_accept": false,
+      "cannot_accept_reason": "nothing_refused",
+      "last_accepted": null,
+      "accept": null
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

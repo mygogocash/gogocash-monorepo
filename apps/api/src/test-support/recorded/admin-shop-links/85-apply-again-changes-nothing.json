@@ -1,0 +1,204 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import",
+    "body": {
+      "country": "TH",
+      "plan_hash": "0c79c0d789a5a103deee1b7bda8a2564b818d7d04c794c70466b851fe8839cf5",
+      "confirm": true
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-Dt+bbinqOK6XOieJ9hZROBcI0jQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "country": "TH",
+      "created": 0,
+      "updated": 0,
+      "skipped": 25,
+      "plan_hash": "0c79c0d789a5a103deee1b7bda8a2564b818d7d04c794c70466b851fe8839cf5"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:26:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.xtra_imported",
+          "entity_type": "shop_link",
+          "entity_id": "xtra_import:TH",
+          "summary": "Imported Xtra shops for TH: 0 added (off), 0 updated, 25 skipped",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "plan_hash": "0c79c0d789a5a103deee1b7bda8a2564b818d7d04c794c70466b851fe8839cf5",
+            "created": 0,
+            "updated": 0,
+            "skipped": 25,
+            "skipped_by_reason": {
+              "unchanged": 5,
+              "admin_edited": 1,
+              "xtra_expired": 1,
+              "invalid_link": 7,
+              "no_programme": 1,
+              "programme_not_live": 3,
+              "programme_does_not_cover": 1,
+              "invalid_rate": 2,
+              "invalid_xtra_dates": 1,
+              "admin_added": 1,
+              "duplicate_shop": 2
+            }
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "active": true,
+          "country": {
+            "$regex": "^(th|thailand)$",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "cashbackRate": 1,
+          "periodStart": 1,
+          "periodEnd": 1,
+          "offerId": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "marketplace": "shopee",
+          "country": "TH"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "involve_shop_id": 1,
+          "shop_key": 1,
+          "shop_name": 1,
+          "shop_url": 1,
+          "offer_id": 1,
+          "cashback_rate": 1,
+          "logo_url": 1,
+          "xtra_valid_from": 1,
+          "xtra_valid_until": 1,
+          "admin_edited_at": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000001"
+              },
+              {
+                "$oid": "66a410000000000000000005"
+              },
+              {
+                "$oid": "66a410000000000000000007"
+              },
+              {
+                "$oid": "66a410000000000000000008"
+              },
+              {
+                "$oid": "66a410000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:26:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.xtra_imported",
+          "entity_type": "shop_link",
+          "entity_id": "xtra_import:TH",
+          "summary": "Imported Xtra shops for TH: 0 added (off), 0 updated, 25 skipped",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "plan_hash": "0c79c0d789a5a103deee1b7bda8a2564b818d7d04c794c70466b851fe8839cf5",
+            "created": 0,
+            "updated": 0,
+            "skipped": 25,
+            "skipped_by_reason": {
+              "unchanged": 5,
+              "admin_edited": 1,
+              "xtra_expired": 1,
+              "invalid_link": 7,
+              "no_programme": 1,
+              "programme_not_live": 3,
+              "programme_does_not_cover": 1,
+              "invalid_rate": 2,
+              "invalid_xtra_dates": 1,
+              "admin_added": 1,
+              "duplicate_shop": 2
+            }
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "logs": []
+  }
+}
