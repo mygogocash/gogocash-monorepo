@@ -57,6 +57,18 @@ const flush = async () => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
+/*
+ * Whether a focused test narrows a run depends on `CI`, which this run may or
+ * may not have (the Depot runner can set it). A test that depends on it sets
+ * or removes it itself; this puts the machine's own value back after every
+ * test, so nothing here leaks into the next test or the next file.
+ */
+const ORIGINAL_CI = process.env.CI;
+afterEach(() => {
+  if (ORIGINAL_CI === undefined) delete process.env.CI;
+  else process.env.CI = ORIGINAL_CI;
+});
+
 describe('the recorded app boot budget (#6769)', () => {
   it('names the phase the boot was in when the budget ran out', async () => {
     const clock = manualClock();
@@ -164,6 +176,19 @@ describe('the recorded app boot budget (#6769)', () => {
     });
   });
 
+  it('tells a person that a boot which times out again on a quiet machine is stuck for real, not slow (#6785 review, L6)', async () => {
+    const clock = manualClock();
+    const boot = withBootBudget(never(), 60_000, bootProgress(), clock.timers);
+    clock.expire();
+
+    const error = (await boot.catch((caught: unknown) => caught)) as Error;
+
+    expect(error.message).toContain('rerun the file quiet');
+    expect(error.message).toContain(
+      'times out again on a quiet machine is stuck for real, not slow',
+    );
+  });
+
   it("keeps Jest's own timers longer than ours, so the budget is the one that names the phase", () => {
     expect(RECORDED_BOOT_BUDGET_MS).toBe(60_000);
     expect(RECORDED_BOOT_HOOK_TIMEOUT_MS).toBeGreaterThan(
@@ -224,12 +249,29 @@ describe('jestRunFilter (#6769)', () => {
     ).toBeUndefined();
   });
 
-  it('names the -t pattern, a focused test, or both', () => {
+  it('names the -t pattern, a focused test, or both, when CI is not set (a developer running one test)', () => {
+    delete process.env.CI;
+
     expect(jestRunFilter({ testNamePattern: /step 05/i })).toBe('-t "step 05"');
     expect(jestRunFilter({ hasFocusedTests: true })).toBe('an .only test');
     expect(
       jestRunFilter({ testNamePattern: /step 05/i, hasFocusedTests: true }),
     ).toBe('-t "step 05" and an .only test');
+  });
+
+  it('does not count a focused test as narrowing the run in CI, so a committed .only cannot pass a recorded spec (#6785 review, L2)', () => {
+    process.env.CI = '1';
+
+    expect(jestRunFilter({ hasFocusedTests: true })).toBeUndefined();
+  });
+
+  it('still counts -t as narrowing the run in CI (Stryker runs one test at a time there), and names only the pattern when a test is also focused', () => {
+    process.env.CI = 'true';
+
+    expect(jestRunFilter({ testNamePattern: /step 05/i })).toBe('-t "step 05"');
+    expect(
+      jestRunFilter({ testNamePattern: /step 05/i, hasFocusedTests: true }),
+    ).toBe('-t "step 05"');
   });
 
   it('reads the state Jest keeps on the test global (a Jest upgrade that moves it fails here, not in a sweep)', () => {
@@ -494,5 +536,43 @@ describe('tearDownRecordedApp (#6769)', () => {
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain('-t "03"');
+  });
+
+  it('fails a run that has a focused test in CI, after the clean-up, naming the recordings no test replayed (#6785 review, L2)', async () => {
+    process.env.CI = '1';
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const { order, teardown } = teardownOf({ unreplayed: () => ['03-b.json'] });
+
+    await expect(
+      tearDownRecordedApp(
+        teardown,
+        () => jestRunFilter({ hasFocusedTests: true }),
+        manualClock().timers,
+      ),
+    ).rejects.toThrow('No step replayed 03-b.json in /rec/x.');
+
+    expect(order).toEqual(['drop', 'app.close', 'restore']);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('only warns about a run that has a focused test when CI is not set', async () => {
+    delete process.env.CI;
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const { teardown } = teardownOf({ unreplayed: () => ['03-b.json'] });
+
+    await expect(
+      tearDownRecordedApp(
+        teardown,
+        () => jestRunFilter({ hasFocusedTests: true }),
+        manualClock().timers,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('an .only test');
   });
 });

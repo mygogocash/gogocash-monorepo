@@ -14,8 +14,11 @@
  * never a recording that caught a mutant.
  *
  * The phases, in the order a boot passes through them:
- * - `module`: building the testing module (providers, overrides);
+ * - `module`: building the testing module, up to the connection (the phase a
+ *   boot starts in);
  * - `connect`: the MongoDB connection and the replica-set selection;
+ * - `module` again, from `connectionFactory`: the providers and the models,
+ *   once the connection is up;
  * - `init`: `app.init()` (lifecycle hooks, routes);
  * - `bootstrap`: the methods `onApplicationBootstrap` starts without awaiting;
  * - `indexes`: every model's collection and indexes on the fresh database.
@@ -55,8 +58,10 @@ export class RecordedBootTimeout extends Error {
     super(
       `${RECORDED_BOOT_TIMEOUT_PREFIX} ${budgetMs / 1000}s in phase "${phase}"` +
         `${detail ? ` (${detail})` : ''}. ` +
-        'A busy machine, not a recording that failed: rerun the file quiet ' +
-        '(HEAVY_QUIET=1). A mutation sweep counts this as inconclusive, never as a kill.',
+        'Usually a busy machine, not a recording that failed: rerun the file ' +
+        'quiet (HEAVY_QUIET=1). A boot that times out again on a quiet machine ' +
+        'is stuck for real, not slow. A mutation sweep counts this as ' +
+        'inconclusive, never as a kill.',
     );
     this.name = 'RecordedBootTimeout';
   }
@@ -195,9 +200,10 @@ export async function tearDownRecordedApp(
     // it made can be dropped and closed.
     await settledWithin(booting, RECORDED_TEARDOWN_STEP_MS, timers);
     // Index builds still running then fail once the database is dropped or
-    // the connection closes. Mongoose reports each as an 'error' event on its
-    // model, and an event nobody listens to ends the whole Jest worker (seen
-    // with 18 boots on one mongod, #6769).
+    // the connection closes. Mongoose may report each as an 'error' event on
+    // its model, and an event nobody listens to would end the whole Jest
+    // worker. That crash was seen once, with 18 boots on one mongod (#6769),
+    // and has not been reproduced since, so the listener is a precaution.
     for (const model of Object.values(handles.connection?.models ?? {})) {
       model.on('error', () => undefined);
     }
@@ -243,7 +249,13 @@ export function jestRunState(): JestRunState | undefined {
     : undefined;
 }
 
-/** How this Jest run was narrowed to some of its tests, or undefined if it was not. */
+/**
+ * How this Jest run was narrowed to some of its tests, or undefined if it was
+ * not. `-t` always narrows (Stryker's per-test mode sets it too). A focused
+ * test narrows only while `CI` is unset: on a desk it is someone running one
+ * test, but in CI it is a commit that was never meant to land, and counting it
+ * would let one `it.only` pass a file with one test (#6785 review, L2).
+ */
 export function jestRunFilter(
   state: JestRunState | undefined = jestRunState(),
 ): string | undefined {
@@ -251,15 +263,18 @@ export function jestRunFilter(
   if (state?.testNamePattern) {
     parts.push(`-t "${state.testNamePattern.source}"`);
   }
-  if (state?.hasFocusedTests) parts.push('an .only test');
+  if (state?.hasFocusedTests && !process.env.CI) {
+    parts.push('an .only test');
+  }
   return parts.length > 0 ? parts.join(' and ') : undefined;
 }
 
 /**
  * The check that every recording in a folder was replayed. A run narrowed to
- * some tests (`jest -t`, a focused test, Stryker's per-test mode) cannot have
- * replayed them all: it says so instead of failing, so the tests it did run
- * still count and the run does not become an error that hides a mutant.
+ * some tests (`jest -t`, Stryker's per-test mode, or a focused test while `CI`
+ * is unset) cannot have replayed them all: it says so instead of failing, so
+ * the tests it did run still count and the run does not become an error that
+ * hides a mutant.
  */
 export function checkEveryStepReplayed(
   orphans: string[],

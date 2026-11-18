@@ -49,7 +49,8 @@ import {
  * during the request (new audit rows, calls to a ledger stand-in), so a write
  * a client never reads back is pinned too. A missing file fails, and so does
  * a file no step replayed (unless the run is narrowed to some tests, by `-t`
- * or a focused test: then the check says it was skipped and why).
+ * or, while `CI` is unset, a focused test: then the check says it was skipped
+ * and why).
  * `RECORD_RESPONSES=1` writes a missing file and never overwrites one: to
  * record again, delete it first.
  *
@@ -344,10 +345,16 @@ export async function startRecordedApp(
 ): Promise<StartedApp> {
   const builder = Test.createTestingModule({
     imports: [
-      // The two hooks only report where the boot is and keep the connection;
-      // Nest takes them out of the options before it reaches Mongoose.
       MongooseModule.forRoot(uri, {
+        // One connection attempt, not Nest's nine three seconds apart: the
+        // runner starts mongod before Jest, so a refused or silent connection
+        // is a fault, not a server that is still starting. A retry loop would
+        // go on making connections nobody closes after a boot that gave up
+        // (#6785 review, L1). A `retryAttempts` a spec passes still wins.
+        retryAttempts: 0,
         ...options.mongo,
+        // The two hooks only report where the boot is and keep the connection;
+        // Nest takes them out of the options before it reaches Mongoose.
         onConnectionCreate: (created) => {
           handles.connection = created;
           progress.enter('connect');
