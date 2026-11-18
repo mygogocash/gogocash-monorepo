@@ -9,10 +9,12 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   AUTOMATIC_CLEANUP_REASONS,
   PolicyMediaCleanupPort,
+  type PolicyLifecycleCompensation,
   type PolicyMediaCleanupFence,
   type PolicyMediaCleanupJournalEntry,
   type PolicyMediaCleanupOwnerProof,
   type PolicyMediaCleanupRow,
+  type PolicyMediaWriteCompensation,
 } from './policy-media-cleanup.port';
 import { PolicyMediaCleanupCallerSession } from './policy-media-cleanup.session';
 import { PolicyLifecycleCommand } from './schemas/policy-lifecycle-command.schema';
@@ -50,11 +52,27 @@ function rowFence(row: PolicyMediaCleanupFence) {
 }
 
 /**
- * `PolicyMediaCleanupPort` on MongoDB (#6462 Part 4). Its seven queries are
- * the ones `PolicyMediaCleanupService` ran itself: the journal upsert, the
- * pending reads of one request and of the retry batch, the two owner-proof
- * reads, and the quarantine and release updates. The worker's claim, finish
- * and compensation queries stay in the service until Part 5.
+ * The compensation a command is held under: compensating, with this token.
+ * The read and the fail mark send the same filter.
+ */
+function compensationFence(requestKey: string, compensationToken: string) {
+  return {
+    request_key: requestKey,
+    status: 'compensating',
+    compensation_token: compensationToken,
+  };
+}
+
+/**
+ * `PolicyMediaCleanupPort` on MongoDB. Its queries are the ones
+ * `PolicyMediaCleanupService` ran itself, call for call. Part 4 (#6462): the
+ * journal upsert, the pending reads of one request and of the retry batch,
+ * the two owner-proof reads, and the quarantine and release updates. Part 5:
+ * the worker's pending check, its untracked hold, reference note, claim,
+ * finish and failure release, and each compensation's read and fail mark.
+ * The worker's claim and finish fence the object's physical delete,
+ * `StoredMediaService.deleteCommandOwnedStrict`, which the service runs
+ * between these transactions and never inside one.
  */
 @Injectable()
 export class MongoPolicyMediaCleanupAdapter
@@ -182,6 +200,168 @@ export class MongoPolicyMediaCleanupAdapter
       { returnDocument: 'after', session: mongoSessionOf(tx) },
     );
     return Boolean(updated);
+  }
+
+  async stillPending(
+    row: PolicyMediaCleanupFence,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const current = await this.cleanupModel
+      .findOne(rowFence(row) as never)
+      .session(mongoSessionOf(tx))
+      .lean();
+    return Boolean(current);
+  }
+
+  async holdUntracked(
+    row: PolicyMediaCleanupFence,
+    lastError: string,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const before = await this.cleanupModel.findOneAndUpdate(
+      rowFence(row) as never,
+      {
+        $set: { reconciliation_required: true, last_error: lastError },
+        $inc: { attempts: 1 },
+      },
+      { session: mongoSessionOf(tx) },
+    );
+    return Boolean(before);
+  }
+
+  async noteReferenced(
+    row: PolicyMediaCleanupFence,
+    lastError: string,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const before = await this.cleanupModel.findOneAndUpdate(
+      rowFence(row) as never,
+      {
+        $set: { last_error: lastError },
+        $inc: { attempts: 1 },
+      },
+      { session: mongoSessionOf(tx) },
+    );
+    return Boolean(before);
+  }
+
+  async claimWorker(
+    row: PolicyMediaCleanupFence,
+    workerToken: string,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const owned = await this.cleanupModel.findOneAndUpdate(
+      rowFence(row) as never,
+      { $set: { worker_token: workerToken }, $inc: { attempts: 1 } },
+      { returnDocument: 'after', session: mongoSessionOf(tx) },
+    );
+    return Boolean(owned);
+  }
+
+  async completeDeleted(
+    row: PolicyMediaCleanupFence,
+    workerToken: string,
+    deletedAt: Date,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const completed = await this.cleanupModel.findOneAndUpdate(
+      { ...rowFence(row), worker_token: workerToken } as never,
+      {
+        $set: {
+          status: 'deleted',
+          deleted_at: deletedAt,
+          reconciliation_required: false,
+        },
+        $unset: { worker_token: 1, lease_expires_at: 1, last_error: 1 },
+      },
+      { returnDocument: 'after', session: mongoSessionOf(tx) },
+    );
+    return Boolean(completed);
+  }
+
+  async releaseWorker(
+    row: PolicyMediaCleanupFence,
+    workerToken: string,
+    lastError: string,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const pending = await this.cleanupModel.findOneAndUpdate(
+      { ...rowFence(row), worker_token: workerToken } as never,
+      {
+        $set: { last_error: lastError },
+        $unset: { worker_token: 1, lease_expires_at: 1 },
+      },
+      { returnDocument: 'after', session: mongoSessionOf(tx) },
+    );
+    return Boolean(pending);
+  }
+
+  async compensatingMediaWrite(
+    requestKey: string,
+    compensationToken: string,
+    tx: TransactionToken,
+  ): Promise<PolicyMediaWriteCompensation | null> {
+    const command = await this.writeCommandModel
+      .findOne(compensationFence(requestKey, compensationToken) as never)
+      .session(mongoSessionOf(tx))
+      .lean();
+    return command
+      ? (command as unknown as PolicyMediaWriteCompensation)
+      : null;
+  }
+
+  async failMediaWrite(
+    requestKey: string,
+    compensationToken: string,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const failed = await this.writeCommandModel
+      .findOneAndUpdate(
+        compensationFence(requestKey, compensationToken) as never,
+        {
+          $set: { status: 'failed' },
+          $unset: { compensation_token: 1, lease_expires_at: 1 },
+        },
+        { returnDocument: 'after', session: mongoSessionOf(tx) },
+      )
+      .lean();
+    return Boolean(failed);
+  }
+
+  async compensatingLifecycle(
+    requestKey: string,
+    compensationToken: string,
+    tx: TransactionToken,
+  ): Promise<PolicyLifecycleCompensation | null> {
+    const command = await this.lifecycleCommandModel
+      .findOne(compensationFence(requestKey, compensationToken) as never)
+      .session(mongoSessionOf(tx))
+      .lean();
+    return command ? (command as unknown as PolicyLifecycleCompensation) : null;
+  }
+
+  async failLifecycle(
+    requestKey: string,
+    compensationToken: string,
+    tx: TransactionToken,
+  ): Promise<boolean> {
+    const failed = await this.lifecycleCommandModel
+      .findOneAndUpdate(
+        compensationFence(requestKey, compensationToken) as never,
+        {
+          $set: { status: 'failed' },
+          $unset: {
+            planned_asset: 1,
+            upload_state: 1,
+            compensation_token: 1,
+            compensation_claimed_at: 1,
+            lease_expires_at: 1,
+          },
+        },
+        { returnDocument: 'after', session: mongoSessionOf(tx) },
+      )
+      .lean();
+    return Boolean(failed);
   }
 
   /** The one journal upsert both entry points send. */

@@ -68,12 +68,16 @@ describeLocalMongo(
       ]);
     }
 
-    async function cleanupRows(): Promise<Array<Record<string, unknown>>> {
-      const rows = await cleanups.collection
+    async function rowsOf(
+      model: Model<unknown>,
+    ): Promise<Array<Record<string, unknown>>> {
+      const rows = await model.collection
         .find({}, { sort: { _id: 1 } })
         .toArray();
       return rows.map((row) => withoutBookkeeping(row));
     }
+
+    const cleanupRows = () => rowsOf(cleanups as Model<unknown>);
 
     beforeAll(async () => {
       connection = await mongoose
@@ -163,6 +167,8 @@ describeLocalMongo(
         if (rows.length > 0) await writeCommands.collection.insertMany(rows);
       },
       cleanupRows,
+      lifecycleCommandRows: () => rowsOf(lifecycles as Model<unknown>),
+      mediaWriteCommandRows: () => rowsOf(writeCommands as Model<unknown>),
     }));
 
     describe('the cleanup collection', () => {
