@@ -1,0 +1,246 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "execute",
+    "uploads": [
+      "logo",
+      "banner"
+    ],
+    "registry": "the banner URL is registered to another write"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "statusCode": 409,
+        "code": "POLICY_MEDIA_ASSET_REGISTRY_CONFLICT",
+        "message": "The media URL is already registered with another identity or lifecycle state."
+      }
+    },
+    "media": [
+      {
+        "call": "prepareCommandOwned",
+        "file": "logo.png",
+        "folder": "brands",
+        "ownerKey": "offer-update:646260000000000000000003:media-r1:logo",
+        "attemptToken": "<random uuid>"
+      },
+      {
+        "call": "prepareCommandOwned",
+        "file": "banner.png",
+        "folder": "brand-banners",
+        "ownerKey": "offer-update:646260000000000000000003:media-r1:banner",
+        "attemptToken": "<random uuid>"
+      }
+    ],
+    "owner": []
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_media_write_commands",
+        "document": {
+          "request_key": "offer-update:646260000000000000000003:media-r1",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "owner_type": "offer",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "operation": "offer-update",
+          "status": "uploading",
+          "attempt_token": "<random uuid>",
+          "lease_expires_at": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "attempts": 1,
+          "planned_assets": [
+            {
+              "role": "logo",
+              "folder": "brands",
+              "asset": {
+                "provider": "r2",
+                "ownership": "command-owned",
+                "owner_key": "offer-update:646260000000000000000003:media-r1:logo",
+                "owner_attempt_token": "<random uuid>",
+                "url": "https://media.example/brands/offer-update:646260000000000000000003:media-r1:logo/logo.png",
+                "bucket": "media",
+                "object_key": "brands/offer-update:646260000000000000000003:media-r1:logo/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "original_name": "logo.png",
+                "content_type": "image/png"
+              },
+              "upload_state": "planned"
+            },
+            {
+              "role": "banner",
+              "folder": "brand-banners",
+              "asset": {
+                "provider": "r2",
+                "ownership": "command-owned",
+                "owner_key": "offer-update:646260000000000000000003:media-r1:banner",
+                "owner_attempt_token": "<random uuid>",
+                "url": "https://media.example/brand-banners/offer-update:646260000000000000000003:media-r1:banner/banner.png",
+                "bucket": "media",
+                "object_key": "brand-banners/offer-update:646260000000000000000003:media-r1:banner/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "original_name": "banner.png",
+                "content_type": "image/png"
+              },
+              "upload_state": "planned"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "34e5e213b8510324b5cbc24210108388802b030b08075416c4d1ea0c65358fdb",
+          "url": "https://media.example/brands/offer-update:646260000000000000000003:media-r1:logo/logo.png",
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "offer-update:646260000000000000000003:media-r1:logo",
+          "owner_attempt_token": "<random uuid>",
+          "bucket": "media",
+          "object_key": "brands/offer-update:646260000000000000000003:media-r1:logo/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "original_name": "logo.png",
+          "content_type": "image/png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          },
+          "$setOnInsert": {
+            "url_hash": "34e5e213b8510324b5cbc24210108388802b030b08075416c4d1ea0c65358fdb",
+            "url": "https://media.example/brands/offer-update:646260000000000000000003:media-r1:logo/logo.png",
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "offer-update:646260000000000000000003:media-r1:logo",
+            "owner_attempt_token": "<random uuid>",
+            "bucket": "media",
+            "object_key": "brands/offer-update:646260000000000000000003:media-r1:logo/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "original_name": "logo.png",
+            "content_type": "image/png",
+            "state": "active",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "19c9b8779a68d6d433787d09707b82b3bdb039b6b3a8952a0562d45d630dd025",
+          "url": "https://media.example/brand-banners/offer-update:646260000000000000000003:media-r1:banner/banner.png",
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "offer-update:646260000000000000000003:media-r1:banner",
+          "owner_attempt_token": "<random uuid>",
+          "bucket": "media",
+          "object_key": "brand-banners/offer-update:646260000000000000000003:media-r1:banner/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+          "content_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "original_name": "banner.png",
+          "content_type": "image/png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          },
+          "$setOnInsert": {
+            "url_hash": "19c9b8779a68d6d433787d09707b82b3bdb039b6b3a8952a0562d45d630dd025",
+            "url": "https://media.example/brand-banners/offer-update:646260000000000000000003:media-r1:banner/banner.png",
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "offer-update:646260000000000000000003:media-r1:banner",
+            "owner_attempt_token": "<random uuid>",
+            "bucket": "media",
+            "object_key": "brand-banners/offer-update:646260000000000000000003:media-r1:banner/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+            "content_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "original_name": "banner.png",
+            "content_type": "image/png",
+            "state": "active",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

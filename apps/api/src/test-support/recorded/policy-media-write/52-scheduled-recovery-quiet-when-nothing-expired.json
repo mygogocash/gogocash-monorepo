@@ -1,0 +1,54 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "recoverExpiredCommandsOnSchedule",
+    "expired": 0
+  },
+  "output": {
+    "result": {
+      "ok": true
+    },
+    "media": [],
+    "owner": []
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "status": {
+            "$in": [
+              "uploading",
+              "committing",
+              "compensating"
+            ]
+          }
+        },
+        "limit": 25,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

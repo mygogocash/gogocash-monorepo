@@ -1,0 +1,1121 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "recoverExpiredCommands",
+    "limit": "default",
+    "expired": [
+      "uploading",
+      "committing at now",
+      "compensating with a token",
+      "compensating without a token",
+      "uploading without a lease"
+    ],
+    "kept": [
+      "uploading, lease ahead",
+      "committed",
+      "failed"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": 5
+    },
+    "media": [],
+    "owner": []
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000401"
+          },
+          "attempt_token": "attempt-401",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_error": "Expired durable media write requires fenced compensation",
+          "operation": "offer-update",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "owner_type": "offer",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "planned_assets": [],
+          "request_key": "offer-update:recover-401",
+          "status": "failed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000402"
+          },
+          "attempt_token": "attempt-402",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_error": "Expired durable media write requires fenced compensation",
+          "operation": "offer-update",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "owner_type": "offer",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "planned_assets": [],
+          "request_key": "offer-update:recover-402",
+          "status": "failed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000403"
+          },
+          "attempt_token": "attempt-403",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_error": "Expired durable media write requires fenced compensation",
+          "operation": "offer-update",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "owner_type": "offer",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "planned_assets": [],
+          "request_key": "offer-update:recover-403",
+          "status": "failed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000404"
+          },
+          "attempt_token": "attempt-404",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_error": "Expired durable media write requires fenced compensation",
+          "operation": "offer-update",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "owner_type": "offer",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "planned_assets": [],
+          "request_key": "offer-update:recover-404",
+          "status": "failed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000405"
+          },
+          "attempt_token": "attempt-405",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_error": "Expired durable media write requires fenced compensation",
+          "operation": "offer-update",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "owner_type": "offer",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "planned_assets": [],
+          "request_key": "offer-update:recover-405",
+          "status": "failed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 15,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "status": {
+            "$in": [
+              "uploading",
+              "committing",
+              "compensating"
+            ]
+          }
+        },
+        "limit": 25,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "request_key": "offer-update:recover-402",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "attempt-402",
+          "status": "committing"
+        },
+        "update": {
+          "$set": {
+            "status": "compensating",
+            "compensation_token": "<random uuid>",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:01:00.000Z"
+            },
+            "last_error": "Expired durable media write requires fenced compensation",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-402",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "offer-update:recover-402"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-402",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "update": {
+          "$unset": {
+            "compensation_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "request_key": "offer-update:recover-403",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "attempt-403",
+          "status": "compensating",
+          "compensation_token": "compensation-old"
+        },
+        "update": {
+          "$set": {
+            "status": "compensating",
+            "compensation_token": "<random uuid>",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:01:00.000Z"
+            },
+            "last_error": "Expired durable media write requires fenced compensation",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-403",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "offer-update:recover-403"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-403",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "update": {
+          "$unset": {
+            "compensation_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "request_key": "offer-update:recover-404",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "attempt-404",
+          "status": "compensating",
+          "compensation_token": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "compensating",
+            "compensation_token": "<random uuid>",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:01:00.000Z"
+            },
+            "last_error": "Expired durable media write requires fenced compensation",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-404",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "offer-update:recover-404"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-404",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "update": {
+          "$unset": {
+            "compensation_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "request_key": "offer-update:recover-401",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "attempt-401",
+          "status": "uploading"
+        },
+        "update": {
+          "$set": {
+            "status": "compensating",
+            "compensation_token": "<random uuid>",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:01:00.000Z"
+            },
+            "last_error": "Expired durable media write requires fenced compensation",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-401",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "offer-update:recover-401"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-401",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "update": {
+          "$unset": {
+            "compensation_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "request_key": "offer-update:recover-405",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "attempt-405",
+          "status": "uploading"
+        },
+        "update": {
+          "$set": {
+            "status": "compensating",
+            "compensation_token": "<random uuid>",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:01:00.000Z"
+            },
+            "last_error": "Expired durable media write requires fenced compensation",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-405",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "offer-update:recover-405"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:recover-405",
+          "status": "compensating",
+          "compensation_token": "<random uuid>"
+        },
+        "update": {
+          "$unset": {
+            "compensation_token": 1,
+            "lease_expires_at": 1
+          },
+          "$set": {
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}
