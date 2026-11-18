@@ -1,0 +1,5 @@
+# Keep one call site in the adapter for each old call, or the mongo-feature inventory counts change
+
+- Lesson: The Plan's pass condition says the mongo-feature inventory "preserves kinds and counts" moved from services to adapters, and the scan counts source sites, not calls made. Two `updateOne(..., { upsert: true })` calls that I folded into one private helper (to share the duplicate-key catch) showed as 2 counted `upsert` uses where the service had 4, and the row read as lost work. Keep each old call as its own call site in the adapter, with its own `try`/`catch`, as the service had them, and share only code that is not a counted kind (the `11000` test, the join). `populate` is the one kind that is meant to disappear, because the Part replaces it with plain reads.
+- Why: #6463 Part 14. The first regenerated `mongo-feature-inventory.rows.jsonl` row for `coupon-insights.mongo.adapter.ts` held `upsert` x2; splitting the helper back gave x4, the old service's count.
+- Source: #6463 Part 14

@@ -17,6 +17,8 @@ import { recordedServiceCalls } from 'src/test-support/recorded-service-call';
 
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
+import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { InvolveService } from './involve.service';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
@@ -317,6 +319,12 @@ describeLocalMongo(
         {} as never,
         {} as never,
         new MongoInvolveStorageIndexAdapter(models.offers, models.deeplinks),
+        new MongoInvolveReadAdapter(
+          models.offers as never,
+          {} as never,
+          {} as never,
+        ),
+        new MongoUserReadAdapter({} as never),
       );
     }
 

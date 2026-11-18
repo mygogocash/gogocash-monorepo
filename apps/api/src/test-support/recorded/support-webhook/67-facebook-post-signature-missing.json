@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/facebook-messenger",
+    "body": {
+      "object": "page",
+      "entry": [
+        {
+          "id": "recorded-page",
+          "time": 1794718800000,
+          "messaging": [
+            {
+              "sender": {
+                "id": "recorded-psid-1"
+              },
+              "recipient": {
+                "id": "recorded-page"
+              },
+              "timestamp": 1794718740001,
+              "message": {
+                "mid": "recorded-messenger-message-1",
+                "text": "Hello, my order is missing"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-8SWKzWHEO0+uBgd+i28NTS5SKJg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Invalid Messenger signature.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/facebook-messenger"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /webhooks/facebook-messenger → 401: Invalid Messenger signature."
+      ]
+    ],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

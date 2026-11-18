@@ -1,0 +1,29 @@
+{
+  "call": "getCategoryList",
+  "output": {
+    "rejected": true,
+    "name": "MongoServerError",
+    "code": 2,
+    "codeName": "BadValue",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "categories": 1
+        }
+      }
+    ],
+    "offerRows": []
+  }
+}

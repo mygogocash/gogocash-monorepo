@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/webhooks/facebook-messenger?hub.verify_token=6ab43ba7035dd87cc2fc18d8690ba835b2eb2bcad1f162337dc9dbca5752bac8&hub.mode=subscribe"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-8txZbktEaA1lU9eq5Zgl+872QzU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Facebook Messenger challenge is missing.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/facebook-messenger?hub.verify_token=[redacted]&hub.mode=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /webhooks/facebook-messenger?hub.verify_token=[redacted]&hub.mode=[redacted] → 400: Facebook Messenger challenge is missing."
+      ]
+    ],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

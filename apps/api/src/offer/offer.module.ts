@@ -82,6 +82,7 @@ import {
   SearchBlacklistSchema,
 } from 'src/admin/search/schemas/blacklist.schema';
 import { CouponInsightsController } from './coupon-insights.controller';
+import { COUPON_INSIGHTS_PORT_PROVIDER } from './coupon-insights.mongo.adapter';
 import { CouponInsightsService } from './coupon-insights.service';
 import { HomeFeedController } from './home-feed.controller';
 import { HOME_FEED_PORT_PROVIDER } from './home-feed.mongo.adapter';
@@ -188,6 +189,9 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     OFFER_COUPON_READ_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
+    // The coupon insights: the public view and copy facts, a confirmed
+    // redemption with its counter, and the admin's metrics page (#6463 Part 14).
+    COUPON_INSIGHTS_PORT_PROVIDER,
     CouponInsightsService,
     AuthAdminGuard,
     RolesGuard,

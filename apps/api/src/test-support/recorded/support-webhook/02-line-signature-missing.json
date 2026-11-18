@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/line-messaging",
+    "body": {
+      "destination": "U-recorded-destination",
+      "events": [
+        {
+          "type": "message",
+          "mode": "active",
+          "timestamp": 1794718740002,
+          "source": {
+            "type": "user",
+            "userId": "U-recorded-line-sender-2"
+          },
+          "webhookEventId": "recorded-event-2",
+          "deliveryContext": {
+            "isRedelivery": false
+          },
+          "replyToken": "recorded-reply-token-2",
+          "message": {
+            "id": "recorded-line-message-2",
+            "type": "text",
+            "text": "Hello, my order is missing"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-Tjpp1c8RReovMBwCheeeDvvjERg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Invalid LINE Messaging signature.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/line-messaging"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /webhooks/line-messaging → 401: Invalid LINE Messaging signature."
+      ]
+    ],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

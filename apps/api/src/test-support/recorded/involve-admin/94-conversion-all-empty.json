@@ -50,7 +50,9 @@
         },
         "limit": 1,
         "sort": null,
-        "projection": null
+        "projection": {
+          "_id": 1
+        }
       },
       {
         "op": "find",

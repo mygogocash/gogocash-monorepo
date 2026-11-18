@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92340000000000000000/redemptions",
+    "body": {
+      "referenceId": "merchant-order-1",
+      "occurredAt": "15/11/2026"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-YyYBInuY4VPwD+7aCnxvTNncUjk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "occurredAt must be a valid ISO 8601 date string",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92340000000000000000/redemptions"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/655b92340000000000000000/redemptions -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

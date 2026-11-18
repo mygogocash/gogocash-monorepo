@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/facebook-messenger",
+    "headers": {
+      "x-hub-signature-256": "sha256=dcfe929f6b4ba96a028ed0ce60dc52ad36eb2cc6932b84bc45e1ff7c0a0db4f5"
+    },
+    "body": {
+      "object": "page",
+      "entry": [
+        {
+          "id": "recorded-page",
+          "time": 1794718800000,
+          "messaging": [
+            {
+              "sender": {
+                "id": "recorded-psid-4"
+              },
+              "recipient": {
+                "id": "recorded-page"
+              },
+              "timestamp": 1794718740004,
+              "message": {
+                "mid": "recorded-messenger-message-4",
+                "text": "Hello, my order is missing"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-FlSQKOD6GQFNZe2hLETZVYH16ic\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "accepted": 1
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.inbound channel=messenger"
+      ]
+    ],
+    "provider": [],
+    "threads": [
+      {
+        "op": "inserted",
+        "row": {
+          "assigned_admin_id": null,
+          "channel": "messenger",
+          "channel_user_id": "recorded-psid-4",
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "csat": null,
+          "gogocash_user_id": null,
+          "last_auto_ack_at": null,
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:59:00.004Z"
+          },
+          "last_member_push_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T04:59:00.004Z"
+          },
+          "linked_how": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "messaging_window_ends_at": {
+            "$date": "2026-11-16T04:59:00.004Z"
+          },
+          "resolved_via": null,
+          "retain_until": {
+            "$date": "2028-11-14T04:59:00.004Z"
+          },
+          "staff_alerts_muted": null,
+          "staff_following": null,
+          "staff_last_read_at": null,
+          "staff_marked_unread": null,
+          "status": "open",
+          "support_block": null,
+          "support_blocked_until": null,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "<new thread>"
+          },
+          "channel": "messenger",
+          "provider_message_id": "recorded-messenger-message-4",
+          "direction": "inbound",
+          "body": "Hello, my order is missing",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"messenger\",\"provider_message_id\":\"recorded-messenger-message-4\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"messenger\",\"channel_user_id\":\"recorded-psid-4\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.004Z\"}},\"$setOnInsert\":{\"channel\":\"messenger\",\"channel_user_id\":\"recorded-psid-4\",\"gogocash_user_id\":null,\"linked_how\":null,\"status\":\"open\",\"last_inbound_at\":{\"$date\":\"2026-11-15T04:59:00.004Z\"},\"messaging_window_ends_at\":{\"$date\":\"2026-11-16T04:59:00.004Z\"},\"last_message_at\":{\"$date\":\"2026-11-15T04:59:00.004Z\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null}}}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"<new thread>\"},\"channel\":\"messenger\",\"provider_message_id\":\"recorded-messenger-message-4\",\"direction\":\"inbound\",\"body\":\"Hello, my order is missing\",\"sent_by_admin_id\":null,\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":null,\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"messenger\",\"channel_user_id\":\"recorded-psid-4\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new thread>\"},\"gogocash_user_id\":null,\"linked_how\":null,\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T04:59:00.004Z\"},\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.004Z\"}},\"$set\":{\"last_inbound_at\":{\"$date\":\"2026-11-15T04:59:00.004Z\"},\"messaging_window_ends_at\":{\"$date\":\"2026-11-16T04:59:00.004Z\"},\"status\":\"open\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}"
+    ]
+  }
+}

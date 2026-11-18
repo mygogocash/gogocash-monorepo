@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92340000000000000000/events",
+    "body": {
+      "eventType": "view",
+      "eventId": "view-0001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-Kbo0Dq8tyyMMZRkmV8ZM/mDsODo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recorded": true
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92340000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "coupon_activities",
+        "filter": {
+          "dedupe_key": "655b92340000000000000000:view:view-0001"
+        },
+        "update": {
+          "$set": {
+            "updated_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "coupon_id": {
+              "$oid": "655b92340000000000000000"
+            },
+            "dedupe_key": "655b92340000000000000000:view:view-0001",
+            "event_type": "view",
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0,
+            "created_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92340000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"coupon_activities\",\"updates\":[{\"q\":{\"dedupe_key\":\"655b92340000000000000000:view:view-0001\"},\"u\":{\"$set\":{\"updated_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$setOnInsert\":{\"coupon_id\":{\"$oid\":\"655b92340000000000000000\"},\"dedupe_key\":\"655b92340000000000000000:view:view-0001\",\"event_type\":\"view\",\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"created_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "coupons": [],
+    "coupon_activities": [
+      {
+        "op": "inserted",
+        "row": {
+          "dedupe_key": "655b92340000000000000000:view:view-0001",
+          "coupon_id": {
+            "$oid": "655b92340000000000000000"
+          },
+          "created_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "event_type": "view",
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": []
+  }
+}

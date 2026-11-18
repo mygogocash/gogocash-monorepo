@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { Types } from 'mongoose';
 
 import { SupportInboxService } from './support-inbox.service';
+import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import {
   FACEBOOK_MESSAGES_URL,
   LINE_PUSH_URL,
@@ -371,6 +372,11 @@ function makeService(seed?: {
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
+    new MongoSupportLineAutoAckAdapter(
+      threadModel as never,
+      messageModel as never,
+      userModel as never,
+    ),
   );
   return { service };
 }

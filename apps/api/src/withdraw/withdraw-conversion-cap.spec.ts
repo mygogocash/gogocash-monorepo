@@ -467,7 +467,7 @@ describe('Max cap time in aggregations (SEC-9)', () => {
   // list all take payoutNew from that one builder.
   it.each([
     'withdraw/withdraw.service.ts',
-    'involve/involve.service.ts',
+    'involve/involve-read.mongo.adapter.ts',
     'admin/admin.service.ts',
   ])(
     '%s builds payoutNew from the shared stages, never an epoch fallback',

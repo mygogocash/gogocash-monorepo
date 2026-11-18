@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/coupons/655b92340000000000000000/insights?page=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-J34fohfppVfobQ9krt5km1l/kB4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must not be less than 1",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92340000000000000000/insights?page=[redacted]"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/coupons/655b92340000000000000000/insights?page=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

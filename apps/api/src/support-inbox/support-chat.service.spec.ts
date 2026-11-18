@@ -4,6 +4,7 @@ import { SupportChatContextService } from './support-chat-context.service';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { SupportInboxService } from './support-inbox.service';
+import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { encodeSupportCursor } from './support-paging';
 
 /**
@@ -2053,6 +2054,11 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
+    new MongoSupportLineAutoAckAdapter(
+      threadModel as never,
+      messageModel as never,
+      userModel as never,
+    ),
     wakePush as never,
   );
 

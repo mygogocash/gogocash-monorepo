@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/not-an-id/events",
+    "body": {
+      "eventType": "view",
+      "eventId": "view-0001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-8AVSnmkz6PF9DNUzC7XkfmFZKsM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The coupon id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/not-an-id/events"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/not-an-id/events -> 400: The coupon id you provided is not valid.",
+          "BadRequestException: The coupon id you provided is not valid."
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

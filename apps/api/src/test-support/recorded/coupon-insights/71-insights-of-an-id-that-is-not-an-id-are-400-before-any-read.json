@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/coupons/not-an-id/insights"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-XoDtNZQL9X+m1FabAtsUn5OHDTc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The coupon id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/not-an-id/insights"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/coupons/not-an-id/insights -> 400: The coupon id you provided is not valid.",
+          "BadRequestException: The coupon id you provided is not valid."
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

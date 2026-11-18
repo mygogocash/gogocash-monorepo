@@ -6,6 +6,8 @@ import {
   type MintReservationRetentionReady,
 } from './involve-storage-index.port';
 import { InvolveService } from './involve.service';
+import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
 /**
  * #6465 Part 3: what `InvolveService` does with the answers of
@@ -53,6 +55,8 @@ function build(port: Stub): InvolveService {
     {} as never,
     {} as never,
     port as unknown as InvolveStorageIndexPort,
+    new MongoInvolveReadAdapter({} as never, {} as never, {} as never),
+    new MongoUserReadAdapter({} as never),
   );
 }
 

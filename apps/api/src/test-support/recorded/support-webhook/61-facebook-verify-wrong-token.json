@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/webhooks/facebook-messenger?hub.mode=subscribe&hub.verify_token=a-token-that-is-not-ours&hub.challenge=recorded-challenge-1"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "214",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d6-yiHxb1y1aESBvK5KBq4pqeb8X4Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Facebook Messenger verify failed.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/facebook-messenger?hub.mode=[redacted]&hub.verify_token=[redacted]&hub.challenge=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /webhooks/facebook-messenger?hub.mode=[redacted]&hub.verify_token=[redacted]&hub.challenge=[redacted] → 403: Facebook Messenger verify failed."
+      ]
+    ],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

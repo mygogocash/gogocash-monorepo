@@ -6,6 +6,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoCouponInsightsAdapter } from './coupon-insights.mongo.adapter';
 import { CouponInsightsService } from './coupon-insights.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -15,6 +16,7 @@ const TH_ACCESS: AdminGeoAccess = {
 
 const couponId = new Types.ObjectId().toHexString();
 const actor = { adminId: 'admin-42' };
+const OFFER_ID = new Types.ObjectId();
 
 function chainResult<T>(value: T) {
   const query = {
@@ -33,10 +35,26 @@ function chainResult<T>(value: T) {
   return query;
 }
 
-function makeService(couponDoc: unknown) {
+/**
+ * A coupon whose `offer_id` is an object is a coupon with that offer stored
+ * (`populate` used to join it inside the coupon read, and the adapter now reads
+ * it second); a coupon whose `offer_id` is an id has no offer stored.
+ */
+function makeService(couponDoc: Record<string, unknown>) {
+  const inline = couponDoc.offer_id;
+  const offerStored =
+    inline !== null &&
+    typeof inline === 'object' &&
+    !(inline instanceof Types.ObjectId);
   const couponModel = {
     exists: jest.fn(),
-    findById: jest.fn().mockReturnValue(chainResult(couponDoc)),
+    findById: jest
+      .fn()
+      .mockReturnValue(
+        chainResult(
+          offerStored ? { ...couponDoc, offer_id: OFFER_ID } : couponDoc,
+        ),
+      ),
     updateOne: jest.fn(),
   };
   const activityModel = {
@@ -44,12 +62,23 @@ function makeService(couponDoc: unknown) {
     find: jest.fn().mockReturnValue(chainResult([])),
     updateOne: jest.fn(),
   };
+  const offerModel = {
+    find: jest
+      .fn()
+      .mockReturnValue(
+        chainResult(offerStored ? [{ ...inline, _id: OFFER_ID }] : []),
+      ),
+  };
   return {
     couponModel,
     activityModel,
+    offerModel,
     service: new CouponInsightsService(
-      couponModel as never,
-      activityModel as never,
+      new MongoCouponInsightsAdapter(
+        couponModel as never,
+        activityModel as never,
+        offerModel as never,
+      ),
     ),
   };
 }

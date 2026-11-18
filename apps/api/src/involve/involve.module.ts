@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
+import { INVOLVE_READ_PORT_PROVIDER } from './involve-read.mongo.adapter';
 import { INVOLVE_STORAGE_INDEX_PORT_PROVIDER } from './involve-storage-index.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveController } from './involve.controller';
@@ -51,6 +52,7 @@ import {
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
+import { UserDataModule } from 'src/user/user-data.module';
 import {
   InvolveShop,
   InvolveShopSchema,
@@ -99,6 +101,10 @@ import {
     // #2873 — tap record for the Involve front doors. Leaf module (Mongoose
     // only), so it cannot join the Sponsor/Affiliate cycle.
     TrackingTapModule,
+    // #6465 Part 4: the member check of `getConversion` and
+    // `getConversationAllPage` reads through UserReadPort. Leaf module
+    // (Mongoose only), so it cannot join a cycle.
+    UserDataModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -159,8 +165,12 @@ import {
     // #6465 Part 3: the index routines InvolveService runs at boot and before a
     // mint or a manual activation. A dropped provider fails Nest bootstrap
     // (UnknownDependenciesException) because InvolveService injects the port
-    // non-optionally; involve.module.spec pins the wiring.
+    // non-optionally; involve-storage-index.module.spec pins the wiring.
     INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
+    // #6465 Part 4: the reads that only look. InvolveService injects the port
+    // non-optionally, so a dropped provider fails Nest bootstrap;
+    // involve-read.module.spec pins the wiring.
+    INVOLVE_READ_PORT_PROVIDER,
     InvolveMintQuotaService,
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,

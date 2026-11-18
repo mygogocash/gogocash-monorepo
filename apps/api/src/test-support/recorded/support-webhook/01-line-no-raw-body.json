@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/line-messaging"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-+I1KpLd5mhRtKNuI1VRnCZ46T08\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "LINE webhook raw body is required.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/line-messaging"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /webhooks/line-messaging → 400: LINE webhook raw body is required."
+      ]
+    ],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

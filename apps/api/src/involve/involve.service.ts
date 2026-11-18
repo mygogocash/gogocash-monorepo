@@ -47,16 +47,9 @@ import { convertToTHB, convertToUSD } from 'src/utils/helper';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
-import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
-import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
-import {
-  memberConversionStatusWord,
-  memberHoldFactsProjection,
-  memberPaidOnlyFactsProjection,
-} from 'src/withdraw/member-conversion-status';
+import { memberConversionStatusWord } from 'src/withdraw/member-conversion-status';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -157,7 +150,9 @@ import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gat
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
+import { InvolveReadPort } from './involve-read.port';
 import { InvolveStorageIndexPort } from './involve-storage-index.port';
+import { UserReadPort } from 'src/user/user-read.port';
 import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
@@ -626,6 +621,11 @@ export class InvolveService implements OnModuleInit {
     private readonly involveShopModel: Model<InvolveShop>,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly storageIndex: InvolveStorageIndexPort,
+    // #6465 Part 4: the reads that only look (the category list, the
+    // duplicate check, the fee rate and the member's conversion list), and
+    // the member check that `getConversion` and `getConversationAllPage` make.
+    private readonly involveRead: InvolveReadPort,
+    private readonly userRead: UserReadPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
     // #3112 S1: the hide audit trail and the short-list guard's baseline.
@@ -4227,10 +4227,7 @@ export class InvolveService implements OnModuleInit {
   }
 
   async getCategoryList() {
-    const categoriesAll = await this.offerModel
-      .find({})
-      .select('categories')
-      .exec();
+    const categoriesAll = await this.involveRead.listOfferCategories();
     const uniqueCategories = new Set();
     categoriesAll.forEach((offer) => {
       if (offer.categories) {
@@ -4242,11 +4239,7 @@ export class InvolveService implements OnModuleInit {
   }
 
   async checkOfferDuplicate() {
-    const duplicateOffers = await this.offerModel.aggregate([
-      { $group: { _id: '$offer_id', count: { $sum: 1 } } },
-      { $match: { count: { $gt: 1 } } },
-      { $sort: { count: -1 } },
-    ]);
+    const duplicateOffers = await this.involveRead.findDuplicateOfferIds();
     return duplicateOffers;
   }
 
@@ -4268,11 +4261,10 @@ export class InvolveService implements OnModuleInit {
     if (!isValidObjectId(id)) {
       throw new NotFoundException('User not found');
     }
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
-    if (!user) {
+    if (!(await this.userRead.existsById(id))) {
       throw new NotFoundException('User not found');
     }
-    const id_user = user._id.toString();
+    const id_user = new Types.ObjectId(id).toString();
     let token = await this.cacheManager.get('access_token_involve');
     if (!token) {
       await this.signIn();
@@ -4508,11 +4500,10 @@ export class InvolveService implements OnModuleInit {
     if (!isValidObjectId(id)) {
       throw new NotFoundException('User not found');
     }
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
-    if (!user) {
+    if (!(await this.userRead.existsById(id))) {
       throw new NotFoundException('User not found');
     }
-    const fee = await this.feeRateModel.findOne().exec();
+    const fee = await this.involveRead.findFeeRate();
     if (!fee) {
       throw new HttpException({ message: 'Fee rate not found' }, 400);
     }
@@ -4530,161 +4521,17 @@ export class InvolveService implements OnModuleInit {
     //   })
     //   .sort({ datetime_conversion: -1 })
     //   .lean();
-    const allConversions = await this.conversionModel
-      .aggregate([
-        {
-          $match: buildUserConversionScopeFilter(user._id),
-        },
-        {
-          // #3095, #3107: the stored facts the member's word reads, taken
-          // before the next stage rewrites conversion_status (a legacy
-          // `paid` row counts as partner-paid only while it still reads
-          // `paid`). Removed from every row below, so no fact reaches a
-          // response.
-          $addFields: {
-            member_hold: {
-              ...memberHoldFactsProjection(),
-              original_conversion_status: '$raw.original_conversion_status',
-            },
-            ...(paidOnlyFrom
-              ? { member_paid_only: memberPaidOnlyFactsProjection() }
-              : {}),
-          },
-        },
-        {
-          // Canonicalise conversion_status ONCE, up front: lowercased, and
-          // `paid` folded into `approved`. Every downstream stage and every
-          // `=== 'approved'` filter below then sees a single vocabulary.
-          //
-          // Without this a legacy `paid` row is excluded from the approved
-          // totals AND rendered to the member with a "Paid" label while
-          // contributing 0 to their balance. Also closes the casing gap.
-          $addFields: {
-            conversion_status: {
-              $let: {
-                vars: {
-                  // Missing status stays EMPTY, never 'pending'. This is a read
-                  // path: defaulting here would push status-less legacy rows
-                  // into the `=== 'pending'` filters below and inflate the
-                  // pending USD/THB totals with money of unknown state. Empty
-                  // matches neither the approved nor the pending filter, which
-                  // is the pre-existing behaviour for those rows.
-                  // Mirrors canonicalConversionStatus: TRIM then lowercase.
-                  // Without $trim a padded legacy value like '  PAID  ' lowers
-                  // to '  paid  ', fails the fold below, and drops out of the
-                  // approved USD/THB totals this endpoint returns.
-                  lowered: {
-                    $toLower: {
-                      $trim: { input: { $ifNull: ['$conversion_status', ''] } },
-                    },
-                  },
-                },
-                in: {
-                  $cond: [
-                    { $eq: ['$$lowered', 'paid'] },
-                    'approved',
-                    '$$lowered',
-                  ],
-                },
-              },
-            },
-          },
-        },
-        {
-          // Source-constrained lookup: offer_id is only unique WITHIN a source
-          // (Involve vs Optimise/Accesstrade can share a numeric offer_id). A
-          // naive localField/foreignField join would match both and $unwind
-          // would double-count the conversion's payout. Pin offer.source to the
-          // CONVERSION's own source ($ifNull -> 'involve' for legacy rows that
-          // predate the schema field) so each conversion joins only its own
-          // network's offer. For Involve-only data $$src === 'involve', i.e.
-          // byte-identical to the previous hardcoded literal.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        // #2848: the wallet's own payoutNew rule, so a member's purchase list
-        // shows what the wallet pays — including referral bonuses and
-        // quest-synthetic rewards, which are paid in full. Legacy `paid` rows
-        // fold into the approved totals and are pre-cutoff by construction.
-        ...buildConversionPayoutStages({
-          feeSystemPercent: fee.system,
-          feeMaxCap: fee.max_cap,
-          maxCapEnforceFrom,
-        }),
-        {
-          $project: {
-            conversion_id: 1,
-            adv_sub1: 1,
-            adv_sub2: 1,
-            adv_sub3: 1,
-            adv_sub4: 1,
-            adv_sub5: 1,
-            aff_sub1: 1,
-            aff_sub2: 1,
-            aff_sub3: 1,
-            aff_sub4: 1,
-            aff_sub5: 1,
-            affiliate_remarks: 1,
-            // #3131 — the stored type; the member fields are built below.
-            rejection_reason_type: 1,
-            base_payout: 1,
-            bonus_payout: 1,
-            conversion_status: 1,
-            currency: 1,
-            datetime_conversion: 1,
-            merchant_id: 1,
-            offer_id: 1,
-            offer_name: 1,
-            // #3131 — the admin display name, for the shop in the notice.
-            offer_name_display: {
-              $ifNull: [
-                '$offer.offer_name_display',
-                { $ifNull: ['$offer.offer_name', null] },
-              ],
-            },
-            payout: 1,
-            sale_amount: 1,
-            add_point: 1,
-            payoutNew: 1,
-            catalog_policy_resolved: 1,
-            _id: 1,
-            // #3095, #3107: the facts added above, removed in the loop below.
-            member_hold: 1,
-            ...(paidOnlyFrom ? { member_paid_only: 1 } : {}),
-          },
-        },
-        // {
-        //   $group: {
-        //     _id: {
-        //       merchant_id: '$merchant_id',
-        //       offer_name: '$offer.offer_name',
-        //     },
-        //     count: { $sum: 1 },
-        //     totalPayout: { $sum: '$payoutNew' },
-        //   },
-        // },
-        {
-          $sort: { datetime_conversion: -1 },
-        },
-      ])
-      .exec();
+    // The rows were `any[]` when this read was an aggregate; the loops below
+    // keep that typing.
+    const allConversions: any[] = await this.involveRead.listMemberConversions(
+      id,
+      {
+        feeSystemPercent: fee.system,
+        feeMaxCap: fee.max_cap,
+        maxCapEnforceFrom,
+        paidOnlyFacts: Boolean(paidOnlyFrom),
+      },
+    );
     // #3131 — the same server-decided rejection fields as list-check, from
     // the stored status. This route is member-only, so a typed rejected
     // order also loses the partner's own note in the rows it returns.

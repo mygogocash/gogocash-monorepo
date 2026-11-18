@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/facebook-messenger"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-Vnio8oNZceu0I4+3EQYiVaksdQI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Messenger webhook raw body is required.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/webhooks/facebook-messenger"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /webhooks/facebook-messenger → 400: Messenger webhook raw body is required."
+      ]
+    ],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

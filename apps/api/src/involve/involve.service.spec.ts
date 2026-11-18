@@ -20,6 +20,14 @@ import {
   INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
   MongoInvolveStorageIndexAdapter,
 } from './involve-storage-index.mongo.adapter';
+import {
+  INVOLVE_READ_PORT_PROVIDER,
+  MongoInvolveReadAdapter,
+} from './involve-read.mongo.adapter';
+import {
+  MongoUserReadAdapter,
+  USER_READ_PORT_PROVIDER,
+} from 'src/user/user-read.mongo.adapter';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
@@ -285,7 +293,7 @@ describe('InvolveService', () => {
       findOneAndUpdate: jest.fn(),
       updateOne: jest.fn().mockResolvedValue({}),
     };
-    userModel = { findOne: jest.fn() };
+    userModel = { findOne: jest.fn(), exists: jest.fn() };
     categoryModel = { updateOne: jest.fn().mockResolvedValue({}) };
     conversionModel = { aggregate: jest.fn() };
     feeRateModel = { findOne: jest.fn() };
@@ -304,6 +312,8 @@ describe('InvolveService', () => {
       providers: [
         InvolveService,
         INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
+        INVOLVE_READ_PORT_PROVIDER,
+        USER_READ_PORT_PROVIDER,
         { provide: CACHE_MANAGER, useValue: cache },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
@@ -352,6 +362,12 @@ describe('InvolveService', () => {
         offerModel as never,
         deeplinkModel as never,
       ),
+      new MongoInvolveReadAdapter(
+        offerModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+      ),
+      new MongoUserReadAdapter(userModel as never),
     );
 
   it('should be defined', () => {
@@ -921,6 +937,12 @@ describe('InvolveService', () => {
           offerModel as never,
           deeplinkModel as never,
         ),
+        new MongoInvolveReadAdapter(
+          offerModel as never,
+          conversionModel as never,
+          feeRateModel as never,
+        ),
+        new MongoUserReadAdapter(userModel as never),
         undefined,
         mintQuota as never,
       );
@@ -968,6 +990,12 @@ describe('InvolveService', () => {
           offerModel as never,
           deeplinkModel as never,
         ),
+        new MongoInvolveReadAdapter(
+          offerModel as never,
+          conversionModel as never,
+          feeRateModel as never,
+        ),
+        new MongoUserReadAdapter(userModel as never),
         undefined,
         mintQuota as never,
       );
@@ -1385,6 +1413,12 @@ describe('InvolveService', () => {
           offerModel as never,
           deeplinkModel as never,
         ),
+        new MongoInvolveReadAdapter(
+          offerModel as never,
+          conversionModel as never,
+          feeRateModel as never,
+        ),
+        new MongoUserReadAdapter(userModel as never),
         undefined,
         mintQuota as never,
       );
@@ -5641,7 +5675,7 @@ describe('InvolveService', () => {
 
   describe('getConversion', () => {
     it('getConversion > given an unknown user id > then throws User not found', async () => {
-      userModel.findOne.mockResolvedValue(null);
+      userModel.exists.mockResolvedValue(null);
 
       await expect(
         service.getConversion(
@@ -5668,14 +5702,14 @@ describe('InvolveService', () => {
         message: 'User not found',
         response: { statusCode: 404 },
       });
-      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(userModel.exists).not.toHaveBeenCalled();
     });
 
     // Involve returns conversions for ALL affiliates on an offer; the service
     // must return only rows whose aff_sub1 belongs to THIS user, and recount.
     it('getConversion > given mixed-affiliate rows > then keeps only this user and rewrites count', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       cache.get.mockResolvedValue('tok');
       const mine = { aff_sub1: `user_id:${user._id.toString()}` };
       const theirs = { aff_sub1: 'user_id:someone-else' };
@@ -5705,7 +5739,7 @@ describe('InvolveService', () => {
     }
 
     it('getConversationAllPage > given an unknown user id > then throws User not found', async () => {
-      userModel.findOne.mockResolvedValue(null);
+      userModel.exists.mockResolvedValue(null);
 
       await expect(
         service.getConversationAllPage(
@@ -5730,13 +5764,13 @@ describe('InvolveService', () => {
         message: 'User not found',
         response: { statusCode: 404 },
       });
-      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(userModel.exists).not.toHaveBeenCalled();
     });
 
     // Without a fee-rate config the payout cap is undefined; the service must
     // refuse the request rather than compute wrong money.
     it('getConversationAllPage > given no fee rate configured > then throws a 400 HttpException', async () => {
-      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId() });
+      userModel.exists.mockResolvedValue({ _id: new Types.ObjectId() });
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue(null),
       });
@@ -5753,7 +5787,7 @@ describe('InvolveService', () => {
     // non-USD/non-THB rows converted via the (mocked) FX wrapper before summing.
     it('getConversationAllPage > given USD and EUR rows > then totals are bucketed by status and currency-converted', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
@@ -5809,7 +5843,7 @@ describe('InvolveService', () => {
     // server's reason type and shop, never the partner's own note.
     it('getConversationAllPage > given a rejected order > then it carries the reason type and no partner note', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
@@ -5854,7 +5888,7 @@ describe('InvolveService', () => {
 
     it('getConversationAllPage > given a user > then aggregate $match uses indexed scope filter (no $regex)', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
@@ -5876,7 +5910,7 @@ describe('InvolveService', () => {
     // unwrap it so pagination reflects the inner page/limit, not the envelope.
     it('getConversationAllPage > given the legacy { data } envelope > then unwraps it for pagination', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
@@ -5899,7 +5933,7 @@ describe('InvolveService', () => {
     // Involve-only data $$src === 'involve', so the result is byte-identical.
     it('getConversationAllPage > given the offers join > then it pins offer.source to the conversion source ($$src), not a hardcoded literal', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
@@ -5946,7 +5980,7 @@ describe('InvolveService', () => {
     // quest-synthetic rewards — in full; this list exempted quest prizes only.
     it('getConversationAllPage > payoutNew exempts every payout GoGoCash minted, as the wallet does', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
@@ -5977,7 +6011,7 @@ describe('InvolveService', () => {
     // for conversion — the same table the wallet spec asserts.
     it('getConversationAllPage > given the shared parity conversions > then it shows each the amount the wallet pays', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ ...PAYOUT_PARITY_FEE }),
       });
@@ -6002,7 +6036,7 @@ describe('InvolveService', () => {
     // #2848: the same builder as the wallet, so this list cannot drift again.
     it("getConversationAllPage > given the cap and payoutNew stages > then they are the wallet's shared stages", async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
@@ -6041,7 +6075,7 @@ describe('InvolveService', () => {
       beforeEach(() => {
         previousCutOver = process.env.PAID_ONLY_WITHDRAW_FROM;
         delete process.env.PAID_ONLY_WITHDRAW_FROM;
-        userModel.findOne.mockResolvedValue(user);
+        userModel.exists.mockResolvedValue(user);
         feeRateModel.findOne.mockReturnValue({
           exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
         });

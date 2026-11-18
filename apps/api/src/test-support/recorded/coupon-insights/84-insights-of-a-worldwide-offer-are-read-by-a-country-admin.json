@@ -1,0 +1,173 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/coupons/655b92370000000000000000/insights"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "319",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13f-dbuXE9vgnvhjOxMaCdHAccUnuOc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "coupon": {
+        "code": "CODE-WORLDWIDE-COUPON",
+        "discount": 10,
+        "id": "655b92370000000000000000",
+        "name": "Worldwide coupon",
+        "offerName": "Worldwide Shop shown"
+      },
+      "metrics": {
+        "codeCopies": 0,
+        "copyRate": 0,
+        "detailViews": 0,
+        "usageAmount": 0,
+        "usageUnit": "redemptions"
+      },
+      "redemptions": {
+        "data": [],
+        "limit": 25,
+        "page": 1,
+        "total": 0,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92370000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "code": 1,
+          "discount": 1,
+          "quantity_used": 1,
+          "offer_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655b922d0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupon_activities",
+        "pipeline": [
+          {
+            "$match": {
+              "coupon_id": {
+                "$oid": "655b92370000000000000000"
+              },
+              "event_type": "view"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupon_activities",
+        "pipeline": [
+          {
+            "$match": {
+              "coupon_id": {
+                "$oid": "655b92370000000000000000"
+              },
+              "event_type": "copy"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupon_activities",
+        "pipeline": [
+          {
+            "$match": {
+              "coupon_id": {
+                "$oid": "655b92370000000000000000"
+              },
+              "event_type": "redemption"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "coupon_activities",
+        "filter": {
+          "coupon_id": {
+            "$oid": "655b92370000000000000000"
+          },
+          "event_type": "redemption"
+        },
+        "limit": 25,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92370000000000000000\"}},\"projection\":{\"name\":1,\"code\":1,\"discount\":1,\"quantity_used\":1,\"offer_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655b922d0000000000000000\"}]}},\"projection\":{\"offer_name\":1,\"offer_name_display\":1,\"countries_iso\":1,\"countries\":1}}",
+      "{\"aggregate\":\"coupon_activities\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"655b92370000000000000000\"},\"event_type\":\"view\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"coupon_activities\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"655b92370000000000000000\"},\"event_type\":\"copy\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"coupon_activities\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"655b92370000000000000000\"},\"event_type\":\"redemption\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"coupon_activities\",\"filter\":{\"coupon_id\":{\"$oid\":\"655b92370000000000000000\"},\"event_type\":\"redemption\"},\"sort\":{\"occurred_at\":-1,\"_id\":-1},\"skip\":0,\"limit\":25}"
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}
