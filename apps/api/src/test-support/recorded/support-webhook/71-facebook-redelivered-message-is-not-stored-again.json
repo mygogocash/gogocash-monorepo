@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/facebook-messenger",
+    "headers": {
+      "x-hub-signature-256": "sha256=3e9efb5db875f0baa0caa7cf5132bf7d609ff6ed43625da2ecfd57d40278930f"
+    },
+    "body": {
+      "object": "page",
+      "entry": [
+        {
+          "id": "recorded-page",
+          "time": 1794718800000,
+          "messaging": [
+            {
+              "sender": {
+                "id": "recorded-psid-5"
+              },
+              "recipient": {
+                "id": "recorded-page"
+              },
+              "timestamp": 1794718740005,
+              "message": {
+                "mid": "recorded-messenger-message-5",
+                "text": "Hello, my order is missing"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-BLNJBYa403wBivaceI5cV17Xsn8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"messenger\",\"provider_message_id\":\"recorded-messenger-message-5\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

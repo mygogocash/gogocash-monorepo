@@ -1,0 +1,164 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/line-messaging",
+    "headers": {
+      "x-line-signature": "tcWsnf+XysQXvC2OCF5Xipujwi+9bkc/3hJDecFHz5k="
+    },
+    "body": {
+      "destination": "U-recorded-destination",
+      "events": [
+        {
+          "type": "message",
+          "mode": "active",
+          "timestamp": 1794718740048,
+          "source": {
+            "type": "user",
+            "userId": "U-recorded-line-sender-48"
+          },
+          "webhookEventId": "recorded-event-48",
+          "deliveryContext": {
+            "isRedelivery": false
+          },
+          "replyToken": "recorded-reply-token-48",
+          "message": {
+            "id": "recorded-line-message-48",
+            "type": "text",
+            "text": "Hello, my order is missing"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-FlSQKOD6GQFNZe2hLETZVYH16ic\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "accepted": 1
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.inbound channel=line_oa"
+      ],
+      [
+        "warn",
+        "support.line_ack result=unknown reason=timeout status=none"
+      ]
+    ],
+    "provider": [
+      [
+        "https://api.line.me/v2/bot/message/reply",
+        {
+          "method": "POST",
+          "headers": {
+            "Authorization": "Bearer test-token-not-real",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "replyToken": "recorded-reply-token-48",
+            "messages": [
+              {
+                "type": "text",
+                "text": "ขอบคุณที่ติดต่อเรา ทีมงานได้รับข้อความของคุณแล้ว"
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "threads": [
+      {
+        "op": "inserted",
+        "row": {
+          "assigned_admin_id": null,
+          "channel": "line_oa",
+          "channel_user_id": "U-recorded-line-sender-48",
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "csat": null,
+          "gogocash_user_id": null,
+          "last_auto_ack_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:59:00.048Z"
+          },
+          "last_member_push_at": null,
+          "last_message_at": {
+            "$date": "2026-11-15T04:59:00.048Z"
+          },
+          "linked_how": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "messaging_window_ends_at": null,
+          "resolved_via": null,
+          "retain_until": {
+            "$date": "2028-11-14T04:59:00.048Z"
+          },
+          "staff_alerts_muted": null,
+          "staff_following": null,
+          "staff_last_read_at": null,
+          "staff_marked_unread": null,
+          "status": "open",
+          "support_block": null,
+          "support_blocked_until": null,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "<new thread>"
+          },
+          "channel": "line_oa",
+          "provider_message_id": "recorded-line-message-48",
+          "direction": "inbound",
+          "body": "Hello, my order is missing",
+          "sent_by_admin_id": null,
+          "kind": "text",
+          "system_code": null,
+          "system_vars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"line_oa\",\"provider_message_id\":\"recorded-line-message-48\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"line_oa\",\"channel_user_id\":\"U-recorded-line-sender-48\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.048Z\"}},\"$setOnInsert\":{\"channel\":\"line_oa\",\"channel_user_id\":\"U-recorded-line-sender-48\",\"gogocash_user_id\":null,\"linked_how\":null,\"status\":\"open\",\"last_inbound_at\":{\"$date\":\"2026-11-15T04:59:00.048Z\"},\"messaging_window_ends_at\":null,\"last_message_at\":{\"$date\":\"2026-11-15T04:59:00.048Z\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null}}}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"<new thread>\"},\"channel\":\"line_oa\",\"provider_message_id\":\"recorded-line-message-48\",\"direction\":\"inbound\",\"body\":\"Hello, my order is missing\",\"sent_by_admin_id\":null,\"kind\":\"text\",\"system_code\":null,\"system_vars\":null,\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":null,\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"line_oa\",\"channel_user_id\":\"U-recorded-line-sender-48\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"_id\":{\"$oid\":\"<new thread>\"},\"gogocash_user_id\":null,\"linked_how\":null,\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null},\"$max\":{\"last_message_at\":{\"$date\":\"2026-11-15T04:59:00.048Z\"},\"retain_until\":{\"$date\":\"2028-11-14T04:59:00.048Z\"}},\"$set\":{\"last_inbound_at\":{\"$date\":\"2026-11-15T04:59:00.048Z\"},\"messaging_window_ends_at\":null,\"status\":\"open\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"find\":\"users\",\"filter\":{\"id_line\":\"U-recorded-line-sender-48\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"line_oa\",\"channel_user_id\":\"U-recorded-line-sender-48\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"<new thread>\"},\"last_auto_ack_at\":null},\"u\":{\"$set\":{\"last_auto_ack_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

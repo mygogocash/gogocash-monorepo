@@ -5,6 +5,8 @@ import {
   InvolveService,
 } from './involve.service';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
+import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 import {
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
@@ -90,6 +92,12 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       {} as never,
       {} as never,
       new MongoInvolveStorageIndexAdapter(offerModel as never, deeplinkModel),
+      new MongoInvolveReadAdapter(
+        offerModel as never,
+        {} as never,
+        {} as never,
+      ),
+      new MongoUserReadAdapter(userModel as never),
     );
   }
 

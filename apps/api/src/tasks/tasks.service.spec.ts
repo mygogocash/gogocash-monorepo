@@ -124,6 +124,13 @@ function reconciledSpecialQuest(questId: Types.ObjectId) {
     legacy_payout_config_checksum: '',
   };
   quest.legacy_payout_config_checksum = legacyQuestPayoutConfigChecksum(quest);
+  // #6401 Part 10b: the stand-in for a hydrated quest document carries
+  // toObject(), as the adapter reads it; not enumerable, so the row compares
+  // as before.
+  Object.defineProperty(quest, 'toObject', {
+    value: () => ({ ...quest }),
+    enumerable: false,
+  });
   return quest;
 }
 
@@ -1922,5 +1929,391 @@ describe('TasksService', () => {
         legacySpecialPointKey(questId, frozenUser),
       );
     });
+  });
+});
+
+/**
+ * #6401 Part 10b: the purchase points, the pending pull and the special
+ * points on a stand-in port. Each port call fails alone, and the service
+ * rejects with that error and goes no further: nothing after the failing call
+ * runs. The tests also pin what the service hands the store: its own ledger,
+ * the dollar rate, the hook and the rate the store built, the offer caps, and
+ * the admin programme's settings reader when the composition has one
+ * (#6575 review: dropping that injection would pay inviters at the fee rate).
+ */
+describe('TasksService on the tasks port (#6401 Part 10b)', () => {
+  const STORE_ERROR = Object.assign(new Error('store down'), { code: 6 });
+  const NOW = new Date('2026-12-15T05:00:00.000Z');
+
+  function stubPort() {
+    const hook = jest.fn();
+    const percent = jest.fn();
+    const index = new Map();
+    const port = {
+      purchasesDueForPoints: jest.fn().mockResolvedValue([]),
+      offerMaxCaps: jest.fn().mockResolvedValue(index),
+      referralBonusHook: jest.fn().mockReturnValue(hook),
+      referralBonusPercent: jest.fn().mockReturnValue(percent),
+      awardPurchasePoints: jest
+        .fn()
+        .mockResolvedValue({ payout_key: 'k', amount: 1 }),
+      pendingPartnerConversionIds: jest.fn().mockResolvedValue([]),
+      dueSpecialPointQuest: jest.fn().mockResolvedValue(null),
+      specialPointManifest: jest.fn().mockResolvedValue(null),
+      completeSpecialPointManifest: jest.fn().mockResolvedValue('completed'),
+      markSpecialPointsPaid: jest.fn().mockResolvedValue(undefined),
+    };
+    return { port, hook, percent, index };
+  }
+
+  function serviceOn(port: unknown, options: { programme?: boolean } = {}) {
+    const pointService = {
+      addPointsToUser: jest.fn().mockResolvedValue({}),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
+    const involveService = {
+      getConversionAll: jest
+        .fn()
+        .mockResolvedValue({ data: { data: [], nextPage: false } }),
+    };
+    const ingest = { upsertFromAuthoritativePull: jest.fn() };
+    const programme = {
+      rewardSettings: jest
+        .fn()
+        .mockResolvedValue({ inviter_reward_percent: 12 }),
+    };
+    const service = new TasksService(
+      involveService as never,
+      ingest as never,
+      pointService as never,
+      { dispatch: jest.fn() } as never,
+      { capture: jest.fn() } as never,
+      port as never,
+      {} as never,
+      options.programme === false ? undefined : (programme as never),
+    );
+    return { service, pointService, involveService, ingest, programme };
+  }
+
+  let consoleError: jest.SpyInstance;
+  let consoleWarn: jest.SpyInstance;
+  let rateFetch: jest.Mock;
+  beforeEach(() => {
+    consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    consoleWarn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    rateFetch = jest.requireMock<{ rateCurrencyUSD: jest.Mock }>(
+      'src/utils/helper',
+    ).rateCurrencyUSD;
+    delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+  });
+  afterEach(() => {
+    consoleError.mockRestore();
+    consoleWarn.mockRestore();
+    jest.clearAllMocks();
+  });
+
+  describe('awardApprovedConversionPoints', () => {
+    it("asks the store for the purchases of the 30 local days before now, and hands each to the store's award with the service's own collaborators", async () => {
+      const { port, hook, percent, index } = stubPort();
+      const purchases = [{ _id: 'p-1' }, { _id: 'p-2' }];
+      port.purchasesDueForPoints.mockResolvedValue(purchases);
+      const { service, pointService, programme } = serviceOn(port);
+      const from = new Date(NOW);
+      from.setDate(from.getDate() - 30);
+
+      await expect(service.awardApprovedConversionPoints(NOW)).resolves.toEqual(
+        { scanned: 2, held: 0 },
+      );
+
+      expect(port.purchasesDueForPoints).toHaveBeenCalledWith(from, NOW);
+      expect(port.offerMaxCaps).toHaveBeenCalledWith(
+        purchases,
+        expect.any(Function),
+      );
+      expect(port.referralBonusHook).toHaveBeenCalledTimes(1);
+      const [callbacks] = port.referralBonusHook.mock.calls[0];
+      expect(Object.keys(callbacks)).toEqual([
+        'rewardSettings',
+        'notify',
+        'onAttributed',
+      ]);
+      await callbacks.rewardSettings();
+      expect(programme.rewardSettings).toHaveBeenCalledTimes(1);
+      expect(port.awardPurchasePoints.mock.calls).toEqual(
+        purchases.map((purchase) => [
+          purchase,
+          {
+            pointService,
+            thbPerUsd: 35,
+            referralBonus: hook,
+            referralBonusPercent: percent,
+            offerMaxCaps: index,
+          },
+        ]),
+      );
+      const [reader] = port.referralBonusPercent.mock.calls[0];
+      await reader();
+      expect(programme.rewardSettings).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives the hook and the rate no settings reader when the composition has no programme, so the shipped defaults pay', async () => {
+      const { port } = stubPort();
+      port.purchasesDueForPoints.mockResolvedValue([{ _id: 'p-1' }]);
+      const { service } = serviceOn(port, { programme: false });
+
+      await service.awardApprovedConversionPoints(NOW);
+
+      expect(port.referralBonusHook.mock.calls[0][0].rewardSettings).toBe(
+        undefined,
+      );
+      expect(port.referralBonusPercent).toHaveBeenCalledWith(undefined);
+    });
+
+    it('warns through the console, as before, when the store reports the offer caps could not be read', async () => {
+      const { port } = stubPort();
+      const { service } = serviceOn(port);
+
+      await service.awardApprovedConversionPoints(NOW);
+      const [, warn] = port.offerMaxCaps.mock.calls[0];
+      warn('Offer Max cap lookup failed; partner referral bonuses wait');
+
+      expect(consoleWarn).toHaveBeenCalledWith(
+        '[TasksService] Offer Max cap lookup failed; partner referral bonuses wait',
+      );
+    });
+
+    it.each<[string, (port: ReturnType<typeof stubPort>['port']) => void]>([
+      [
+        'the purchase read',
+        (port) => port.purchasesDueForPoints.mockRejectedValue(STORE_ERROR),
+      ],
+      [
+        'the offer caps read',
+        (port) => port.offerMaxCaps.mockRejectedValue(STORE_ERROR),
+      ],
+      [
+        "the first purchase's award",
+        (port) => port.awardPurchasePoints.mockRejectedValueOnce(STORE_ERROR),
+      ],
+    ])(
+      'given %s fails > then the run rejects with that error and goes no further',
+      async (failing, fail) => {
+        const { port } = stubPort();
+        port.purchasesDueForPoints.mockResolvedValue([
+          { _id: 'p-1' },
+          { _id: 'p-2' },
+        ]);
+        fail(port);
+        const { service } = serviceOn(port);
+
+        await expect(service.awardApprovedConversionPoints(NOW)).rejects.toBe(
+          STORE_ERROR,
+        );
+
+        const later = {
+          'the purchase read': () => {
+            expect(rateFetch).not.toHaveBeenCalled();
+            expect(port.offerMaxCaps).not.toHaveBeenCalled();
+            expect(port.awardPurchasePoints).not.toHaveBeenCalled();
+          },
+          'the offer caps read': () => {
+            expect(port.awardPurchasePoints).not.toHaveBeenCalled();
+          },
+          "the first purchase's award": () => {
+            expect(port.awardPurchasePoints).toHaveBeenCalledTimes(1);
+          },
+        }[failing];
+        later!();
+      },
+    );
+  });
+
+  describe('updateStatusConversionIsPending', () => {
+    it("asks Involve once for each distinct partner id the store's pending rows hold", async () => {
+      const { port } = stubPort();
+      port.pendingPartnerConversionIds.mockResolvedValue([
+        { conversion_id: 9301 },
+        { conversion_id: 9301 },
+        { conversion_id: 9302 },
+      ]);
+      const { service, involveService } = serviceOn(port);
+
+      await service.updateStatusConversionIsPending();
+
+      expect(port.pendingPartnerConversionIds).toHaveBeenCalledWith();
+      expect(involveService.getConversionAll).toHaveBeenCalledWith(
+        { page: 1, limit: 100 },
+        { conversion_id: '9301|9302', conversion_status: 'approved|rejected' },
+      );
+    });
+
+    it('given the pending read fails > then it logs the failed update, rejects with that error, and asks Involve nothing', async () => {
+      const { port } = stubPort();
+      port.pendingPartnerConversionIds.mockRejectedValue(STORE_ERROR);
+      const { service, involveService } = serviceOn(port);
+
+      await expect(service.updateStatusConversionIsPending()).rejects.toBe(
+        STORE_ERROR,
+      );
+
+      expect(consoleError.mock.calls).toEqual([
+        ['Error updating conversion status:', STORE_ERROR],
+      ]);
+      expect(involveService.getConversionAll).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getSpacialPointNextRound', () => {
+    const questId = new Types.ObjectId('65610d000000000000000001');
+    const userA = new Types.ObjectId('65610d000000000000000002');
+    const userB = new Types.ObjectId('65610d000000000000000003');
+
+    function dueRound(port: ReturnType<typeof stubPort>['port']) {
+      const quest = reconciledSpecialQuest(questId);
+      const checksum = quest.legacy_payout_config_checksum;
+      const entries = [
+        {
+          user_id: userA.toString(),
+          amount: 80,
+          payout_key: legacySpecialPointKey(questId, userA),
+        },
+        {
+          user_id: userB.toString(),
+          amount: 110,
+          payout_key: legacySpecialPointKey(questId, userB),
+        },
+      ];
+      const manifest = {
+        manifest_key: legacyRewardManifestKey(questId, 'special-next-round'),
+        quest_id: questId.toString(),
+        reward_type: 'special-next-round',
+        reconciliation_version: 1,
+        status: 'ready',
+        recipients: entries,
+        quest_config_checksum: checksum,
+        manifest_hash: legacyRewardManifestHash(
+          questId,
+          'special-next-round',
+          1,
+          entries,
+          undefined,
+          checksum,
+        ),
+      };
+      port.dueSpecialPointQuest.mockResolvedValue({ ...quest });
+      port.specialPointManifest.mockResolvedValue(manifest);
+      return { checksum, manifest };
+    }
+
+    it('reads the round due now and the manifest under its key, credits each recipient, then completes the fence it read, then stamps the quest', async () => {
+      const { port } = stubPort();
+      const { checksum, manifest } = dueRound(port);
+      const { service, pointService } = serviceOn(port);
+
+      await expect(service.getSpacialPointNextRound()).resolves.toBeUndefined();
+
+      expect(port.dueSpecialPointQuest).toHaveBeenCalledWith(expect.any(Date));
+      expect(port.specialPointManifest).toHaveBeenCalledWith(
+        manifest.manifest_key,
+      );
+      expect(pointService.addPointsToUser).toHaveBeenCalledTimes(2);
+      expect(port.completeSpecialPointManifest).toHaveBeenCalledWith(
+        {
+          manifest_key: manifest.manifest_key,
+          manifest_hash: manifest.manifest_hash,
+          quest_config_checksum: checksum,
+        },
+        expect.any(Date),
+      );
+      expect(port.markSpecialPointsPaid).toHaveBeenCalledWith(
+        questId,
+        checksum,
+        expect.any(Date),
+      );
+      const order = [
+        ...pointService.addPointsToUser.mock.invocationCallOrder,
+        ...port.completeSpecialPointManifest.mock.invocationCallOrder,
+        ...port.markSpecialPointsPaid.mock.invocationCallOrder,
+      ];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+
+    it('given the fence was lost > then the round rejects and leaves the quest unstamped', async () => {
+      const { port } = stubPort();
+      dueRound(port);
+      port.completeSpecialPointManifest.mockResolvedValue('fence_lost');
+      const { service } = serviceOn(port);
+
+      await expect(service.getSpacialPointNextRound()).rejects.toThrow(
+        'Legacy special-point manifest completion fence was lost',
+      );
+      expect(port.markSpecialPointsPaid).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, (port: ReturnType<typeof stubPort>['port']) => void]>([
+      [
+        'the quest read',
+        (port) => port.dueSpecialPointQuest.mockRejectedValue(STORE_ERROR),
+      ],
+      [
+        'the manifest read',
+        (port) => port.specialPointManifest.mockRejectedValue(STORE_ERROR),
+      ],
+      [
+        'the manifest completion write',
+        (port) =>
+          port.completeSpecialPointManifest.mockRejectedValue(STORE_ERROR),
+      ],
+      [
+        'the quest stamp write',
+        (port) => port.markSpecialPointsPaid.mockRejectedValue(STORE_ERROR),
+      ],
+    ])(
+      'given %s fails > then the round rejects with that error and goes no further',
+      async (failing, fail) => {
+        const { port } = stubPort();
+        dueRound(port);
+        fail(port);
+        const { service, pointService } = serviceOn(port);
+
+        await expect(service.getSpacialPointNextRound()).rejects.toBe(
+          STORE_ERROR,
+        );
+
+        const calls = {
+          manifest: port.specialPointManifest.mock.calls.length,
+          credits: pointService.addPointsToUser.mock.calls.length,
+          fence: port.completeSpecialPointManifest.mock.calls.length,
+          stamp: port.markSpecialPointsPaid.mock.calls.length,
+        };
+        expect(calls).toEqual(
+          {
+            'the quest read': { manifest: 0, credits: 0, fence: 0, stamp: 0 },
+            'the manifest read': {
+              manifest: 1,
+              credits: 0,
+              fence: 0,
+              stamp: 0,
+            },
+            'the manifest completion write': {
+              manifest: 1,
+              credits: 2,
+              fence: 1,
+              stamp: 0,
+            },
+            'the quest stamp write': {
+              manifest: 1,
+              credits: 2,
+              fence: 1,
+              stamp: 1,
+            },
+          }[failing],
+        );
+      },
+    );
   });
 });

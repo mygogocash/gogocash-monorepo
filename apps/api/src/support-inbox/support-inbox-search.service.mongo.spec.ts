@@ -21,6 +21,7 @@ import {
   SupportInboxService,
   type SupportThreadListQuery,
 } from './support-inbox.service';
+import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 
 /**
  * #4273 slice 3 on a REAL MongoDB (#5295 review round 2, L1 and L2): the
@@ -181,6 +182,11 @@ describeLocalMongo(
         userModel as never,
         {} as never,
         {} as never,
+        new MongoSupportLineAutoAckAdapter(
+          threadModel as never,
+          messageModel as never,
+          userModel as never,
+        ),
       );
     });
 

@@ -22,8 +22,8 @@ import type { InvolveStorageIndexPort } from './involve-storage-index.port';
  * - `hasDestinationIdentityIndex` answers true for two definitions (the
  *   exact one and a stricter one with no limit) and false for each way a
  *   definition can differ in one thing: its uniqueness, an extra key, a
- *   missing key, the key order, an extra predicate, the type of each of the
- *   two predicates, and its name.
+ *   missing key, the key order, the direction of a key, an extra predicate,
+ *   the type of each of the two predicates, and its name.
  */
 
 /** The collections the port's indexes live on. */
@@ -661,6 +661,19 @@ export function describeInvolveStorageIndexPortContract(
               DESTINATION_KEY[1],
               DESTINATION_KEY[0],
               ...DESTINATION_KEY.slice(2),
+            ],
+          }),
+          false,
+        ],
+        [
+          'the five keys in order with one of them descending',
+          without(DESTINATION, {
+            key: [
+              DESTINATION_KEY[0],
+              DESTINATION_KEY[1],
+              ['offer_id', -1],
+              DESTINATION_KEY[3],
+              DESTINATION_KEY[4],
             ],
           }),
           false,

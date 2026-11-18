@@ -85,6 +85,10 @@ import {
   type LineAutoAckHoursState,
 } from './support-line-auto-ack';
 import {
+  SupportLineAutoAckPort,
+  type LineAckThread,
+} from './support-line-auto-ack.port';
+import {
   decodeSupportCursor,
   encodeSupportCursor,
   olderThanCursor,
@@ -630,6 +634,10 @@ export class SupportInboxService {
     private readonly conversions: Model<Conversion>,
     @InjectModel(MissionOrder.name)
     private readonly missingOrders: Model<MissionOrder>,
+    // #6468 Part 6: the LINE auto-ack's thread read, slot claim and release,
+    // member-language read, ack message and thread bump go through it. Not
+    // optional, so the type checker refuses a hand-built service without it.
+    private readonly lineAck: SupportLineAutoAckPort,
     // S10: text-free wake push after a staff reply on an in_app thread.
     // Optional so specs and callers that never reply in-app need not wire it.
     @Optional()
@@ -775,10 +783,7 @@ export class SupportInboxService {
         );
         return;
       }
-      const thread = await this.threads.findOne({
-        channel: 'line_oa',
-        channel_user_id: ack.userId,
-      });
+      const thread = await this.lineAck.findLineThread(ack.userId);
       if (!thread || !isLineAutoAckDue(thread.last_auto_ack_at, now)) return;
 
       const locale = await this.lineAckLocale(thread);
@@ -786,12 +791,13 @@ export class SupportInboxService {
       if (invalid) this.logger.warn('support.hours_config_invalid');
       const rendered = renderLineAutoAck(locale, hours, now);
 
-      const previous = thread.last_auto_ack_at ?? null;
-      const claim = await this.threads.updateOne(
-        { _id: thread._id, last_auto_ack_at: previous },
-        { $set: { last_auto_ack_at: now } },
-      );
-      if (!claim.matchedCount) return;
+      const previous = thread.last_auto_ack_at;
+      const claimed = await this.lineAck.claimAckSlot({
+        threadId: thread._id,
+        previous,
+        now,
+      });
+      if (!claimed) return;
 
       const result = await replyLineText({
         channelToken,
@@ -802,10 +808,11 @@ export class SupportInboxService {
       if (!result.ok) {
         const unsent = isLineReplyDefinitelyUnsent(result);
         if (unsent) {
-          await this.threads.updateOne(
-            { _id: thread._id, last_auto_ack_at: now },
-            { $set: { last_auto_ack_at: previous } },
-          );
+          await this.lineAck.releaseAckSlot({
+            threadId: thread._id,
+            claimedAt: now,
+            previous,
+          });
         }
         this.logger.warn(
           `support.line_ack result=${unsent ? 'failed' : 'unknown'} reason=${
@@ -837,14 +844,10 @@ export class SupportInboxService {
    * unlinked LINE OA sender or a member with no valid saved locale.
    */
   private async lineAckLocale(
-    thread: SupportThreadDocument,
+    thread: LineAckThread,
   ): Promise<SupportCopyLocale> {
     if (!thread.gogocash_user_id) return LINE_AUTO_ACK_DEFAULT_LOCALE;
-    const user = await this.users
-      .findById(thread.gogocash_user_id)
-      .select({ locale: 1 })
-      .lean();
-    const locale: unknown = user?.locale;
+    const locale = await this.lineAck.findMemberLocale(thread.gogocash_user_id);
     return isUserLocale(locale)
       ? supportCopyLocale(locale)
       : LINE_AUTO_ACK_DEFAULT_LOCALE;
@@ -855,7 +858,7 @@ export class SupportInboxService {
    * thrown, and `last_auto_ack_at` stays set so no second ack is sent.
    */
   private async recordLineAutoAck(
-    thread: SupportThreadDocument,
+    thread: LineAckThread,
     inboundMessageId: string,
     sent: {
       text: string;
@@ -866,29 +869,26 @@ export class SupportInboxService {
     },
   ): Promise<void> {
     try {
-      await this.messages.create({
-        thread_id: thread._id,
-        channel: 'line_oa',
-        provider_message_id: `ack:${inboundMessageId}`,
-        direction: 'outbound',
+      const stored = await this.lineAck.insertAck({
+        threadId: thread._id,
+        providerMessageId: `ack:${inboundMessageId}`,
         body: sent.text,
-        sent_by_admin_id: null,
-        kind: 'auto_reply',
-        system_code: 'ack',
-        system_vars: { locale: sent.locale, hours: sent.hours },
-        delivery_kind: 'line_reply',
-        delivery_state: 'sent',
+        locale: sent.locale,
+        hours: sent.hours,
       });
-      await this.threads.updateOne(
-        { _id: thread._id },
-        {
-          $max: {
-            last_message_at: sent.at,
-            retain_until: supportRetainUntil(sent.at),
-          },
-        },
-      );
+      // Already stored for this inbound message: nothing more to record.
+      if (stored === 'duplicate') return;
+      await this.lineAck.extendThreadActivity({
+        threadId: thread._id,
+        at: sent.at,
+        retainUntil: supportRetainUntil(sent.at),
+      });
     } catch (error) {
+      // A duplicate key from either write ends the record quietly, as it did
+      // before the move. The insert also answers one as `duplicate` (above),
+      // and the thread update cannot raise one, but whatever the store throws
+      // keeps the answer it had. The last reader of the helper goes with the
+      // inbound store in a later part of #6468.
       if (isDuplicateKey(error)) return;
       this.logger.error(
         `support.line_ack_record_failed code=${

@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/line-messaging",
+    "headers": {
+      "x-line-signature": "yYD+19AOsYGqlTLxM/VLb2Gu3hOxZpdHPKSp3TL85+U="
+    },
+    "body": {
+      "destination": "U-recorded-destination",
+      "events": [
+        {
+          "type": "follow",
+          "timestamp": 1794718800000,
+          "source": {
+            "type": "user",
+            "userId": "U-recorded-line-sender-7"
+          },
+          "replyToken": "recorded-reply-token-7"
+        },
+        {
+          "type": "message",
+          "mode": "active",
+          "timestamp": 1794718740008,
+          "source": {
+            "type": "user",
+            "userId": "U-recorded-line-sender-7"
+          },
+          "webhookEventId": "recorded-event-8",
+          "deliveryContext": {
+            "isRedelivery": false
+          },
+          "replyToken": "recorded-reply-token-8",
+          "message": {
+            "id": "recorded-line-message-8",
+            "type": "sticker"
+          }
+        },
+        {
+          "type": "message",
+          "mode": "active",
+          "timestamp": 1794718740009,
+          "source": {
+            "type": "user",
+            "userId": {
+              "$ne": ""
+            }
+          },
+          "webhookEventId": "recorded-event-9",
+          "deliveryContext": {
+            "isRedelivery": false
+          },
+          "replyToken": "recorded-reply-token-9",
+          "message": {
+            "id": "recorded-line-message-9",
+            "type": "text",
+            "text": "Hello, my order is missing"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-BLNJBYa403wBivaceI5cV17Xsn8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

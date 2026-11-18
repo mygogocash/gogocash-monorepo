@@ -2275,7 +2275,7 @@ describeLocalMongo(
 
     it('81-conversion-user-store-down', async () => {
       await seedMember();
-      await failOnce('User', 'findOne', () =>
+      await failOnce('User', 'exists', () =>
         step(
           '81-conversion-user-store-down',
           post('/involve/conversion/7001', conversionBody),
@@ -2359,7 +2359,7 @@ describeLocalMongo(
 
     it('97-conversion-all-user-store-down', async () => {
       await seedOrders();
-      await failOnce('User', 'findOne', () =>
+      await failOnce('User', 'exists', () =>
         step(
           '97-conversion-all-user-store-down',
           post('/involve/conversion-all', conversionBody),

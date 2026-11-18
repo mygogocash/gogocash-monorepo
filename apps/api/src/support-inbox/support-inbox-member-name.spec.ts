@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { adminV2MemberName } from '@gogocash/contracts';
 
 import { SupportInboxService } from './support-inbox.service';
+import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 
 /**
  * #3667 (BE-01): each customer-inbox thread carries `memberName` from
@@ -154,6 +155,11 @@ function makeService(seed?: {
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
+    new MongoSupportLineAutoAckAdapter(
+      threadModel as never,
+      messageModel as never,
+      userModel as never,
+    ),
   );
   return { service };
 }

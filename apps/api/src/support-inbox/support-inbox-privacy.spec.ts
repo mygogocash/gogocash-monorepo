@@ -18,6 +18,7 @@ import {
   SupportInboxService,
   type SupportThreadListQuery,
 } from './support-inbox.service';
+import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 
 /**
  * S14 (plan 2026-09-27 §5.5, §13 T3/T5/T7, §14): admin market scope on the
@@ -927,6 +928,7 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
       fake.models.userModel as never,
       fakeModel([], {}) as never,
       fakeModel([], {}) as never,
+      {} as never,
     );
     await expect(
       unwired.gatherForUser(String(member._id)),
@@ -2522,6 +2524,11 @@ function makeFakes() {
     userModel as never,
     conversionModel as never,
     missingOrderModel as never,
+    new MongoSupportLineAutoAckAdapter(
+      threadModel as never,
+      messageModel as never,
+      userModel as never,
+    ),
     undefined,
     new SupportInboxNotesService(
       new MongoSupportInboxNotesAdapter(
