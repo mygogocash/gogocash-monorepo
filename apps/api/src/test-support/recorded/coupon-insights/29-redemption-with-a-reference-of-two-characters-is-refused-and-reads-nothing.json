@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92340000000000000000/redemptions",
+    "body": {
+      "referenceId": "ab"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "187",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bb-dm0cZYUM7NRfN+snYiplh6XNwfs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "referenceId must be longer than or equal to 3 characters",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92340000000000000000/redemptions"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/655b92340000000000000000/redemptions -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

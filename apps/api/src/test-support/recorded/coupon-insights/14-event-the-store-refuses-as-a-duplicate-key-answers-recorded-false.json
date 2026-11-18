@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92340000000000000000/events",
+    "body": {
+      "eventType": "view",
+      "eventId": "view-0001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "18",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12-NoBp+A8Am9J1GOdzA/wMSI3xz0c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recorded": false
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92340000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92340000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

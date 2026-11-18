@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92830000000000000000/redemptions",
+    "body": {
+      "referenceId": "merchant-order-1"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-JW3q/W3nJSSfshlL7chK42aMZzo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Coupon not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92830000000000000000/redemptions"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/655b92830000000000000000/redemptions -> 404: Coupon not found.",
+          "NotFoundException: Coupon not found."
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92830000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92830000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

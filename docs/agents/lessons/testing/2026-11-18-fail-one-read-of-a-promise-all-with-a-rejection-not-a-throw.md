@@ -1,0 +1,5 @@
+# Fail one read of a Promise.all with a rejection, not a throw, or the move changes which commands go out
+
+- Lesson: When a recorded step makes one member of `Promise.all([a(), b(), c(), d()])` fail, make the stand-in return a rejected promise (or a query that rejects when awaited), not throw while the array is built. A synchronous throw at member 4 stops members 1 to 3 from ever being sent, which no store failure does; after the move each member is an async port method, so the throw becomes a rejection and members 1 to 3 ARE sent, and the recorded command list differs for a reason that is the stand-in's and not the move's. A rejection sends the same commands before and after. Reads that run one after the other can still use the throwing spy.
+- Why: #6463 Part 14, `getInsights` sends three counts and a page together. Its failure steps (93 to 96 of `coupon-insights`) reject the one read and record the three commands that still go out, so they replay byte for byte on the moved code.
+- Source: #6463 Part 14

@@ -5,12 +5,14 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoCouponInsightsAdapter } from './coupon-insights.mongo.adapter';
 import { CouponInsightsService } from './coupon-insights.service';
 import {
   CouponActivity,
   CouponActivitySchema,
 } from './schemas/coupon-activity.schema';
 import { Coupon, CouponSchema } from './schemas/coupon.schema';
+import { Offer, OfferSchema } from './schemas/offer.schema';
 
 /**
  * #5604 against a REAL Mongo: "Record a use" raises the coupon's
@@ -51,7 +53,13 @@ suite('Record a coupon use on a real Mongo (#5604)', () => {
     );
     // The unique dedupe_key index is what makes a retry a no-op.
     await activityModel.createIndexes();
-    service = new CouponInsightsService(couponModel, activityModel);
+    service = new CouponInsightsService(
+      new MongoCouponInsightsAdapter(
+        couponModel,
+        activityModel,
+        connection.model<Offer>(Offer.name, OfferSchema),
+      ),
+    );
   });
 
   beforeEach(async () => {

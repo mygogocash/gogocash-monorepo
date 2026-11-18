@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92340000000000000000/events",
+    "body": {
+      "eventType": "view",
+      "eventId": "view 0001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-ZfoZGG5+hVBFS1/7bhMycpWB3bY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "eventId must match /^[A-Za-z0-9._:-]+$/ regular expression",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92340000000000000000/events"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/655b92340000000000000000/events -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

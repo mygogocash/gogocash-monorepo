@@ -338,7 +338,7 @@
 
 {"file":"apps/api/src/offer/category-terms.ts","countedUses":[{"kind":"pattern-match","enclosing":"sameCategoryNameFilter","count":1}]}
 
-{"file":"apps/api/src/offer/coupon-insights.service.ts","countedUses":[{"kind":"populate","enclosing":"CouponInsightsService.getInsights","count":1},{"kind":"populate","enclosing":"CouponInsightsService.requireCouponForAccess","count":1},{"kind":"upsert","enclosing":"CouponInsightsService.recordEngagement","count":2},{"kind":"upsert","enclosing":"CouponInsightsService.recordRedemption","count":2}]}
+{"file":"apps/api/src/offer/coupon-insights.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoCouponInsightsAdapter.recordEngagementOnce","count":2},{"kind":"upsert","enclosing":"MongoCouponInsightsAdapter.recordRedemptionOnce","count":2}]}
 
 {"file":"apps/api/src/offer/manual-catalog-policy-audit.ts","countedUses":[{"kind":"pattern-match","enclosing":"buildValidManualCatalogPolicyExpression","count":1}]}
 

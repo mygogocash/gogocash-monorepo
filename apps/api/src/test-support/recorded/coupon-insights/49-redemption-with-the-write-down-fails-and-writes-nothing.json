@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92340000000000000000/redemptions",
+    "body": {
+      "referenceId": "merchant-order-1"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-/9Ir8rEK6hByVaXLM09pjq386Vw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92340000000000000000/redemptions"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/655b92340000000000000000/redemptions -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92340000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92340000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

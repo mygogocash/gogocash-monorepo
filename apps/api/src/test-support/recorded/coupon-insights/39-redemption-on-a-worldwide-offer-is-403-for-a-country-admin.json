@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92370000000000000000/redemptions",
+    "body": {
+      "referenceId": "merchant-order-1"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-jx9gZeu2LRYQlD9o/AG+uUcoaSg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92370000000000000000/redemptions"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/655b92370000000000000000/redemptions -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92370000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655b922d0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92370000000000000000\"}},\"projection\":{\"offer_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655b922d0000000000000000\"}]}},\"projection\":{\"countries_iso\":1,\"countries\":1}}"
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

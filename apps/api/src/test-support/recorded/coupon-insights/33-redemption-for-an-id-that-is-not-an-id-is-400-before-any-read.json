@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/not-an-id/redemptions",
+    "body": {
+      "referenceId": "merchant-order-1"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-K/k7e2ApAfOfIpACn5fL457iMQ4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The coupon id you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/not-an-id/redemptions"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/coupons/not-an-id/redemptions -> 400: The coupon id you provided is not valid.",
+          "BadRequestException: The coupon id you provided is not valid."
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

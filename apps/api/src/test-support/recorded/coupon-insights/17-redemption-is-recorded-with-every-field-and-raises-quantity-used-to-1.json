@@ -1,0 +1,200 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/coupons/655b92340000000000000000/redemptions",
+    "body": {
+      "referenceId": "merchant-order-1",
+      "occurredAt": "2026-11-10T08:30:00.000Z",
+      "userEmail": "member@example.com",
+      "userId": "customer-42"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-Kbo0Dq8tyyMMZRkmV8ZM/mDsODo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recorded": true
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92340000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "coupon_activities",
+        "filter": {
+          "dedupe_key": "655b92340000000000000000:redemption:merchant-order-1"
+        },
+        "update": {
+          "$set": {
+            "updated_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "coupon_id": {
+              "$oid": "655b92340000000000000000"
+            },
+            "dedupe_key": "655b92340000000000000000:redemption:merchant-order-1",
+            "event_type": "redemption",
+            "occurred_at": {
+              "$date": "2026-11-10T08:30:00.000Z"
+            },
+            "reference_id": "merchant-order-1",
+            "recorded_by_admin_email": "recorder@gogocash.co",
+            "recorded_by_admin_id": "recorder-admin",
+            "user_email": "member@example.com",
+            "user_id": "customer-42",
+            "__v": 0,
+            "created_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupon_activities",
+        "pipeline": [
+          {
+            "$match": {
+              "coupon_id": {
+                "$oid": "655b92340000000000000000"
+              },
+              "event_type": "redemption"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "update",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92340000000000000000"
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "quantity_used": {
+                "$max": [
+                  {
+                    "$convert": {
+                      "input": "$quantity_used",
+                      "to": "double",
+                      "onError": 0,
+                      "onNull": 0
+                    }
+                  },
+                  1
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92340000000000000000\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"coupon_activities\",\"updates\":[{\"q\":{\"dedupe_key\":\"655b92340000000000000000:redemption:merchant-order-1\"},\"u\":{\"$set\":{\"updated_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$setOnInsert\":{\"coupon_id\":{\"$oid\":\"655b92340000000000000000\"},\"dedupe_key\":\"655b92340000000000000000:redemption:merchant-order-1\",\"event_type\":\"redemption\",\"occurred_at\":{\"$date\":\"2026-11-10T08:30:00.000Z\"},\"reference_id\":\"merchant-order-1\",\"recorded_by_admin_email\":\"recorder@gogocash.co\",\"recorded_by_admin_id\":\"recorder-admin\",\"user_email\":\"member@example.com\",\"user_id\":\"customer-42\",\"__v\":0,\"created_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}",
+      "{\"aggregate\":\"coupon_activities\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"655b92340000000000000000\"},\"event_type\":\"redemption\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"update\":\"coupons\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"655b92340000000000000000\"}},\"u\":[{\"$set\":{\"quantity_used\":{\"$max\":[{\"$convert\":{\"input\":\"$quantity_used\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},1]}}},{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}]}],\"ordered\":true}"
+    ],
+    "coupons": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "655b92340000000000000000"
+          },
+          "name": "Thai coupon",
+          "code": "CODE-THAI-COUPON",
+          "code_enabled": true,
+          "offer_id": {
+            "$oid": "655b922a0000000000000000"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 1,
+          "disabled": false,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "coupon_activities": [
+      {
+        "op": "inserted",
+        "row": {
+          "dedupe_key": "655b92340000000000000000:redemption:merchant-order-1",
+          "coupon_id": {
+            "$oid": "655b92340000000000000000"
+          },
+          "created_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "event_type": "redemption",
+          "occurred_at": {
+            "$date": "2026-11-10T08:30:00.000Z"
+          },
+          "recorded_by_admin_email": "recorder@gogocash.co",
+          "recorded_by_admin_id": "recorder-admin",
+          "reference_id": "merchant-order-1",
+          "updated_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_email": "member@example.com",
+          "user_id": "customer-42"
+        }
+      }
+    ],
+    "offers": []
+  }
+}

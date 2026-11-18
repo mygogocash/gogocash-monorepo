@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/coupons/655b92340000000000000000/insights"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-wlZCl219cQCqDVxtlpnxDewm8Fc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655b92340000000000000000/insights"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/coupons/655b92340000000000000000/insights -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "_id": {
+            "$oid": "655b92340000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "code": 1,
+          "discount": 1,
+          "quantity_used": 1,
+          "offer_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655b92340000000000000000\"}},\"projection\":{\"name\":1,\"code\":1,\"discount\":1,\"quantity_used\":1,\"offer_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "coupons": [],
+    "coupon_activities": [],
+    "offers": []
+  }
+}

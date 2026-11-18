@@ -1,8 +1,10 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { MongoCouponInsightsAdapter } from './coupon-insights.mongo.adapter';
 import { CouponInsightsService } from './coupon-insights.service';
 
 const couponId = new Types.ObjectId().toHexString();
+const offerId = new Types.ObjectId();
 
 function chainResult<T>(value: T) {
   const query = {
@@ -49,6 +51,13 @@ function reconcileStage(trackedRedemptions: number) {
   ];
 }
 
+/**
+ * Since #6463 Part 14 the service reads through `CouponInsightsPort`, and these
+ * model stand-ins sit under the real adapter, so every assertion on a model call
+ * below checks that the adapter sends what the service sent. The only change to
+ * the specs is the offer: `populate` used to join it inside the coupon read, and
+ * it is now a second read, so its stand-in is `offerModel.find`.
+ */
 describe('CouponInsightsService', () => {
   const couponModel = {
     exists: jest.fn(),
@@ -60,13 +69,19 @@ describe('CouponInsightsService', () => {
     find: jest.fn(),
     updateOne: jest.fn(),
   };
+  const offerModel = {
+    find: jest.fn(),
+  };
   let service: CouponInsightsService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     service = new CouponInsightsService(
-      couponModel as never,
-      activityModel as never,
+      new MongoCouponInsightsAdapter(
+        couponModel as never,
+        activityModel as never,
+        offerModel as never,
+      ),
     );
     couponModel.exists.mockResolvedValue({ _id: couponId });
   });
@@ -214,9 +229,12 @@ describe('CouponInsightsService', () => {
       code: 'SAVE10',
       discount: 10,
       name: 'Save ten',
-      offer_id: { offer_name: 'Example Shop' },
+      offer_id: offerId,
       quantity_used: 4,
     });
+    offerModel.find.mockReturnValue(
+      chainResult([{ _id: offerId, offer_name: 'Example Shop' }]),
+    );
     const redemptionQuery = chainResult([
       {
         _id: 'activity-1',
