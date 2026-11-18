@@ -37,8 +37,9 @@
  *      (mode 0700), checks the copy's hash, and starts that copy, so the
  *      binary cannot be swapped between the check and the start. It runs a
  *      single-node replica set `rs0` on a free 127.0.0.1 port, no auth
- *      (loopback only, no unix socket), with its data in the same folder and
- *      a 256 MB WiredTiger cache. It sets MONGO_TEST_URI, QA_LOCAL_MONGO_URI
+ *      (loopback only, no unix socket), with its data in memory (see WHERE
+ *      THE DATA LIVES) or, failing that, in the same folder, and a 256 MB
+ *      WiredTiger cache. It sets MONGO_TEST_URI, QA_LOCAL_MONGO_URI
  *      and MONGO_URI to it (over any the caller set, so no spec reaches
  *      another server through them), MISSING_ORDERS_NATIVE_MONGO_URI to a
  *      database of its own there (over the caller's too: the missing-orders
@@ -63,10 +64,32 @@
  *      is named in a run that is red for another reason, and that run keeps
  *      jest's exit code. A spec file that failed to run before any test is
  *      named as failed, not as skipped.
- *   8. Always stops mongod and deletes the data folder and any partial
- *      download, on success, on a test failure, and on Ctrl-C or a signal
- *      sent to this runner alone (exit 130). A signal goes to the tests'
- *      whole group, so no jest worker is left running.
+ *   8. Always stops mongod, gives back the memory its data held (detaches the
+ *      RAM disk, removes the /dev/shm folder) and deletes the data folder and
+ *      any partial download, on success, on a test failure, and on Ctrl-C or
+ *      a signal sent to this runner alone (exit 130). A signal goes to the
+ *      tests' whole group, so no jest worker is left running.
+ *
+ * WHERE THE DATA LIVES. mongod's data folder (`--dbpath`) is in memory by
+ * default, because every collection and index of every registered model is a
+ * WiredTiger table created on disk, one at a time, so one recorded app boot
+ * costs seconds on a disk and several boots on one mongod run past the
+ * harness's 60 s budget (#6769 item 8). On Linux (the CI runners) it is a
+ * private folder in /dev/shm; on macOS a RAM disk made with `hdiutil attach
+ * -nomount ram://...` and `diskutil erasevolume HFS+` (no sudo), which takes
+ * its whole size from memory while the run lasts. It is MEMORY_STORAGE_BYTES
+ * (1 GiB) big, or MEMORY_STORAGE_FULL_BYTES (2 GiB) for a run with no spec
+ * paths, because MongoDB 8.3.7 refuses to build indexes under 500 MiB free and
+ * the specs leave their databases behind. A host
+ * that cannot give that (not Linux or macOS, no tmpfs or RAM disk, too little
+ * memory, or a step that fails) keeps the data on disk, as before, with one
+ * line saying why; the option never fails a run. MONGO_TEST_STORAGE=disk keeps
+ * the data on disk on purpose, and any value but "memory" or "disk" is
+ * refused. The copy of mongod, its log and jest's reports always stay in the
+ * run's private folder on disk. A failed run whose mongod log says it ran out
+ * of space says so, and names MONGO_TEST_STORAGE=disk. macOS mounts a RAM disk
+ * with ownership ignored, so other users of the machine can read the throwaway
+ * data on it, as they can already reach the loopback server, which has no auth.
  *
  * A SIGKILL cannot be caught or passed on. After `kill -KILL` to this
  * runner's process group, mongod stops with it, but the tests (their own
@@ -75,8 +98,11 @@
  * and the tests can finish against it. Stop what is left with the two
  * commands the runner prints when the tests start, `kill -- -<npm pid>` and
  * `kill <mongod pid>`. The next run removes a data folder whose runner and
- * mongod have both ended; it keeps one whose mongod still runs, and names
- * the command that stops it.
+ * mongod have both ended, and detaches the RAM disk or removes the /dev/shm
+ * folder that went with it; it keeps one whose mongod still runs, and names
+ * the command that stops it. (A SIGKILL in the few seconds a RAM disk takes
+ * to attach and format can leave one that is not yet named; `hdiutil info`
+ * lists it as `ram://`, and `hdiutil detach -force <device>` removes it.)
  *
  * The copy runs from the system temporary folder: where that is mounted
  * noexec, set TMPDIR to a folder where programs may run.
@@ -85,6 +111,7 @@
  *   npm run test:mongo -w gogocash-api
  *   npm run test:mongo -w gogocash-api -- src/admin/rewards/reward-list.mongo.spec.ts
  *   npm run test:mongo -w gogocash-api -- test/withdraw-balance.e2e-spec.ts
+ *   MONGO_TEST_STORAGE=disk npm run test:mongo -w gogocash-api   # data on disk
  *
  * No new dependency: Node built-ins, the system `tar`, and the `mongodb`
  * driver that apps/api already depends on (used once, for replSetInitiate).
@@ -107,6 +134,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statfsSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -615,13 +643,8 @@ export function sweepAbandonedDataDirs(tmpRoot, { report = log, warn = log } = {
     try {
       const stat = lstatSync(dir);
       if (!stat.isDirectory() || (uid !== undefined && stat.uid !== uid)) continue;
-      let lockPid = 0;
-      try {
-        lockPid = Number(readFileSync(path.join(dir, "db", "mongod.lock"), "utf8").trim());
-      } catch {
-        // No lock file: mongod never started, or it stopped cleanly.
-      }
-      if (Number.isInteger(lockPid) && lockPid > 0 && processIsAlive(lockPid)) {
+      const lockPid = runningMongodPid(path.join(dir, "db"));
+      if (lockPid > 0) {
         warn(`kept ${dir}: mongod ${lockPid} still runs from it (stop it with: kill ${lockPid})`);
         continue;
       }
@@ -630,6 +653,382 @@ export function sweepAbandonedDataDirs(tmpRoot, { report = log, warn = log } = {
     } catch (error) {
       warn(`could not remove ${dir}: ${error?.message ?? error}`);
     }
+  }
+}
+
+/** The pid in `<dbDir>/mongod.lock` when that mongod still runs, else 0. */
+function runningMongodPid(dbDir) {
+  let lockPid = 0;
+  try {
+    lockPid = Number(readFileSync(path.join(dbDir, "mongod.lock"), "utf8").trim());
+  } catch {
+    // No lock file: mongod never started, or it stopped cleanly.
+  }
+  return Number.isInteger(lockPid) && lockPid > 0 && processIsAlive(lockPid) ? lockPid : 0;
+}
+
+/**
+ * Where mongod keeps its data: see WHERE THE DATA LIVES in the header. Only
+ * the data (`--dbpath`) is in memory. The copy of mongod (checked by hash
+ * before it starts, and never run from a folder others can change), its log and
+ * jest's reports stay in the run's own private folder on disk, so a /dev/shm
+ * that is mounted noexec does not matter.
+ */
+export const STORAGE_VARIABLE = "MONGO_TEST_STORAGE";
+const STORAGE_MODES = ["memory", "disk"];
+
+/**
+ * The size of the in-memory data folder: what a RAM disk is made as on macOS,
+ * and what /dev/shm must have free on Linux. MongoDB 8.3.7 refuses to build an
+ * index while less than 500 MiB (524288000 bytes) is free on the data folder's
+ * volume ("OutOfDiskSpace: available disk space of N bytes is less than
+ * required minimum of 524288000"), and a recorded app boot is hundreds of
+ * index builds, so the folder must hold that floor plus the data: a few
+ * hundred MB does not work. Measured on 18 Nov 2026: a fresh replica set holds
+ * 213 MiB, twelve recorded app boots at once peak at 257 MiB, and 60 of 60
+ * collection-and-index builds failed on a 512 MiB and on a 640 MiB RAM disk.
+ */
+export const MEMORY_STORAGE_BYTES = 1024 * 1024 * 1024;
+/**
+ * The size for a run with no spec paths, which runs every real-MongoDB spec
+ * file: the test databases the specs leave stay in the one mongod, so the used
+ * space grows with the number of spec files. The 277 files of 18 Nov 2026 took
+ * it from 213 MiB (most of it the 200 MB journal every run starts with) to a
+ * peak of 395 MiB, about 0.66 MiB a file: at the end the folder held 9929 small
+ * WiredTiger files and a 40 MB catalog. That leaves 127 MiB above the floor in
+ * a 1 GiB folder, about 470 spec files of room, and about 1.2 GB in this one.
+ */
+export const MEMORY_STORAGE_FULL_BYTES = 2 * 1024 * 1024 * 1024;
+/** A machine needs this many times the folder's size in memory: the RAM disk takes all of it at once, a tmpfs only what is written. */
+const MEMORY_SHARE = { darwin: 16, linux: 4 };
+const SHM_ROOT = "/dev/shm";
+/** `statfs` `f_type` of a tmpfs (TMPFS_MAGIC in linux/magic.h). */
+const TMPFS_MAGIC = 0x01021994;
+const MEGABYTE = 1024 * 1024;
+
+/**
+ * "memory" (the default) or "disk", from MONGO_TEST_STORAGE. Throws
+ * ("refused: ...") on any other value, so a typo never quietly gives the other
+ * storage.
+ */
+export function storageMode(env = process.env) {
+  const value = String(env[STORAGE_VARIABLE] ?? "").trim();
+  if (value === "") return "memory";
+  if (STORAGE_MODES.includes(value)) return value;
+  throw new Error(
+    `refused: ${STORAGE_VARIABLE}=${value}: give ${listOf(STORAGE_MODES.map((mode) => `"${mode}"`), "or")}, or leave it unset for "memory"`,
+  );
+}
+
+/** Runs a program and returns what it printed; throws when it fails or is missing. */
+function runProgram(command, args, { input } = {}) {
+  return execFileSync(command, args, {
+    encoding: "utf8",
+    input,
+    // stderr is kept for the error, not shown: hdiutil prints a deprecation
+    // warning on every call.
+    stdio: ["pipe", "pipe", "pipe"],
+    timeout: 60_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+}
+
+/** One short line about a failure: the first line of its message, and the program's own stderr when it has one. */
+function whyFailed(error) {
+  const first = String(error?.message ?? error).split("\n")[0];
+  const stderr = String(error?.stderr ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line !== "" && !/deprecated/i.test(line));
+  return stderr && !first.includes(stderr) ? `${first}: ${stderr}` : first;
+}
+
+const megabytes = (bytes) => Math.round(bytes / MEGABYTE);
+
+/** `fn`, once: a second call (the exit handler after `finally`) does nothing. */
+function once(fn) {
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    fn();
+  };
+}
+
+const systemEntities = (image) =>
+  Array.isArray(image?.["system-entities"]) ? image["system-entities"] : [];
+
+/**
+ * The RAM disks hdiutil lists, each `{ "image-path": "ram://<sectors>",
+ * "owner-uid", "system-entities": [{ "dev-entry", "mount-point" }] }`. The
+ * property list is turned into JSON by the system's own `plutil`.
+ */
+function ramImages(run) {
+  const plist = run("hdiutil", ["info", "-plist"]);
+  const info = JSON.parse(run("plutil", ["-convert", "json", "-o", "-", "-"], { input: plist }));
+  if (!Array.isArray(info?.images)) throw new Error("hdiutil info lists no images");
+  return info.images.filter((image) => String(image?.["image-path"]).startsWith("ram://"));
+}
+
+/** `hdiutil detach`, by force when the volume is busy. True when the disk is gone. */
+function detachRamDisk(run, device) {
+  for (const args of [
+    ["detach", device],
+    ["detach", "-force", device],
+  ]) {
+    try {
+      run("hdiutil", args);
+      return true;
+    } catch {
+      // Busy, or not there: the next try is the forced one.
+    }
+  }
+  return false;
+}
+
+/** The in-memory data folder on a RAM disk (macOS); throws the reason it cannot. */
+function createRamDisk(name, { run, sizeBytes, uid, warn }) {
+  const image = `ram://${sizeBytes / 512}`;
+  const printed = run("hdiutil", ["attach", "-nomount", image]);
+  // stdout is the device and padding; the deprecation warning is on stderr.
+  const tokens = printed.trim().split(/\s+/);
+  const device = tokens.length === 1 && /^\/dev\/disk\d+$/.test(tokens[0]) ? tokens[0] : null;
+  if (!device) {
+    // Nothing says which device that was, so none is touched.
+    throw new Error(
+      `hdiutil attach printed ${JSON.stringify(printed.trim().slice(0, 80))}, not exactly one /dev/diskN device; if it attached a RAM disk, detach it with hdiutil`,
+    );
+  }
+  const listing = () =>
+    ramImages(run).find((entry) => systemEntities(entry).some((e) => e["dev-entry"] === device));
+  try {
+    // Erasing the wrong disk would destroy someone's data: the device is
+    // erased only when hdiutil itself lists it as the RAM disk just asked for.
+    const listed = listing();
+    if (
+      !listed ||
+      listed["image-path"] !== image ||
+      (listed["owner-uid"] !== undefined && uid !== undefined && listed["owner-uid"] !== uid)
+    ) {
+      throw Object.assign(
+        new Error(`hdiutil does not list ${device} as the ${image} disk it attached; it is left alone`),
+        { leaveAlone: true },
+      );
+    }
+    run("diskutil", ["erasevolume", "HFS+", name, device]);
+    const mount = systemEntities(listing()).find((e) => e["dev-entry"] === device)?.["mount-point"];
+    if (typeof mount !== "string" || !path.isAbsolute(mount)) {
+      throw new Error(`hdiutil lists no mount point for ${device} after the format`);
+    }
+    const dbPath = path.join(mount, "db");
+    mkdirSync(dbPath, { mode: 0o700 });
+    return {
+      medium: "memory",
+      dbPath,
+      where: `RAM disk ${device} at ${mount} (${megabytes(sizeBytes)} MB)`,
+      sizeBytes,
+      release: once(() => {
+        if (!detachRamDisk(run, device)) {
+          warn(
+            `could not detach the RAM disk ${device} at ${mount}: detach it with: hdiutil detach -force ${device}`,
+          );
+        }
+      }),
+    };
+  } catch (error) {
+    if (!error?.leaveAlone) detachRamDisk(run, device);
+    throw error;
+  }
+}
+
+/** The in-memory data folder in /dev/shm (Linux); throws the reason it cannot. */
+function createSharedMemoryFolder(name, { shmRoot, statfs, sizeBytes, warn }) {
+  let info;
+  try {
+    info = statfs(shmRoot);
+  } catch (error) {
+    throw new Error(`${shmRoot} cannot be used: ${error?.code ?? whyFailed(error)}`);
+  }
+  if (info.type !== TMPFS_MAGIC) throw new Error(`${shmRoot} is not a tmpfs`);
+  const free = info.bavail * info.bsize;
+  if (free < sizeBytes) {
+    throw new Error(
+      `${shmRoot} has ${megabytes(free)} MB free, the data folder needs ${megabytes(sizeBytes)} MB`,
+    );
+  }
+  const folder = path.join(shmRoot, name);
+  try {
+    mkdirSync(folder, { mode: 0o700 });
+  } catch (error) {
+    throw new Error(`${shmRoot} cannot be used: ${error?.code ?? whyFailed(error)}`);
+  }
+  const dbPath = path.join(folder, "db");
+  try {
+    mkdirSync(dbPath, { mode: 0o700 });
+  } catch (error) {
+    rmSync(folder, { recursive: true, force: true });
+    throw new Error(`${shmRoot} cannot be used: ${error?.code ?? whyFailed(error)}`);
+  }
+  return {
+    medium: "memory",
+    dbPath,
+    where: folder,
+    sizeBytes,
+    release: once(() => {
+      try {
+        rmSync(folder, { recursive: true, force: true });
+      } catch (error) {
+        warn(`could not remove ${folder}: ${whyFailed(error)}`);
+      }
+    }),
+  };
+}
+
+/**
+ * Where this run's mongod keeps its data: `{ medium, dbPath, where, sizeBytes,
+ * release }`. `medium` is "memory", with `dbPath` the data folder in it and
+ * `sizeBytes` its size, or "disk", with `dbPath` and `sizeBytes` null (the
+ * caller makes `<data folder>/db`, as it always did).
+ * `release` gives the memory back (it is synchronous so the exit handler can
+ * call it, never throws, and a second call does nothing); call it after mongod
+ * has stopped. The in-memory folder is named for `dataDir`, which carries the
+ * runner's pid, so a later run can tell when it ended
+ * (sweepAbandonedMemoryStorage).
+ *
+ * It never fails for a reason of memory: any problem gives the data folder on
+ * disk and one line saying why. Everything outside is injectable for the unit
+ * test.
+ */
+export function createDataStorage(dataDir, options = {}) {
+  const {
+    mode = storageMode(),
+    platform = process.platform,
+    sizeBytes = MEMORY_STORAGE_BYTES,
+    totalMemory = os.totalmem(),
+    shmRoot = SHM_ROOT,
+    statfs = statfsSync,
+    run = runProgram,
+    uid = process.getuid?.(),
+    report = log,
+    warn = (message) => console.error(`[mongo-test] ${message}`),
+  } = options;
+  const onDisk = { medium: "disk", dbPath: null, where: null, sizeBytes: null, release() {} };
+  if (mode === "disk") {
+    report(`the data folder is on disk (${STORAGE_VARIABLE}=disk)`);
+    return onDisk;
+  }
+  try {
+    // The in-memory folder takes the data folder's name: it goes to diskutil as
+    // an argument, and a later run reads the runner's pid from it.
+    const name = path.basename(dataDir);
+    if (!new RegExp(`^${DATA_DIR_PREFIX}\\d+-[A-Za-z0-9]+$`).test(name)) {
+      throw new Error(
+        `the data folder's name ${JSON.stringify(name)} is not one this runner gives (${DATA_DIR_PREFIX}<pid>-<letters>)`,
+      );
+    }
+    if (!Number.isInteger(sizeBytes / 512) || sizeBytes <= 0) {
+      throw new Error(`${sizeBytes} bytes is not a whole number of 512-byte sectors`);
+    }
+    const share = MEMORY_SHARE[platform];
+    if (share === undefined) throw new Error(`there is no in-memory storage on ${platform}`);
+    if (totalMemory < share * sizeBytes) {
+      throw new Error(
+        `this machine has ${megabytes(totalMemory)} MB of memory, and the data folder needs ${share} times its ${megabytes(sizeBytes)} MB`,
+      );
+    }
+    const memory =
+      platform === "darwin"
+        ? createRamDisk(name, { run, sizeBytes, uid, warn })
+        : createSharedMemoryFolder(name, { shmRoot, statfs, sizeBytes, warn });
+    report(`the data folder is in memory: ${memory.where}`);
+    return memory;
+  } catch (error) {
+    report(`the data folder is on disk, not in memory: ${whyFailed(error)}`);
+    return onDisk;
+  }
+}
+
+/**
+ * Gives back the memory that runs left when they were killed before their
+ * cleanup ran (a SIGKILL): on Linux the /dev/shm folders, by the rule of
+ * sweepAbandonedDataDirs, and on macOS the RAM disks. A RAM disk is detached
+ * only when hdiutil lists it as a RAM disk of this user, it is mounted under a
+ * name this runner gives (`gogocash-mongo-test-<pid>-...`), that runner has
+ * ended, and no mongod still runs from it. Every other disk is left alone.
+ * It never throws, and says nothing when there is nothing to do.
+ */
+export function sweepAbandonedMemoryStorage({
+  platform = process.platform,
+  shmRoot = SHM_ROOT,
+  run = runProgram,
+  uid = process.getuid?.(),
+  report = log,
+  warn = (message) => console.error(`[mongo-test] ${message}`),
+} = {}) {
+  if (platform === "linux") {
+    if (existsSync(shmRoot)) sweepAbandonedDataDirs(shmRoot, { report, warn });
+    return;
+  }
+  if (platform !== "darwin") return;
+  let images;
+  try {
+    images = ramImages(run);
+  } catch {
+    // No hdiutil, or an answer that is not readable: nothing can be proven ours.
+    return;
+  }
+  for (const image of images) {
+    if (uid === undefined || image["owner-uid"] !== uid) continue;
+    for (const entity of systemEntities(image)) {
+      const device = entity["dev-entry"];
+      const mount = entity["mount-point"];
+      if (typeof device !== "string" || !/^\/dev\/disk\d+$/.test(device)) continue;
+      if (typeof mount !== "string") continue;
+      const match = new RegExp(`^${DATA_DIR_PREFIX}(\\d+)-`).exec(path.basename(mount));
+      if (!match || processIsAlive(Number(match[1]))) continue;
+      const lockPid = runningMongodPid(path.join(mount, "db"));
+      if (lockPid > 0) {
+        warn(`kept ${device} at ${mount}: mongod ${lockPid} still runs from it (stop it with: kill ${lockPid})`);
+        continue;
+      }
+      if (detachRamDisk(run, device)) {
+        report(`detached ${device} at ${mount}, left by run ${match[1]}, which has ended`);
+      } else {
+        warn(`could not detach ${device} at ${mount}, left by run ${match[1]}: detach it with: hdiutil detach -force ${device}`);
+      }
+    }
+  }
+}
+
+/**
+ * mongod's log says it ran out of space: an index build refused at the 500 MiB
+ * floor ("OutOfDiskSpace: available disk space of 300974080 bytes is less than
+ * required minimum of 524288000", measured on a 512 MiB RAM disk), one stopped
+ * for it ("Index build: aborted due to insufficient disk space"), or a write
+ * that failed.
+ */
+const OUT_OF_SPACE = /OutOfDiskSpace|less than required minimum|insufficient disk space|No space left on device/i;
+const LOG_SCAN_LIMIT_BYTES = 128 * 1024 * 1024;
+
+/**
+ * After a failed run on an in-memory data folder: when mongod's log says it ran
+ * out of space, the red tests are the folder's size and not the code, so says
+ * so, and how to rerun on disk. Says nothing when the log is missing, too big
+ * to read here, or silent about space.
+ */
+function warnIfOutOfSpace(logFile, warn, sizeBytes) {
+  let text;
+  try {
+    if (!logFile || statSync(logFile).size > LOG_SCAN_LIMIT_BYTES) return;
+    text = readFileSync(logFile, "utf8");
+  } catch {
+    return;
+  }
+  if (OUT_OF_SPACE.test(text)) {
+    warn(
+      `mongod's log says it ran out of space, and its data folder is in memory (${megabytes(sizeBytes)} MB): ` +
+        `run again with ${STORAGE_VARIABLE}=disk to keep the data on disk`,
+    );
   }
 }
 
@@ -850,16 +1249,31 @@ export async function stageMongod(
   return staged;
 }
 
+/** Throws ("refused: ...") unless `dir` is an existing folder with nothing in it: mongod never starts on data it did not make. */
+function assertEmptyFolder(dir) {
+  let stat;
+  try {
+    stat = statSync(dir);
+  } catch {
+    throw new Error(`refused: the data folder ${dir} does not exist`);
+  }
+  if (!stat.isDirectory()) throw new Error(`refused: the data folder ${dir} is not a folder`);
+  if (readdirSync(dir).length > 0) throw new Error(`refused: the data folder ${dir} is not empty`);
+}
+
 /**
  * Starts mongod and waits until the replica set has a writable primary.
  * `mongodPin` is the pinned SHA-256 of `mongodPath`; a private copy is started
- * (see `stageMongod`). `spawnImpl`, `loadDriver` and `copyImpl` are
+ * (see `stageMongod`). `dbPath`, when given, is mongod's data folder, an
+ * existing empty one (the in-memory one, see createDataStorage); by default it
+ * is `<dataDir>/db`, made here. The copy of mongod, the log and everything
+ * else stay in `dataDir`. `spawnImpl`, `loadDriver` and `copyImpl` are
  * injectable for the unit test.
  */
 export async function startReplicaSet(
   mongodPath,
   dataDir,
-  { mongodPin, spawnImpl = spawn, loadDriver = loadMongoDriver, copyImpl } = {},
+  { mongodPin, spawnImpl = spawn, loadDriver = loadMongoDriver, copyImpl, dbPath: givenDbPath } = {},
 ) {
   // Everything that can fail before mongod runs is done first, so a failure
   // here never leaves a mongod that nothing will stop.
@@ -878,8 +1292,9 @@ export async function startReplicaSet(
     { serverSelectionTimeoutMS: START_TIMEOUT_MS },
   );
   const logFile = path.join(dataDir, "mongod.log");
-  const dbPath = path.join(dataDir, "db");
-  mkdirSync(dbPath);
+  const dbPath = givenDbPath || path.join(dataDir, "db");
+  if (givenDbPath) assertEmptyFolder(dbPath);
+  else mkdirSync(dbPath);
   const child = spawnImpl(
     binary,
     [
@@ -1005,12 +1420,25 @@ export async function runMongoTests(argv, deps = {}) {
     spawnImpl = spawn,
     killImpl = (pid, signal) => process.kill(pid, signal),
     findSpecs = findMongoSpecs,
+    makeStorage = createDataStorage,
+    sweepStorage = sweepAbandonedMemoryStorage,
+    env = process.env,
     events = process,
     tmpRoot = os.tmpdir(),
     apiDir = API_DIR,
     report = log,
     warn = (message) => console.error(`[mongo-test] ${message}`),
   } = deps;
+
+  // Where the data lives is checked first: a typo in MONGO_TEST_STORAGE must
+  // not quietly give the other storage.
+  let mode;
+  try {
+    mode = storageMode(env);
+  } catch (error) {
+    warn(error?.message ?? String(error));
+    return 1;
+  }
 
   // The specs, before anything is downloaded or started: the paths given,
   // each checked, or with none every spec of the three families that reads
@@ -1040,13 +1468,16 @@ export async function runMongoTests(argv, deps = {}) {
   const runs = JEST_SETUPS.map((setup) => ({ setup, specs: picked[setup.kind] })).filter(
     ({ specs }) => specs.length > 0,
   );
-  // Data folders that killed runs left behind (a SIGKILL skips every cleanup).
+  // Data folders that killed runs left behind (a SIGKILL skips every cleanup),
+  // and the RAM disks and /dev/shm folders that went with them.
   sweepAbandonedDataDirs(tmpRoot, { report, warn });
+  sweepStorage({ report, warn });
 
   // Handlers go in before the download, so Ctrl-C at any point cleans up and
   // exits 130 (the download is aborted and its folder removed).
   const abort = new AbortController();
   let dataDir;
+  let storage;
   let server;
   let tests;
   let testsSignal = null;
@@ -1064,6 +1495,9 @@ export async function runMongoTests(argv, deps = {}) {
       signalTests(tests, "SIGKILL", killImpl);
     }
     if (server?.child.exitCode === null) server.child.kill("SIGKILL");
+    // After mongod is killed (a RAM disk is detached by force if mongod still
+    // holds a file), and before the data folder goes.
+    storage?.release();
     if (dataDir) rmSync(dataDir, { recursive: true, force: true });
   };
   events.on("exit", onExit);
@@ -1073,7 +1507,17 @@ export async function runMongoTests(argv, deps = {}) {
     if (interrupted) return 130;
     // Named for this runner's pid, so a later run can tell when it ended.
     dataDir = mkdtempSync(path.join(tmpRoot, `${DATA_DIR_PREFIX}${process.pid}-`));
-    server = await start(mongodPath, dataDir, { mongodPin });
+    // The data folder, in memory or on disk. A signal that arrives while it is
+    // made is seen right after; `finally` gives the memory back either way.
+    storage = makeStorage(dataDir, {
+      mode,
+      // No paths: every real-MongoDB spec file runs, and the whole run's test databases stay in the one mongod.
+      sizeBytes: argv.length === 0 ? MEMORY_STORAGE_FULL_BYTES : MEMORY_STORAGE_BYTES,
+      report,
+      warn,
+    });
+    if (interrupted) return 130;
+    server = await start(mongodPath, dataDir, { mongodPin, dbPath: storage.dbPath ?? undefined });
     const uri = `mongodb://127.0.0.1:${server.port}/?replicaSet=${REPLICA_SET}`;
     report(`MongoDB ${server.version} replica set ${REPLICA_SET} is primary at ${uri}`);
     if (interrupted) return 130;
@@ -1138,6 +1582,8 @@ export async function runMongoTests(argv, deps = {}) {
       }
       if (exit === 0) exit = result;
     }
+    // Red tests that are the folder's size and not the code say so.
+    if (exit !== 0 && storage.medium === "memory") warnIfOutOfSpace(server.logFile, warn, storage.sizeBytes);
     return exit;
   } catch (error) {
     if (interrupted) {
@@ -1149,13 +1595,19 @@ export async function runMongoTests(argv, deps = {}) {
     // npm ended on a signal (this runner's, or one sent to npm alone): the
     // jest workers it started may still run, so stop the rest of its group.
     if (interrupted || testsSignal) signalTests(tests, "SIGTERM", killImpl);
-    await stop(server, { report });
-    if (dataDir) {
-      rmSync(dataDir, { recursive: true, force: true });
-      report(`removed the data folder ${dataDir}`);
+    try {
+      await stop(server, { report });
+    } finally {
+      // Whatever happened to mongod: the memory it held goes back first (mongod
+      // has stopped, or was killed), then the data folder goes.
+      storage?.release();
+      if (dataDir) {
+        rmSync(dataDir, { recursive: true, force: true });
+        report(`removed the data folder ${dataDir}`);
+      }
+      events.off("exit", onExit);
+      for (const signal of signals) events.off(signal, onSignal);
     }
-    events.off("exit", onExit);
-    for (const signal of signals) events.off(signal, onSignal);
   }
 }
 
