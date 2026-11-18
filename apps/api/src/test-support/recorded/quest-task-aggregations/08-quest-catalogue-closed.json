@@ -1,0 +1,91 @@
+{
+  "call": {
+    "service": "catalog",
+    "method": "getPublicCatalogForQuest",
+    "id": "6403a2a00000000000000005"
+  },
+  "output": {
+    "rejected": {
+      "name": "HttpException",
+      "status": 404,
+      "response": "Quest not found"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-17T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-17T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "_id": {
+            "$oid": "6403a2a00000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"$or\":[{\"start_date\":{\"$exists\":false}},{\"start_date\":null},{\"start_date\":{\"$lte\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}}]},{\"$or\":[{\"end_date\":{\"$exists\":false}},{\"end_date\":null},{\"end_date\":{\"$gte\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}}]}],\"publication_status\":{\"$ne\":\"draft\"},\"status\":{\"$ne\":\"close\"},\"_id\":{\"$oid\":\"6403a2a00000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

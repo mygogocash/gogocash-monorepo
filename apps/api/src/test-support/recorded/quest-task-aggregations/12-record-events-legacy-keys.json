@@ -1,0 +1,296 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "recordEvents",
+    "questId": "6403a2a00000000000000001",
+    "events": [
+      {
+        "eventType": "view",
+        "taskKey": "legacy:offer:6403a2a00000000000001103",
+        "taskType": "brand_purchase"
+      },
+      {
+        "eventType": "click",
+        "taskKey": "legacy:points-threshold:300"
+      },
+      {
+        "eventType": "click",
+        "taskKey": "task_unknown"
+      }
+    ],
+    "actor": {
+      "actorKey": "u:recorded",
+      "actorKind": "user"
+    }
+  },
+  "output": {
+    "resolved": {
+      "recorded": 2,
+      "skipped": 1
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [
+      {
+        "op": "inserted",
+        "row": {
+          "dedupe_key": "6403a2a00000000000000001:legacy:offer:6403a2a00000000000001103:view:u:recorded:2026-11-17",
+          "actor_key": "u:recorded",
+          "actor_kind": "user",
+          "created_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "day_bucket": "2026-11-17",
+          "event_type": "view",
+          "last_occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "occurrences": 1,
+          "quest_id": {
+            "$oid": "6403a2a00000000000000001"
+          },
+          "task_key": "legacy:offer:6403a2a00000000000001103",
+          "task_type": "brand_purchase",
+          "updated_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "dedupe_key": "6403a2a00000000000000001:legacy:points-threshold:300:click:u:recorded:2026-11-17",
+          "actor_key": "u:recorded",
+          "actor_kind": "user",
+          "created_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "day_bucket": "2026-11-17",
+          "event_type": "click",
+          "last_occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "occurred_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "occurrences": 1,
+          "quest_id": {
+            "$oid": "6403a2a00000000000000001"
+          },
+          "task_key": "legacy:points-threshold:300",
+          "updated_at": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403a2a00000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403a2a00000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "extra_point": {
+            "$gt": 1
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 100,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_mobile": 1,
+          "logo_desktop": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "disabled": 1,
+          "status": 1,
+          "extra_point": 1,
+          "merchant_id": 1,
+          "brand_id": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "merchant_id": {
+                "$ne": null
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$merchant_id",
+              "conversions": {
+                "$sum": 1
+              }
+            }
+          },
+          {
+            "$sort": {
+              "conversions": -1,
+              "_id": 1
+            }
+          },
+          {
+            "$limit": 25
+          }
+        ]
+      },
+      {
+        "op": "update",
+        "collection": "quest_task_activities",
+        "filter": {
+          "dedupe_key": "6403a2a00000000000000001:legacy:offer:6403a2a00000000000001103:view:u:recorded:2026-11-17"
+        },
+        "update": {
+          "$set": {
+            "updated_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          },
+          "$max": {
+            "last_occurred_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "occurrences": 1
+          },
+          "$setOnInsert": {
+            "quest_id": {
+              "$oid": "6403a2a00000000000000001"
+            },
+            "task_key": "legacy:offer:6403a2a00000000000001103",
+            "event_type": "view",
+            "actor_key": "u:recorded",
+            "actor_kind": "user",
+            "day_bucket": "2026-11-17",
+            "dedupe_key": "6403a2a00000000000000001:legacy:offer:6403a2a00000000000001103:view:u:recorded:2026-11-17",
+            "occurred_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "task_type": "brand_purchase",
+            "__v": 0,
+            "created_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "quest_task_activities",
+        "filter": {
+          "dedupe_key": "6403a2a00000000000000001:legacy:points-threshold:300:click:u:recorded:2026-11-17"
+        },
+        "update": {
+          "$set": {
+            "updated_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          },
+          "$max": {
+            "last_occurred_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "occurrences": 1
+          },
+          "$setOnInsert": {
+            "quest_id": {
+              "$oid": "6403a2a00000000000000001"
+            },
+            "task_key": "legacy:points-threshold:300",
+            "event_type": "click",
+            "actor_key": "u:recorded",
+            "actor_kind": "user",
+            "day_bucket": "2026-11-17",
+            "dedupe_key": "6403a2a00000000000000001:legacy:points-threshold:300:click:u:recorded:2026-11-17",
+            "occurred_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            },
+            "__v": 0,
+            "created_at": {
+              "$date": "2026-11-17T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a2a00000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a2a00000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"extra_point\":{\"$gt\":1},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"cashback_allowed\":{\"$ne\":false}},\"sort\":{\"extra_point\":-1,\"offer_name\":1,\"_id\":1},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_circle\":1,\"logo_mobile\":1,\"logo_desktop\":1,\"banner\":1,\"banner_mobile\":1,\"disabled\":1,\"status\":1,\"extra_point\":1,\"merchant_id\":1,\"brand_id\":1},\"limit\":100}",
+      "{\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":{\"$in\":[\"approved\",\"paid\"]},\"merchant_id\":{\"$ne\":null}}},{\"$group\":{\"_id\":\"$merchant_id\",\"conversions\":{\"$sum\":1}}},{\"$sort\":{\"conversions\":-1,\"_id\":1}},{\"$limit\":25}],\"cursor\":{}}",
+      "{\"update\":\"quest_task_activities\",\"updates\":[{\"q\":{\"dedupe_key\":\"6403a2a00000000000000001:legacy:offer:6403a2a00000000000001103:view:u:recorded:2026-11-17\"},\"u\":{\"$set\":{\"updated_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}},\"$max\":{\"last_occurred_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}},\"$inc\":{\"occurrences\":1},\"$setOnInsert\":{\"quest_id\":{\"$oid\":\"6403a2a00000000000000001\"},\"task_key\":\"legacy:offer:6403a2a00000000000001103\",\"event_type\":\"view\",\"actor_key\":\"u:recorded\",\"actor_kind\":\"user\",\"day_bucket\":\"2026-11-17\",\"dedupe_key\":\"6403a2a00000000000000001:legacy:offer:6403a2a00000000000001103:view:u:recorded:2026-11-17\",\"occurred_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"},\"task_type\":\"brand_purchase\",\"__v\":0,\"created_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}",
+      "{\"update\":\"quest_task_activities\",\"updates\":[{\"q\":{\"dedupe_key\":\"6403a2a00000000000000001:legacy:points-threshold:300:click:u:recorded:2026-11-17\"},\"u\":{\"$set\":{\"updated_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}},\"$max\":{\"last_occurred_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}},\"$inc\":{\"occurrences\":1},\"$setOnInsert\":{\"quest_id\":{\"$oid\":\"6403a2a00000000000000001\"},\"task_key\":\"legacy:points-threshold:300\",\"event_type\":\"click\",\"actor_key\":\"u:recorded\",\"actor_kind\":\"user\",\"day_bucket\":\"2026-11-17\",\"dedupe_key\":\"6403a2a00000000000000001:legacy:points-threshold:300:click:u:recorded:2026-11-17\",\"occurred_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"},\"__v\":0,\"created_at\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}",
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

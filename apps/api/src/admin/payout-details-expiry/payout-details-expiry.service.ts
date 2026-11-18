@@ -23,6 +23,10 @@ import {
   liveCompanionMongoFilter,
   type DualPayoutCompanionRow,
 } from 'src/withdraw/withdraw-dual-payout';
+import {
+  WithdrawalsBrakeError,
+  assertWithdrawalsEnabledForJob,
+} from 'src/withdraw/withdraw-gate';
 import { withdrawalNotificationInput } from 'src/withdraw/withdraw-notification';
 import { PAYOUT_DETAILS_EXPIRED_REJECTION_CODE } from 'src/withdraw/withdraw-rejection-code';
 import {
@@ -106,6 +110,17 @@ type Counts = { -readonly [K in keyof PayoutDetailsExpirySweepResult]: number };
  * tick did before it; the refused request is not in them.
  */
 export class PayoutDetailsExpiryFenceRefusedError extends WriteFenceLostError {
+  constructor(readonly counts: PayoutDetailsExpirySweepResult) {
+    super();
+  }
+}
+
+/**
+ * #6758: the sweep ended on the master brake (`WITHDRAWALS_ENABLED=false`),
+ * read before a row or as the last step of an ending. `counts` is what the
+ * tick did before it; the row the brake stopped is not in them.
+ */
+export class PayoutDetailsExpiryBrakeError extends WithdrawalsBrakeError {
   constructor(readonly counts: PayoutDetailsExpirySweepResult) {
     super();
   }
@@ -324,6 +339,20 @@ function deadlineFor(noticeTime: Date): Date {
   return nextBangkokDayStart(payoutDeadlineFrom(noticeTime));
 }
 
+/**
+ * #6758: one pass's rows, one at a time, for as long as the master brake
+ * (`WITHDRAWALS_ENABLED=false`) is not set. The brake is read before each row
+ * is handed out, outside the row's own `try`, so a brake set while the tick
+ * runs ends the sweep before the next row is touched: `WithdrawalsBrakeError`
+ * leaves the pass, and `sweep` reports what the tick did before it.
+ */
+function* untilWithdrawalsBrake<T>(rows: readonly T[]): Generator<T> {
+  for (const row of rows) {
+    assertWithdrawalsEnabledForJob();
+    yield row;
+  }
+}
+
 /** The first ids an ops digest lists, joined, and how many it leaves out. */
 function listedIds(ids: readonly string[]): {
   items: string;
@@ -421,6 +450,14 @@ function noticeRecord(
  * is the fence check. A run that lost the lock since it started commits nothing
  * for that request, and the sweep ends there with `WriteFenceLostError`: never
  * a `blocked` count or alert, because nothing was attempted on the request.
+ *
+ * Withdrawal brake (#6758). The job runs on the worker, so it reads the master
+ * brake (`WITHDRAWALS_ENABLED=false`) in the worker's own environment: the
+ * cron when the tick starts, every pass before each row, and each ending as
+ * the last step of its transaction. A brake read mid-tick ends the sweep with
+ * `PayoutDetailsExpiryBrakeError`: the rows not reached are left as they are,
+ * and an ending in flight is aborted, so it commits nothing and is never a
+ * `blocked` count or alert.
  */
 @Injectable()
 export class PayoutDetailsExpiryService {
@@ -484,6 +521,10 @@ export class PayoutDetailsExpiryService {
       if (error instanceof WriteFenceLostError) {
         throw new PayoutDetailsExpiryFenceRefusedError({ ...counts });
       }
+      // #6758: and what it did before the brake.
+      if (error instanceof WithdrawalsBrakeError) {
+        throw new PayoutDetailsExpiryBrakeError({ ...counts });
+      }
       throw error;
     } finally {
       // Sent even when a later read fails: a request listed this tick is news to
@@ -512,7 +553,7 @@ export class PayoutDetailsExpiryService {
     );
     if (rows.length === 0) return attempted;
     const companionTotals = await this.liveCompanionTotals(rows);
-    for (const row of rows) {
+    for (const row of untilWithdrawalsBrake(rows)) {
       const id = String(row._id);
       try {
         const expiresAt = deadlineFor(now);
@@ -569,7 +610,7 @@ export class PayoutDetailsExpiryService {
     );
     if (rows.length === 0) return;
     const companionTotals = await this.liveCompanionTotals(rows);
-    for (const row of rows) {
+    for (const row of untilWithdrawalsBrake(rows)) {
       const id = String(row._id);
       // Stamped and attempted this tick already: the same notice would be a
       // duplicate of the one just sent or claimed.
@@ -637,7 +678,7 @@ export class PayoutDetailsExpiryService {
     );
     if (rows.length === 0) return;
     const companionTotals = await this.liveCompanionTotals(rows);
-    for (const row of rows) {
+    for (const row of untilWithdrawalsBrake(rows)) {
       try {
         const expiresAt = row.payout_correction_expires_at as Date;
         const claim = await this.withdrawModel
@@ -717,7 +758,7 @@ export class PayoutDetailsExpiryService {
     );
     if (rows.length === 0) return;
     const companionTotals = await this.liveCompanionTotals(rows);
-    for (const row of rows) {
+    for (const row of untilWithdrawalsBrake(rows)) {
       if (!canExpireOnDeadline(row)) {
         counts.refused += 1;
         this.logger.warn(
@@ -747,7 +788,9 @@ export class PayoutDetailsExpiryService {
   /**
    * Ends one request in one transaction. Returns what happened; never throws,
    * so one request cannot stop the batch, except `WriteFenceLostError`: the run
-   * lost the scheduler lock, nothing was committed, and the sweep ends.
+   * lost the scheduler lock, nothing was committed, and the sweep ends. And
+   * `WithdrawalsBrakeError` (#6758): the brake was set while the ending ran,
+   * its transaction was aborted, and the sweep ends.
    */
   private async expireOne(
     row: PayoutRow,
@@ -882,6 +925,10 @@ export class PayoutDetailsExpiryService {
           session,
         );
 
+        // #6758: the brake, read again as the last step before the commit. A
+        // brake set while this ending ran throws here and the driver aborts
+        // the transaction, so nothing of it commits.
+        assertWithdrawalsEnabledForJob();
         return { kind: 'expired', ended, companionAmountTotal };
       });
     } catch (error) {
@@ -889,6 +936,9 @@ export class PayoutDetailsExpiryService {
       // means nothing committed: end the sweep, never count or alert it as
       // blocked (#6358 Part 2).
       if (error instanceof WriteFenceLostError) throw error;
+      // #6758: thrown inside the transaction, which the driver aborted, so
+      // nothing committed either: end the sweep the same way.
+      if (error instanceof WithdrawalsBrakeError) throw error;
       // The commit may have landed though the driver raised. The primary says
       // which it was, before the ending is reported (#3473 L2, R2-L6).
       const check = await this.commitCheck(id, expiresAt);
@@ -1280,7 +1330,7 @@ export class PayoutDetailsExpiryService {
       },
       { createdAt: 1 },
     );
-    for (const row of rows) {
+    for (const row of untilWithdrawalsBrake(rows)) {
       try {
         const cleared = await this.withdrawModel
           .updateOne(

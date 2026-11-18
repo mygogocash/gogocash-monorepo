@@ -367,6 +367,41 @@ verification above is mandatory at provisioning time, not optional. Kill switch:
 `SCHEDULER_WATCHDOG_ENABLED=false` (literal string; per-service) silences the
 watchdog during planned long worker downtime — see knowledge/delivery/kill-switches.md.
 
+### Withdrawal brake on both services (#6758)
+
+`WITHDRAWALS_ENABLED=false` is the master withdrawal brake (`apps/api/src/withdraw/withdraw-gate.ts`).
+Each service reads it from its own environment, and unset means on. Production's `gogocash-worker`
+does not carry it, so a brake set on `gogocash-api` alone does not stop the worker's withdrawal jobs.
+Since #6758 the two worker jobs that change withdrawal rows stop when the worker reads the brake:
+
+- the payout-details expiry (06:10 Bangkok): read when the tick starts, before every row, and before
+  each ending commits;
+- the closure-payout sweep at the start of the 03:00 deletion run: read when the sweep starts, before
+  each member, and before each reject commits. The erasure after it still runs.
+
+A stopped run logs one warning that names `WITHDRAWALS_ENABLED=false` and leaves the rows it had not
+reached as they were. The first run after the brake is lifted picks them up. No other worker job reads
+`WITHDRAWAL_REQUESTS_ENABLED` or `WITHDRAWAL_SETTLEMENTS_ENABLED`; the API routes do.
+
+The configuration is the founder's, not a code change. One switch for both services is a shared
+variable that each service references (Railway's `shared` namespace):
+
+1. In the production environment's Shared Variables, add `WITHDRAWALS_ENABLED` with the value
+   `gogocash-api` has now.
+2. On `gogocash-api`, replace the literal with `${{shared.WITHDRAWALS_ENABLED}}`.
+3. On `gogocash-worker`, add `WITHDRAWALS_ENABLED=${{shared.WITHDRAWALS_ENABLED}}`.
+4. Review and deploy the staged changes. Railway applies a variable edit by redeploying every service
+   that references it.
+5. On each service, `railway logs --service <svc> | grep scheduler-ownership` must show the same
+   `withdrawals=` value (`on`, or `off` while braked).
+
+To brake, set the shared variable to `false` and deploy the staged changes. A run already in progress
+keeps its process's old value until that process stops (the worker drains for 30 s,
+`apps/api/railway.worker.json`); the new process reads the brake at its first check. A service with
+`PRODUCTION_CLOSED_TEST_MODE=true` refuses to boot unless `WITHDRAWALS_ENABLED` is the literal `true`
+(`assertProductionClosedWithdrawalContainment`), so check that variable on both services before
+braking.
+
 ### Quest auto-close gate (RUNTIME-LAZY)
 
 ```bash
