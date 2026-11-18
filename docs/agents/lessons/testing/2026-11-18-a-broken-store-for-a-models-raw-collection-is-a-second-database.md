@@ -1,0 +1,5 @@
+# A broken store for a model's raw collection is a second database of failing views
+
+- Lesson: When an adapter reaches a collection through a model's own database (`this.questModel.db.collection('legacyrewardmanifests')`), a broken model on a renamed collection still reads and writes the real one. Build the broken port on a second database in which every collection the adapter reaches, under its real name, is a failing view, and give the broken adapter models on that connection. For a write that must fail while its reads pass, make the collection a plain view (`pipeline: []`): it serves reads and refuses every write with code 166.
+- Why: In #6401 Part 10b the special-point manifest is read and fenced on the quest model's database. With 10a's broken models on `tasks_failing_*` views in the same database, the manifest methods of the broken port would have answered from the real collection, so "throws when the store fails" could not fail for them.
+- Source: #6401 (Part 10b, `apps/api/src/tasks/tasks.port.contract.mongo.spec.ts`)

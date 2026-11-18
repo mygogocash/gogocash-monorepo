@@ -1,0 +1,5 @@
+# A branch that joins two conditions needs a decoy for each
+
+- Lesson: When one branch of an `$or` joins two predicates (`reward_distribution_mode: 'after_days'` with `reward_distribution_scheduled_at: { $lte: now }`), the contract needs a decoy for each predicate inside the branch: a row that meets the other one and fails only this one (a `manual` quest with a scheduled time before now). A decoy built from a fixture whose default leaves the second field null fails the branch on both predicates and pins neither. The per-predicate rule (`every-filter-predicate-needs-its-own-decoy`) and the per-branch rule (`each-branch-of-an-in-or-or-needs-a-row-that-matches-only-through-it`) both look met in that case, so walk the predicates of every branch one by one.
+- Why: In #6787 the only `manual` decoy kept the fixture's null scheduled time, so dropping the mode from the after-days branch (R31) passed the TasksPort contract on the fake and on MongoDB, and died only to a filter-text pin and the command recording. The decoy that differs in the mode alone kills it on both stores.
+- Source: #6787

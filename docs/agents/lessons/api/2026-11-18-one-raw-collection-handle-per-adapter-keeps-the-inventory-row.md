@@ -1,0 +1,5 @@
+# One raw collection handle per adapter keeps the inventory's raw-driver row
+
+- Lesson: When a service took one raw collection (`model.db.collection('<name>')`) and used it for a read and a write, give the adapter one private method that returns that collection, with the name as the same literal, and call it from both port methods. Two `collection(...)` calls, or a named constant for the name, change `mongo-feature-inventory.rows.jsonl`: an extra raw-driver row, and a target that reads as the constant instead of the collection's name.
+- Why: The first #6401 Part 10b adapter took `this.questModel.db.collection(MANIFEST_COLLECTION)` in `specialPointManifest` and again in `completeSpecialPointManifest`. The plain `audit:mongo-feature-inventory` then printed 241 raw-driver rows for main's 240, with two rows whose target was `MANIFEST_COLLECTION`. One `manifestCollection()` method with the literal gave 240 and one row, as on main.
+- Source: #6401 (Part 10b, `apps/api/src/tasks/tasks.mongo.adapter.ts`)

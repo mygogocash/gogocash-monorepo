@@ -550,7 +550,7 @@
 
 {"file":"apps/api/src/tasks/legacy-reward-tier-backfill.mongo.ts","rawDriverCalls":[{"enclosing":"MongoLegacyRewardTierBackfillStore.readSnapshot","ordinal":1,"via":"collection()","target":"'quests'"}]}
 
-{"file":"apps/api/src/tasks/tasks.service.ts","rawDriverCalls":[{"enclosing":"TasksService.getSpacialPointNextRound","ordinal":1,"via":"collection()","target":"'legacyrewardmanifests'"}],"countedUses":[{"kind":"find-and-update","enclosing":"TasksService.getSpacialPointNextRound","count":1},{"kind":"pattern-match","enclosing":"TasksService.awardApprovedConversionPoints","count":1}]}
+{"file":"apps/api/src/tasks/tasks.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoTasksAdapter.manifestCollection","ordinal":1,"via":"collection()","target":"'legacyrewardmanifests'"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoTasksAdapter.markSpecialPointsPaid","count":1},{"kind":"pattern-match","enclosing":"MongoTasksAdapter.purchasesDueForPoints","count":1}]}
 
 {"file":"apps/api/src/tracking-tap/schemas/tracking-tap.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"TrackingTapSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":"{ expires_at: { $exists: true } }"}]}
 
