@@ -323,6 +323,7 @@ describeLocalMongo(
           models.offers as never,
           {} as never,
           {} as never,
+          {} as never,
         ),
         new MongoUserReadAdapter({} as never),
       );

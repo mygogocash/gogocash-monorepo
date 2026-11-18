@@ -2,6 +2,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 // #3107 D36: a test that pins the earlier postback rule sets the brake off
 // itself; every other test runs with the guard on, as production does.
@@ -105,7 +106,7 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
     return new ConversionIngestService(
       conversionModel as never,
       offers as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(offers as never, deeplinkModel as never),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,
@@ -796,7 +797,10 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
       return new ConversionIngestService(
         conversionModel as never,
         offers as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offers as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         (withLifecycle ? lifecycle : undefined) as never,
         undefined,

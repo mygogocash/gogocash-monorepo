@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mongo.adapter';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
@@ -143,7 +144,10 @@ describeLocalMongo(
       return new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle,
       );

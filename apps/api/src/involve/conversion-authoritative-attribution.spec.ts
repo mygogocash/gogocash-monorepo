@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 describe('ConversionIngestService authoritative pull attribution', () => {
   const userId = '68bf99fed9667685c1637607';
@@ -58,7 +59,10 @@ describe('ConversionIngestService authoritative pull attribution', () => {
       service: new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         undefined,
         undefined,

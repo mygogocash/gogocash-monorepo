@@ -1,0 +1,93 @@
+{
+  "call": {
+    "service": "ReferralBonusPendingDigestService",
+    "method": "sweepAndAlert",
+    "now": "2026-11-18T01:00:00.000Z"
+  },
+  "output": {
+    "listed": 20,
+    "status": "sent"
+  },
+  "effects": {
+    "dispatches": [
+      {
+        "event": "ops.referral.bonus_pending_overdue",
+        "occurrenceId": "referral-bonus-pending:2026-11-18",
+        "vars": {
+          "count": "25",
+          "resyncCount": "25",
+          "networks": "involve: 25",
+          "overflowCount": "5"
+        },
+        "table": [
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9025"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9023"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9024"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9021"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9022"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9019"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9020"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9017"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9018"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9015"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9016"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9013"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9014"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9011"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9012"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9009"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9010"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9007"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9008"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9005"
+          ]
+        ],
+        "batchSize": 25
+      }
+    ],
+    "logs": [],
+    "commands": [
+      "{\"find\":\"conversions\",\"filter\":{\"offer_name\":\"referral_bonus_conversion\",\"conversion_status\":\"pending\",\"referral_bonus_payout_key\":{\"$type\":\"string\"},\"datetime_conversion\":{\"$lt\":{\"$date\":\"2026-10-04T01:00:00.000Z\"}}},\"sort\":{\"datetime_conversion\":1,\"_id\":1},\"projection\":{\"referral_bonus_payout_key\":1,\"referral_bonus_source_conversion_id\":1}}",
+      "{\"find\":\"conversions\",\"filter\":{\"conversion_id\":{\"$in\":[9025,9023,9024,9021,9022,9019,9020,9017,9018,9015,9016,9013,9014,9011,9012,9009,9010,9007,9008,9005,9006,9003,9004,9001,9002]},\"legacy_point_payout_key\":{\"$in\":[\"legacy:purchase:conversion:involve:default:9025\",\"legacy:purchase:conversion:involve:default:9023\",\"legacy:purchase:conversion:involve:default:9024\",\"legacy:purchase:conversion:involve:default:9021\",\"legacy:purchase:conversion:involve:default:9022\",\"legacy:purchase:conversion:involve:default:9019\",\"legacy:purchase:conversion:involve:default:9020\",\"legacy:purchase:conversion:involve:default:9017\",\"legacy:purchase:conversion:involve:default:9018\",\"legacy:purchase:conversion:involve:default:9015\",\"legacy:purchase:conversion:involve:default:9016\",\"legacy:purchase:conversion:involve:default:9013\",\"legacy:purchase:conversion:involve:default:9014\",\"legacy:purchase:conversion:involve:default:9011\",\"legacy:purchase:conversion:involve:default:9012\",\"legacy:purchase:conversion:involve:default:9009\",\"legacy:purchase:conversion:involve:default:9010\",\"legacy:purchase:conversion:involve:default:9007\",\"legacy:purchase:conversion:involve:default:9008\",\"legacy:purchase:conversion:involve:default:9005\",\"legacy:purchase:conversion:involve:default:9006\",\"legacy:purchase:conversion:involve:default:9003\",\"legacy:purchase:conversion:involve:default:9004\",\"legacy:purchase:conversion:involve:default:9001\",\"legacy:purchase:conversion:involve:default:9002\"]}},\"projection\":{\"conversion_id\":1,\"legacy_point_payout_key\":1,\"source\":1,\"conversion_status\":1,\"partner_status\":1,\"partner_paid_at\":1,\"legacy_point_reconciliation_status\":1,\"partner_reversal_open_at\":1}}"
+    ]
+  }
+}

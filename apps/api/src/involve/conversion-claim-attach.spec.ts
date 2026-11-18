@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /**
  * Claim-attach for a held `unattributed_manual_link` Involve row (#3103).
@@ -91,7 +92,10 @@ function build(
   const service = new ConversionIngestService(
     conversionModel as never,
     { findOne: jest.fn() } as never,
-    { exists: jest.fn() } as never,
+    new MongoConversionIngestAdapter(
+      { findOne: jest.fn() } as never,
+      { exists: jest.fn() } as never,
+    ),
     userModel as never,
     options.lifecycle === false ? undefined : (lifecycle as never),
   );
@@ -813,9 +817,12 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      {
-        exists: jest.fn().mockResolvedValue(mintExists ? { _id: 'm' } : null),
-      } as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        {
+          exists: jest.fn().mockResolvedValue(mintExists ? { _id: 'm' } : null),
+        } as never,
+      ),
       { findById: jest.fn(() => queryReturning(null)) } as never,
       lifecycle as never,
     );

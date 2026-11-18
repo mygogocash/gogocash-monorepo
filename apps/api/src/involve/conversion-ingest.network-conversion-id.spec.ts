@@ -5,6 +5,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /**
  * #3110: Optimise and AccessTrade orders against the REAL conversion lifecycle
@@ -185,7 +186,7 @@ function build(initial: Doc[] = []) {
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
-    deeplinks as never,
+    new MongoConversionIngestAdapter(offerModel as never, deeplinks as never),
     {
       findById: jest.fn(() =>
         queryReturning({ _id: new Types.ObjectId(USER_ID), market: 'TH' }),

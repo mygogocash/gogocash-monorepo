@@ -1,0 +1,5 @@
+# Pin the order of reads a service starts together with a one-connection pool in the recording
+
+- Lesson: When a recorded spec pins a step's driver commands in the order sent, and the service starts several reads at once (`Promise.all`), open the recording's connection with `maxPoolSize: 1`. The reads then queue first-in-first-out for the one connection, so the recorded order is the order they reach the driver, which only the code decides. With the default pool the first concurrent step also waits for new connections to open, and the order on the wire follows whichever opens first.
+- Why: The referral debt report starts four reads together. Recorded on the default pool, its first step sent `feerates, conversions find, feerates, aggregate` and every later step `feerates, feerates, aggregate, conversions find`, so a second run or a busy machine could fail a byte-for-byte replay with no code change. With one connection all twelve report steps record the same order, and a mutant that starts the reads in another order still fails the replay.
+- Source: #6401 (Part 11, the referral digests recorded spec)
