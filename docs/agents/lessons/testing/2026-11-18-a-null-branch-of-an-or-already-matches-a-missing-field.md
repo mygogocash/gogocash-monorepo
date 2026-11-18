@@ -1,0 +1,5 @@
+# A null branch of an $or already matches a missing field, so its "absent" twin has no row that reaches it alone
+
+- Lesson: In MongoDB `{ f: null }` matches a document where `f` is null AND one where `f` is missing, so in `$or: [{ f: null }, { f: { $exists: false } }, { f: { $gte: x } }]` no stored row matches the second branch alone: dropping it is an equivalent mutant for every answer, and neither the fake contract nor the real-MongoDB contract can fail it. Seed a row for each of null, missing and later anyway, and pin the second branch where a command is compared: the adapter command spec (`toStrictEqual` on the filter plus the text of the calls for key order) and the recorded driver commands.
+- Why: #6465 Part 5a, the Xtra shop's `periodEnd` filter. The rule "a row that matches only through each branch" cannot be met for the absent branch. The mutant that drops it survived both contracts by construction; the command spec killed it, and so did 12 steps of the recorded mint routes.
+- Source: #6465 (Part 5a)
