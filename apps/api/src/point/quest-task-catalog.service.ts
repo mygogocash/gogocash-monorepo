@@ -5,7 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, PipelineStage, Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import {
   HQ_ACCESS,
   isHqCountrySet,
@@ -48,13 +48,11 @@ import {
 import { activeQuestFilter, isActiveQuestRecord } from './quest-active-filter';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { questRevisionWorkflowReadiness } from './quest-revision-readiness';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import {
   DEFAULT_BRAND_POPULARITY_LIMIT,
-  mostConvertingMerchantsPipeline,
   rankMerchantsByPopularity,
-  type BrandPopularityRow,
 } from './quest-brand-popularity';
+import { QuestBrandPopularityPort } from './quest-brand-popularity.port';
 
 // #3118: keeps in step with point.service.ts and SEED_OFFER_FILTER in
 // quest-task-seed-from-offers.ts, which price the same set. A brand the
@@ -334,13 +332,14 @@ export class QuestTaskCatalogService {
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     private readonly mutationPolicy: QuestEconomicMutationPolicy,
     private readonly revisionPreflight: QuestRevisionPreflightService,
-    // Optional so any wiring that does not register the Conversion model still
-    // boots; the ranking simply falls back to the previous order.
+    // Optional so any wiring that does not provide the ranking port still
+    // boots; the ranking simply falls back to the previous order. #6403 Part
+    // 2a: the ranking reads Conversion through this port, and PointModule
+    // provides it (quest-task-aggregations.wiring.spec pins that).
     @Optional()
-    @InjectModel(Conversion.name)
-    private readonly conversionModel?: Model<Conversion>,
+    private readonly brandPopularity?: QuestBrandPopularityPort,
     // #2839 (#2872): the public catalogue names a shop after its linked Brand.
-    // Optional like the Conversion model: without it names are only stripped
+    // Optional like the ranking port: without it names are only stripped
     // of programme text. point.module.spec asserts PointModule registers it.
     @Optional()
     @InjectModel(Brand.name)
@@ -381,17 +380,13 @@ export class QuestTaskCatalogService {
     if (cached && now - cached.at < QuestTaskCatalogService.POPULARITY_TTL_MS) {
       return cached.order;
     }
-    if (!this.conversionModel) return new Map();
+    if (!this.brandPopularity) return new Map();
 
     let ranked: number[] = [];
     try {
-      const rows = (await this.conversionModel
-        .aggregate(
-          mostConvertingMerchantsPipeline({
-            limit: DEFAULT_BRAND_POPULARITY_LIMIT,
-          }) as unknown as PipelineStage[],
-        )
-        .exec()) as BrandPopularityRow[];
+      const rows = await this.brandPopularity.mostConvertingMerchants(
+        DEFAULT_BRAND_POPULARITY_LIMIT,
+      );
       ranked = rankMerchantsByPopularity(rows ?? []);
     } catch {
       // The customer catalogue must render even if the ranking cannot be

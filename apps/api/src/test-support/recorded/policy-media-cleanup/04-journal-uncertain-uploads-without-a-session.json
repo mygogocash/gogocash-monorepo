@@ -1,0 +1,134 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "journalUncertainUploads"
+  },
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "generated-6",
+        "attempt_token": "brand-upload-attempt-u",
+        "asset": {
+          "provider": "legacy-unverified",
+          "ownership": "legacy-unverified",
+          "url": "https://media.example/brands/uncertain.png",
+          "object_key": "legacy-reference/ff7fa3c12dae1c8181ac4162317e4f8ccc5b8db20087a20c5490a72a21c647cc",
+          "sha256": "ff7fa3c12dae1c8181ac4162317e4f8ccc5b8db20087a20c5490a72a21c647cc",
+          "original_name": "legacy-reference-ff7fa3c12dae1c81"
+        },
+        "payload_hash": "f79609d284ba8a770ab2f67a82078d6bb81d921dd925a6a49f129924c65fcbcd",
+        "request_key": "brand-upload-u",
+        "reason": "ambiguous-upload",
+        "__v": 0,
+        "attempts": 0,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "last_error": "Transaction outcome is uncertain; fresh media was retained for explicit reconciliation",
+        "owner_id": "646240000000000000000004",
+        "owner_type": "brand",
+        "reconciliation_required": true,
+        "status": "pending",
+        "updatedAt": "2026-11-15T05:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [
+      {
+        "op": "inserted",
+        "row": {
+          "asset": {
+            "object_key": "legacy-reference/ff7fa3c12dae1c8181ac4162317e4f8ccc5b8db20087a20c5490a72a21c647cc",
+            "original_name": "legacy-reference-ff7fa3c12dae1c81",
+            "ownership": "legacy-unverified",
+            "provider": "legacy-unverified",
+            "sha256": "ff7fa3c12dae1c8181ac4162317e4f8ccc5b8db20087a20c5490a72a21c647cc",
+            "url": "https://media.example/brands/uncertain.png"
+          },
+          "attempt_token": "brand-upload-attempt-u",
+          "attempts": 0,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "Transaction outcome is uncertain; fresh media was retained for explicit reconciliation",
+          "owner_id": {
+            "$oid": "646240000000000000000004"
+          },
+          "owner_type": "brand",
+          "payload_hash": "f79609d284ba8a770ab2f67a82078d6bb81d921dd925a6a49f129924c65fcbcd",
+          "reason": "ambiguous-upload",
+          "reconciliation_required": true,
+          "request_key": "brand-upload-u",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "brand-upload-u"
+          },
+          "payload_hash": {
+            "$eq": "f79609d284ba8a770ab2f67a82078d6bb81d921dd925a6a49f129924c65fcbcd"
+          },
+          "attempt_token": {
+            "$eq": "brand-upload-attempt-u"
+          },
+          "reason": {
+            "$eq": "ambiguous-upload"
+          },
+          "asset.object_key": {
+            "$eq": "legacy-reference/ff7fa3c12dae1c8181ac4162317e4f8ccc5b8db20087a20c5490a72a21c647cc"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "brand",
+            "owner_id": {
+              "$oid": "646240000000000000000004"
+            },
+            "request_key": "brand-upload-u",
+            "payload_hash": "f79609d284ba8a770ab2f67a82078d6bb81d921dd925a6a49f129924c65fcbcd",
+            "attempt_token": "brand-upload-attempt-u",
+            "reason": "ambiguous-upload",
+            "asset": {
+              "provider": "legacy-unverified",
+              "ownership": "legacy-unverified",
+              "url": "https://media.example/brands/uncertain.png",
+              "object_key": "legacy-reference/ff7fa3c12dae1c8181ac4162317e4f8ccc5b8db20087a20c5490a72a21c647cc",
+              "sha256": "ff7fa3c12dae1c8181ac4162317e4f8ccc5b8db20087a20c5490a72a21c647cc",
+              "original_name": "legacy-reference-ff7fa3c12dae1c81"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": true,
+            "last_error": "Transaction outcome is uncertain; fresh media was retained for explicit reconciliation",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

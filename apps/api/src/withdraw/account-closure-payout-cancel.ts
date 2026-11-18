@@ -13,6 +13,7 @@ import {
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
 import type { Withdraw } from './schemas/withdraw.schema';
 import { liveCompanionMongoFilter } from './withdraw-dual-payout';
+import { assertWithdrawalsEnabledForJob } from './withdraw-gate';
 import {
   AWAITING_PAYOUT_DETAILS,
   canonicalWithdrawStatus,
@@ -70,6 +71,10 @@ import {
  * bump, no activity row). The member's own cancel runs outside any fence and
  * writes as before; so does the sweep while SCHEDULER_LOCK_ENABLED is not
  * exactly `1`, and then nothing reads or writes `scheduler_locks`.
+ *
+ * #6758: the daily sweep's reject also reads the master brake
+ * (`WITHDRAWALS_ENABLED=false`) as the last step of its transaction, so a
+ * brake set while it runs aborts it whole. The member's own cancel does not.
  */
 export const ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID =
   'system:account-closure-payout-cancel';
@@ -159,6 +164,14 @@ export async function rejectPendingAccountClosurePayout(
       // daily sweep's run carries a fence; the member's own cancel has none.
       await currentWriteFence()?.assertInSession(session);
       outcome = await rejectInSession(deps, ownerId, source, session);
+      // #6758: the daily sweep is a worker job, so it honours the master
+      // brake in its own process. Read as the last step before the commit:
+      // a brake set while this reject ran throws here, the driver aborts the
+      // transaction, and nothing of it commits (no status, no MyCashback
+      // half, no reservation given back, no member-lock bump, no activity
+      // row). The member's own cancel is an API route and is not braked, as
+      // the admin reject on the API is not.
+      if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
     });
   } finally {
     await session.endSession();

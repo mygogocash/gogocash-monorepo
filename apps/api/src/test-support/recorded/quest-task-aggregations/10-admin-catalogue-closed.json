@@ -1,0 +1,75 @@
+{
+  "call": {
+    "service": "catalog",
+    "method": "getAdminCatalog",
+    "id": "6403a2a00000000000000005"
+  },
+  "output": {
+    "resolved": {
+      "contract_version": 1,
+      "quest_id": "6403a2a00000000000000005",
+      "config_revision": 0,
+      "catalog_source": "none",
+      "tasks": [],
+      "stored_task_count": 0,
+      "effective_task_count": 0,
+      "capabilities": {
+        "can_edit_campaign_economics": false,
+        "can_edit_task_economics": false,
+        "can_edit_task_economics_live": true,
+        "can_edit_rewards": false,
+        "can_edit_rewards_live": true,
+        "can_edit_presentation": true,
+        "can_create_revision": false,
+        "freeze_reason": "QUEST_ALREADY_STARTED"
+      },
+      "revision_workflow": {
+        "workflow_enabled": false,
+        "task_v2_enabled": false,
+        "publish_ready": false,
+        "can_create_revision": false,
+        "can_publish": false,
+        "blockers": [
+          "QUEST_REVISION_WORKFLOW_DISABLED",
+          "QUEST_TASK_V2_UNAVAILABLE",
+          "QUEST_REVISION_PUBLISH_NOT_READY",
+          "QUEST_REVISION_NOT_DRAFT",
+          "QUEST_REVISION_TASKS_REQUIRED",
+          "QUEST_REVISION_REWARDS_REQUIRED",
+          "QUEST_REVISION_MEDIA_REQUIRED"
+        ]
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403a2a00000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"6403a2a00000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

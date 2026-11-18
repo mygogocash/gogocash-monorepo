@@ -1,0 +1,728 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/involve"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "324",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"144-Jd2+buGCBsopQVKo7k4wdqfMnfM\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "offer_id": 5116,
+        "merchant_id": 5116,
+        "offer_name": "Programme 5116",
+        "description": "Recorded programme",
+        "currency": "THB",
+        "commissions": [
+          {
+            "commission": "5%"
+          }
+        ],
+        "tracking_link": "https://shop.example.test/track/5116",
+        "preview_url": "https://shop.example.test/preview/5116",
+        "validation_terms": 30,
+        "payment_terms": 60,
+        "countries": "TH"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "warn",
+        "message": "Involve tracking hop paused; hid 1 catalog brand(s)"
+      }
+    ],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      },
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/offers/all",
+        "body": {
+          "page": 1,
+          "limit": 100,
+          "filters": {
+            "application_status": "Approved",
+            "offer_status": "Active",
+            "offer_type": "cps"
+          }
+        },
+        "authorization": "recorded-token",
+        "timeout": 20000
+      },
+      {
+        "method": "GET",
+        "url": "https://invol.co/aff_m?offer_id=5116",
+        "timeout": 12000,
+        "maxRedirects": 0,
+        "maxContentLength": 200000,
+        "responseType": "text",
+        "headers": {
+          "Accept": "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        }
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      },
+      {
+        "op": "set",
+        "key": "access_token_involve",
+        "value": "recorded-token",
+        "ttl": 6600000
+      },
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": "recorded-token"
+      }
+    ],
+    "email": [
+      {
+        "to": [
+          "ops@example.test"
+        ],
+        "subject": "Fail tracking link respond <U+2014> 1 shop(s) was paused currently.",
+        "tags": {
+          "event": "ops.affiliate.tracking_hop_hidden_batch",
+          "category": "ops"
+        },
+        "idempotencyKey": "ops.affiliate.tracking_hop_hidden_batch:email:96c681ed5e8252b60f9b93b3ce670849",
+        "text": "For these, the link no longer reaches the shop, so the shop(s) are hidden, so nobody taps a brand that would pay them nothing.\n\nBrands:\n<U+2022> Stored 5116\n\nBatch ref : monthly-findAll:2026-11-15\n\nDo not put a brand back until you have opened its link yourself and reached the real shop.\n\nReview now: https://admin.gogocash.co/brands/tracking-liveness\n\nThis is an automated internal GoGoCash operations alert. Do not reply."
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1,
+          "partner_availability": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5116
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5116
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5116,
+            "merchant_id": 5116,
+            "provider_external_id": "5116",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://shop.example.test/track/5116",
+            "preview_url": "https://shop.example.test/preview/5116",
+            "partner_display_name": "Programme 5116",
+            "partner_description": "Recorded programme",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "currency": "THB",
+            "validation_terms": 30,
+            "payment_terms": 60,
+            "source": "involve",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$nin": [
+              5116
+            ]
+          },
+          "$nor": [
+            {
+              "provider_offer_id": {
+                "$in": [
+                  5116
+                ]
+              }
+            }
+          ],
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "status": 1,
+          "disabled": 1,
+          "cashback_allowed": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$nin": [
+              5116
+            ]
+          },
+          "$nor": [
+            {
+              "provider_offer_id": {
+                "$in": [
+                  5116
+                ]
+              }
+            }
+          ],
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true
+      },
+      {
+        "op": "update",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          },
+          "$set": {
+            "last_good_count": 1,
+            "last_good_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string"
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000051"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "tracking_hop_status": 200,
+            "tracking_hop_host": null,
+            "tracking_hop_error": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_liveness_applied_by_type": "system",
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:55:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "cron:offer-sync",
+          "actor_label": "monthly-findAll",
+          "action": "catalogue.brand_hidden",
+          "entity_type": "offer",
+          "entity_id": "0fb100000000000000000051",
+          "summary": "monthly-findAll hid Stored 5116 <U+00B7> Partner sync",
+          "metadata": {
+            "reason": "link_paused",
+            "reason_label": "its link reaches a pause page, not the shop",
+            "source": "involve",
+            "offer_id": null,
+            "was_live": true
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "opsalertdeliveries",
+        "document": {
+          "event_key": "ops.affiliate.tracking_hop_hidden_batch",
+          "recipient": "ops@example.test",
+          "channel": "email",
+          "idempotency_key": "ops.affiliate.tracking_hop_hidden_batch:email:96c681ed5e8252b60f9b93b3ce670849",
+          "status": "claimed",
+          "batch_size": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:55:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:55:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "role": {
+            "$in": [
+              "superadmin",
+              "super_admin",
+              "approver",
+              "admin"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 0,
+          "email": 1,
+          "role": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "opsalertdeliveries",
+        "filter": {
+          "idempotency_key": "ops.affiliate.tracking_hop_hidden_batch:email:96c681ed5e8252b60f9b93b3ce670849"
+        },
+        "update": {
+          "$set": {
+            "status": "sent",
+            "provider_message_id": "provider-message-1",
+            "sent_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-1"
+            },
+            "action": "catalogue.brand_hidden",
+            "actor_id": "cron:offer-sync",
+            "actor_label": "monthly-findAll",
+            "actor_type": "system",
+            "entity_id": "0fb100000000000000000051",
+            "entity_type": "offer",
+            "metadata": {
+              "offer_id": null,
+              "reason": "link_paused",
+              "reason_label": "its link reaches a pause page, not the shop",
+              "source": "involve",
+              "was_live": true
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "summary": "monthly-findAll hid Stored 5116 <U+00B7> Partner sync"
+          }
+        }
+      ],
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "0fb100000000000000000051"
+            },
+            "cashback_allowed": true,
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "merchant_id": 5116,
+            "offer_id": 5116,
+            "offer_name": "Programme 5116",
+            "offer_name_display": "Stored 5116",
+            "partner_availability": "unavailable",
+            "partner_hidden_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "partner_hidden_by_id": "cron:offer-sync",
+            "partner_hidden_by_label": "monthly-findAll",
+            "partner_hidden_by_type": "system",
+            "partner_hidden_reason": "link_paused",
+            "partner_hidden_was_live": true,
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "payment_terms": 60,
+            "source": "involve",
+            "status": "approved",
+            "sync_mode": "managed",
+            "tracking_hop_class": "paused_interstitial",
+            "tracking_hop_error": null,
+            "tracking_hop_host": null,
+            "tracking_hop_probed_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "tracking_hop_remap_next_offer_id": null,
+            "tracking_hop_remap_previous_offer_id": null,
+            "tracking_hop_status": 200,
+            "tracking_link": "https://invol.co/aff_m?offer_id=5116",
+            "tracking_liveness_applied_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "tracking_liveness_applied_by_id": "cron:offer-sync",
+            "tracking_liveness_applied_by_label": "monthly-findAll",
+            "tracking_liveness_applied_by_type": "system",
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "validation_terms": 30
+          }
+        }
+      ],
+      "opsalertdeliveries": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-2"
+            },
+            "batch_size": 1,
+            "channel": "email",
+            "createdAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "event_key": "ops.affiliate.tracking_hop_hidden_batch",
+            "idempotency_key": "ops.affiliate.tracking_hop_hidden_batch:email:96c681ed5e8252b60f9b93b3ce670849",
+            "provider_message_id": "provider-message-1",
+            "recipient": "ops@example.test",
+            "sent_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "status": "sent",
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          }
+        }
+      ],
+      "partner_feed_baselines": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "involve",
+            "createdAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "last_good_at": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            },
+            "last_good_count": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T05:55:00.000Z"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

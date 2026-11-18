@@ -43,6 +43,34 @@ export function assertWithdrawalsEnabled(
   }
 }
 
+/**
+ * #6758: a scheduled job read the master brake (`WITHDRAWALS_ENABLED=false`)
+ * in its own process and stopped. Thrown inside an item's transaction, it
+ * aborts that transaction, so the item commits nothing. The jobs catch it to
+ * end their run with one warning line. No route throws it, so it never
+ * becomes an HTTP answer.
+ */
+export class WithdrawalsBrakeError extends Error {
+  constructor() {
+    super('WITHDRAWALS_ENABLED=false');
+    this.name = 'WithdrawalsBrakeError';
+  }
+}
+
+/**
+ * #6758: the master brake as a scheduled job reads it, before each item and
+ * again as the last step of an item's transaction. Same rule as
+ * `isWithdrawalsEnabled`: only the literal `false` stops the job, and unset
+ * or any other value lets it run as before. Each process reads its own
+ * environment, so the worker's jobs stop only when the worker carries the
+ * variable too (docs/railway-env-matrix.md).
+ */
+export function assertWithdrawalsEnabledForJob(
+  raw: string | undefined = process.env.WITHDRAWALS_ENABLED,
+): void {
+  if (!isWithdrawalsEnabled(raw)) throw new WithdrawalsBrakeError();
+}
+
 export function isWithdrawalRequestsEnabled(
   raw: string | undefined = process.env.WITHDRAWAL_REQUESTS_ENABLED,
   masterRaw: string | undefined = process.env.WITHDRAWALS_ENABLED,

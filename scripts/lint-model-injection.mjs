@@ -190,6 +190,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
   'sponsor',
+  // #6401 Part 10a: the paid-to-approved sweep is on TasksPort. The rest of
+  // TasksService, and the resolver script's store, are exceptions below.
+  'tasks',
   // #6767 (stage-1 codemod)
   'admin/tracking-test-orders',
 ]);
@@ -331,6 +334,34 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: 'The wake push still reads the member it notifies. User moves behind the layer in #6399.',
+  },
+  // #6401 Part 10a. TasksService still reads these models for the purchase
+  // points, the pending pull and the special points, which Part 10b moves.
+  ...[
+    'Conversion.name',
+    'Offer.name',
+    'Quest.name',
+    'Point.name',
+    'User.name',
+    'FeeRate.name',
+    'ReferralPayout.name',
+  ].map((model) => ({
+    file: 'tasks/tasks.service.ts',
+    call: `@InjectModel(${model})`,
+    ticket: '#6401',
+    why: `TasksService still injects ${model.replace('.name', '')} for the purchase points, the pending pull or the special points, or hands it to a helper. Part 10b of #6401 moves those calls onto TasksPort.`,
+  })),
+  {
+    file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
+    call: '11000',
+    ticket: '#6423',
+    why: 'The legacy manifest resolver store, which only the kept operator script that resolves legacy reward manifests uses, reads a concurrent resolver command insert back as already written. The script stores move with the kept scripts in #6423; the #6401 Plan leaves them out.',
+  },
+  {
+    file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
+    call: '11000',
+    ticket: '#6423',
+    why: 'The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.',
   },
   // #6401 Part 11. These files are founder-locked and this Part does not edit them.
   {

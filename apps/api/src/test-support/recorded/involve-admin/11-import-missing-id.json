@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/import-offer",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "251",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fb-Ow3AfVrLMhfyjkAgta3LACcf5HE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "offer_id must not be greater than 9007199254740991, offer_id must not be less than 1, offer_id should not be empty, offer_id must be an integer number",
+      "timestamp": "2026-11-15T05:11:00.000Z",
+      "path": "/involve/import-offer"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "error",
+        "message": "POST /involve/import-offer <U+2192> 400: Bad Request Exception"
+      }
+    ],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [],
+    "rows": {}
+  }
+}
