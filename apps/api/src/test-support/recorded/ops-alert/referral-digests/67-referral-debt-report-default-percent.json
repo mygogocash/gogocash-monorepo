@@ -1,0 +1,32 @@
+{
+  "call": {
+    "service": "ReferralDebtReportService",
+    "method": "report",
+    "now": "2026-11-18T01:00:00.000Z"
+  },
+  "output": {
+    "owedSatang": 38917,
+    "byReasonSatang": {
+      "gave_up": 38125,
+      "rounded_away": 42,
+      "stuck": 750
+    },
+    "owedCount": 8,
+    "unvaluedCount": 0,
+    "heartbeat": {
+      "verdict": "healthy",
+      "trustworthy": true
+    }
+  },
+  "effects": {
+    "dispatches": [],
+    "logs": [],
+    "commands": [
+      "{\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"legacy_point_reconciliation_status\":\"completed\",\"updatedAt\":{\"$gte\":{\"$date\":\"2026-11-17T01:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"conversions\",\"filter\":{\"referral_bonus_dispatch_status\":{\"$exists\":true}},\"projection\":{\"referral_bonus_dispatch_status\":1,\"referral_bonus_dispatch_outcome\":1,\"referral_bonus_dispatch_next_attempt_at\":1,\"referral_bonus_dispatch_percent\":1,\"conversion_status\":1,\"payout\":1,\"datetime_conversion\":1,\"createdAt\":1,\"updatedAt\":1,\"offer_id\":1,\"source\":1,\"catalog_offer_id\":1,\"catalog_offer_source\":1,\"attribution_source\":1,\"catalog_max_cap\":1,\"upsize_window_matched\":1,\"upsize_max_cap_snapshot\":1,\"terms_fee_percent\":1,\"terms_max_cap\":1,\"locked_cashback\":1}}",
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[5001,5002]}},\"projection\":{\"offer_id\":1,\"source\":1,\"max_cap\":1,\"upsize_max_cap\":1,\"upsize_start_date\":1,\"upsize_end_date\":1,\"upsize_start_time\":1,\"upsize_end_time\":1}}"
+    ]
+  }
+}

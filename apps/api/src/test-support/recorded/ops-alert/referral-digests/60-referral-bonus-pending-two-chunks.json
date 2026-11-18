@@ -1,0 +1,95 @@
+{
+  "call": {
+    "service": "ReferralBonusPendingDigestService",
+    "method": "sweepAndAlert",
+    "now": "2026-11-18T01:00:00.000Z"
+  },
+  "output": {
+    "listed": 20,
+    "status": "sent"
+  },
+  "effects": {
+    "dispatches": [
+      {
+        "event": "ops.referral.bonus_pending_overdue",
+        "occurrenceId": "referral-bonus-pending:2026-11-18",
+        "vars": {
+          "count": "201",
+          "resyncCount": "200",
+          "networks": "involve: 200, accesstrade: 1",
+          "decisionCount": "1",
+          "overflowCount": "180"
+        },
+        "table": [
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9201"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9200"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9199"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9198"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9197"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9196"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9195"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9194"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9193"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9192"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9191"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9190"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9189"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9188"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9187"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9186"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9185"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9184"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9183"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9182"
+          ]
+        ],
+        "batchSize": 201
+      }
+    ],
+    "logs": [],
+    "commands": [
+      "{\"find\":\"conversions\",\"filter\":{\"offer_name\":\"referral_bonus_conversion\",\"conversion_status\":\"pending\",\"referral_bonus_payout_key\":{\"$type\":\"string\"},\"datetime_conversion\":{\"$lt\":{\"$date\":\"2026-10-04T01:00:00.000Z\"}}},\"sort\":{\"datetime_conversion\":1,\"_id\":1},\"projection\":{\"referral_bonus_payout_key\":1,\"referral_bonus_source_conversion_id\":1}}",
+      "{\"find\":\"conversions\",\"filter\":{\"conversion_id\":{\"$in\":[9201,9200,9199,9198,9197,9196,9195,9194,9193,9192,9191,9190,9189,9188,9187,9186,9185,9184,9183,9182,9181,9180,9179,9178,9177,9176,9175,9174,9173,9172,9171,9170,9169,9168,9167,9166,9165,9164,9163,9162,9161,9160,9159,9158,9157,9156,9155,9154,9153,9152,9151,9150,9149,9148,9147,9146,9145,9144,9143,9142,9141,9140,9139,9138,9137,9136,9135,9134,9133,9132,9131,9130,9129,9128,9127,9126,9125,9124,9123,9122,9121,9120,9119,9118,9117,9116,9115,9114,9113,9112,9111,9110,9109,9108,9107,9106,9105,9104,9103,9102,9101,9100,9099,9098,9097,9096,9095,9094,9093,9092,9091,9090,9089,9088,9087,9086,9085,9084,9083,9082,9081,9080,9079,9078,9077,9076,9075,9074,9073,9072,9071,9070,9069,9068,9067,9066,9065,9064,9063,9062,9061,9060,9059,9058,9057,9056,9055,9054,9053,9052,9051,9050,9049,9048,9047,9046,9045,9044,9043,9042,9041,9040,9039,9038,9037,9036,9035,9034,9033,9032,9031,9030,9029,9028,9027,9026,9025,9024,9023,9022,9021,9020,9019,9018,9017,9016,9015,9014,9013,9012,9011,9010,9009,9008,9007,9006,9005,9004,9003,9002]},\"legacy_point_payout_key\":{\"$in\":[\"legacy:purchase:conversion:involve:default:9201\",\"legacy:purchase:conversion:involve:default:9200\",\"legacy:purchase:conversion:involve:default:9199\",\"legacy:purchase:conversion:involve:default:9198\",\"legacy:purchase:conversion:involve:default:9197\",\"legacy:purchase:conversion:involve:default:9196\",\"legacy:purchase:conversion:involve:default:9195\",\"legacy:purchase:conversion:involve:default:9194\",\"legacy:purchase:conversion:involve:default:9193\",\"legacy:purchase:conversion:involve:default:9192\",\"legacy:purchase:conversion:involve:default:9191\",\"legacy:purchase:conversion:involve:default:9190\",\"legacy:purchase:conversion:involve:default:9189\",\"legacy:purchase:conversion:involve:default:9188\",\"legacy:purchase:conversion:involve:default:9187\",\"legacy:purchase:conversion:involve:default:9186\",\"legacy:purchase:conversion:involve:default:9185\",\"legacy:purchase:conversion:involve:default:9184\",\"legacy:purchase:conversion:involve:default:9183\",\"legacy:purchase:conversion:involve:default:9182\",\"legacy:purchase:conversion:involve:default:9181\",\"legacy:purchase:conversion:involve:default:9180\",\"legacy:purchase:conversion:involve:default:9179\",\"legacy:purchase:conversion:involve:default:9178\",\"legacy:purchase:conversion:involve:default:9177\",\"legacy:purchase:conversion:involve:default:9176\",\"legacy:purchase:conversion:involve:default:9175\",\"legacy:purchase:conversion:involve:default:9174\",\"legacy:purchase:conversion:involve:default:9173\",\"legacy:purchase:conversion:involve:default:9172\",\"legacy:purchase:conversion:involve:default:9171\",\"legacy:purchase:conversion:involve:default:9170\",\"legacy:purchase:conversion:involve:default:9169\",\"legacy:purchase:conversion:involve:default:9168\",\"legacy:purchase:conversion:involve:default:9167\",\"legacy:purchase:conversion:involve:default:9166\",\"legacy:purchase:conversion:involve:default:9165\",\"legacy:purchase:conversion:involve:default:9164\",\"legacy:purchase:conversion:involve:default:9163\",\"legacy:purchase:conversion:involve:default:9162\",\"legacy:purchase:conversion:involve:default:9161\",\"legacy:purchase:conversion:involve:default:9160\",\"legacy:purchase:conversion:involve:default:9159\",\"legacy:purchase:conversion:involve:default:9158\",\"legacy:purchase:conversion:involve:default:9157\",\"legacy:purchase:conversion:involve:default:9156\",\"legacy:purchase:conversion:involve:default:9155\",\"legacy:purchase:conversion:involve:default:9154\",\"legacy:purchase:conversion:involve:default:9153\",\"legacy:purchase:conversion:involve:default:9152\",\"legacy:purchase:conversion:involve:default:9151\",\"legacy:purchase:conversion:involve:default:9150\",\"legacy:purchase:conversion:involve:default:9149\",\"legacy:purchase:conversion:involve:default:9148\",\"legacy:purchase:conversion:involve:default:9147\",\"legacy:purchase:conversion:involve:default:9146\",\"legacy:purchase:conversion:involve:default:9145\",\"legacy:purchase:conversion:involve:default:9144\",\"legacy:purchase:conversion:involve:default:9143\",\"legacy:purchase:conversion:involve:default:9142\",\"legacy:purchase:conversion:involve:default:9141\",\"legacy:purchase:conversion:involve:default:9140\",\"legacy:purchase:conversion:involve:default:9139\",\"legacy:purchase:conversion:involve:default:9138\",\"legacy:purchase:conversion:involve:default:9137\",\"legacy:purchase:conversion:involve:default:9136\",\"legacy:purchase:conversion:involve:default:9135\",\"legacy:purchase:conversion:involve:default:9134\",\"legacy:purchase:conversion:involve:default:9133\",\"legacy:purchase:conversion:involve:default:9132\",\"legacy:purchase:conversion:involve:default:9131\",\"legacy:purchase:conversion:involve:default:9130\",\"legacy:purchase:conversion:involve:default:9129\",\"legacy:purchase:conversion:involve:default:9128\",\"legacy:purchase:conversion:involve:default:9127\",\"legacy:purchase:conversion:involve:default:9126\",\"legacy:purchase:conversion:involve:default:9125\",\"legacy:purchase:conversion:involve:default:9124\",\"legacy:purchase:conversion:involve:default:9123\",\"legacy:purchase:conversion:involve:default:9122\",\"legacy:purchase:conversion:involve:default:9121\",\"legacy:purchase:conversion:involve:default:9120\",\"legacy:purchase:conversion:involve:default:9119\",\"legacy:purchase:conversion:involve:default:9118\",\"legacy:purchase:conversion:involve:default:9117\",\"legacy:purchase:conversion:involve:default:9116\",\"legacy:purchase:conversion:involve:default:9115\",\"legacy:purchase:conversion:involve:default:9114\",\"legacy:purchase:conversion:involve:default:9113\",\"legacy:purchase:conversion:involve:default:9112\",\"legacy:purchase:conversion:involve:default:9111\",\"legacy:purchase:conversion:involve:default:9110\",\"legacy:purchase:conversion:involve:default:9109\",\"legacy:purchase:conversion:involve:default:9108\",\"legacy:purchase:conversion:involve:default:9107\",\"legacy:purchase:conversion:involve:default:9106\",\"legacy:purchase:conversion:involve:default:9105\",\"legacy:purchase:conversion:involve:default:9104\",\"legacy:purchase:conversion:involve:default:9103\",\"legacy:purchase:conversion:involve:default:9102\",\"legacy:purchase:conversion:involve:default:9101\",\"legacy:purchase:conversion:involve:default:9100\",\"legacy:purchase:conversion:involve:default:9099\",\"legacy:purchase:conversion:involve:default:9098\",\"legacy:purchase:conversion:involve:default:9097\",\"legacy:purchase:conversion:involve:default:9096\",\"legacy:purchase:conversion:involve:default:9095\",\"legacy:purchase:conversion:involve:default:9094\",\"legacy:purchase:conversion:involve:default:9093\",\"legacy:purchase:conversion:involve:default:9092\",\"legacy:purchase:conversion:involve:default:9091\",\"legacy:purchase:conversion:involve:default:9090\",\"legacy:purchase:conversion:involve:default:9089\",\"legacy:purchase:conversion:involve:default:9088\",\"legacy:purchase:conversion:involve:default:9087\",\"legacy:purchase:conversion:involve:default:9086\",\"legacy:purchase:conversion:involve:default:9085\",\"legacy:purchase:conversion:involve:default:9084\",\"legacy:purchase:conversion:involve:default:9083\",\"legacy:purchase:conversion:involve:default:9082\",\"legacy:purchase:conversion:involve:default:9081\",\"legacy:purchase:conversion:involve:default:9080\",\"legacy:purchase:conversion:involve:default:9079\",\"legacy:purchase:conversion:involve:default:9078\",\"legacy:purchase:conversion:involve:default:9077\",\"legacy:purchase:conversion:involve:default:9076\",\"legacy:purchase:conversion:involve:default:9075\",\"legacy:purchase:conversion:involve:default:9074\",\"legacy:purchase:conversion:involve:default:9073\",\"legacy:purchase:conversion:involve:default:9072\",\"legacy:purchase:conversion:involve:default:9071\",\"legacy:purchase:conversion:involve:default:9070\",\"legacy:purchase:conversion:involve:default:9069\",\"legacy:purchase:conversion:involve:default:9068\",\"legacy:purchase:conversion:involve:default:9067\",\"legacy:purchase:conversion:involve:default:9066\",\"legacy:purchase:conversion:involve:default:9065\",\"legacy:purchase:conversion:involve:default:9064\",\"legacy:purchase:conversion:involve:default:9063\",\"legacy:purchase:conversion:involve:default:9062\",\"legacy:purchase:conversion:involve:default:9061\",\"legacy:purchase:conversion:involve:default:9060\",\"legacy:purchase:conversion:involve:default:9059\",\"legacy:purchase:conversion:involve:default:9058\",\"legacy:purchase:conversion:involve:default:9057\",\"legacy:purchase:conversion:involve:default:9056\",\"legacy:purchase:conversion:involve:default:9055\",\"legacy:purchase:conversion:involve:default:9054\",\"legacy:purchase:conversion:involve:default:9053\",\"legacy:purchase:conversion:involve:default:9052\",\"legacy:purchase:conversion:involve:default:9051\",\"legacy:purchase:conversion:involve:default:9050\",\"legacy:purchase:conversion:involve:default:9049\",\"legacy:purchase:conversion:involve:default:9048\",\"legacy:purchase:conversion:involve:default:9047\",\"legacy:purchase:conversion:involve:default:9046\",\"legacy:purchase:conversion:involve:default:9045\",\"legacy:purchase:conversion:involve:default:9044\",\"legacy:purchase:conversion:involve:default:9043\",\"legacy:purchase:conversion:involve:default:9042\",\"legacy:purchase:conversion:involve:default:9041\",\"legacy:purchase:conversion:involve:default:9040\",\"legacy:purchase:conversion:involve:default:9039\",\"legacy:purchase:conversion:involve:default:9038\",\"legacy:purchase:conversion:involve:default:9037\",\"legacy:purchase:conversion:involve:default:9036\",\"legacy:purchase:conversion:involve:default:9035\",\"legacy:purchase:conversion:involve:default:9034\",\"legacy:purchase:conversion:involve:default:9033\",\"legacy:purchase:conversion:involve:default:9032\",\"legacy:purchase:conversion:involve:default:9031\",\"legacy:purchase:conversion:involve:default:9030\",\"legacy:purchase:conversion:involve:default:9029\",\"legacy:purchase:conversion:involve:default:9028\",\"legacy:purchase:conversion:involve:default:9027\",\"legacy:purchase:conversion:involve:default:9026\",\"legacy:purchase:conversion:involve:default:9025\",\"legacy:purchase:conversion:involve:default:9024\",\"legacy:purchase:conversion:involve:default:9023\",\"legacy:purchase:conversion:involve:default:9022\",\"legacy:purchase:conversion:involve:default:9021\",\"legacy:purchase:conversion:involve:default:9020\",\"legacy:purchase:conversion:involve:default:9019\",\"legacy:purchase:conversion:involve:default:9018\",\"legacy:purchase:conversion:involve:default:9017\",\"legacy:purchase:conversion:involve:default:9016\",\"legacy:purchase:conversion:involve:default:9015\",\"legacy:purchase:conversion:involve:default:9014\",\"legacy:purchase:conversion:involve:default:9013\",\"legacy:purchase:conversion:involve:default:9012\",\"legacy:purchase:conversion:involve:default:9011\",\"legacy:purchase:conversion:involve:default:9010\",\"legacy:purchase:conversion:involve:default:9009\",\"legacy:purchase:conversion:involve:default:9008\",\"legacy:purchase:conversion:involve:default:9007\",\"legacy:purchase:conversion:involve:default:9006\",\"legacy:purchase:conversion:involve:default:9005\",\"legacy:purchase:conversion:involve:default:9004\",\"legacy:purchase:conversion:involve:default:9003\",\"legacy:purchase:conversion:involve:default:9002\"]}},\"projection\":{\"conversion_id\":1,\"legacy_point_payout_key\":1,\"source\":1,\"conversion_status\":1,\"partner_status\":1,\"partner_paid_at\":1,\"legacy_point_reconciliation_status\":1,\"partner_reversal_open_at\":1}}",
+      "{\"find\":\"conversions\",\"filter\":{\"conversion_id\":{\"$in\":[9001]},\"legacy_point_payout_key\":{\"$in\":[\"legacy:purchase:conversion:accesstrade:default:9001\"]}},\"projection\":{\"conversion_id\":1,\"legacy_point_payout_key\":1,\"source\":1,\"conversion_status\":1,\"partner_status\":1,\"partner_paid_at\":1,\"legacy_point_reconciliation_status\":1,\"partner_reversal_open_at\":1}}"
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "call": {
+    "service": "ReferralBonusPendingDigestService",
+    "method": "sweepAndAlert",
+    "now": "2026-11-18T01:00:00.000Z"
+  },
+  "output": {
+    "listed": 0,
+    "status": "failed"
+  },
+  "effects": {
+    "dispatches": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "ReferralBonusPendingDigestService",
+        "Referral bonus pending digest failed.",
+        "Error: recorded friend-order read failure\n    at <frames>"
+      ]
+    ],
+    "commands": [
+      "{\"find\":\"conversions\",\"filter\":{\"offer_name\":\"referral_bonus_conversion\",\"conversion_status\":\"pending\",\"referral_bonus_payout_key\":{\"$type\":\"string\"},\"datetime_conversion\":{\"$lt\":{\"$date\":\"2026-10-04T01:00:00.000Z\"}}},\"sort\":{\"datetime_conversion\":1,\"_id\":1},\"projection\":{\"referral_bonus_payout_key\":1,\"referral_bonus_source_conversion_id\":1}}"
+    ]
+  }
+}
