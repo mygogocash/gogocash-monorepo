@@ -175,7 +175,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'auth-provider-availability',
   // #6396 Part 4
   'common/scheduler-lock',
-  // #6401 Part 3. The calls still in this folder are exceptions below.
+  // #6401 Part 3. Part 11 moved the last calls behind the layer: no
+  // exception is left for this folder.
   'ops-alert',
   // #6398 Part 1.
   'tracking-tap',
@@ -328,31 +329,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6423',
     why: 'The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.',
-  },
-  // #6401 Part 11. These files are founder-locked and this Part does not edit them.
-  {
-    file: 'ops-alert/referral-bonus-pending-digest.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The referral bonus pending digest still reads conversions. Part 11, the locked referral Part, moves it.',
-  },
-  {
-    file: 'ops-alert/referral-debt-report.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6401',
-    why: 'The referral debt report still reads conversions. Part 11, the locked referral Part, moves it.',
-  },
-  {
-    file: 'ops-alert/referral-debt-report.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6401',
-    why: 'The referral debt report still reads the fee singleton. Part 11, the locked referral Part, moves it.',
-  },
-  {
-    file: 'ops-alert/referral-debt-report.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6401',
-    why: 'The referral debt report still reads offers. Part 11, the locked referral Part, moves it.',
   },
   {
     file: 'market-availability/market-availability.service.ts',

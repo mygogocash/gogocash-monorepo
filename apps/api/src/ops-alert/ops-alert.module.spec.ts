@@ -45,6 +45,13 @@ import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
 import { ShopOrdersWatchService } from './shop-orders-watch.service';
 import { ShopOrdersWatchRun } from './schemas/shop-orders-watch-run.schema';
 import { ShopOrdersWatchRunsService } from './shop-orders-watch-runs.service';
+import { ReferralBonusPendingDigestService } from './referral-bonus-pending-digest.service';
+import { ReferralDebtReportService } from './referral-debt-report.service';
+import {
+  MongoReferralDigestsAdapter,
+  REFERRAL_DIGESTS_PORT_PROVIDER,
+} from './referral-digests.mongo.adapter';
+import { ReferralDigestsPort } from './referral-digests.port';
 
 const schedulerHeartbeatModelStub = () => ({
   find: jest.fn(),
@@ -152,6 +159,55 @@ describe('OpsAlertModule wiring', () => {
     expect(
       (report as unknown as { deletions?: unknown }).deletions,
     ).toBeInstanceOf(MongoPosthogPersonDeletionAdapter);
+    // #6401 Part 11: the debt report takes its port as `@Optional()`, so a
+    // module that failed to provide it would boot and report nothing. It must
+    // actually have arrived, and be the MongoDB adapter. The pending digest
+    // takes the same port.
+    expect(
+      (
+        moduleRef.get(ReferralDebtReportService) as unknown as {
+          digests?: unknown;
+        }
+      ).digests,
+    ).toBeInstanceOf(MongoReferralDigestsAdapter);
+    expect(
+      (
+        moduleRef.get(ReferralBonusPendingDigestService) as unknown as {
+          digests?: unknown;
+        }
+      ).digests,
+    ).toBeInstanceOf(MongoReferralDigestsAdapter);
+  });
+
+  // #6401 Part 11: each model the referral digests adapter reads is handed to
+  // its own place, so a crossed `@InjectModel` token fails here.
+  it('registers the referral digests port, and its adapter takes the Conversion, FeeRate and Offer models each where it reads them (#6401)', async () => {
+    expect(providersOf(OpsAlertModule)).toContainEqual(
+      expect.objectContaining({
+        provide: ReferralDigestsPort,
+        useClass: MongoReferralDigestsAdapter,
+      }),
+    );
+    const conversionModel = { stands_in_for: 'Conversion' };
+    const feeRateModel = { stands_in_for: 'FeeRate' };
+    const offerModel = { stands_in_for: 'Offer' };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        REFERRAL_DIGESTS_PORT_PROVIDER,
+        { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
+        { provide: getModelToken(Offer.name), useValue: offerModel },
+      ],
+    }).compile();
+
+    const adapter = moduleRef.get(ReferralDigestsPort) as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(adapter).toBeInstanceOf(MongoReferralDigestsAdapter);
+    expect(adapter.conversionModel).toBe(conversionModel);
+    expect(adapter.feeRateModel).toBe(feeRateModel);
+    expect(adapter.offerModel).toBe(offerModel);
   });
 
   // #6645: the module registers the queue's model and port itself rather than
