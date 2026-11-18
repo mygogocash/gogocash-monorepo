@@ -1,0 +1,211 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=2&limit=3&search="
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"490-8lHFves0uml+X4gJW4AJ3MHFJUk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 2,
+      "limit": 3,
+      "total": 17,
+      "totalPages": 6,
+      "data": [
+        {
+          "_id": "655a0be80000000000000000",
+          "name": "Delta [new]",
+          "code": "D.4",
+          "code_enabled": true,
+          "offer_id": {
+            "_id": "655a0b8b0000000000000000",
+            "offer_name": "Shop B"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-11-20",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T01:44:00.000Z",
+          "updatedAt": "2026-10-01T01:44:00.000Z"
+        },
+        {
+          "_id": "655a0bea0000000000000000",
+          "name": "Disabled 40",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "_id": "655a0b8a0000000000000000",
+            "offer_name": "Shop A"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": true,
+          "createdAt": "2026-10-01T01:46:00.000Z",
+          "updatedAt": "2026-10-01T01:46:00.000Z"
+        },
+        {
+          "_id": "655a0beb0000000000000000",
+          "name": "Expired 50",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "_id": "655a0b8b0000000000000000",
+            "offer_name": "Shop B"
+          },
+          "start_date": "2026-10-01",
+          "end_date": "2026-11-01",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T01:47:00.000Z",
+          "updatedAt": "2026-10-01T01:47:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          },
+          "offer_id": {
+            "$in": [
+              {
+                "$oid": "655a0b8a0000000000000000"
+              },
+              {
+                "$oid": "655a0b8b0000000000000000"
+              },
+              {
+                "$oid": "655a0b8c0000000000000000"
+              },
+              {
+                "$oid": "655a0b8d0000000000000000"
+              },
+              {
+                "$oid": "655a0b8e0000000000000000"
+              },
+              {
+                "$oid": "655a0b900000000000000000"
+              },
+              {
+                "$oid": "655a0b910000000000000000"
+              },
+              {
+                "$oid": "655a0b920000000000000000"
+              },
+              {
+                "$oid": "655a0b930000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": 3,
+        "sort": null,
+        "projection": null,
+        "skip": 3
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0b8b0000000000000000"
+              },
+              {
+                "$oid": "655a0b8a0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "archived_at": {
+                "$exists": false
+              },
+              "offer_id": {
+                "$in": [
+                  {
+                    "$oid": "655a0b8a0000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b8b0000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b8c0000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b8d0000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b8e0000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b900000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b910000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b920000000000000000"
+                  },
+                  {
+                    "$oid": "655a0b930000000000000000"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"distinct\":\"offers\",\"key\":\"_id\",\"query\":{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"TH\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}}",
+      "{\"find\":\"coupons\",\"filter\":{\"archived_at\":{\"$exists\":false},\"offer_id\":{\"$in\":[{\"$oid\":\"655a0b8a0000000000000000\"},{\"$oid\":\"655a0b8b0000000000000000\"},{\"$oid\":\"655a0b8c0000000000000000\"},{\"$oid\":\"655a0b8d0000000000000000\"},{\"$oid\":\"655a0b8e0000000000000000\"},{\"$oid\":\"655a0b900000000000000000\"},{\"$oid\":\"655a0b910000000000000000\"},{\"$oid\":\"655a0b920000000000000000\"},{\"$oid\":\"655a0b930000000000000000\"}]}},\"skip\":3,\"limit\":3}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0b8b0000000000000000\"},{\"$oid\":\"655a0b8a0000000000000000\"}]}},\"projection\":{\"offer_name\":1}}",
+      "{\"aggregate\":\"coupons\",\"pipeline\":[{\"$match\":{\"archived_at\":{\"$exists\":false},\"offer_id\":{\"$in\":[{\"$oid\":\"655a0b8a0000000000000000\"},{\"$oid\":\"655a0b8b0000000000000000\"},{\"$oid\":\"655a0b8c0000000000000000\"},{\"$oid\":\"655a0b8d0000000000000000\"},{\"$oid\":\"655a0b8e0000000000000000\"},{\"$oid\":\"655a0b900000000000000000\"},{\"$oid\":\"655a0b910000000000000000\"},{\"$oid\":\"655a0b920000000000000000\"},{\"$oid\":\"655a0b930000000000000000\"}]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

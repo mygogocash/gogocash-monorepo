@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=0&limit=10&search="
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-1IclPR0k9fD2eRy7hNk+nYQZ+fo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/get-coupon?page=[redacted]&limit=[redacted]&search=[redacted]"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/get-coupon?page=[redacted]&limit=[redacted]&search=[redacted] -> 500: BSON field 'skip' value must be >= 0, actual value '-10'",
+          "MongoServerError: BSON field 'skip' value must be >= 0, actual value '-10'"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null,
+        "skip": -10
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"archived_at\":{\"$exists\":false}},\"skip\":-10,\"limit\":10}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

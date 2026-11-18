@@ -337,6 +337,45 @@ describeLocalMongo(
         },
       );
 
+      it('stores a claim with a tap with the tap id as an id and the other tap fields as given, in the insert and on the server', async () => {
+        const tap = {
+          tap_id: idAt(300),
+          tap_occurred_at: new Date('2026-11-04T08:00:00.000Z'),
+          tap_partner: 'involve',
+          tap_flow: 'shop_now',
+          tap_client_platform: 'android',
+          tap_client_version: '1.2.3',
+        };
+
+        const log = await sent(() =>
+          adapter().createMissingOrderClaim(newClaim(tap)),
+        );
+
+        expect(log).toHaveLength(1);
+        const document = (JSON.parse(log[0]) as { documents: Row[] })
+          .documents[0];
+        expect(
+          Object.entries(document).filter(([key]) => key.startsWith('tap_')),
+        ).toEqual([
+          ['tap_id', { $oid: idAt(300) }],
+          ['tap_occurred_at', { $date: '2026-11-04T08:00:00.000Z' }],
+          ['tap_partner', 'involve'],
+          ['tap_flow', 'shop_now'],
+          ['tap_client_platform', 'android'],
+          ['tap_client_version', '1.2.3'],
+        ]);
+        expect(document.user_id).toEqual({ $oid: member });
+        expect(document.offer_id).toEqual({ $oid: idAt(11) });
+        // Read outside the port, as the server holds it: an id, not its text.
+        const rows = await claims.collection.find({}).toArray();
+        expect(rows).toHaveLength(1);
+        const row: Row = rows[0];
+        expect(row.tap_id).toBeInstanceOf(Types.ObjectId);
+        expect(String(row.tap_id)).toBe(idAt(300));
+        expect(row.user_id).toBeInstanceOf(Types.ObjectId);
+        expect(row.offer_id).toBeInstanceOf(Types.ObjectId);
+      });
+
       it("reads a page with a find of the member's claims with the skip and the limit and no sort, then the offers and the members, then counts", async () => {
         await claims.collection.insertMany(
           [1, 2, 3].map((n) =>
@@ -422,6 +461,42 @@ describeLocalMongo(
           '{"find":"missio',
           '{"find":"users"',
         ]);
+      });
+
+      it('fails the whole page when only the members lookup fails', async () => {
+        await claims.collection.insertOne(
+          stored({
+            _id: idAt(101),
+            user_id: member,
+            offer_id: idAt(11),
+            order_id: 'A',
+          }),
+        );
+        await offers.collection.insertOne(
+          stored({
+            _id: idAt(11),
+            source: 'involve',
+            offer_id: 501,
+            offer_name: 'Shop 1',
+          }),
+        );
+        const query = { search: '' };
+        const page = { skip: 0, limit: 10 };
+        // The real models, but for the users view, which fails every read.
+        const membersDown = new MongoMissingOrderClaimAdapter(
+          claims,
+          offers,
+          brokenUsers,
+          taps,
+        );
+
+        await expect(
+          adapter().listClaims(member, query, page),
+        ).resolves.toHaveLength(1);
+        // downSamples[4] is what a read of the failing users view raises.
+        await expect(
+          membersDown.listClaims(member, query, page),
+        ).rejects.toThrow(downSamples[4].message);
       });
 
       it('has the unique partial index on dedupe_key the duplicate refusal rests on', async () => {

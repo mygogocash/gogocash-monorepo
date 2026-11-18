@@ -15,6 +15,7 @@ import {
 
 import { MongoOfferCatalogueReadAdapter } from './offer-catalogue-read.mongo.adapter';
 import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
+import { MongoOfferCouponReadAdapter } from './offer-coupon-read.mongo.adapter';
 import { OfferService } from './offer.service';
 import { Category, CategorySchema } from './schemas/category.schema';
 import { Coupon, CouponSchema } from './schemas/coupon.schema';
@@ -430,6 +431,11 @@ describeLocalMongo(
         ),
         categoryRead: new MongoOfferCategoryReadAdapter(
           (models.categories ?? categories) as never,
+        ),
+        // The coupons the brand card tags read (#6463 Part 13).
+        couponRead: new MongoOfferCouponReadAdapter(
+          coupons as never,
+          (models.offers ?? offers) as never,
         ),
         questModel: models.quests ?? quests,
         brandModel: brands,

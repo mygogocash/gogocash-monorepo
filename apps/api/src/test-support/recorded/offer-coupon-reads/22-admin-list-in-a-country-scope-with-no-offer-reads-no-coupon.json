@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=1&limit=50&search="
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-Iwg3Y1DNlZNgM1LAx2bsIdQg3GY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 50,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [],
+    "exact": [
+      "{\"distinct\":\"offers\",\"key\":\"_id\",\"query\":{\"$or\":[{\"is_global\":true},{\"countries_iso\":{\"$in\":[\"SG\",\"INTERNATIONAL\",\"GLOBAL\"]}}]}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}
