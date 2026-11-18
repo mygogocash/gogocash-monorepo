@@ -84,6 +84,7 @@ import {
   ConversionIngestPort,
   isMintNetwork,
   type MintIdentity,
+  RELEASE_RECORD_FIELDS,
 } from './conversion-ingest.port';
 import {
   applyAttributionQuarantine,
@@ -150,7 +151,6 @@ import {
   waitsForPartnerPayment,
 } from 'src/common/confirmed-conversion';
 import {
-  CLAIM_ATTACH_RAW_FIELDS,
   claimAttachRecordOf,
   claimAttachStateHash,
   MEMBER_CLAIM_ATTRIBUTION_SOURCE,
@@ -205,14 +205,6 @@ import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-
  * covers both while still catching a backdated purchase.
  */
 const POSTBACK_MINT_CLOCK_SLACK_MS = 24 * 60 * 60 * 1000;
-
-/** The release record `releaseQuarantinedAttribution` stamps on `raw`. */
-const RELEASE_RECORD_FIELDS = [
-  'released_at',
-  'released_by',
-  'released_from_status',
-  'release_note',
-] as const;
 
 type ReleaseRecord = Partial<
   Record<(typeof RELEASE_RECORD_FIELDS)[number], unknown>
@@ -1797,18 +1789,13 @@ export class ConversionIngestService {
         : '';
     if (!providerConversionId) return payload.conversion_id;
     const derived = networkConversionId(source, providerConversionId);
-    const stored = await this.conversionModel
-      .findOne({
-        conversion_id: {
-          $in: isLegacyIdNetwork(source)
-            ? [derived, legacyNetworkConversionId(source, providerConversionId)]
-            : [derived],
-        },
-        source,
-        provider_conversion_id: providerConversionId,
-      } as never)
-      .select('conversion_id')
-      .lean<{ conversion_id?: unknown } | null>();
+    const stored = await this.store.networkOrderRow(
+      source,
+      providerConversionId,
+      isLegacyIdNetwork(source)
+        ? [derived, legacyNetworkConversionId(source, providerConversionId)]
+        : [derived],
+    );
     const storedId = stored?.conversion_id;
     return typeof storedId === 'number' && Number.isSafeInteger(storedId)
       ? storedId
@@ -1839,18 +1826,13 @@ export class ConversionIngestService {
       source !== 'involve' &&
       payload.provider_conversion_id !== undefined &&
       payload.provider_conversion_id !== null
-        ? { provider_conversion_id: String(payload.provider_conversion_id) }
-        : {};
-    return this.conversionModel
-      .findOne({
-        conversion_id: payload.conversion_id,
-        source: source === 'involve' ? { $in: ['involve', null] } : source,
-        ...providerConversionId,
-      } as never)
-      .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${HOLD_KEEP_FIELD} raw.hold_kept_at ${PROGRAMME_HOLD_FIELD} ${CAP_CURRENCY_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
-      )
-      .lean<StoredTrustState | null>();
+        ? String(payload.provider_conversion_id)
+        : null;
+    return (await this.store.postbackPredecessor(
+      payload.conversion_id,
+      source,
+      providerConversionId,
+    )) as StoredTrustState | null;
   }
 
   /**
@@ -4142,25 +4124,7 @@ export class ConversionIngestService {
     // entirely on the (overwhelmingly common) THB/USD path.
     const existing = isLedgerCurrency(currency || 'THB')
       ? null
-      : ((await this.conversionModel
-          .findOne(
-            { conversion_id: conversionId },
-            {
-              ingest_fx_rate: 1,
-              original_currency: 1,
-              ingest_fx_pending: 1,
-              flagged: 1,
-              flag_reason: 1,
-              // #3106: the stored USD amounts, so a re-pull at the pinned rate
-              // keeps what an earlier ingest stored (no re-pricing).
-              payout: 1,
-              sale_amount: 1,
-              base_payout: 1,
-              bonus_payout: 1,
-            },
-          )
-          .lean()
-          .exec()) as StoredIngestFx | null);
+      : ((await this.store.pinnedFxRow(conversionId)) as StoredIngestFx | null);
     const normalization = await normalizeConversionCurrency(
       conversion,
       convertToUSDWithSource,
@@ -4488,15 +4452,9 @@ export class ConversionIngestService {
     if (payload.conversion_id === undefined || payload.conversion_id === null) {
       return null;
     }
-    const existing = await this.conversionModel
-      .findOne({
-        conversion_id: payload.conversion_id,
-        $or: [{ source: 'involve' }, { source: { $exists: false } }],
-      })
-      .select(
-        'offer_id merchant_id user_id aff_sub1 activation_event_id attribution_source catalog_offer_id catalog_offer_source catalog_max_cap catalog_currency catalog_policy_version',
-      )
-      .lean<Record<string, unknown> | null>();
+    const existing = await this.store.manualAttributionRow(
+      payload.conversion_id,
+    );
     const policy = existing ? resolveManualCatalogPolicy(existing) : null;
     const claimedUserId = parseUserIdFromAffSub1(
       typeof payload.aff_sub1 === 'string' ? payload.aff_sub1 : undefined,
@@ -4600,14 +4558,11 @@ export class ConversionIngestService {
       return { released: false, reason: 'lifecycle_unavailable' };
     }
 
-    const existing = await this.conversionModel
-      .findOne({ conversion_id: conversionId } as never)
-      .lean();
-    if (!existing) {
+    const stored = await this.store.conversionRow(conversionId);
+    if (!stored) {
       return { released: false, reason: 'not_found' };
     }
 
-    const stored = existing as unknown as Record<string, unknown>;
     const raw =
       stored.raw && typeof stored.raw === 'object' && !Array.isArray(stored.raw)
         ? (stored.raw as Record<string, unknown>)
@@ -4885,9 +4840,7 @@ export class ConversionIngestService {
   private async releaseLostRaceAnswer(
     conversionId: string,
   ): Promise<QuarantineReleaseResult> {
-    const row = (await this.conversionModel
-      .findOne({ conversion_id: conversionId } as never)
-      .lean()) as unknown as Record<string, unknown> | null;
+    const row = await this.store.conversionRow(conversionId);
     if (!row) {
       return { released: false, reason: 'not_found' };
     }
@@ -5330,12 +5283,7 @@ export class ConversionIngestService {
   private async loadClaimAttachRow(
     conversionId: string,
   ): Promise<Record<string, unknown> | null> {
-    return (await this.conversionModel
-      .findOne({
-        conversion_id: conversionId,
-        source: { $in: ['involve', null] },
-      } as never)
-      .lean()) as unknown as Record<string, unknown> | null;
+    return this.store.involveConversionRow(conversionId);
   }
 
   /**
@@ -5346,9 +5294,7 @@ export class ConversionIngestService {
   private async conversionIdIsAmbiguous(
     conversionId: string,
   ): Promise<boolean> {
-    const count = await this.conversionModel.countDocuments({
-      conversion_id: conversionId,
-    } as never);
+    const count = await this.store.conversionRowCount(conversionId);
     return Number(count) > 1;
   }
 
@@ -5540,15 +5486,7 @@ export class ConversionIngestService {
     claimedUserId: string | null,
   ): Promise<MemberClaimAttachment | null> {
     if (conversionId === undefined || conversionId === null) return null;
-    const stored = await this.conversionModel
-      .findOne({
-        conversion_id: conversionId,
-        source: { $in: ['involve', null] },
-      } as never)
-      .select(
-        `attribution_source user_id ${CLAIM_ATTACH_RAW_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
-      )
-      .lean<Record<string, unknown> | null>();
+    const stored = await this.store.claimAttachRow(conversionId);
     if (!stored) return null;
     const userId = memberClaimUserOf(stored);
     if (!userId) return null;

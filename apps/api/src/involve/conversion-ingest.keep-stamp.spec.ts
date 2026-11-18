@@ -64,6 +64,7 @@ describe('conversion ingest > a partner cannot plant a Keep stamp (#5862 W-1)', 
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,

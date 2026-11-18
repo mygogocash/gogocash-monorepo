@@ -408,7 +408,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(Conversion.name)',
     ticket: '#6466',
-    why: 'The ingest reads and writes conversions: the stored-state reads move in Part 5, the partner-state stamps in Part 6, the helper-wrapped writes and the legacy whole-row upsert in Part 9, keep and keep-note under a session in Part 10, and the fence and transaction cluster in Part 11.',
+    why: 'The ingest reads and writes conversions: the partner-state stamps move in Part 6, the helper-wrapped writes and the legacy whole-row upsert in Part 9, keep and keep-note under a session in Part 10, and the fence and transaction cluster in Part 11.',
   },
   {
     file: 'involve/conversion-ingest.service.ts',

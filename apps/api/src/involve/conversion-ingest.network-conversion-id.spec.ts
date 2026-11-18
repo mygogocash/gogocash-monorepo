@@ -186,7 +186,11 @@ function build(initial: Doc[] = []) {
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
-    new MongoConversionIngestAdapter(offerModel as never, deeplinks as never),
+    new MongoConversionIngestAdapter(
+      offerModel as never,
+      deeplinks as never,
+      store.model as never,
+    ),
     {
       findById: jest.fn(() =>
         queryReturning({ _id: new Types.ObjectId(USER_ID), market: 'TH' }),

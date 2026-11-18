@@ -1,28 +1,66 @@
 /**
- * The conversion ingest's catalogue and mint-evidence reads, as a port of the
- * data-access layer (#6466 Part 4). `ConversionIngestService` reads the offer
- * catalogue (`offers`) and the member's tracking links (`deeplinks`) through
- * it, and `MongoConversionIngestAdapter` is the MongoDB side. Every adapter
- * runs `conversion-ingest.port.contract.ts`.
+ * The conversion ingest's reads, as a port of the data-access layer: the
+ * catalogue and mint-evidence reads (#6466 Part 4) and the reads of the
+ * conversion rows it has stored (#6466 Part 5).
+ * `ConversionIngestService` reads the offer catalogue (`offers`), the member's
+ * tracking links (`deeplinks`) and the stored conversions (`conversions`)
+ * through it, and `MongoConversionIngestAdapter` is the MongoDB side. Every
+ * adapter runs `conversion-ingest.port.contract.ts`.
  *
- * Both collections belong to other modules (the offer catalogue and the
- * Involve mint). Under the 18 Nov 2026 rule (#6402 question 2, option A) the
- * ingest reads them in its own adapter, with the queries it sent before.
+ * All three collections belong to other modules (the offer catalogue, the
+ * Involve mint and the withdraw module's conversions). Under the 18 Nov 2026
+ * rule (#6402 question 2, option A) the ingest reads them in its own adapter,
+ * with the queries it sent before.
  *
  * Every method is one read. The judgement stays in the service: which lookup
- * wins when several could answer, what an unusable catalogue id means, and
- * how a stored creation time becomes a date. A store failure throws: no
- * method answers null, false or an empty list for a database that is down.
+ * wins when several could answer, what an unusable catalogue id means, how a
+ * stored creation time becomes a date, and what a stored row means for a hold,
+ * a release or an attach. A store failure throws: no method answers null,
+ * false, zero or an empty list for a database that is down.
  *
- * No method returns a store type. A link id crosses as the text of the id. A
- * member id comes in as text, and the adapter turns it into the store's own
- * kind where it filters on it, so text that is not a store id rejects before
- * any read. A catalogue field or a creation time crosses with the value it
- * was stored with. A field with no value (missing, or stored as null) comes
- * back absent or null, and the service reads the two the same way: a merchant
- * id with no value is 0, a catalogue id with no value is not usable, and a
- * creation time with no value judges nothing. No other field comes back.
+ * The catalogue and mint-evidence reads return no store type. A link id
+ * crosses as the text of the id. A member id comes in as text, and the adapter
+ * turns it into the store's own kind where it filters on it, so text that is
+ * not a store id rejects before any read. A catalogue field or a creation time
+ * crosses with the value it was stored with. A field with no value (missing,
+ * or stored as null) comes back absent or null, and the service reads the two
+ * the same way: a merchant id with no value is 0, a catalogue id with no value
+ * is not usable, and a creation time with no value judges nothing. No other
+ * field comes back.
+ *
+ * The conversion reads answer a stored row as the store holds it, with no copy
+ * and no conversion (`StoredConversionRow`): the row's ids (`_id`, `user_id`,
+ * `activation_event_id`) stay the store's own id kind, dates stay dates and
+ * `raw` is the partner's payload as stored, because the hold, release and
+ * attach code reads those values as stored. A read that selects fields answers
+ * those fields and the row's `_id`, and no other. A nested `raw` member is
+ * selected by its path: `raw` then holds only the selected members, as an
+ * empty object when the row's `raw` holds none of them, and is absent when the
+ * row has none. A field the row lacks is absent. A read that selects nothing
+ * answers every field the row has.
+ *
+ * A conversion id comes in as the caller holds it: the number the postback and
+ * pull paths carry, or the numeric text the admin paths carry. The adapter
+ * hands it to the store unchanged and the store reads it as a number, so
+ * numeric text finds the row a number does, and text that is not numeric
+ * rejects. A conversion id is not unique across networks, so a read that
+ * names no network may find several rows; which one answers is not promised.
  */
+
+/**
+ * A conversion row as the store holds it, or the fields a read selected from
+ * it and the row's `_id`. `conversions` rows are written by several modules, so
+ * the row is not typed here: the caller reads the fields it needs.
+ */
+export type StoredConversionRow = Record<string, unknown>;
+
+/** The release record a reviewed release stamps on a conversion's `raw`: when, who, from which status and the reviewer's note. */
+export const RELEASE_RECORD_FIELDS = [
+  'released_at',
+  'released_by',
+  'released_from_status',
+  'release_note',
+] as const;
 
 /** The networks a member's tracking link (a mint) is counted for. */
 export const MINT_NETWORKS = [
@@ -158,4 +196,116 @@ export abstract class ConversionIngestPort {
     network: MintNetwork,
     identities: readonly MintIdentity[],
   ): Promise<string[]>;
+
+  /**
+   * The stored row of a network order (Optimise, AccessTrade or Impact), cut
+   * down to its `conversion_id`: a row whose `conversion_id` is any one of
+   * `candidateIds`, whose `source` is `source` and whose
+   * `provider_conversion_id` is `providerConversionId`. Answers `_id` and
+   * `conversion_id` and no other field. Null when no row qualifies: a row of
+   * another source, a row with no source or a null one, a row under another
+   * partner order id and a row under another conversion id are all absent.
+   * `candidateIds` holds the id the order derives to and, for a network whose
+   * rows were stored under a 31-bit id before #3110, that older id as well; a
+   * row stored under any one of them is found, and one stored under an id
+   * that is not listed is not. When several rows qualify, which one answers
+   * is not promised.
+   */
+  abstract networkOrderRow(
+    source: string,
+    providerConversionId: string,
+    candidateIds: readonly number[],
+  ): Promise<StoredConversionRow | null>;
+
+  /**
+   * The stored row a postback or an authoritative pull would update, as far
+   * as the postback's trust checks need it: a row whose `conversion_id` is
+   * `conversionId` and whose source is `source`. For `involve`, a row whose
+   * source is `involve`, null or missing counts (legacy rows may have no
+   * source); for any other network only a row whose source is that network
+   * counts, and a row with no source or a null one is absent. When
+   * `providerConversionId` is not null, the row's `provider_conversion_id`
+   * must be it as well, and the empty text is a value like any other; null
+   * leaves the partner order id out of the match. Answers `_id` and these
+   * fields: `conversion_status`, `flag_reason`, `user_id`, `aff_sub1`, the
+   * release receipt (`hold_release`) and the keep record (`hold_keep`), the
+   * programme and cap-currency hold times, the members of `raw` that carry the
+   * keep time, the release record, the compensation id and its time, and the
+   * order fields the order-number key builder reads
+   * (`ORDER_NUMBER_KEY_FIELDS`). When several rows qualify, which one answers
+   * is not promised.
+   */
+  abstract postbackPredecessor(
+    conversionId: unknown,
+    source: string,
+    providerConversionId: string | null,
+  ): Promise<StoredConversionRow | null>;
+
+  /**
+   * The pinned-rate view of the stored row for `conversionId`, whatever its
+   * source: `_id` and `ingest_fx_rate`, `original_currency`,
+   * `ingest_fx_pending`, `flagged`, `flag_reason`, `payout`, `sale_amount`,
+   * `base_payout` and `bonus_payout`, and no other field. Null when no row
+   * carries the id. When several rows carry it, which one answers is not
+   * promised.
+   */
+  abstract pinnedFxRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null>;
+
+  /**
+   * The attribution a manual-offer order was stored with: the row whose
+   * `conversion_id` is `conversionId` and whose source is `involve` or that
+   * has no `source` field at all. A row whose source is null has the field,
+   * so it is absent here, and so is a row of any other source. Answers `_id`
+   * and `offer_id`, `merchant_id`, `user_id`, `aff_sub1`,
+   * `activation_event_id`, `attribution_source` and the catalogue policy the
+   * order was stored under (`catalog_offer_id`, `catalog_offer_source`,
+   * `catalog_max_cap`, `catalog_currency` and `catalog_policy_version`), and
+   * no other field. Null when no row qualifies. When several rows qualify,
+   * which one answers is not promised.
+   */
+  abstract manualAttributionRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null>;
+
+  /**
+   * The whole stored row for `conversionId`, whatever its source (a row of
+   * any network, one with no source and one whose source is null all count),
+   * with every field it has. Null when no row carries the id. A conversion id
+   * is not unique across networks: when several rows carry it, which one
+   * answers is not promised.
+   */
+  abstract conversionRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null>;
+
+  /**
+   * The whole stored Involve row for `conversionId`: a row whose source is
+   * `involve`, null or missing (legacy rows may have no source), with every
+   * field it has. A row of another network is absent. Null when no row
+   * qualifies.
+   */
+  abstract involveConversionRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null>;
+
+  /**
+   * How many stored rows carry `conversionId`, whatever their source: 0 when
+   * none does, and every row counts, a row with no source and one whose
+   * source is null included. A row under another conversion id does not.
+   */
+  abstract conversionRowCount(conversionId: unknown): Promise<number>;
+
+  /**
+   * The stored claim-attach of an Involve conversion: the row whose
+   * `conversion_id` is `conversionId` and whose source is `involve`, null or
+   * missing. A row of another network is absent. Answers `_id`,
+   * `attribution_source`, `user_id` and the members of `raw` that carry the
+   * claim-attach record (`CLAIM_ATTACH_RAW_FIELDS`), and no other field. Null
+   * when no row qualifies.
+   */
+  abstract claimAttachRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null>;
 }

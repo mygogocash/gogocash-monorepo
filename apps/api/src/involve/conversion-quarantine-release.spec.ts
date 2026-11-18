@@ -49,6 +49,7 @@ describe('releaseQuarantinedAttribution', () => {
       new MongoConversionIngestAdapter(
         { findOne: jest.fn() } as never,
         { exists: jest.fn() } as never,
+        conversionModel as never,
       ),
       { findById: jest.fn() } as never,
       withLifecycle
@@ -973,6 +974,7 @@ describe('recordQuarantineKeep', () => {
       new MongoConversionIngestAdapter(
         { findOne: jest.fn() } as never,
         { exists: jest.fn() } as never,
+        conversionModel as never,
       ),
       { findById: jest.fn() } as never,
       undefined,
@@ -1055,6 +1057,7 @@ describe('recordQuarantineKeepNote', () => {
       new MongoConversionIngestAdapter(
         { findOne: jest.fn() } as never,
         { exists: jest.fn() } as never,
+        conversionModel as never,
       ),
       { findById: jest.fn() } as never,
       undefined,
@@ -1228,6 +1231,7 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         { exists: jest.fn().mockResolvedValue(null) } as never,
+        conversionModel as never,
       ),
       { findById: jest.fn(() => queryReturning(null)) } as never,
       lifecycle as never,

@@ -106,6 +106,7 @@ describe('postback trust quarantine (SEC-9)', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,

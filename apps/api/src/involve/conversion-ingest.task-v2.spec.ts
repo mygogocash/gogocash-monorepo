@@ -47,6 +47,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
@@ -73,6 +74,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
@@ -106,6 +108,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
