@@ -3,6 +3,7 @@ import { Types, type Model } from 'mongoose';
 import type { Brand } from 'src/brand/schemas/brand.schema';
 
 import { MongoBrandNameLookupAdapter } from './brand-name-lookup.mongo.adapter';
+import type { BrandNameLookupPort } from './brand-name-lookup.port';
 import { resolveCustomerOfferName } from './offer-display-name';
 
 /*
@@ -54,15 +55,28 @@ export async function loadLinkedBrandNames(
   offers: Iterable<unknown>,
 ): Promise<LinkedBrandNames> {
   if (!brandModel) return NO_BRAND_NAMES;
+  return loadLinkedBrandNamesFrom(
+    new MongoBrandNameLookupAdapter(brandModel as unknown as Model<Brand>),
+    offers,
+  );
+}
+
+/**
+ * `loadLinkedBrandNames` over the brand-name port, for a caller that holds the
+ * port and no model (`OfferService`, #6463 Part 13). The same single query for
+ * the same ids, in the order the offers name them.
+ */
+export async function loadLinkedBrandNamesFrom(
+  lookup: BrandNameLookupPort,
+  offers: Iterable<unknown>,
+): Promise<LinkedBrandNames> {
   const ids = new Set<string>();
   for (const offer of offers) {
     const id = brandIdOf(offer);
     if (id) ids.add(id);
   }
   if (ids.size === 0) return NO_BRAND_NAMES;
-  const rows = await new MongoBrandNameLookupAdapter(
-    brandModel as unknown as Model<Brand>,
-  ).findEnabledBrandNames([...ids]);
+  const rows = await lookup.findEnabledBrandNames([...ids]);
   const names = new Map<string, string>();
   for (const row of rows) {
     const name = text(row.brand_name)?.trim();

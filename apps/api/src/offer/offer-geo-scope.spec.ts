@@ -8,7 +8,9 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoBrandNameLookupAdapter } from './brand-name-lookup.mongo.adapter';
 import { MongoOfferBrowseReadAdapter } from './offer-browse-read.mongo.adapter';
+import { MongoOfferCouponReadAdapter } from './offer-coupon-read.mongo.adapter';
 import { OfferService } from './offer.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -59,11 +61,16 @@ function makeOfferService(
     {} as never,
   );
   // The stand-in model sits under the real adapter, so what these tests see of
-  // each read is what the adapter sends (#6463 Part 10).
+  // each read is what the adapter sends (#6463 Parts 10 and 13).
   Object.assign(service, {
     browseRead: new MongoOfferBrowseReadAdapter(
       (over.offerModel ?? {}) as never,
     ),
+    couponRead: new MongoOfferCouponReadAdapter(
+      (over.couponModel ?? {}) as never,
+      (over.offerModel ?? {}) as never,
+    ),
+    brandNames: new MongoBrandNameLookupAdapter({} as never),
   });
   return service;
 }

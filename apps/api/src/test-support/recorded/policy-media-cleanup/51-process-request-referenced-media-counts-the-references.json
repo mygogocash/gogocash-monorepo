@@ -1,0 +1,223 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "processRequest",
+    "request_key": "cleanup-request-r",
+    "registry": "active, referenced 3 times"
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "deleted": 0,
+        "pending": 1
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000511"
+          },
+          "asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/aggregate-a/attempt-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+            "original_name": "a.png",
+            "owner_attempt_token": "attempt-a",
+            "owner_key": "aggregate-a",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "url": "https://media.example/categories/a.png"
+          },
+          "attempt_token": "cleanup-attempt-r",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "Media is still globally referenced (3); automatic deletion was refused",
+          "owner_id": {
+            "$oid": "646240000000000000000002"
+          },
+          "owner_type": "category",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "reason": "replaced-after-commit",
+          "reconciliation_required": false,
+          "request_key": "cleanup-request-r",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646240000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "cleanup-request-r"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "aggregate-a",
+          "attempt_token": "attempt-a",
+          "status": "committed",
+          "planned_asset.owner_key": "aggregate-a",
+          "planned_asset.owner_attempt_token": "attempt-a",
+          "planned_asset.object_key": "categories/aggregate-a/attempt-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+          "planned_asset.url": "https://media.example/categories/a.png",
+          "planned_asset.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "646240000000000000000511"
+          },
+          "request_key": "cleanup-request-r",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "attempt_token": "cleanup-attempt-r",
+          "reason": "replaced-after-commit",
+          "status": "pending",
+          "asset.object_key": "categories/aggregate-a/attempt-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+          "asset.url": "https://media.example/categories/a.png",
+          "asset.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "860922a0a25e8acd5e10a02ef35866b10ecfd5d335d65ccbfb35896433261f5f"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "646240000000000000000511"
+          },
+          "request_key": "cleanup-request-r",
+          "payload_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "attempt_token": "cleanup-attempt-r",
+          "reason": "replaced-after-commit",
+          "status": "pending",
+          "asset.object_key": "categories/aggregate-a/attempt-a/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+          "asset.url": "https://media.example/categories/a.png",
+          "asset.sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "update": {
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "last_error": "Media is still globally referenced (3); automatic deletion was refused",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

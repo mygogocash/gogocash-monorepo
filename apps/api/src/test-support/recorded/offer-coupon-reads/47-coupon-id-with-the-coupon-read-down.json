@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon-id/655a0b8a0000000000000000"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-la/CYM0hdFy3lRbc6KueEszIxkM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/get-coupon-id/655a0b8a0000000000000000"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/get-coupon-id/655a0b8a0000000000000000 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "offers": []
+  }
+}

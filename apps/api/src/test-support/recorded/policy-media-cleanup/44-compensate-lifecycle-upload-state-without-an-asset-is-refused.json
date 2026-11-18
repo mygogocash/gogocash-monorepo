@@ -1,0 +1,64 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "compensateLifecycleCommand",
+    "planned_asset": "none",
+    "upload_state": "planned"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "Error",
+      "message": "Policy media journal is invalid; automatic deletion was refused"
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": "aggregate-save-l",
+          "status": "compensating",
+          "compensation_token": "compensation-l"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

@@ -1,0 +1,424 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/public-coupons"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "5897",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1709-yKylCiUHQv7/OvGXG2SkCKJl6/I\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "655a0be80000000000000000",
+        "name": "Delta [new]",
+        "code": "D.4",
+        "code_enabled": true,
+        "offer_id": {
+          "_id": "655a0b8b0000000000000000",
+          "offer_name": "Shop B",
+          "offer_name_display": "Shop B",
+          "logo_circle": "https://cdn.example.com/602-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-11-20",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf60000000000000000",
+        "name": "Alpha tie",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b8a0000000000000000",
+          "offer_name": "Shop A",
+          "offer_name_display": "Recorded Brand",
+          "logo_circle": "https://cdn.example.com/601-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-01",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0be70000000000000000",
+        "name": "Gamma 30",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b8b0000000000000000",
+          "offer_name": "Shop B",
+          "offer_name_display": "Shop B",
+          "logo_circle": "https://cdn.example.com/602-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-01",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0be60000000000000000",
+        "name": "Beta 20",
+        "code": "BETA20",
+        "code_enabled": true,
+        "offer_id": {
+          "_id": "655a0b8a0000000000000000",
+          "offer_name": "Shop A",
+          "offer_name_display": "Recorded Brand",
+          "logo_circle": "https://cdn.example.com/601-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-01",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf70000000000000000",
+        "name": "No link 160",
+        "code": "NOLINK",
+        "code_enabled": true,
+        "offer_id": {
+          "_id": "655a0b920000000000000000",
+          "offer_name": "Shop Nolink",
+          "offer_name_display": "Shop Nolink"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": false,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf50000000000000000",
+        "name": "Dash 140",
+        "code": "DX4",
+        "code_enabled": true,
+        "offer_id": {
+          "_id": "655a0b8b0000000000000000",
+          "offer_name": "Shop B",
+          "offer_name_display": "Shop B",
+          "logo_circle": "https://cdn.example.com/602-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf30000000000000000",
+        "name": "Gone brand 130",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b8e0000000000000000",
+          "offer_name": "Shop E",
+          "offer_name_display": "Shop E",
+          "logo_circle": "https://cdn.example.com/605-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf20000000000000000",
+        "name": "Blank brand 120",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b8d0000000000000000",
+          "offer_name": "Shop D",
+          "offer_name_display": "Shop D",
+          "logo_circle": "https://cdn.example.com/604-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf10000000000000000",
+        "name": "Hidden brand 110",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b8c0000000000000000",
+          "offer_name": "Shop C",
+          "offer_name_display": "Shop C",
+          "logo_circle": "https://cdn.example.com/603-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf00000000000000000",
+        "name": "International 100",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b910000000000000000",
+          "offer_name": "Shop International",
+          "offer_name_display": "Shop",
+          "logo_circle": "https://cdn.example.com/609-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bef0000000000000000",
+        "name": "Global 90",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b900000000000000000",
+          "offer_name": "Shop Global",
+          "offer_name_display": "Shop",
+          "logo_circle": "https://cdn.example.com/607-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bee0000000000000000",
+        "name": "Vietnam 80",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b8f0000000000000000",
+          "offer_name": "Shop VN",
+          "offer_name_display": "Padded Brand",
+          "logo_circle": "https://cdn.example.com/606-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0be50000000000000000",
+        "name": "Alpha 10",
+        "code": "ALPHA10",
+        "code_enabled": true,
+        "offer_id": {
+          "_id": "655a0b8a0000000000000000",
+          "offer_name": "Shop A",
+          "offer_name_display": "Recorded Brand",
+          "logo_circle": "https://cdn.example.com/601-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      },
+      {
+        "_id": "655a0bf40000000000000000",
+        "name": "Legacy 150",
+        "offer_id": {
+          "_id": "655a0b8a0000000000000000",
+          "offer_name": "Shop A",
+          "offer_name_display": "Recorded Brand",
+          "logo_circle": "https://cdn.example.com/601-circle.png"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "code_enabled": false,
+        "code": "",
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "description": 1,
+          "code": 1,
+          "code_enabled": 1,
+          "offer_id": 1,
+          "start_date": 1,
+          "end_date": 1,
+          "start_time": 1,
+          "end_time": 1,
+          "eligibility": 1,
+          "min_spend": 1,
+          "min_spend_currency": 1,
+          "max_cap": 1,
+          "max_cap_enabled": 1,
+          "max_cap_currency": 1,
+          "discount": 1,
+          "discount_type": 1,
+          "discount_currency": 1,
+          "quantity": 1,
+          "unlimited_amount_enabled": 1,
+          "one_time_use_enabled": 1,
+          "usage_per_user": 1,
+          "terms_and_conditions": 1,
+          "disabled": 1,
+          "quantity_used": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0b8b0000000000000000"
+              },
+              {
+                "$oid": "655a0b8a0000000000000000"
+              },
+              {
+                "$oid": "655a0b920000000000000000"
+              },
+              {
+                "$oid": "655a0b8e0000000000000000"
+              },
+              {
+                "$oid": "655a0b8d0000000000000000"
+              },
+              {
+                "$oid": "655a0b8c0000000000000000"
+              },
+              {
+                "$oid": "655a0b910000000000000000"
+              },
+              {
+                "$oid": "655a0b900000000000000000"
+              },
+              {
+                "$oid": "655a0b8f0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "logo_circle": 1,
+          "brand_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0b9e0000000000000000"
+              },
+              {
+                "$oid": "655a0be10000000000000000"
+              },
+              {
+                "$oid": "655a0ba00000000000000000"
+              },
+              {
+                "$oid": "655a0b9f0000000000000000"
+              },
+              {
+                "$oid": "655a0ba10000000000000000"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"archived_at\":{\"$exists\":false}},\"sort\":{\"end_date\":1,\"createdAt\":-1},\"projection\":{\"_id\":1,\"name\":1,\"description\":1,\"code\":1,\"code_enabled\":1,\"offer_id\":1,\"start_date\":1,\"end_date\":1,\"start_time\":1,\"end_time\":1,\"eligibility\":1,\"min_spend\":1,\"min_spend_currency\":1,\"max_cap\":1,\"max_cap_enabled\":1,\"max_cap_currency\":1,\"discount\":1,\"discount_type\":1,\"discount_currency\":1,\"quantity\":1,\"unlimited_amount_enabled\":1,\"one_time_use_enabled\":1,\"usage_per_user\":1,\"terms_and_conditions\":1,\"disabled\":1,\"quantity_used\":1},\"limit\":200}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0b8b0000000000000000\"},{\"$oid\":\"655a0b8a0000000000000000\"},{\"$oid\":\"655a0b920000000000000000\"},{\"$oid\":\"655a0b8e0000000000000000\"},{\"$oid\":\"655a0b8d0000000000000000\"},{\"$oid\":\"655a0b8c0000000000000000\"},{\"$oid\":\"655a0b910000000000000000\"},{\"$oid\":\"655a0b900000000000000000\"},{\"$oid\":\"655a0b8f0000000000000000\"}]}},\"projection\":{\"offer_name\":1,\"offer_name_display\":1,\"tracking_link\":1,\"logo_circle\":1,\"brand_id\":1}}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0b9e0000000000000000\"},{\"$oid\":\"655a0be10000000000000000\"},{\"$oid\":\"655a0ba00000000000000000\"},{\"$oid\":\"655a0b9f0000000000000000\"},{\"$oid\":\"655a0ba10000000000000000\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

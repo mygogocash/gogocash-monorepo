@@ -1,0 +1,5 @@
+# Record on main's code from a clone when the heavy queue is long, so the worktree stays editable
+
+- Lesson: A recording has to be made on the unchanged code, and the recorded spec imports the service, so every edit to the service waits until the run starts. When the heavy1 queue is full, copy the tree with `cp -c -R` (without `.git`, name the folder literally) to a scratch folder under `~/.cache`, queue the recording there, and keep building in the worktree. A request that is queued but not wanted any more is cancelled by killing its `heavy1` process by PID (`ps -axo pid,ppid,command | grep <label>`), never by a pattern. When the recordings are written, copy the two folders into the worktree and replay them there on the moved code: a byte that differs is the move's, because the recordings came from a tree that has none of it.
+- Why: #6463 Part 13. The first recording request waited about twenty minutes behind other agents' mutant sweeps, and for that time nothing that the recorded spec imports could be edited.
+- Source: #6463 Part 13

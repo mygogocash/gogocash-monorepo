@@ -14,6 +14,8 @@ import { Types } from 'mongoose';
 import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
+import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
+import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
 import {
   MongoOfferFavoriteAdapter,
   OFFER_FAVORITE_PORT_PROVIDER,
@@ -374,6 +376,8 @@ describe('OfferService', () => {
         OFFER_BROWSE_READ_PORT_PROVIDER,
         OFFER_FAVORITE_PORT_PROVIDER,
         MISSING_ORDER_CLAIM_PORT_PROVIDER,
+        OFFER_COUPON_READ_PORT_PROVIDER,
+        BRAND_NAME_LOOKUP_PORT_PROVIDER,
         { provide: UserReadPort, useValue: userRead },
         // Admin reads resolve mintability's provider half through this registry.
         // A stub returning null for every source is the honest default here:
@@ -453,6 +457,32 @@ describe('OfferService', () => {
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
+
+  /**
+   * Coupons written with their offer inline, the shape `populate` used to leave
+   * (#6463 Part 13). The stores answer the two reads the coupon port sends
+   * instead: the coupons, each naming its offer by id, and then the offers.
+   */
+  function stubCouponReads(rows: Array<Record<string, any>>) {
+    const offers = new Map<string, Record<string, any>>();
+    const coupons = rows.map((row) => {
+      const offer = row.offer_id;
+      if (
+        !offer ||
+        typeof offer !== 'object' ||
+        offer instanceof Types.ObjectId
+      ) {
+        return row;
+      }
+      offers.set(String(offer._id), offer);
+      return { ...row, offer_id: offer._id };
+    });
+    const couponQuery = makeQuery(coupons);
+    const offerQuery = makeQuery([...offers.values()]);
+    couponModel.find.mockReturnValue(couponQuery);
+    offerModel.find.mockReturnValue(offerQuery);
+    return { couponQuery, offerQuery };
+  }
 
   describe('findAll (public listing)', () => {
     /**
@@ -2028,8 +2058,10 @@ describe('OfferService', () => {
   describe('getCouponId (public merchant coupons)', () => {
     it('given partner programme names > then each coupon names its shop like the shop page (#2839)', async () => {
       const offerId = new Types.ObjectId();
+      // Two offers, so each coupon is joined to its own.
+      const brandedOfferId = new Types.ObjectId();
       const brandId = new Types.ObjectId();
-      const query = makeQuery([
+      stubCouponReads([
         {
           _id: 'cleaned',
           name: 'Cleaned',
@@ -2047,7 +2079,7 @@ describe('OfferService', () => {
           _id: 'branded',
           name: 'Branded',
           offer_id: {
-            _id: offerId,
+            _id: brandedOfferId,
             offer_name: 'Shopee TH (KOL) - CPS',
             brand_id: brandId,
           },
@@ -2057,7 +2089,6 @@ describe('OfferService', () => {
           disabled: false,
         },
       ]);
-      couponModel.find.mockReturnValue(query);
       brandModel.find.mockReturnValue(
         makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
       );
@@ -2089,7 +2120,7 @@ describe('OfferService', () => {
 
     it('getCouponId > given mixed coupon states > then returns only active coupons with remaining inventory', async () => {
       const offerId = new Types.ObjectId().toHexString();
-      const query = makeQuery([
+      const { couponQuery, offerQuery } = stubCouponReads([
         {
           _id: 'love-u',
           name: 'Love U',
@@ -2169,7 +2200,6 @@ describe('OfferService', () => {
           disabled: false,
         },
       ]);
-      couponModel.find.mockReturnValue(query);
 
       const result = await service.getCouponId(
         offerId,
@@ -2180,12 +2210,13 @@ describe('OfferService', () => {
         archived_at: { $exists: false },
         offer_id: new Types.ObjectId(offerId),
       });
-      expect(query.populate).toHaveBeenCalledWith('offer_id', [
-        'offer_name',
-        'offer_name_display',
-        'tracking_link',
-        'brand_id',
-      ]);
+      expect(couponQuery.sort).toHaveBeenCalledWith({
+        end_date: 1,
+        createdAt: -1,
+      });
+      expect(offerQuery.select).toHaveBeenCalledWith(
+        'offer_name offer_name_display tracking_link brand_id',
+      );
       expect(result.map((coupon) => coupon._id)).toEqual([
         'love-u',
         'remaining',
@@ -2287,24 +2318,22 @@ describe('OfferService', () => {
     // offer's tracking link carries no member tag, and Use mints a tagged one.
     it('getCouponId > given a verified offer tracking link > then answers link_available and never the link', async () => {
       const offerId = new Types.ObjectId().toHexString();
-      couponModel.find.mockReturnValue(
-        makeQuery([
-          {
-            _id: 'link-only',
-            name: 'Link-only deal',
-            link: 'https://legacy-coupon.example/unsafe',
-            offer_id: {
-              _id: offerId,
-              offer_name: 'Merchant',
-              tracking_link: ' https://track.example/exact?aff=1 ',
-            },
-            start_date: '2026-07-01',
-            end_date: '2026-07-31',
-            quantity: 0,
-            disabled: false,
+      stubCouponReads([
+        {
+          _id: 'link-only',
+          name: 'Link-only deal',
+          link: 'https://legacy-coupon.example/unsafe',
+          offer_id: {
+            _id: offerId,
+            offer_name: 'Merchant',
+            tracking_link: ' https://track.example/exact?aff=1 ',
           },
-        ]),
-      );
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
 
       const result = await service.getCouponId(
         offerId,
@@ -7640,55 +7669,58 @@ describe('OfferService', () => {
       ).not.toContain('offer_id');
     });
 
-    it('given a cross-brand list > then populates the brand mark the list needs to render', async () => {
-      const query = makeQuery([]);
-      couponModel.find.mockReturnValue(query);
+    it('given a cross-brand list > then reads the brand mark the list needs to render', async () => {
+      const { offerQuery } = stubCouponReads([
+        {
+          _id: 'live',
+          name: 'Live coupon',
+          offer_id: { _id: 'brand-1', offer_name: 'Brand One' },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
 
       await service.getPublicCoupons(NOW);
 
       // `logo_circle` is the one field a browse needs and a brand page does
       // not: on a shop page the member already knows whose coupon it is.
-      expect(query.populate).toHaveBeenCalledWith('offer_id', [
-        'offer_name',
-        'offer_name_display',
-        'tracking_link',
-        'logo_circle',
-        'brand_id',
-      ]);
+      expect(offerQuery.select).toHaveBeenCalledWith(
+        'offer_name offer_name_display tracking_link logo_circle brand_id',
+      );
     });
 
     it('given partner programme names > then each coupon names its shop like the shop page (#2839)', async () => {
       const brandId = new Types.ObjectId();
-      couponModel.find.mockReturnValue(
-        makeQuery([
-          {
-            _id: 'cleaned',
-            name: 'Cleaned',
-            offer_id: {
-              _id: 'offer-1',
-              offer_name: 'Adidas MY - CPS',
-              offer_name_display: 'Adidas MY - CPS',
-            },
-            start_date: '2026-07-01',
-            end_date: '2026-07-31',
-            quantity: 0,
-            disabled: false,
+      stubCouponReads([
+        {
+          _id: 'cleaned',
+          name: 'Cleaned',
+          offer_id: {
+            _id: 'offer-1',
+            offer_name: 'Adidas MY - CPS',
+            offer_name_display: 'Adidas MY - CPS',
           },
-          {
-            _id: 'branded',
-            name: 'Branded',
-            offer_id: {
-              _id: 'offer-2',
-              offer_name: 'Shopee TH (KOL) - CPS',
-              brand_id: brandId,
-            },
-            start_date: '2026-07-01',
-            end_date: '2026-07-31',
-            quantity: 0,
-            disabled: false,
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+        {
+          _id: 'branded',
+          name: 'Branded',
+          offer_id: {
+            _id: 'offer-2',
+            offer_name: 'Shopee TH (KOL) - CPS',
+            brand_id: brandId,
           },
-        ]),
-      );
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
       brandModel.find.mockReturnValue(
         makeQuery([{ _id: brandId, brand_name: 'Shopee Official' }]),
       );
@@ -7714,7 +7746,7 @@ describe('OfferService', () => {
      * This pins the brand mark in the RESPONSE, which is what the list renders.
      */
     it('given a populated brand > then the brand mark survives into the response', async () => {
-      const query = makeQuery([
+      stubCouponReads([
         {
           _id: 'live',
           name: 'Live coupon',
@@ -7730,7 +7762,6 @@ describe('OfferService', () => {
           disabled: false,
         },
       ]);
-      couponModel.find.mockReturnValue(query);
 
       const [coupon] = await service.getPublicCoupons(NOW);
 
@@ -7743,7 +7774,7 @@ describe('OfferService', () => {
 
     // #3130 — signed-out browse: whether Use can open, never the partner URL.
     it('given a brand with a raw partner tracking link > then the response says link_available and carries no link', async () => {
-      const query = makeQuery([
+      stubCouponReads([
         {
           _id: 'live',
           name: 'Live coupon',
@@ -7759,7 +7790,6 @@ describe('OfferService', () => {
           disabled: false,
         },
       ]);
-      couponModel.find.mockReturnValue(query);
 
       const result = await service.getPublicCoupons(NOW);
 

@@ -1,0 +1,185 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=1&limit=50&search=ghost"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1362",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"552-S876lqcdcZQqkxxNcbBy97wsnj0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 50,
+      "total": 4,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "655a0c030000000000000000",
+          "name": "Ghost one",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": null,
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T02:11:00.000Z",
+          "updatedAt": "2026-10-01T02:11:00.000Z"
+        },
+        {
+          "_id": "655a0c040000000000000000",
+          "name": "Ghost two",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": null,
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T02:12:00.000Z",
+          "updatedAt": "2026-10-01T02:12:00.000Z"
+        },
+        {
+          "_id": "655a0c050000000000000000",
+          "name": "Ghost three",
+          "code": "",
+          "code_enabled": false,
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T02:13:00.000Z",
+          "updatedAt": "2026-10-01T02:13:00.000Z"
+        },
+        {
+          "_id": "655a0c060000000000000000",
+          "name": "Ghost four",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "_id": "655a0b8a0000000000000000",
+            "offer_name": "Shop A"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T02:14:00.000Z",
+          "updatedAt": "2026-10-01T02:14:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "$or": [
+            {
+              "name": {
+                "$regex": "ghost",
+                "$options": "i"
+              }
+            },
+            {
+              "code": {
+                "$regex": "ghost",
+                "$options": "i"
+              }
+            }
+          ],
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 50,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0be20000000000000000"
+              },
+              null,
+              {
+                "$oid": "655a0b8a0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "name": {
+                    "$regex": "ghost",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "code": {
+                    "$regex": "ghost",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "archived_at": {
+                "$exists": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"$or\":[{\"name\":{\"$regex\":\"ghost\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"ghost\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}},\"skip\":0,\"limit\":50}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0be20000000000000000\"},null,{\"$oid\":\"655a0b8a0000000000000000\"}]}},\"projection\":{\"offer_name\":1}}",
+      "{\"aggregate\":\"coupons\",\"pipeline\":[{\"$match\":{\"$or\":[{\"name\":{\"$regex\":\"ghost\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"ghost\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

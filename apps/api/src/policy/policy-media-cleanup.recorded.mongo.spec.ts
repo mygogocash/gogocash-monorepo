@@ -69,6 +69,14 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
  * and release transactions, their lost fences, and the invalid-input and
  * store-failure answers. The Part 1 route recordings never reach these.
  *
+ * #6462 Part 5 adds steps 30 to 57, recorded on the service before its
+ * compensations and the worker's claim, finish and failure transactions move
+ * behind the port: each compensation's delete, lost ownership, pending
+ * cleanup, lost fence, refused journal and store failure; the claim refused
+ * as untracked, referenced or busy, or for a row no longer pending; a failed
+ * delete; and the lost finish and failure fences. A step's own interleaved
+ * write goes through a second client, so it stays out of the command log.
+ *
  * Each command keeps its session: `no transaction`, `starts a transaction`
  * or `in the transaction`, and the commit or abort that ends it. `lsid`,
  * `txnNumber` and `$db` are dropped. Rows the journal upsert inserts have a
@@ -81,13 +89,19 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
 const RECORDED_AT = new Date('2026-11-15T05:00:00.000Z');
 const CLEANUPS = 'policy_media_cleanup';
 const CLEANUPS_FAILING = 'policy_media_cleanup_failing';
+const LIFECYCLES = 'policy_lifecycle_commands';
+const LIFECYCLES_FAILING = 'policy_lifecycle_commands_failing';
+const WRITE_COMMANDS = 'policy_media_write_commands';
+const WRITE_COMMANDS_FAILING = 'policy_media_write_commands_failing';
 const STATES = 'policy_integrity_states';
 const LOGGED_COLLECTIONS = new Set([
   CLEANUPS,
   CLEANUPS_FAILING,
   STATES,
-  'policy_lifecycle_commands',
-  'policy_media_write_commands',
+  LIFECYCLES,
+  LIFECYCLES_FAILING,
+  WRITE_COMMANDS,
+  WRITE_COMMANDS_FAILING,
   'policy_media_asset_registry',
 ]);
 
@@ -258,6 +272,80 @@ function registryRow(
   };
 }
 
+/**
+ * #6462 Part 5: an object a media write command planned before its upload,
+ * and one a policy lifecycle command planned. Each command is its own owner
+ * proof while it compensates.
+ */
+const ASSET_W = ownedAsset(
+  'offer-write-w',
+  'attempt-w',
+  'w.png',
+  '1'.repeat(64),
+  'brand-banners',
+);
+const ASSET_L = ownedAsset(
+  'aggregate-save-l',
+  'attempt-l',
+  'l.png',
+  '2'.repeat(64),
+);
+
+function compensatingMediaWrite(
+  id: Types.ObjectId,
+  assets: Array<Record<string, unknown>>,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id: id,
+    request_key: ASSET_W.owner_key,
+    payload_hash: '3'.repeat(64),
+    owner_type: 'offer',
+    owner_id: OFFER_ID,
+    operation: 'offer-update',
+    status: 'compensating',
+    attempt_token: ASSET_W.owner_attempt_token,
+    compensation_token: 'compensation-w',
+    lease_expires_at: new Date('2026-11-15T05:02:00.000Z'),
+    attempts: 1,
+    planned_assets: assets.map((asset, index) => ({
+      role: index === 0 ? 'banner' : `banner-${index}`,
+      folder: 'brand-banners',
+      asset,
+      upload_state: 'planned',
+    })),
+    last_error: 'The media write failed before its commit',
+    createdAt: RECORDED_AT,
+    updatedAt: RECORDED_AT,
+    ...overrides,
+  };
+}
+
+function compensatingLifecycle(
+  id: Types.ObjectId,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    _id: id,
+    request_key: ASSET_L.owner_key,
+    payload_hash: '4'.repeat(64),
+    category_id: CATEGORY_ID,
+    operation: 'aggregate-save',
+    status: 'compensating',
+    attempt_token: ASSET_L.owner_attempt_token,
+    compensation_token: 'compensation-l',
+    compensation_claimed_at: RECORDED_AT,
+    lease_expires_at: new Date('2026-11-15T05:02:00.000Z'),
+    attempts: 1,
+    upload_state: 'confirmed',
+    planned_asset: ASSET_L,
+    last_error: 'The aggregate save failed before its commit',
+    createdAt: RECORDED_AT,
+    updatedAt: RECORDED_AT,
+    ...overrides,
+  };
+}
+
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -309,6 +397,36 @@ function labelled(value: unknown): unknown {
     return out;
   }
   return value;
+}
+
+/**
+ * A server-made ObjectId in the command log reads as its `generated-<n>`
+ * label, the same one an output gives it; a seeded one keeps its hex. A
+ * worker that claims a row the step's own journal inserted sends that `_id`
+ * (#6462 Part 5). Steps 01 to 25 send no such id.
+ */
+function labelledCommandIds(source: EffectSource): EffectSource {
+  const relabel = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(relabel);
+    if (!value || typeof value !== 'object') return value;
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length === 1 && typeof record.$oid === 'string') {
+      const hex = record.$oid;
+      if (FIXED_IDS.has(hex)) return record;
+      let label = generatedLabels.get(hex);
+      if (!label) {
+        label = `generated-${generatedLabels.size + 1}`;
+        generatedLabels.set(hex, label);
+      }
+      return { $oid: label };
+    }
+    return Object.fromEntries(keys.map((key) => [key, relabel(record[key])]));
+  };
+  return {
+    begin: () => source.begin(),
+    end: async () => relabel(await source.end()),
+  };
 }
 
 function thrown(error: unknown): unknown {
@@ -515,7 +633,12 @@ describeLocalMongo(
     let writeCommands: Model<PolicyMediaWriteCommand>;
     let cleanups: Model<PolicyMediaCleanup>;
     let failingCleanups: Model<PolicyMediaCleanup>;
+    let failingLifecycles: Model<PolicyLifecycleCommand>;
+    let failingWriteCommands: Model<PolicyMediaWriteCommand>;
     let registries: Model<PolicyMediaAssetRegistry>;
+    // Another client, for a step's own interleaved writes: its commands stay
+    // out of the step's command log, and its row changes stay in the effects.
+    let sideConnection: Connection;
     let warmFence: PolicyIntegrityFenceService;
     const mediaCalls: unknown[] = [];
 
@@ -539,7 +662,7 @@ describeLocalMongo(
             conn,
             'policy_media_write_commands',
           ),
-          commands: redacted(cleanupCommandLog(conn)),
+          commands: redacted(labelledCommandIds(cleanupCommandLog(conn))),
         },
       },
     );
@@ -567,7 +690,15 @@ describeLocalMongo(
     function makeService(
       options: {
         cleanupModel?: Model<PolicyMediaCleanup>;
+        lifecycleModel?: Model<PolicyLifecycleCommand>;
+        writeCommandModel?: Model<PolicyMediaWriteCommand>;
         fence?: PolicyIntegrityFenceService;
+        /** Runs inside the strict media delete, after it is recorded. */
+        duringMediaDelete?: () => Promise<void>;
+        /** The strict media delete throws this. */
+        mediaFailure?: Error;
+        /** Runs once, after the first owner proof the port answers. */
+        afterOwnerProof?: () => Promise<void>;
       } = {},
     ): PolicyMediaCleanupService {
       const registryAdapter = new MongoPolicyMediaAssetRegistryAdapter(
@@ -579,24 +710,56 @@ describeLocalMongo(
       const media = {
         deleteCommandOwnedStrict: async (asset: unknown, folder: unknown) => {
           mediaCalls.push({ asset, folder });
+          if (options.duringMediaDelete) await options.duringMediaDelete();
+          if (options.mediaFailure) throw options.mediaFailure;
         },
       };
       const cleanupModel = options.cleanupModel ?? cleanups;
+      const lifecycleModel = options.lifecycleModel ?? lifecycles;
+      const writeCommandModel = options.writeCommandModel ?? writeCommands;
       const adapter = new MongoPolicyMediaCleanupAdapter(
         cleanupModel,
-        lifecycles,
-        writeCommands,
+        lifecycleModel,
+        writeCommandModel,
       );
       return new PolicyMediaCleanupService(
-        cleanupModel as never,
-        lifecycles as never,
-        writeCommands as never,
         media as never,
         new PolicyMediaAssetRegistryService(registryAdapter, registryAdapter),
         options.fence ?? warmFence,
-        adapter,
+        options.afterOwnerProof
+          ? afterFirstOwnerProof(adapter, options.afterOwnerProof)
+          : adapter,
         adapter,
       );
+    }
+
+    /**
+     * The port as it is, except that `hook` runs once after the first
+     * lifecycle owner proof answers: a seam between the worker's read and its
+     * claim, the same on the service before and after #6462 Part 5.
+     */
+    function afterFirstOwnerProof(
+      port: MongoPolicyMediaCleanupAdapter,
+      hook: () => Promise<void>,
+    ): MongoPolicyMediaCleanupAdapter {
+      let fired = false;
+      return new Proxy(port, {
+        get(target, property) {
+          const value = Reflect.get(target, property, target) as unknown;
+          if (typeof value !== 'function') return value;
+          if (property !== 'lifecycleCommandOwns') return value.bind(target);
+          return async (...args: unknown[]) => {
+            const answer = await (
+              value as (...input: unknown[]) => Promise<unknown>
+            ).apply(target, args);
+            if (!fired) {
+              fired = true;
+              await hook();
+            }
+            return answer;
+          };
+        },
+      });
     }
 
     async function inCallerTransaction<T>(
@@ -632,6 +795,12 @@ describeLocalMongo(
       lifecycles?: Array<Record<string, unknown>>;
       writeCommands?: Array<Record<string, unknown>>;
       registries?: Array<Record<string, unknown>>;
+      /** Rows that still reference a media URL, for the registry's counts. */
+      referencing?: {
+        categories?: Array<Record<string, unknown>>;
+        offers?: Array<Record<string, unknown>>;
+        brands?: Array<Record<string, unknown>>;
+      };
     }): Promise<void> {
       mediaCalls.length = 0;
       await Promise.all([
@@ -639,8 +808,20 @@ describeLocalMongo(
         lifecycles.collection.deleteMany({}),
         writeCommands.collection.deleteMany({}),
         registries.collection.deleteMany({}),
+        categories.collection.deleteMany({}),
+        offers.collection.deleteMany({}),
+        brands.collection.deleteMany({}),
       ]);
       await resetMarker();
+      for (const row of rows.referencing?.categories ?? []) {
+        await categories.collection.insertOne(row);
+      }
+      for (const row of rows.referencing?.offers ?? []) {
+        await offers.collection.insertOne(row);
+      }
+      for (const row of rows.referencing?.brands ?? []) {
+        await brands.collection.insertOne(row);
+      }
       for (const row of rows.cleanups ?? []) {
         // An override of `undefined` means the field is absent, not null.
         const stored = Object.fromEntries(
@@ -734,12 +915,36 @@ describeLocalMongo(
         PolicyMediaCleanupSchema,
         CLEANUPS_FAILING,
       );
+      await createFailingView(connection, LIFECYCLES, LIFECYCLES_FAILING);
+      failingLifecycles = connection.model(
+        'PolicyLifecycleCommandFailing',
+        PolicyLifecycleCommandSchema,
+        LIFECYCLES_FAILING,
+      );
+      await createFailingView(
+        connection,
+        WRITE_COMMANDS,
+        WRITE_COMMANDS_FAILING,
+      );
+      failingWriteCommands = connection.model(
+        'PolicyMediaWriteCommandFailing',
+        PolicyMediaWriteCommandSchema,
+        WRITE_COMMANDS_FAILING,
+      );
+      sideConnection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+          serverSelectionTimeoutMS: 10_000,
+        })
+        .asPromise();
       await resetMarker();
       warmFence = makeFence();
       await warmFence.assertReady();
     });
 
     afterAll(async () => {
+      await sideConnection?.close();
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       jest.useRealTimers();
@@ -1145,6 +1350,460 @@ describeLocalMongo(
             }).retryPendingLegacyReplacements(2),
           ),
         () => seed({ cleanups: batch() }),
+      );
+    });
+
+    // #6462 Part 5: the compensation of a media write command, the
+    // compensation of a policy lifecycle command, and the worker's claim,
+    // finish and failure transactions, recorded before they move.
+
+    /** The step's answer, and every strict media delete it asked for. */
+    async function withMedia(run: () => Promise<unknown>): Promise<unknown> {
+      const result = await settled(run);
+      return { result, media: mediaCalls.splice(0) };
+    }
+
+    const sideRows = (name: string) => sideConnection.collection(name);
+
+    it('records the compensation of a media write command', async () => {
+      const compensate = journal('compensateMediaWriteCommand');
+      await replay(
+        '30-compensate-media-write-deletes-and-fails-the-command',
+        { ...compensate, registry: 'active, unreferenced' },
+        () =>
+          withMedia(() =>
+            makeService().compensateMediaWriteCommand(
+              ASSET_W.owner_key,
+              'compensation-w',
+            ),
+          ),
+        () =>
+          seed({
+            writeCommands: [compensatingMediaWrite(fixed(301), [ASSET_W])],
+            registries: [registryRow(fixed(302), ASSET_W)],
+          }),
+      );
+      await replay(
+        '31-compensate-media-write-ownership-lost',
+        { ...compensate, compensation_token: 'held by another worker' },
+        () =>
+          withMedia(() =>
+            makeService().compensateMediaWriteCommand(
+              ASSET_W.owner_key,
+              'compensation-w',
+            ),
+          ),
+        () =>
+          seed({
+            writeCommands: [
+              compensatingMediaWrite(fixed(311), [ASSET_W], {
+                compensation_token: 'compensation-other',
+              }),
+            ],
+            registries: [registryRow(fixed(312), ASSET_W)],
+          }),
+      );
+      await replay(
+        '32-compensate-media-write-untracked-cleanup-keeps-the-command',
+        { ...compensate, registry: 'none' },
+        () =>
+          withMedia(() =>
+            makeService().compensateMediaWriteCommand(
+              ASSET_W.owner_key,
+              'compensation-w',
+            ),
+          ),
+        () =>
+          seed({
+            writeCommands: [compensatingMediaWrite(fixed(321), [ASSET_W])],
+          }),
+      );
+      await replay(
+        '33-compensate-media-write-fail-mark-fence-lost',
+        {
+          ...compensate,
+          hook: 'another worker takes the compensation during the delete',
+        },
+        () =>
+          withMedia(() =>
+            makeService({
+              duringMediaDelete: async () => {
+                await sideRows(WRITE_COMMANDS).updateOne(
+                  { _id: oid(331) },
+                  { $set: { compensation_token: 'compensation-taken' } },
+                );
+              },
+            }).compensateMediaWriteCommand(ASSET_W.owner_key, 'compensation-w'),
+          ),
+        () =>
+          seed({
+            writeCommands: [compensatingMediaWrite(fixed(331), [ASSET_W])],
+            registries: [registryRow(fixed(332), ASSET_W)],
+          }),
+      );
+      await replay(
+        '34-compensate-media-write-invalid-planned-asset-is-refused',
+        { ...compensate, planned_asset: 'invalid sha256' },
+        () =>
+          withMedia(() =>
+            makeService().compensateMediaWriteCommand(
+              ASSET_W.owner_key,
+              'compensation-w',
+            ),
+          ),
+        () =>
+          seed({
+            writeCommands: [
+              compensatingMediaWrite(fixed(341), [
+                ASSET_W,
+                { ...ASSET_W, object_key: 'brand-banners/x.png', sha256: 'x' },
+              ]),
+            ],
+            registries: [registryRow(fixed(342), ASSET_W)],
+          }),
+      );
+      await replay(
+        '35-compensate-media-write-without-planned-assets',
+        { ...compensate, planned_assets: 0 },
+        () =>
+          withMedia(() =>
+            makeService().compensateMediaWriteCommand(
+              ASSET_W.owner_key,
+              'compensation-w',
+            ),
+          ),
+        () =>
+          seed({
+            writeCommands: [compensatingMediaWrite(fixed(351), [])],
+          }),
+      );
+      await replay(
+        '36-compensate-media-write-store-failure',
+        { ...compensate, store: 'failing view' },
+        () =>
+          withMedia(() =>
+            makeService({
+              writeCommandModel: failingWriteCommands,
+            }).compensateMediaWriteCommand(ASSET_W.owner_key, 'compensation-w'),
+          ),
+        () =>
+          seed({
+            writeCommands: [compensatingMediaWrite(fixed(361), [ASSET_W])],
+          }),
+      );
+    });
+
+    it('records the compensation of a policy lifecycle command', async () => {
+      const compensate = journal('compensateLifecycleCommand');
+      await replay(
+        '40-compensate-lifecycle-deletes-and-fails-the-command',
+        { ...compensate, registry: 'active, unreferenced' },
+        () =>
+          withMedia(() =>
+            makeService().compensateLifecycleCommand(
+              ASSET_L.owner_key,
+              'compensation-l',
+            ),
+          ),
+        () =>
+          seed({
+            lifecycles: [compensatingLifecycle(fixed(401))],
+            registries: [registryRow(fixed(402), ASSET_L)],
+          }),
+      );
+      await replay(
+        '41-compensate-lifecycle-ownership-lost',
+        { ...compensate, status: 'failed' },
+        () =>
+          withMedia(() =>
+            makeService().compensateLifecycleCommand(
+              ASSET_L.owner_key,
+              'compensation-l',
+            ),
+          ),
+        () =>
+          seed({
+            lifecycles: [
+              compensatingLifecycle(fixed(411), { status: 'failed' }),
+            ],
+            registries: [registryRow(fixed(412), ASSET_L)],
+          }),
+      );
+      await replay(
+        '42-compensate-lifecycle-without-a-planned-asset',
+        { ...compensate, planned_asset: 'none', upload_state: 'none' },
+        () =>
+          withMedia(() =>
+            makeService().compensateLifecycleCommand(
+              ASSET_L.owner_key,
+              'compensation-l',
+            ),
+          ),
+        () =>
+          seed({
+            lifecycles: [
+              compensatingLifecycle(fixed(421), {
+                planned_asset: undefined,
+                upload_state: undefined,
+              }),
+            ].map((row) =>
+              Object.fromEntries(
+                Object.entries(row).filter(([, value]) => value !== undefined),
+              ),
+            ),
+          }),
+      );
+      await replay(
+        '43-compensate-lifecycle-invalid-planned-asset-is-refused',
+        {
+          ...compensate,
+          planned_asset: 'invalid sha256',
+          upload_state: 'none',
+        },
+        () =>
+          withMedia(() =>
+            makeService().compensateLifecycleCommand(
+              ASSET_L.owner_key,
+              'compensation-l',
+            ),
+          ),
+        () =>
+          seed({
+            lifecycles: [
+              compensatingLifecycle(fixed(431), {
+                planned_asset: { ...ASSET_L, sha256: 'not-a-hash' },
+              }),
+            ].map((row) => {
+              const stored = { ...row };
+              delete stored.upload_state;
+              return stored;
+            }),
+          }),
+      );
+      await replay(
+        '44-compensate-lifecycle-upload-state-without-an-asset-is-refused',
+        { ...compensate, planned_asset: 'none', upload_state: 'planned' },
+        () =>
+          withMedia(() =>
+            makeService().compensateLifecycleCommand(
+              ASSET_L.owner_key,
+              'compensation-l',
+            ),
+          ),
+        () =>
+          seed({
+            lifecycles: [
+              compensatingLifecycle(fixed(441), { upload_state: 'planned' }),
+            ].map((row) => {
+              const stored = { ...row };
+              delete stored.planned_asset;
+              return stored;
+            }),
+          }),
+      );
+      await replay(
+        '45-compensate-lifecycle-referenced-cleanup-keeps-the-command',
+        { ...compensate, registry: 'active, referenced 3 times' },
+        () =>
+          withMedia(() =>
+            makeService().compensateLifecycleCommand(
+              ASSET_L.owner_key,
+              'compensation-l',
+            ),
+          ),
+        () =>
+          seed({
+            lifecycles: [compensatingLifecycle(fixed(451))],
+            registries: [registryRow(fixed(452), ASSET_L)],
+            referencing: {
+              categories: [{ _id: fixed(453), image: ASSET_L.url }],
+              offers: [{ _id: fixed(454), banner_mobile: ASSET_L.url }],
+              brands: [{ _id: fixed(455), logo_asset: { url: ASSET_L.url } }],
+            },
+          }),
+      );
+      await replay(
+        '46-compensate-lifecycle-store-failure',
+        { ...compensate, store: 'failing view' },
+        () =>
+          withMedia(() =>
+            makeService({
+              lifecycleModel: failingLifecycles,
+            }).compensateLifecycleCommand(ASSET_L.owner_key, 'compensation-l'),
+          ),
+        () => seed({ lifecycles: [compensatingLifecycle(fixed(461))] }),
+      );
+    });
+
+    it("records the worker's claim when the registry refuses it, or the row is gone", async () => {
+      const claim = journal('processRequest', {
+        request_key: 'cleanup-request-r',
+      });
+      await replay(
+        '50-process-request-untracked-media-holds-the-row',
+        { ...claim, registry: 'none' },
+        () =>
+          withMedia(() => makeService().processRequest('cleanup-request-r')),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(501), { worker_token: 'stale' })],
+            lifecycles: [lifecycleCommand(fixed(502), ASSET_A, 'committed')],
+          }),
+      );
+      await replay(
+        '51-process-request-referenced-media-counts-the-references',
+        { ...claim, registry: 'active, referenced 3 times' },
+        () =>
+          withMedia(() => makeService().processRequest('cleanup-request-r')),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(511))],
+            lifecycles: [lifecycleCommand(fixed(512), ASSET_A, 'committed')],
+            registries: [registryRow(fixed(513), ASSET_A)],
+            referencing: {
+              categories: [
+                { _id: fixed(514), banner_asset: { url: ASSET_A.url } },
+              ],
+              offers: [{ _id: fixed(515), logo: ASSET_A.url }],
+              brands: [{ _id: fixed(516), logo_circle: ASSET_A.url }],
+            },
+          }),
+      );
+      await replay(
+        '52-process-request-busy-registry-changes-no-row',
+        { ...claim, registry: 'deleting, lease held' },
+        () =>
+          withMedia(() => makeService().processRequest('cleanup-request-r')),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(521))],
+            lifecycles: [lifecycleCommand(fixed(522), ASSET_A, 'committed')],
+            registries: [
+              {
+                ...registryRow(fixed(523), ASSET_A),
+                state: 'deleting',
+                delete_token: 'another-worker',
+                delete_lease_expires_at: new Date('2026-11-15T05:00:30.000Z'),
+                deleting_at: RECORDED_AT,
+              },
+            ],
+          }),
+      );
+      await replay(
+        '53-process-request-row-no-longer-pending-at-the-claim',
+        { ...claim, hook: 'the row is deleted after the owner proof' },
+        () =>
+          withMedia(() =>
+            makeService({
+              afterOwnerProof: async () => {
+                await sideRows(CLEANUPS).updateOne(
+                  { _id: oid(531) },
+                  { $set: { status: 'deleted' } },
+                );
+              },
+            }).processRequest('cleanup-request-r'),
+          ),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(531))],
+            lifecycles: [lifecycleCommand(fixed(532), ASSET_A, 'committed')],
+            registries: [registryRow(fixed(533), ASSET_A)],
+          }),
+      );
+    });
+
+    it('records a failed delete and the lost finish and failure fences', async () => {
+      const finish = journal('processRequest', {
+        request_key: 'cleanup-request-r',
+        registry: 'active, unreferenced',
+      });
+      await replay(
+        '54-process-request-delete-fails-and-releases-both-fences',
+        { ...finish, media: 'the strict delete throws' },
+        () =>
+          withMedia(() =>
+            makeService({
+              mediaFailure: new Error('R2 refused the delete'),
+            }).processRequest('cleanup-request-r'),
+          ),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(541))],
+            lifecycles: [lifecycleCommand(fixed(542), ASSET_A, 'committed')],
+            registries: [registryRow(fixed(543), ASSET_A)],
+          }),
+      );
+      await replay(
+        '55-process-request-registry-finish-and-failure-fences-lost',
+        {
+          ...finish,
+          hook: 'another worker takes the registry row during the delete',
+        },
+        () =>
+          withMedia(() =>
+            makeService({
+              duringMediaDelete: async () => {
+                await sideRows('policy_media_asset_registry').updateOne(
+                  { _id: oid(553) },
+                  { $set: { delete_token: 'another-worker' } },
+                );
+              },
+            }).processRequest('cleanup-request-r'),
+          ),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(551))],
+            lifecycles: [lifecycleCommand(fixed(552), ASSET_A, 'committed')],
+            registries: [registryRow(fixed(553), ASSET_A)],
+          }),
+      );
+      await replay(
+        '56-process-request-cleanup-finish-and-failure-fences-lost',
+        {
+          ...finish,
+          hook: 'another worker takes the cleanup row during the delete',
+        },
+        () =>
+          withMedia(() =>
+            makeService({
+              duringMediaDelete: async () => {
+                await sideRows(CLEANUPS).updateOne(
+                  { _id: oid(561) },
+                  { $set: { worker_token: 'another-worker' } },
+                );
+              },
+            }).processRequest('cleanup-request-r'),
+          ),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(561))],
+            lifecycles: [lifecycleCommand(fixed(562), ASSET_A, 'committed')],
+            registries: [registryRow(fixed(563), ASSET_A)],
+          }),
+      );
+      await replay(
+        '57-process-request-marker-leaves-ready-before-the-finish',
+        {
+          ...finish,
+          hook: 'the integrity marker leaves ready during the delete',
+        },
+        () =>
+          withMedia(() =>
+            makeService({
+              duringMediaDelete: async () => {
+                await sideRows(STATES).updateOne(
+                  { _id: STATE_ID },
+                  { $set: { status: 'migrating' } },
+                );
+              },
+            }).processRequest('cleanup-request-r'),
+          ),
+        () =>
+          seed({
+            cleanups: [cleanupRow(fixed(571))],
+            lifecycles: [lifecycleCommand(fixed(572), ASSET_A, 'committed')],
+            registries: [registryRow(fixed(573), ASSET_A)],
+          }),
       );
     });
   },

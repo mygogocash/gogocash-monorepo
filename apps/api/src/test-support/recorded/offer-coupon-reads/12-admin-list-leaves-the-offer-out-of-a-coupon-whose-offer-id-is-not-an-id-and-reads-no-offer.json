@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=1&limit=50&search=ghost"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "357",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"165-NgbgtOdZHncKsEO/nT4oBjRiUOo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 50,
+      "total": 1,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "655a0c070000000000000000",
+          "name": "Ghost five",
+          "code": "",
+          "code_enabled": false,
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T02:15:00.000Z",
+          "updatedAt": "2026-10-01T02:15:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "$or": [
+            {
+              "name": {
+                "$regex": "ghost",
+                "$options": "i"
+              }
+            },
+            {
+              "code": {
+                "$regex": "ghost",
+                "$options": "i"
+              }
+            }
+          ],
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 50,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "name": {
+                    "$regex": "ghost",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "code": {
+                    "$regex": "ghost",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "archived_at": {
+                "$exists": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"$or\":[{\"name\":{\"$regex\":\"ghost\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"ghost\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}},\"skip\":0,\"limit\":50}",
+      "{\"aggregate\":\"coupons\",\"pipeline\":[{\"$match\":{\"$or\":[{\"name\":{\"$regex\":\"ghost\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"ghost\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=1&limit=50&search=D.4"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "428",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ac-UJTeuVUWPUTWL/JQh9aYEOrDKJU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 50,
+      "total": 1,
+      "totalPages": 1,
+      "data": [
+        {
+          "_id": "655a0be80000000000000000",
+          "name": "Delta [new]",
+          "code": "D.4",
+          "code_enabled": true,
+          "offer_id": {
+            "_id": "655a0b8b0000000000000000",
+            "offer_name": "Shop B"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-11-20",
+          "discount": 10,
+          "discount_type": "percent",
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": "2026-10-01T01:44:00.000Z",
+          "updatedAt": "2026-10-01T01:44:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "$or": [
+            {
+              "name": {
+                "$regex": "D\\.4",
+                "$options": "i"
+              }
+            },
+            {
+              "code": {
+                "$regex": "D\\.4",
+                "$options": "i"
+              }
+            }
+          ],
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 50,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0b8b0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "name": {
+                    "$regex": "D\\.4",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "code": {
+                    "$regex": "D\\.4",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "archived_at": {
+                "$exists": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"$or\":[{\"name\":{\"$regex\":\"D\\\\.4\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"D\\\\.4\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}},\"skip\":0,\"limit\":50}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0b8b0000000000000000\"}]}},\"projection\":{\"offer_name\":1}}",
+      "{\"aggregate\":\"coupons\",\"pipeline\":[{\"$match\":{\"$or\":[{\"name\":{\"$regex\":\"D\\\\.4\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"D\\\\.4\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

@@ -300,7 +300,10 @@ function isObjectId(value: unknown): value is { toHexString(): string } {
  * `{ [field]: what the claim names }`: the stored value is replaced by the
  * document of the id it names, or by `null` when that id is not stored; a claim
  * that stores no key keeps none, and an empty array stays as it is. A stored
- * array names its FIRST element, as populate joined it.
+ * array names its FIRST element, as populate joined it, except a stored array
+ * whose first element is an array or an object holding an `_id`, which populate
+ * joins differently; see the fuzz spec
+ * (`missing-order-claim.populate-fuzz.mongo.spec.ts`).
  */
 function joined(
   field: 'offer_id' | 'user_id',
