@@ -7,7 +7,8 @@ const mongoSearchSources = [
   'src/admin/admin.service.ts',
   'src/admin/transactions/transactions.service.ts',
   'src/golink/golink-offer-match.ts',
-  'src/offer/offer.service.ts',
+  // #6463 Part 13: the coupon search moved from the service to its adapter.
+  'src/offer/offer-coupon-read.mongo.adapter.ts',
   'src/user/user.service.ts',
 ] as const;
 
