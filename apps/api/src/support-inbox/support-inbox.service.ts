@@ -74,6 +74,12 @@ import {
   SUPPORT_THREAD_INDEXES,
   SupportIndexBootstrap,
 } from './support-inbox-indexes';
+import {
+  SUPPORT_SEARCH_MAX_TIME_MS,
+  SupportInboxListPort,
+  type SupportInboxLatestKind,
+  type SupportInboxLatestMessage,
+} from './support-inbox-list.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { readSupportHours } from './support-hours';
 import {
@@ -142,19 +148,6 @@ function supportRetainUntil(lastActivityAt: Date): Date {
   return new Date(lastActivityAt.getTime() + SUPPORT_RETENTION_MS);
 }
 
-/** Pre-S4 rows have no `last_message_at`; the inbox sorts them by `last_inbound_at`. */
-const THREAD_SORT_AT = {
-  $ifNull: ['$last_message_at', '$last_inbound_at'],
-} as const;
-
-/** `@Schema({ collection })` of SupportThread; `$unionWith` names it. */
-const SUPPORT_THREADS_COLLECTION = 'support_threads';
-
-type UnionWithPipeline = Extract<
-  PipelineStage.UnionWith['$unionWith'],
-  { pipeline: unknown }
->['pipeline'];
-
 /** Legacy thread view: only delivered rows, exactly as before claim-first sends. */
 const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
 const DELIVERED_ONLY = { delivery_state: { $nin: UNDELIVERED_STATES } };
@@ -172,16 +165,6 @@ const SUPPORT_MESSAGES_COLLECTION = 'support_messages';
 const SEARCH_USER_FIELD = '_search_user';
 const SEARCH_LAST_FIELD = '_search_last';
 const SEARCH_USER_ID_FIELD = '_search_user_id';
-
-/** #4273: the join field of each chat's newest matching message. */
-const LATEST_FIELD = '_latest';
-
-/** A member's topic tap in the app (the v2 list's `topic`). */
-const MEMBER_TOPIC_TAP = {
-  direction: 'inbound',
-  kind: 'topic',
-  topic: { $ne: null },
-};
 
 /**
  * S14 (T3): pipeline stages that keep only threads linked to a member whose
@@ -287,9 +270,6 @@ function isStaffUnread(row: ThreadRow, inboundAt: Date | null): boolean {
   if (!(readAt instanceof Date)) return true;
   return inboundAt instanceof Date && inboundAt.getTime() > readAt.getTime();
 }
-
-/** #4273: a search's time cap, the list's and each side-menu count's. */
-const SUPPORT_SEARCH_MAX_TIME_MS = 5_000;
 
 /** MongoDB's MaxTimeMSExpired: a read ran past its `maxTimeMS`. */
 function isMaxTimeExpired(error: unknown): boolean {
@@ -491,11 +471,17 @@ export type SupportThreadPageQuery = {
   limit?: number;
 };
 
+/**
+ * A chat the serializers read: a row of the inbox list port (#6468 Part 7a),
+ * whose ids are hex, or a stored chat the thread views and the export read
+ * themselves, whose ids are ObjectIds. A block is read for what the list
+ * shows of it.
+ */
 type ThreadRow = {
-  _id: Types.ObjectId;
+  _id: Types.ObjectId | string;
   channel: SupportChannel;
   channel_user_id: string;
-  gogocash_user_id?: Types.ObjectId | null;
+  gogocash_user_id?: Types.ObjectId | string | null;
   linked_how?: string | null;
   status: string;
   last_inbound_at: Date;
@@ -507,20 +493,10 @@ type ThreadRow = {
   resolved_via?: string | null;
   csat?: { score: string; reason?: string | null; at: Date } | null;
   support_blocked_until?: Date | null;
-  support_block?: SupportThreadBlock | null;
+  support_block?: Pick<SupportThreadBlock, 'reason' | 'at' | 'by_label'> | null;
   staff_marked_unread?: boolean | null;
   staff_following?: boolean | null;
   staff_alerts_muted?: boolean | null;
-};
-
-/** #4273: the fields of a chat's newest message the list row shows. */
-type LatestMessageRow = {
-  direction: string;
-  kind?: string | null;
-  body?: string | null;
-  topic?: string | null;
-  attachment_ids?: string[] | null;
-  createdAt?: Date;
 };
 
 /**
@@ -528,7 +504,7 @@ type LatestMessageRow = {
  * when the member's newest message reached us (`unread`).
  */
 type ThreadLatest = {
-  message: LatestMessageRow | null;
+  message: SupportInboxLatestMessage | null;
   topic: string | null;
   inboundAt: Date | null;
 };
@@ -538,9 +514,6 @@ const NO_THREAD_LATEST: ThreadLatest = {
   topic: null,
   inboundAt: null,
 };
-
-/** Any message from the member, whatever its kind. */
-const MEMBER_MESSAGE = { direction: 'inbound' };
 
 type MessageRow = {
   _id: Types.ObjectId;
@@ -638,6 +611,10 @@ export class SupportInboxService {
     // member-language read, ack message and thread bump go through it. Not
     // optional, so the type checker refuses a hand-built service without it.
     private readonly lineAck: SupportLineAutoAckPort,
+    // #6468 Part 7a: the inbox list's reads (the legacy array, the paged list
+    // and its search, each chat's newest messages and member's username) go
+    // through it. Not optional, for the same reason.
+    private readonly list: SupportInboxListPort,
     // S10: text-free wake push after a staff reply on an in_app thread.
     // Optional so specs and callers that never reply in-app need not wire it.
     @Optional()
@@ -966,20 +943,11 @@ export class SupportInboxService {
    */
   async listThreads(limit = 50, access: AdminGeoAccess = HQ_ACCESS) {
     const cap = Math.min(Math.max(limit, 1), 100);
-    if (isHqCountrySet(access.countrySet)) {
-      const rows = await this.threads
-        .find({})
-        .sort({ last_inbound_at: -1 })
-        .limit(cap)
-        .lean();
-      return this.serializeThreads(rows as ThreadRow[]);
-    }
     if (isEmptyCountryAssignment(access.countrySet)) return [];
-    const rows = (await this.threads.aggregate([
-      ...threadScopeStages(access.countrySet),
-      { $sort: { last_inbound_at: -1 } },
-      { $limit: cap },
-    ])) as ThreadRow[];
+    const rows = await this.list.listNewestInbound({
+      countrySet: access.countrySet,
+      limit: cap,
+    });
     return this.serializeThreads(rows);
   }
 
@@ -997,60 +965,20 @@ export class SupportInboxService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return { items: [], next_cursor: null };
     }
-    const match = threadListMatch(query);
     const cursor = query.cursor ? decodeSupportCursor(query.cursor) : null;
-    const scope = isHqCountrySet(access.countrySet)
-      ? []
-      : threadScopeStages(access.countrySet);
-    const search = query.search ? threadSearchStages(query.search) : [];
-
-    // The list is polled every 15s per staff member. Sorting on the computed
-    // `sort_at` cannot use an index (a collection scan and an in-memory sort
-    // of every thread per poll), so the two sources of `sort_at` are read as
-    // two index-ordered branches — rows with `last_message_at` on
-    // `(last_message_at, _id)`, rows the backfill has not reached on
-    // `last_message_at: null` then `last_inbound_at` — each cut to one page
-    // (after the market scope) before the union is merged. Same order, same
-    // cursor as sorting everything on `sort_at`.
-    const branch = (
-      field: 'last_message_at' | 'last_inbound_at',
-      source: Record<string, unknown>,
-    ): PipelineStage[] => [
-      {
-        $match: {
-          ...match,
-          ...source,
-          ...(cursor ? olderThanCursor(field, cursor) : {}),
-        },
-      },
-      { $sort: { [field]: -1, _id: -1 } },
-      ...scope,
-      ...search,
-      { $limit: limit + 1 },
-    ];
-    const pipeline: PipelineStage[] = [
-      ...branch('last_message_at', { last_message_at: { $ne: null } }),
-      {
-        $unionWith: {
-          coll: SUPPORT_THREADS_COLLECTION,
-          pipeline: branch('last_inbound_at', {
-            last_message_at: null,
-          }) as UnionWithPipeline,
-        },
-      },
-      { $addFields: { sort_at: THREAD_SORT_AT } },
-      { $sort: { sort_at: -1, _id: -1 } },
-      { $limit: limit + 1 },
-    ];
-
-    // A search reads two joins per chat in scope until the page is full, so
-    // one that matches little is capped; the list without one is read as
-    // before.
-    const rows = (await (query.search
-      ? this.searchAggregate(pipeline)
-      : this.threads.aggregate(pipeline))) as Array<
-      ThreadRow & { sort_at?: Date | null }
-    >;
+    // One more than the page, so a next page shows. A search past its time
+    // cap answers 503; the list without one is read as before.
+    const read = this.list.listPage({
+      channel: query.channel,
+      statuses: resolveStatusFilter(query.status, query.unanswered),
+      before: cursor
+        ? { at: cursor.at, id: cursor.id.toHexString() }
+        : undefined,
+      countrySet: access.countrySet,
+      search: query.search,
+      limit: limit + 1,
+    });
+    const rows = await (query.search ? this.searchCapped(read) : read);
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
     const next_cursor =
@@ -1181,11 +1109,21 @@ export class SupportInboxService {
    * `SUPPORT_SEARCH_MAX_TIME_MS`; past the cap it answers 503 with the
    * contract words. Any other error passes unchanged.
    */
-  private async searchAggregate(pipeline: PipelineStage[]): Promise<unknown> {
-    try {
-      return await this.threads.aggregate(pipeline, {
+  private searchAggregate(pipeline: PipelineStage[]): Promise<unknown> {
+    return this.searchCapped(
+      this.threads.aggregate(pipeline, {
         maxTimeMS: SUPPORT_SEARCH_MAX_TIME_MS,
-      });
+      }),
+    );
+  }
+
+  /**
+   * #4273: a searched read past its time cap answers 503 with the contract
+   * words, and the search is never echoed. Any other error passes unchanged.
+   */
+  private async searchCapped<T>(read: PromiseLike<T>): Promise<T> {
+    try {
+      return await read;
     } catch (error) {
       if (isMaxTimeExpired(error)) throw searchTimedOut();
       throw error;
@@ -1968,18 +1906,9 @@ export class SupportInboxService {
         row.staff_marked_unread !== true,
     );
     const [messages, topics, inbound] = await Promise.all([
-      this.newestMessagePerThread(
-        rows.map((row) => row._id),
-        DELIVERED_ONLY,
-      ),
-      this.newestMessagePerThread(
-        inApp.map((row) => row._id),
-        MEMBER_TOPIC_TAP,
-      ),
-      this.newestMessagePerThread(
-        read.map((row) => row._id),
-        MEMBER_MESSAGE,
-      ),
+      this.newestMessagePerThread(rows, 'delivered'),
+      this.newestMessagePerThread(inApp, 'topic_tap'),
+      this.newestMessagePerThread(read, 'member_message'),
     ]);
     const latest = new Map<string, ThreadLatest>();
     for (const row of rows) {
@@ -1995,47 +1924,17 @@ export class SupportInboxService {
     return latest;
   }
 
-  /**
-   * The newest message matching `match` in each chat: one indexed join per
-   * chat on `(thread_id, createdAt, _id)`, read newest first, one row kept.
-   */
+  /** The newest message of `kind` in each of the chats, through the list port. */
   private async newestMessagePerThread(
-    threadIds: Types.ObjectId[],
-    match: Record<string, unknown>,
-  ): Promise<Map<string, LatestMessageRow>> {
-    const newest = new Map<string, LatestMessageRow>();
-    if (threadIds.length === 0) return newest;
-    const rows = (await this.threads.aggregate([
-      { $match: { _id: { $in: threadIds } } },
-      {
-        $lookup: {
-          from: SUPPORT_MESSAGES_COLLECTION,
-          localField: '_id',
-          foreignField: 'thread_id',
-          pipeline: [
-            { $match: match },
-            { $sort: { createdAt: -1, _id: -1 } },
-            { $limit: 1 },
-            {
-              $project: {
-                _id: 0,
-                direction: 1,
-                kind: 1,
-                body: 1,
-                topic: 1,
-                attachment_ids: 1,
-                createdAt: 1,
-              },
-            },
-          ],
-          as: LATEST_FIELD,
-        },
-      },
-      { $project: { [LATEST_FIELD]: 1 } },
-    ])) as Array<{ _id: unknown; [LATEST_FIELD]?: LatestMessageRow[] }>;
-    for (const row of rows ?? []) {
-      const [message] = row[LATEST_FIELD] ?? [];
-      if (message) newest.set(String(row._id), message);
+    rows: ThreadRow[],
+    kind: SupportInboxLatestKind,
+  ): Promise<Map<string, SupportInboxLatestMessage>> {
+    const newest = new Map<string, SupportInboxLatestMessage>();
+    for (const row of await this.list.newestMessagePerThread(
+      rows.map((thread) => String(thread._id)),
+      kind,
+    )) {
+      newest.set(row.threadId, row.message);
     }
     return newest;
   }
@@ -2043,18 +1942,9 @@ export class SupportInboxService {
   private async usernamesByUserId(
     userIds: string[],
   ): Promise<Map<string, string>> {
-    const ids = [...new Set(userIds.filter((id) => id.length > 0))];
     const map = new Map<string, string>();
-    if (ids.length === 0) return map;
-    const users = (await this.users
-      .find({ _id: { $in: ids } })
-      .select({ username: 1 })
-      .lean()) as Array<{ _id: unknown; username?: unknown }>;
-    for (const user of users ?? []) {
-      map.set(
-        String(user._id),
-        typeof user.username === 'string' ? user.username : '',
-      );
+    for (const user of await this.list.usernamesByUserId(userIds)) {
+      map.set(user.userId, user.username);
     }
     return map;
   }
@@ -2105,7 +1995,7 @@ export class SupportInboxService {
   }
 
   /** #4273: the list row's newest message; text only, never an attachment key. */
-  private serializeLastMessage(row: LatestMessageRow | null) {
+  private serializeLastMessage(row: SupportInboxLatestMessage | null) {
     if (!row) return null;
     return {
       direction: row.direction,
@@ -2117,7 +2007,7 @@ export class SupportInboxService {
   }
 
   /** #4273: a block as admins see it: the reason, when, and which admin. */
-  private serializeBlock(block: SupportThreadBlock | null | undefined) {
+  private serializeBlock(block: ThreadRow['support_block']) {
     if (!block) return null;
     return {
       reason: block.reason,
