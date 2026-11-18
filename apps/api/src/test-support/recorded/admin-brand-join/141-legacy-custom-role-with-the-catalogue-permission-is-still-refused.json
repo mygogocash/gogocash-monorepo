@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "picks": [
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000001"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-/BP0o0FHNE9zrvyVJ2dgUEwZxcs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T07:21:00.000Z",
+      "path": "/admin/brand-join"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

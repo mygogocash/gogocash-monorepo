@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/brand-pages?country=TH&page=100001"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-AlPlcviTeUESE8vZlAUFR8fItiA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must not be greater than 100000",
+      "timestamp": "2026-11-15T05:39:00.000Z",
+      "path": "/admin/brand-pages?country=[redacted]&page=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/brand-pages?country=[redacted]&page=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

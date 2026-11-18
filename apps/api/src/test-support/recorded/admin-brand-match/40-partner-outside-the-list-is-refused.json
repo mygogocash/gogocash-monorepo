@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-match",
+    "body": {
+      "partner": "impact",
+      "campaign_id": "7101"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-O57dm8e3Wt8HzBmg3Bs7Yt3m3tU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "partner must be one of the following values: involve, accesstrade, optimise",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/brand-match"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-match -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

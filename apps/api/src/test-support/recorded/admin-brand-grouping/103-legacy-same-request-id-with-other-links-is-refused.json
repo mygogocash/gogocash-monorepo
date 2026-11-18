@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping",
+    "body": {
+      "country": "TH",
+      "brand_name": "Synthetic Brand New",
+      "offer_ids": [
+        "350100000000000000000003",
+        "350100000000000000000002"
+      ],
+      "request_id": "fake-grouping-1001"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-NGOm2hhFwDV4Daj4IhEtTUuaL0k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This request id was already used for a different grouping.",
+      "timestamp": "2026-11-15T06:43:00.000Z",
+      "path": "/admin/brand-grouping"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "request_id": "fake-grouping-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping -> 409: This request id was already used for a different grouping.",
+          "ConflictException: This request id was already used for a different grouping."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/35040000000000000000000c/undo"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-eU01xNDhVZijQnmu1fg3SCVb6Iw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T13:02:00.000Z",
+      "path": "/admin/brand-grouping/35040000000000000000000c/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000007"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T13:02:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000002"
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T13:02:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "350100000000000000000007"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "logo": "https://media.example.invalid/l7-logo.png"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T13:02:00.000Z"
+            }
+          },
+          "$unset": {
+            "logo": 1,
+            "logo_asset": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/35040000000000000000000c/undo -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

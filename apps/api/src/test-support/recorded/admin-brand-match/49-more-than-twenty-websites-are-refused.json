@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-match",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "websites": [
+        "site0.invalid",
+        "site1.invalid",
+        "site2.invalid",
+        "site3.invalid",
+        "site4.invalid",
+        "site5.invalid",
+        "site6.invalid",
+        "site7.invalid",
+        "site8.invalid",
+        "site9.invalid",
+        "site10.invalid",
+        "site11.invalid",
+        "site12.invalid",
+        "site13.invalid",
+        "site14.invalid",
+        "site15.invalid",
+        "site16.invalid",
+        "site17.invalid",
+        "site18.invalid",
+        "site19.invalid",
+        "site20.invalid"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-Tr7sZX6Od0Ir3NA6IfGmEjcprsc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "websites must contain no more than 20 elements",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/brand-match"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-match -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

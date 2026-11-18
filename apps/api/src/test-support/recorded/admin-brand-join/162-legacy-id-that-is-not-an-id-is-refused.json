@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/not-an-id/undo"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-YfQsmfFwSd2lRvj7cIty/aYhnmQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid join id.",
+      "timestamp": "2026-11-15T07:42:00.000Z",
+      "path": "/admin/brand-join/not-an-id/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join/not-an-id/undo -> 400: Invalid join id.",
+          "BadRequestException: Invalid join id."
+        ]
+      }
+    ]
+  }
+}

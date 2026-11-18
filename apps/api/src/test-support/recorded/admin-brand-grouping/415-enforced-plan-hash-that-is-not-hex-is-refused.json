@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping",
+    "body": {
+      "country": "TH",
+      "brand_name": "Synthetic Brand New",
+      "offer_ids": [
+        "350100000000000000000001",
+        "350100000000000000000002"
+      ],
+      "request_id": "fake-grouping-1001",
+      "plan_hash": "not-a-hash"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-D1UpQjrttCf9Ao6T91NUEOChKoE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "plan_hash must match /^[a-f0-9]{64}$/ regular expression",
+      "timestamp": "2026-11-15T11:55:00.000Z",
+      "path": "/admin/brand-grouping"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

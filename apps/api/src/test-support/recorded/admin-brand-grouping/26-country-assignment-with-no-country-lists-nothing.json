@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/brand-grouping"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-EFAlOux7Kcr/ZEgGkn2r+oFAbu4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "country": {
+            "$in": []
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "applied_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

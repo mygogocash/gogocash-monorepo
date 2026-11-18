@@ -1,0 +1,1067 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/brand-pages/350200000000000000000001/TH/order",
+    "body": {
+      "offer_id": "350100000000000000000001",
+      "place": 0
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "9382",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24a6-wLNzjlRTNv3tP3GnpPE07SJ8X74\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "brand": {
+        "_id": "350200000000000000000001",
+        "name": "Synthetic Brand Alpha",
+        "slug": "synthetic-brand-alpha"
+      },
+      "view": "TH",
+      "tabs": [
+        {
+          "code": "ALL",
+          "count": 10
+        },
+        {
+          "code": "TH",
+          "count": 9
+        },
+        {
+          "code": "SG",
+          "count": 2
+        },
+        {
+          "code": "MY",
+          "count": 1
+        },
+        {
+          "code": "ID",
+          "count": 1
+        },
+        {
+          "code": "PH",
+          "count": 1
+        },
+        {
+          "code": "VN",
+          "count": 1
+        }
+      ],
+      "countries": [
+        "TH",
+        "SG",
+        "MY",
+        "ID",
+        "PH",
+        "VN"
+      ],
+      "link_total": 10,
+      "media": {
+        "logo": "https://media.example.invalid/alpha-logo.png",
+        "cover": "",
+        "logo_is_brand": true,
+        "cover_is_brand": false,
+        "logo_file": null,
+        "cover_file": null
+      },
+      "media_edit": {
+        "logo": true,
+        "cover": true
+      },
+      "can_edit_info": true,
+      "info": {
+        "name": "Synthetic Brand Alpha",
+        "category": "",
+        "offer_display_tags": {
+          "brand_category_enabled": false,
+          "brand_category_label": "",
+          "extra_cashback_tag": false,
+          "grab_coupon_tag": false,
+          "expire_in_days_enabled": false,
+          "expire_in_days": null
+        },
+        "top_brands": false,
+        "platform": false,
+        "upsize": null,
+        "coupon": {
+          "live_count": 3,
+          "program": "Synthetic Link 1",
+          "offer_id": "350100000000000000000001"
+        }
+      },
+      "programmes": [
+        {
+          "offer_id": "350100000000000000000001",
+          "name": "Synthetic Link 1",
+          "partner": "AccessTrade",
+          "source": "accesstrade",
+          "state": "live",
+          "highest_rate": 6.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": true,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [
+            "TH"
+          ],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [
+            "TH"
+          ],
+          "place": 0,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "35010000000000000000000a",
+          "name": "Synthetic Link 10",
+          "partner": "Involve Asia",
+          "source": "involve",
+          "state": "live",
+          "highest_rate": 5.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": false,
+          "is_worldwide": true,
+          "countries": [],
+          "main_in": [
+            "MY",
+            "ID",
+            "PH",
+            "VN"
+          ],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [
+            "MY",
+            "ID",
+            "PH",
+            "VN"
+          ],
+          "place": 1,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "350100000000000000000002",
+          "name": "Synthetic Link 2",
+          "partner": "Involve Asia",
+          "source": "involve",
+          "state": "live",
+          "highest_rate": 5.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": false,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [],
+          "place": 2,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "350100000000000000000008",
+          "name": "Synthetic Link 8",
+          "partner": "Involve Asia",
+          "source": "involve",
+          "state": "live",
+          "highest_rate": 3.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": false,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [],
+          "cashback_answered": false,
+          "taps_failing": false,
+          "primary_in": [],
+          "place": 3,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "350100000000000000000003",
+          "name": "Synthetic Link 3",
+          "partner": "Optimise",
+          "source": "optimise",
+          "state": "inactive",
+          "highest_rate": 7.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": false,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [],
+          "place": 4,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "350100000000000000000007",
+          "name": "Synthetic Link 7",
+          "partner": "Manual link",
+          "source": "manual",
+          "state": "cashback_not_allowed",
+          "highest_rate": 7.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": false,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [],
+          "place": 5,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "350100000000000000000005",
+          "name": "Synthetic Link 5",
+          "partner": "AccessTrade",
+          "source": "accesstrade",
+          "state": "rejected",
+          "highest_rate": 3.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": false,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [],
+          "place": 6,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "350100000000000000000006",
+          "name": "Synthetic Link 6",
+          "partner": "Impact",
+          "source": "impact",
+          "state": "hidden_by_partner",
+          "highest_rate": 5.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": null,
+          "is_main": false,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [],
+          "place": 7,
+          "can_make_main": true
+        },
+        {
+          "offer_id": "350100000000000000000004",
+          "name": "Synthetic Link 4",
+          "partner": "Involve Asia",
+          "source": "involve",
+          "state": "pending_review",
+          "highest_rate": 1.5,
+          "max_cap": null,
+          "currency": "THB",
+          "total_approval_days": 60,
+          "approval_is_default": true,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "flow_type": "three_step",
+          "state_at": "2026-11-01T05:00:00.000Z",
+          "is_main": false,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "main_in": [],
+          "cashback_answered": true,
+          "taps_failing": false,
+          "primary_in": [],
+          "place": 8,
+          "can_make_main": true
+        }
+      ],
+      "main_link": {
+        "offer_id": "350100000000000000000001",
+        "set_by": "recorder@example.invalid",
+        "set_at": "2026-11-15T08:21:00.000Z",
+        "picked_on": "country"
+      },
+      "program_order": {
+        "country": "TH",
+        "saved": true,
+        "primary_offer_id": "350100000000000000000001",
+        "set_by": "recorder@example.invalid",
+        "set_at": "2026-11-15T08:21:00.000Z"
+      },
+      "customer_rate": 6.5,
+      "partner_rate": 9.29,
+      "fee_percent": 30,
+      "max_cap": null,
+      "max_cap_currency": "THB",
+      "link_suggestions": [
+        {
+          "country": "TH",
+          "suggested_offer_id": null,
+          "current_main_offer_id": "350100000000000000000001",
+          "matches_main": false,
+          "reason": "rates_not_comparable",
+          "rates_comparable": false,
+          "candidates": [
+            {
+              "offer_id": "350100000000000000000001",
+              "name": "Synthetic Link 1",
+              "partner": "AccessTrade",
+              "source": "accesstrade",
+              "rate": 6.5,
+              "member_rate": "6.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": true,
+              "excluded_reason": null,
+              "warnings": [
+                "rate_never_checked"
+              ],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "35010000000000000000000a",
+              "name": "Synthetic Link 10",
+              "partner": "Involve Asia",
+              "source": "involve",
+              "rate": 5.5,
+              "member_rate": "5.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": true,
+              "excluded_reason": null,
+              "warnings": [
+                "rate_never_checked"
+              ],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "350100000000000000000002",
+              "name": "Synthetic Link 2",
+              "partner": "Involve Asia",
+              "source": "involve",
+              "rate": 5.5,
+              "member_rate": "5.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": true,
+              "excluded_reason": null,
+              "warnings": [
+                "rate_never_checked"
+              ],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "350100000000000000000003",
+              "name": "Synthetic Link 3",
+              "partner": "Optimise",
+              "source": "optimise",
+              "rate": 7.5,
+              "member_rate": "7.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": false,
+              "excluded_reason": "not_live",
+              "warnings": [],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "350100000000000000000004",
+              "name": "Synthetic Link 4",
+              "partner": "Involve Asia",
+              "source": "involve",
+              "rate": 1.5,
+              "member_rate": "1.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": false,
+              "excluded_reason": "not_live",
+              "warnings": [],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "350100000000000000000005",
+              "name": "Synthetic Link 5",
+              "partner": "AccessTrade",
+              "source": "accesstrade",
+              "rate": 3.5,
+              "member_rate": "3.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": false,
+              "excluded_reason": "not_live",
+              "warnings": [],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "350100000000000000000006",
+              "name": "Synthetic Link 6",
+              "partner": "Impact",
+              "source": "impact",
+              "rate": 5.5,
+              "member_rate": "5.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": false,
+              "excluded_reason": "not_live",
+              "warnings": [],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "350100000000000000000007",
+              "name": "Synthetic Link 7",
+              "partner": "Manual link",
+              "source": "manual",
+              "rate": 7.5,
+              "member_rate": "7.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": false,
+              "excluded_reason": "cashback_not_allowed",
+              "warnings": [],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            },
+            {
+              "offer_id": "350100000000000000000008",
+              "name": "Synthetic Link 8",
+              "partner": "Involve Asia",
+              "source": "involve",
+              "rate": 3.5,
+              "member_rate": "3.5%",
+              "total_approval_days": 60,
+              "approval_is_default": true,
+              "eligible": false,
+              "excluded_reason": "cashback_unanswered",
+              "warnings": [],
+              "last_rate_check": {
+                "state": "never",
+                "error": null,
+                "last_success_at": null
+              },
+              "recent_tap_failures": 0,
+              "last_tap_failure_at": null
+            }
+          ]
+        }
+      ],
+      "countries_without_main": [
+        "SG"
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T08:21:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "brand.program_order.set",
+        "entity_type": "brand",
+        "entity_id": "350200000000000000000001",
+        "summary": "Made Synthetic Link 1 primary in Thailand",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "view": "TH",
+          "country": "TH",
+          "offer_id": "350100000000000000000001",
+          "place": 0,
+          "previous_place": 0,
+          "primary_offer_id": "350100000000000000000001",
+          "previous_primary_offer_id": null,
+          "order": [
+            "350100000000000000000001",
+            "35010000000000000000000a",
+            "350100000000000000000002",
+            "350100000000000000000008",
+            "350100000000000000000003",
+            "350100000000000000000007",
+            "350100000000000000000005",
+            "350100000000000000000006",
+            "350100000000000000000004"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "brand_slug": 1,
+          "former_slugs": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "logo_asset": 1,
+          "logo_circle_asset": 1,
+          "banner_asset": 1,
+          "main_links": 1,
+          "program_orders": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "cap_currency": 1,
+          "partner_hidden_at": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1,
+          "createdAt": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_period_mode": 1,
+          "flow_type": 1,
+          "is_global": 1,
+          "categories": 1,
+          "offer_display_tags": 1,
+          "extra_store": 1,
+          "is_platform": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "partner_last_synced_at": 1,
+          "partner_last_sync_state": 1,
+          "partner_last_sync_error": 1,
+          "product_type": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "main_links": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$main_links",
+                          []
+                        ]
+                      },
+                      "cond": {
+                        "$not": [
+                          {
+                            "$in": [
+                              "$$this.country",
+                              [
+                                "TH"
+                              ]
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "$literal": [
+                      {
+                        "country": "TH",
+                        "offer_id": {
+                          "$oid": "350100000000000000000001"
+                        },
+                        "set_by": "recorder@example.invalid",
+                        "set_at": {
+                          "$date": "2026-11-15T08:21:00.000Z"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "program_orders": {
+                "$concatArrays": [
+                  {
+                    "$filter": {
+                      "input": {
+                        "$ifNull": [
+                          "$program_orders",
+                          []
+                        ]
+                      },
+                      "cond": {
+                        "$not": [
+                          {
+                            "$in": [
+                              "$$this.country",
+                              [
+                                "TH"
+                              ]
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "$literal": [
+                      {
+                        "country": "TH",
+                        "offer_ids": [
+                          {
+                            "$oid": "350100000000000000000001"
+                          },
+                          {
+                            "$oid": "35010000000000000000000a"
+                          },
+                          {
+                            "$oid": "350100000000000000000002"
+                          },
+                          {
+                            "$oid": "350100000000000000000008"
+                          },
+                          {
+                            "$oid": "350100000000000000000003"
+                          },
+                          {
+                            "$oid": "350100000000000000000007"
+                          },
+                          {
+                            "$oid": "350100000000000000000005"
+                          },
+                          {
+                            "$oid": "350100000000000000000006"
+                          },
+                          {
+                            "$oid": "350100000000000000000004"
+                          }
+                        ],
+                        "in_use_offer_id": {
+                          "$oid": "350100000000000000000001"
+                        },
+                        "set_by": "recorder@example.invalid",
+                        "set_at": {
+                          "$date": "2026-11-15T08:21:00.000Z"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T08:21:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "brand_slug": 1,
+          "former_slugs": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "logo_asset": 1,
+          "logo_circle_asset": 1,
+          "banner_asset": 1,
+          "main_links": 1,
+          "program_orders": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "cap_currency": 1,
+          "partner_hidden_at": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1,
+          "createdAt": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_period_mode": 1,
+          "flow_type": 1,
+          "is_global": 1,
+          "categories": 1,
+          "offer_display_tags": 1,
+          "extra_store": 1,
+          "is_platform": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "partner_last_synced_at": 1,
+          "partner_last_sync_state": 1,
+          "partner_last_sync_error": 1,
+          "product_type": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          },
+          "offer_id": {
+            "$in": [
+              {
+                "$oid": "350100000000000000000001"
+              },
+              {
+                "$oid": "350100000000000000000002"
+              },
+              {
+                "$oid": "350100000000000000000003"
+              },
+              {
+                "$oid": "350100000000000000000004"
+              },
+              {
+                "$oid": "350100000000000000000005"
+              },
+              {
+                "$oid": "350100000000000000000006"
+              },
+              {
+                "$oid": "350100000000000000000007"
+              },
+              {
+                "$oid": "350100000000000000000008"
+              },
+              {
+                "$oid": "350100000000000000000009"
+              },
+              {
+                "$oid": "35010000000000000000000a"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "brands": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "brand_name": "Synthetic Brand Alpha",
+            "brand_slug": "synthetic-brand-alpha",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "default_country": "TH",
+            "description": "",
+            "disabled": false,
+            "is_global": false,
+            "logo": "https://media.example.invalid/alpha-logo.png",
+            "main_links": [
+              {
+                "country": "TH",
+                "offer_id": {
+                  "$oid": "350100000000000000000001"
+                },
+                "set_at": {
+                  "$date": "2026-11-15T08:21:00.000Z"
+                },
+                "set_by": "recorder@example.invalid"
+              }
+            ],
+            "program_orders": [
+              {
+                "country": "TH",
+                "in_use_offer_id": {
+                  "$oid": "350100000000000000000001"
+                },
+                "offer_ids": [
+                  {
+                    "$oid": "350100000000000000000001"
+                  },
+                  {
+                    "$oid": "35010000000000000000000a"
+                  },
+                  {
+                    "$oid": "350100000000000000000002"
+                  },
+                  {
+                    "$oid": "350100000000000000000008"
+                  },
+                  {
+                    "$oid": "350100000000000000000003"
+                  },
+                  {
+                    "$oid": "350100000000000000000007"
+                  },
+                  {
+                    "$oid": "350100000000000000000005"
+                  },
+                  {
+                    "$oid": "350100000000000000000006"
+                  },
+                  {
+                    "$oid": "350100000000000000000004"
+                  }
+                ],
+                "set_at": {
+                  "$date": "2026-11-15T08:21:00.000Z"
+                },
+                "set_by": "recorder@example.invalid"
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T08:21:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "topBrands": [],
+    "logs": []
+  }
+}

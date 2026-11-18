@@ -1,0 +1,434 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "picks": [
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000001"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "342",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"156-Gggi5VSRqSVqaDGtceVh8MOgOn4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "join": {
+        "undo_id": "6af9a67c0305060402000001",
+        "request_id": "fake-join-1001",
+        "partner": "involve",
+        "campaign_id": "7101",
+        "program_id": "350100000000000000000001",
+        "brand_id": "350200000000000000000001",
+        "brand_name": "Synthetic Brand Alpha",
+        "countries": [
+          "TH"
+        ],
+        "status": "joined",
+        "joined_at": "2026-11-15T12:33:00.000Z",
+        "undone_at": null
+      },
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T12:33:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "brand.join.applied",
+        "entity_type": "brand",
+        "entity_id": "350200000000000000000001",
+        "summary": "Joined Synthetic Campaign 1 (Involve Asia 7101) to Synthetic Brand Alpha in TH",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "join_id": "6af9a67c0305060402000001",
+          "partner": "involve",
+          "campaign_id": "7101",
+          "program_id": "350100000000000000000001",
+          "brand_id": "350200000000000000000001",
+          "countries": [
+            "TH"
+          ],
+          "program_before": {
+            "brand_id": null
+          },
+          "program_after": {
+            "brand_id": "350200000000000000000001"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 7101
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "brand_id": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 7101
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "brand_id": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          },
+          "brand_id": null,
+          "status": "approved",
+          "disabled": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "countries": null,
+          "is_global": null
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_joins",
+        "document": {
+          "request_id": "fake-join-1001",
+          "payload_hash": "dcdb2e1ad4f581562eb3537663bc35c6a215b189d4fb2913c224743f34139e33",
+          "partner": "involve",
+          "campaign_id": "7101",
+          "program_id": {
+            "$oid": "350100000000000000000001"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "brand_name": "Synthetic Brand Alpha",
+          "countries": [
+            "TH"
+          ],
+          "program_before": {
+            "brand_id": null,
+            "status": "approved",
+            "disabled": false
+          },
+          "status": "joined",
+          "joined_by": {
+            "id": "recorder-admin",
+            "label": "recorder@example.invalid"
+          },
+          "joined_at": {
+            "$date": "2026-11-15T12:33:00.000Z"
+          },
+          "undone_by": null,
+          "undone_at": null,
+          "createdAt": {
+            "$date": "2026-11-15T12:33:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T12:33:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          },
+          "brand_id": null,
+          "status": "approved",
+          "disabled": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "countries": null,
+          "is_global": null
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000001"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "disabled": false,
+            "merchant_id": 1,
+            "offer_id": 7101,
+            "offer_name": "Synthetic Campaign 1",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            }
+          }
+        }
+      ],
+      "brands": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "brand_name": "Synthetic Brand Alpha",
+            "brand_slug": "synthetic_brand_alpha",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "default_country": "TH",
+            "description": "",
+            "disabled": false,
+            "is_global": false,
+            "updatedAt": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            }
+          }
+        }
+      ],
+      "brand_joins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9a67c0305060402000001"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "brand_name": "Synthetic Brand Alpha",
+            "campaign_id": "7101",
+            "countries": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            },
+            "joined_at": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            },
+            "joined_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "partner": "involve",
+            "payload_hash": "dcdb2e1ad4f581562eb3537663bc35c6a215b189d4fb2913c224743f34139e33",
+            "program_before": {
+              "brand_id": null,
+              "disabled": false,
+              "status": "approved"
+            },
+            "program_id": {
+              "$oid": "350100000000000000000001"
+            },
+            "request_id": "fake-join-1001",
+            "status": "joined",
+            "undone_at": null,
+            "undone_by": null,
+            "updatedAt": {
+              "$date": "2026-11-15T12:33:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

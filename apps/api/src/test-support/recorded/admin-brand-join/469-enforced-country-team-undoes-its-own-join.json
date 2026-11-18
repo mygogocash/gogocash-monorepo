@@ -1,0 +1,301 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/35050000000000000000000b/undo"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "365",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16d-mX+zwPrZPWiobJVSImZPJTSe7JU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "join": {
+        "undo_id": "35050000000000000000000b",
+        "request_id": "fake-join-0011",
+        "partner": "involve",
+        "campaign_id": "7101",
+        "program_id": "350100000000000000000001",
+        "brand_id": "350200000000000000000001",
+        "brand_name": "Synthetic Brand Alpha",
+        "countries": [
+          "TH"
+        ],
+        "status": "undone",
+        "joined_at": "2026-11-10T05:00:00.000Z",
+        "undone_at": "2026-11-15T12:49:00.000Z"
+      },
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T12:49:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "brand.join.undone",
+        "entity_type": "brand",
+        "entity_id": "350200000000000000000001",
+        "summary": "Undid the join of Involve Asia 7101 to Synthetic Brand Alpha in TH",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "country",
+          "join_id": "35050000000000000000000b",
+          "partner": "involve",
+          "campaign_id": "7101",
+          "program_id": "350100000000000000000001",
+          "brand_id": "350200000000000000000001",
+          "countries": [
+            "TH"
+          ],
+          "program_before": {
+            "brand_id": "350200000000000000000001"
+          },
+          "program_after": {
+            "brand_id": null
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "status": 1,
+          "disabled": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "brand_routes",
+        "pipeline": [
+          {
+            "$match": {
+              "brand_id": {
+                "$oid": "350200000000000000000001"
+              },
+              "integration_id": {
+                "$oid": "350100000000000000000001"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "status": "approved",
+          "disabled": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "countries": null,
+          "is_global": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T12:49:00.000Z"
+            }
+          },
+          "$unset": {
+            "brand_id": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000b"
+          },
+          "status": "joined"
+        },
+        "update": {
+          "$set": {
+            "status": "undone",
+            "undone_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "undone_at": {
+              "$date": "2026-11-15T12:49:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T12:49:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000001"
+            },
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "disabled": false,
+            "merchant_id": 1,
+            "offer_id": 7101,
+            "offer_name": "Synthetic Campaign 1",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T12:49:00.000Z"
+            }
+          }
+        }
+      ],
+      "brand_joins": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "35050000000000000000000b"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "brand_name": "Synthetic Brand Alpha",
+            "campaign_id": "7101",
+            "countries": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "joined_at": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "joined_by": {
+              "id": "seed-admin",
+              "label": "seed-admin@example.invalid"
+            },
+            "partner": "involve",
+            "payload_hash": "seeded-without-a-digest",
+            "program_before": {
+              "brand_id": null,
+              "disabled": false,
+              "status": "approved"
+            },
+            "program_id": {
+              "$oid": "350100000000000000000001"
+            },
+            "request_id": "fake-join-0011",
+            "status": "undone",
+            "undone_at": {
+              "$date": "2026-11-15T12:49:00.000Z"
+            },
+            "undone_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T12:49:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

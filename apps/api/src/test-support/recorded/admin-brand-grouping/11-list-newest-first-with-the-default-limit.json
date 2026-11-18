@@ -1,0 +1,203 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/brand-grouping"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c65-xFF20M1xOcW9lbRCEoi70aX79W0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "350400000000000000000004",
+          "request_id": "fake-grouping-0004",
+          "country": "TH",
+          "brand_id": "350200000000000000000002",
+          "brand_name": "Synthetic Brand Beta",
+          "brand_created": false,
+          "links": [
+            {
+              "offer_id": "350100000000000000000008",
+              "before_brand_id": null
+            }
+          ],
+          "brand_before": {
+            "brand_name": "Synthetic Brand Beta",
+            "brand_slug": "synthetic_brand_beta",
+            "logo": "https://media.example.invalid/beta-logo.png",
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "brand_after": {
+            "brand_name": "Synthetic Brand Beta",
+            "brand_slug": "synthetic_brand_beta",
+            "logo": "https://media.example.invalid/beta-logo.png",
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "status": "applied",
+          "applied_by": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid"
+          },
+          "applied_at": "2026-11-12T05:00:00.000Z",
+          "undone_by": null,
+          "undone_at": null,
+          "undo_result": null
+        },
+        {
+          "_id": "350400000000000000000003",
+          "request_id": "fake-grouping-0003",
+          "country": "SG",
+          "brand_id": "350200000000000000000005",
+          "brand_name": "Synthetic Brand Sigma",
+          "brand_created": false,
+          "links": [
+            {
+              "offer_id": "35010000000000000000000c",
+              "before_brand_id": null
+            }
+          ],
+          "brand_before": {
+            "brand_name": "Synthetic Brand Sigma",
+            "brand_slug": "synthetic_brand_sigma",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "brand_after": {
+            "brand_name": "Synthetic Brand Sigma",
+            "brand_slug": "synthetic_brand_sigma",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "status": "applied",
+          "applied_by": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid"
+          },
+          "applied_at": "2026-11-11T05:00:00.000Z",
+          "undone_by": null,
+          "undone_at": null,
+          "undo_result": null
+        },
+        {
+          "_id": "350400000000000000000001",
+          "request_id": "fake-grouping-0001",
+          "country": "TH",
+          "brand_id": "350200000000000000000007",
+          "brand_name": "Synthetic Brand Created",
+          "brand_created": true,
+          "links": [
+            {
+              "offer_id": "350100000000000000000012",
+              "before_brand_id": null
+            },
+            {
+              "offer_id": "350100000000000000000013",
+              "before_brand_id": null
+            }
+          ],
+          "brand_before": null,
+          "brand_after": {
+            "brand_name": "Synthetic Brand Created",
+            "brand_slug": "synthetic_brand_created",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "status": "applied",
+          "applied_by": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid"
+          },
+          "applied_at": "2026-11-10T05:00:00.000Z",
+          "undone_by": null,
+          "undone_at": null,
+          "undo_result": null
+        },
+        {
+          "_id": "350400000000000000000002",
+          "request_id": "fake-grouping-0002",
+          "country": "TH",
+          "brand_id": "350200000000000000000001",
+          "brand_name": "Synthetic Brand Alpha",
+          "brand_created": false,
+          "links": [
+            {
+              "offer_id": "35010000000000000000000a",
+              "before_brand_id": null
+            }
+          ],
+          "brand_before": {
+            "brand_name": "Synthetic Brand Alpha",
+            "brand_slug": "synthetic_brand_alpha",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "brand_after": {
+            "brand_name": "Synthetic Brand Alpha",
+            "brand_slug": "synthetic_brand_alpha",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "status": "undone",
+          "applied_by": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid"
+          },
+          "applied_at": "2026-11-09T05:00:00.000Z",
+          "undone_by": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid"
+          },
+          "undone_at": "2026-11-12T05:00:00.000Z",
+          "undo_result": {
+            "reverted": [],
+            "skipped": [],
+            "source_deleted": [],
+            "brand_removed": false,
+            "media_restored": false,
+            "notes": []
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {},
+        "limit": 20,
+        "sort": [
+          [
+            "applied_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

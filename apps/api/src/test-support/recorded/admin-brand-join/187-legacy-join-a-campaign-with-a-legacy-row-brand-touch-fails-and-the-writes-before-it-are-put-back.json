@@ -1,0 +1,241 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7105",
+      "picks": [
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000001"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-OQmtpRu/w6AYTdesqmMlZXormb0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:07:00.000Z",
+      "path": "/admin/brand-join"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 7105
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "brand_id": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000005"
+          },
+          "brand_id": null,
+          "status": "approved",
+          "disabled": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "countries": null,
+          "is_global": null
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T08:07:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000006"
+          },
+          "brand_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:07:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000005"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "status": "approved",
+          "disabled": false
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:07:00.000Z"
+            }
+          },
+          "$unset": {
+            "brand_id": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000005"
+            },
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "disabled": false,
+            "merchant_id": 5,
+            "offer_id": 7105,
+            "offer_name": "Synthetic Campaign 5",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T08:07:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000006"
+            },
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "disabled": false,
+            "merchant_id": 6,
+            "offer_id": 7105,
+            "offer_name": "Synthetic Campaign 6",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T08:07:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

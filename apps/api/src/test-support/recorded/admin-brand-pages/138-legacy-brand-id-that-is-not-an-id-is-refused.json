@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/brand-pages/not-an-id/TH",
+    "body": {
+      "name": "X"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-UL6hASLDY6+3IVFwNfW6wRyKcGQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid brand id.",
+      "timestamp": "2026-11-15T07:18:00.000Z",
+      "path": "/admin/brand-pages/not-an-id/TH"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/brand-pages/not-an-id/TH -> 400: Invalid brand id.",
+          "BadRequestException: Invalid brand id."
+        ]
+      }
+    ]
+  }
+}

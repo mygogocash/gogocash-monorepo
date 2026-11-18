@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "71O1",
+      "picks": [
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000001"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-CButBPfyjVdm6q3tANFIf2OnvXw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "campaign_id must be the campaign id Find returned, digits only.",
+      "timestamp": "2026-11-15T07:11:00.000Z",
+      "path": "/admin/brand-join"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

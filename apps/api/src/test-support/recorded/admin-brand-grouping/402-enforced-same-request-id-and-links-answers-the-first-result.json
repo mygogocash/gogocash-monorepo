@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping",
+    "body": {
+      "country": "TH",
+      "brand_name": "Synthetic Brand New",
+      "offer_ids": [
+        "350100000000000000000001",
+        "350100000000000000000002"
+      ],
+      "request_id": "fake-grouping-1001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "775",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"307-Sbtsu5b5P6XLT/7NGaBppMS1RTc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "grouping": {
+        "_id": "6af99a880305060402000003",
+        "request_id": "fake-grouping-1001",
+        "country": "TH",
+        "brand_id": "6af99a880305060402000001",
+        "brand_name": "Synthetic Brand New",
+        "brand_created": true,
+        "links": [
+          {
+            "offer_id": "350100000000000000000001",
+            "before_brand_id": null
+          },
+          {
+            "offer_id": "350100000000000000000002",
+            "before_brand_id": null
+          }
+        ],
+        "brand_before": null,
+        "brand_after": {
+          "brand_name": "Synthetic Brand New",
+          "brand_slug": "synthetic_brand_new",
+          "logo": "https://media.example.invalid/l1-logo.png",
+          "logo_asset": null,
+          "banner": "https://media.example.invalid/l1-cover.png",
+          "banner_asset": null
+        },
+        "status": "applied",
+        "applied_by": {
+          "id": "recorder-admin",
+          "label": "recorder@example.invalid"
+        },
+        "applied_at": "2026-11-15T11:42:00.000Z",
+        "undone_by": null,
+        "undone_at": null,
+        "undo_result": null
+      },
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "request_id": "fake-grouping-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

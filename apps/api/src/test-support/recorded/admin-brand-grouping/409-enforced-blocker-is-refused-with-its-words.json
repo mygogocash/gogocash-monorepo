@@ -1,0 +1,140 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping",
+    "body": {
+      "country": "TH",
+      "brand_name": "Synthetic Brand New",
+      "offer_ids": [
+        "350100000000000000000003",
+        "35010000000000000000000b"
+      ],
+      "request_id": "fake-grouping-1001"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-oMUkjpRLojy7Z5ZxCcHcum/kM4s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Synthetic Link 11 does not work in TH.",
+      "timestamp": "2026-11-15T11:49:00.000Z",
+      "path": "/admin/brand-grouping"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "request_id": "fake-grouping-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "350100000000000000000003"
+              },
+              {
+                "$oid": "35010000000000000000000b"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "cap_currency": 1,
+          "partner_hidden_at": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1,
+          "createdAt": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_period_mode": 1,
+          "flow_type": 1,
+          "is_global": 1,
+          "categories": 1,
+          "offer_display_tags": 1,
+          "extra_store": 1,
+          "is_platform": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "brand_slug": "synthetic_brand_new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping -> 409: Synthetic Link 11 does not work in TH.",
+          "ConflictException: Synthetic Link 11 does not work in TH."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7102",
+      "picks": [
+        {
+          "country": "SG",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000001"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "347",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15b-xtWHxvmb4KoUiEvLlOT+rq6IMJ8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "join": {
+        "undo_id": "6af95d980305060402000001",
+        "request_id": "fake-join-1001",
+        "partner": "involve",
+        "campaign_id": "7102",
+        "program_id": "350100000000000000000002",
+        "brand_id": "350200000000000000000001",
+        "brand_name": "Synthetic Brand Alpha",
+        "countries": [
+          "TH",
+          "SG"
+        ],
+        "status": "joined",
+        "joined_at": "2026-11-15T07:22:00.000Z",
+        "undone_at": null
+      },
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

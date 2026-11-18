@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/35040000000000000000000b/undo"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "215",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d7-BSSinioAr/0HvOkD/aMOMQr3x58\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "timestamp": "2026-11-15T16:41:00.000Z",
+      "path": "/admin/brand-grouping/35040000000000000000000b/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/35040000000000000000000b/undo -> 503: Policy category mutations are unavailable until the integrity migration is complete.",
+          "ServiceUnavailableException: Policy category mutations are unavailable until the integrity migration is complete."
+        ]
+      }
+    ]
+  }
+}

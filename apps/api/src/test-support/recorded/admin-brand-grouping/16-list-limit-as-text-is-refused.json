@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/brand-grouping?limit=many"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "215",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d7-IN55N+WCMo9eiONvd7eTmjmRLsw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must not be greater than 50, limit must not be less than 1, limit must be an integer number",
+      "timestamp": "2026-11-15T05:16:00.000Z",
+      "path": "/admin/brand-grouping?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/brand-grouping?limit=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

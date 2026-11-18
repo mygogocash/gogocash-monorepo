@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/brand-grouping?country=SG"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "755",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2f3-HTl3QIWPnNcHzW89Nm1j7w2QybY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "350400000000000000000003",
+          "request_id": "fake-grouping-0003",
+          "country": "SG",
+          "brand_id": "350200000000000000000005",
+          "brand_name": "Synthetic Brand Sigma",
+          "brand_created": false,
+          "links": [
+            {
+              "offer_id": "35010000000000000000000c",
+              "before_brand_id": null
+            }
+          ],
+          "brand_before": {
+            "brand_name": "Synthetic Brand Sigma",
+            "brand_slug": "synthetic_brand_sigma",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "brand_after": {
+            "brand_name": "Synthetic Brand Sigma",
+            "brand_slug": "synthetic_brand_sigma",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "status": "applied",
+          "applied_by": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid"
+          },
+          "applied_at": "2026-11-11T05:00:00.000Z",
+          "undone_by": null,
+          "undone_at": null,
+          "undo_result": null
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "country": "SG"
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "applied_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

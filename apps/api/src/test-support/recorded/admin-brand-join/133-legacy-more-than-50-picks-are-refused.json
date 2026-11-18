@@ -1,0 +1,246 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "picks": [
+        {
+          "country": "AA",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AB",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AC",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AD",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AE",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AF",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AG",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AH",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AI",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AJ",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AK",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AL",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AM",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AN",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AO",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AP",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AQ",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AR",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AS",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AT",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AU",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AV",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AW",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AX",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AY",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "AZ",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BA",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BB",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BC",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BD",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BE",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BF",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BG",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BH",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BI",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BJ",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BK",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BL",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BM",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BN",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BO",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BP",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BQ",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BR",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BS",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BT",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BU",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BV",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BW",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BX",
+          "brand_id": "350200000000000000000001"
+        },
+        {
+          "country": "BY",
+          "brand_id": "350200000000000000000001"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-hdsxtnaXAFNpxXPCoiYhBGKaTF8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "picks must contain no more than 50 elements",
+      "timestamp": "2026-11-15T07:13:00.000Z",
+      "path": "/admin/brand-join"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/35050000000000000000000d/undo"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-gf79tFfvAB67/2Yxh/gUzvAnrCQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T07:50:00.000Z",
+      "path": "/admin/brand-join/35050000000000000000000d/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join/35050000000000000000000d/undo -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

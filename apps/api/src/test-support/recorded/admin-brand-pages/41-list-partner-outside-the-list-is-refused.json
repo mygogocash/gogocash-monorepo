@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/brand-pages?country=TH&partner=ebay"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "227",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e3-DeX69zYX1MkaSMKZVVLgEVnYrgA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "partner must be one of the following values: involve, accesstrade, optimise, impact, manual",
+      "timestamp": "2026-11-15T05:41:00.000Z",
+      "path": "/admin/brand-pages?country=[redacted]&partner=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/brand-pages?country=[redacted]&partner=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/35050000000000000000000c/undo"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "364",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16c-vsgAGuVFSD9Z/SzfhtVCB8YNALI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "join": {
+        "undo_id": "35050000000000000000000c",
+        "request_id": "fake-join-0012",
+        "partner": "involve",
+        "campaign_id": "7101",
+        "program_id": "350100000000000000000001",
+        "brand_id": "350200000000000000000001",
+        "brand_name": "Synthetic Brand Alpha",
+        "countries": [
+          "TH"
+        ],
+        "status": "undone",
+        "joined_at": "2026-11-10T05:00:00.000Z",
+        "undone_at": "2026-11-12T05:00:00.000Z"
+      },
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

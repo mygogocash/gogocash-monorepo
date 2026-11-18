@@ -1,0 +1,382 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/35040000000000000000000c/undo"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-UXDosZ2Fy5fnBQktTSJ74b5xiKk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:01:00.000Z",
+      "path": "/admin/brand-grouping/35040000000000000000000c/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000007"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000002"
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "350100000000000000000007"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "logo": "https://media.example.invalid/l7-logo.png"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          },
+          "$unset": {
+            "logo": 1,
+            "logo_asset": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000c"
+          },
+          "status": "applied"
+        },
+        "update": {
+          "$set": {
+            "status": "undone",
+            "undone_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "undone_at": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            },
+            "undo_result": {
+              "reverted": [
+                "350100000000000000000007"
+              ],
+              "skipped": [],
+              "source_deleted": [],
+              "brand_removed": false,
+              "media_restored": true,
+              "notes": []
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000c"
+          }
+        },
+        "update": {
+          "$unset": {
+            "undone_by": 1,
+            "undone_at": 1,
+            "undo_result": 1
+          },
+          "$set": {
+            "status": "applied",
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "update": {
+          "$unset": {
+            "logo_asset": 1
+          },
+          "$set": {
+            "logo": "https://media.example.invalid/l7-logo.png",
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000007"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000007"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 4.5,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "logo": "https://media.example.invalid/l7-logo.png",
+            "merchant_id": 7,
+            "offer_id": 9107,
+            "offer_name": "Synthetic Link 7",
+            "source": "accesstrade",
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        }
+      ],
+      "brands": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "brand_name": "Synthetic Brand Alpha",
+            "brand_slug": "synthetic_brand_alpha",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "default_country": "TH",
+            "description": "",
+            "disabled": false,
+            "is_global": false,
+            "logo": "https://media.example.invalid/l7-logo.png",
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "brand_name": "Synthetic Brand Beta",
+            "brand_slug": "synthetic_brand_beta",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "default_country": "TH",
+            "description": "",
+            "disabled": false,
+            "is_global": false,
+            "logo": "https://media.example.invalid/beta-logo.png",
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        }
+      ],
+      "brand_groupings": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "35040000000000000000000c"
+            },
+            "applied_at": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "applied_by": {
+              "id": "seed-admin",
+              "label": "seed-admin@example.invalid"
+            },
+            "brand_after": {
+              "banner": null,
+              "banner_asset": null,
+              "brand_name": "Synthetic Brand Alpha",
+              "brand_slug": "synthetic_brand_alpha",
+              "logo": "https://media.example.invalid/l7-logo.png",
+              "logo_asset": null
+            },
+            "brand_before": {
+              "banner": null,
+              "banner_asset": null,
+              "brand_name": "Synthetic Brand Alpha",
+              "brand_slug": "synthetic_brand_alpha",
+              "logo": null,
+              "logo_asset": null
+            },
+            "brand_created": false,
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "links": [
+              {
+                "before_brand_id": {
+                  "$oid": "350200000000000000000002"
+                },
+                "offer_id": {
+                  "$oid": "350100000000000000000007"
+                }
+              }
+            ],
+            "payload_hash": "seeded-without-a-digest",
+            "request_id": "fake-grouping-0012",
+            "status": "applied",
+            "updatedAt": {
+              "$date": "2026-11-15T08:01:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/35040000000000000000000c/undo -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

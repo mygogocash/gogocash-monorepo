@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/brand-pages/350200000000000000000002/ALL/main-link",
+    "body": {
+      "offer_id": "35010000000000000000000c"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-SbQDmnZppU1R/U1LEZ81ZgSDImQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Pick a country tab.",
+      "timestamp": "2026-11-15T08:01:00.000Z",
+      "path": "/admin/brand-pages/350200000000000000000002/ALL/main-link"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/brand-pages/350200000000000000000002/ALL/main-link -> 403: Pick a country tab.",
+          "ForbiddenException: Pick a country tab."
+        ]
+      }
+    ]
+  }
+}

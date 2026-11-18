@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/preview",
+    "body": {
+      "country": "TH",
+      "brand_name": "   ",
+      "offer_ids": [
+        "350100000000000000000001",
+        "350100000000000000000002"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-pTeINesE1ZLyLfPS8FTQHwSU5Ao\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Choose an existing brand or give a new brand name (one of the two).",
+      "timestamp": "2026-11-15T06:02:00.000Z",
+      "path": "/admin/brand-grouping/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/preview -> 400: Choose an existing brand or give a new brand name (one of the two).",
+          "BadRequestException: Choose an existing brand or give a new brand name (one of the two)."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "picks": [
+        {
+          "country": "SG",
+          "brand_id": "350200000000000000000001"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "204",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cc-0vgAayDU4rKOjXdKzhXbZgbDt2c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This link does not work in SG, so it cannot join a brand there.",
+      "code": "BRAND_JOIN_COUNTRY_NOT_IN_CAMPAIGN",
+      "timestamp": "2026-11-15T11:50:00.000Z",
+      "path": "/admin/brand-join"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 7101
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "brand_id": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join -> 400: This link does not work in SG, so it cannot join a brand there.",
+          "BadRequestException: This link does not work in SG, so it cannot join a brand there."
+        ]
+      }
+    ]
+  }
+}

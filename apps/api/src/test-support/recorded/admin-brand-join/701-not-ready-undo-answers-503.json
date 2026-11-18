@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/35050000000000000000000b/undo"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "211",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d3-TqtYkO9je+Jc/AKy3rLCO9G4jI0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "timestamp": "2026-11-15T16:41:00.000Z",
+      "path": "/admin/brand-join/35050000000000000000000b/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "status": 1,
+          "disabled": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join/35050000000000000000000b/undo -> 503: Policy category mutations are unavailable until the integrity migration is complete.",
+          "ServiceUnavailableException: Policy category mutations are unavailable until the integrity migration is complete."
+        ]
+      }
+    ]
+  }
+}

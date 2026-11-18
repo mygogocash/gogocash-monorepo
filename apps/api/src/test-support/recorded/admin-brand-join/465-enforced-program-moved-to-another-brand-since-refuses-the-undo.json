@@ -1,0 +1,160 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/35050000000000000000000b/undo"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "213",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d5-Il/DcgYSUB4d2wlTaS6IYKTEZhk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The link moved since the join, so nothing was undone.",
+      "code": "BRAND_JOIN_UNDO_CHANGED",
+      "timestamp": "2026-11-15T12:45:00.000Z",
+      "path": "/admin/brand-join/35050000000000000000000b/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "status": 1,
+          "disabled": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "brand_routes",
+        "pipeline": [
+          {
+            "$match": {
+              "brand_id": {
+                "$oid": "350200000000000000000001"
+              },
+              "integration_id": {
+                "$oid": "350100000000000000000001"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "status": "approved",
+          "disabled": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "countries": null,
+          "is_global": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T12:45:00.000Z"
+            }
+          },
+          "$unset": {
+            "brand_id": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "status": 1,
+          "disabled": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join/35050000000000000000000b/undo -> 409: The link moved since the join, so nothing was undone.",
+          "ConflictException: The link moved since the join, so nothing was undone."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,221 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/35040000000000000000000e/undo"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "488",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1e8-d617pvH0oiEKxE37LYPr05s1TA8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Undoing this grouping would put link 35010000000000000000000d back into brand 350200000000000000000002, while link 35010000000000000000000e of the same Involve campaign is in brand 350200000000000000000006. Undo the later grouping that moved that link, or group both links into brand 350200000000000000000002 together.",
+      "code": "GROUPING_UNDO_SPLITS_CAMPAIGN",
+      "timestamp": "2026-11-15T12:19:00.000Z",
+      "path": "/admin/brand-grouping/35040000000000000000000e/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "35010000000000000000000d"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T12:19:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000002"
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T12:19:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "35010000000000000000000d"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$in": [
+              8001
+            ]
+          },
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "35010000000000000000000d"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "35010000000000000000000e"
+          },
+          "brand_id": {
+            "$in": [
+              null,
+              {
+                "$oid": "350200000000000000000002"
+              }
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T12:19:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$in": [
+              8001
+            ]
+          },
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "35010000000000000000000d"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "brand_id": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/35040000000000000000000e/undo -> 409: Undoing this grouping would put link 35010000000000000000000d back into brand 350200000000000000000002, while link 35010000000000000000000e of the same Involve campaign is in brand 350200000000000000000006. Undo the later grouping that moved that link, or group both links into brand 350200000000000000000002 together.",
+          "ConflictException: Undoing this grouping would put link 35010000000000000000000d back into brand 350200000000000000000002, while link 35010000000000000000000e of the same Involve campaign is in brand 350200000000000000000006. Undo the later grouping that moved that link, or group both links into brand 350200000000000000000002 together."
+        ]
+      }
+    ]
+  }
+}

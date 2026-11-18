@@ -1,0 +1,157 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/35050000000000000000000b/undo"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-O6VI5/RAs9hMDq0UDqUCN4WBpkk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T13:12:00.000Z",
+      "path": "/admin/brand-join/35050000000000000000000b/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "status": 1,
+          "disabled": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "brand_routes",
+        "pipeline": [
+          {
+            "$match": {
+              "brand_id": {
+                "$oid": "350200000000000000000001"
+              },
+              "integration_id": {
+                "$oid": "350100000000000000000001"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000001"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          },
+          "status": "approved",
+          "disabled": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "countries": null,
+          "is_global": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T13:12:00.000Z"
+            }
+          },
+          "$unset": {
+            "brand_id": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "35050000000000000000000b"
+          },
+          "status": "joined"
+        },
+        "update": {
+          "$set": {
+            "status": "undone",
+            "undone_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "undone_at": {
+              "$date": "2026-11-15T13:12:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T13:12:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join/35050000000000000000000b/undo -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join/350500000000000000000063/undo"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-aeZv6a7/IDP7ixe9MsWvxE2TswI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That join was not found.",
+      "code": "BRAND_JOIN_NOT_FOUND",
+      "timestamp": "2026-11-15T07:43:00.000Z",
+      "path": "/admin/brand-join/350500000000000000000063/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "_id": {
+            "$oid": "350500000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join/350500000000000000000063/undo -> 404: That join was not found.",
+          "NotFoundException: That join was not found."
+        ]
+      }
+    ]
+  }
+}

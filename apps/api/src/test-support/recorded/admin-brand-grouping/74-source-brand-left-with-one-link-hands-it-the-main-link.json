@@ -1,0 +1,439 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/preview",
+    "body": {
+      "country": "TH",
+      "brand_id": "350200000000000000000001",
+      "offer_ids": [
+        "350100000000000000000028"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "2159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86f-/MUBfUPmKoXav2W5db/vE/bIvj4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "country": "TH",
+      "brand": {
+        "_id": "350200000000000000000001",
+        "is_new": false,
+        "name": "Synthetic Brand Alpha",
+        "slug": "synthetic_brand_alpha",
+        "logo": "",
+        "cover": "",
+        "logo_offer_id": null,
+        "cover_offer_id": null
+      },
+      "links": [
+        {
+          "offer_id": "350100000000000000000028",
+          "name": "Synthetic Link 40",
+          "partner": "AccessTrade",
+          "state": "live",
+          "highest_rate": 1.5,
+          "is_worldwide": false,
+          "countries": [
+            "TH"
+          ],
+          "top_brands": false,
+          "already_in_brand": false,
+          "move_from": {
+            "brand_id": "350200000000000000000014",
+            "brand_name": "Synthetic Brand Theta"
+          },
+          "before": {
+            "name": "Synthetic Brand Theta",
+            "logo": "",
+            "cover": "",
+            "brand_id": "350200000000000000000014",
+            "brand_name": "Synthetic Brand Theta"
+          },
+          "after": {
+            "name": "Synthetic Brand Alpha",
+            "logo": "",
+            "cover": ""
+          }
+        }
+      ],
+      "markets": {
+        "before": [
+          "TH"
+        ],
+        "after": [
+          "TH"
+        ]
+      },
+      "main_links": [
+        {
+          "country": "TH",
+          "offer_id": null,
+          "name": null,
+          "customer_rate": null,
+          "live_links": 2,
+          "needs_choice": true
+        }
+      ],
+      "logo_choices": [],
+      "cover_choices": [],
+      "unchanged": [
+        "Each link keeps its own countries, rates, Max cap and tracking; grouping only records which brand it belongs to.",
+        "Brand routes and route mode are not touched."
+      ],
+      "warnings": [
+        "None of the chosen links has a logo the app can show, so the brand will have no logo of its own yet.",
+        "None of the chosen links has a cover the app can show, so the brand will have no cover of its own yet.",
+        "Some countries have two or more live links and no main link yet. Pick one on the brand page after grouping."
+      ],
+      "blockers": [],
+      "sources": [
+        {
+          "brand_id": "350200000000000000000014",
+          "name": "Synthetic Brand Theta",
+          "moving": [
+            {
+              "offer_id": "350100000000000000000028",
+              "name": "Synthetic Link 40"
+            }
+          ],
+          "links_left": 1,
+          "becomes_empty": false,
+          "markets": {
+            "before": [
+              "TH"
+            ],
+            "after": [
+              "TH"
+            ]
+          },
+          "main_links": [
+            {
+              "country": "TH",
+              "before": null,
+              "after": {
+                "offer_id": "350100000000000000000029",
+                "name": "Synthetic Link 41"
+              },
+              "country_left": false
+            }
+          ],
+          "consequences": [
+            "Synthetic Link 41 becomes Synthetic Brand Theta's main link in TH."
+          ]
+        }
+      ],
+      "join_brand": null,
+      "plan_hash": "acbb05dfa542d80a3e97fdb1549d3f69b2c11a783dbaa9311d09ba20a9ca462f",
+      "changes": {
+        "link_offer_ids": [
+          "350100000000000000000028"
+        ],
+        "moves": [
+          {
+            "offer_id": "350100000000000000000028",
+            "from_brand_id": "350200000000000000000014"
+          }
+        ],
+        "brand_media": {}
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "350100000000000000000028"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "cap_currency": 1,
+          "partner_hidden_at": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1,
+          "createdAt": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_period_mode": 1,
+          "flow_type": 1,
+          "is_global": 1,
+          "categories": 1,
+          "offer_display_tags": 1,
+          "extra_store": 1,
+          "is_platform": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "brand_slug": 1,
+          "former_slugs": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "logo_asset": 1,
+          "logo_circle_asset": 1,
+          "banner_asset": 1,
+          "main_links": 1,
+          "program_orders": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "cap_currency": 1,
+          "partner_hidden_at": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1,
+          "createdAt": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_period_mode": 1,
+          "flow_type": 1,
+          "is_global": 1,
+          "categories": 1,
+          "offer_display_tags": 1,
+          "extra_store": 1,
+          "is_platform": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "350200000000000000000014"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "brand_slug": 1,
+          "former_slugs": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "logo_asset": 1,
+          "logo_circle_asset": 1,
+          "banner_asset": 1,
+          "main_links": 1,
+          "program_orders": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$in": [
+              {
+                "$oid": "350200000000000000000014"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "cap_currency": 1,
+          "partner_hidden_at": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1,
+          "createdAt": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_period_mode": 1,
+          "flow_type": 1,
+          "is_global": 1,
+          "categories": 1,
+          "offer_display_tags": 1,
+          "extra_store": 1,
+          "is_platform": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_routes",
+        "filter": {
+          "brand_id": {
+            "$in": [
+              {
+                "$oid": "350200000000000000000014"
+              }
+            ]
+          },
+          "integration_id": {
+            "$in": [
+              {
+                "$oid": "350100000000000000000028"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "integration_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

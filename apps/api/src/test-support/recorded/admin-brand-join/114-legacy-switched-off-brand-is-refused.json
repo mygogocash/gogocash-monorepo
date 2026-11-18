@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "picks": [
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000003"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "208",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d0-zjfM6ugMpId2wsZ+xYs6v8vLJHI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Synthetic Brand Gamma is switched off. Switch it on before adding links.",
+      "code": "BRAND_JOIN_BRAND_SWITCHED_OFF",
+      "timestamp": "2026-11-15T06:54:00.000Z",
+      "path": "/admin/brand-join"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 7101
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "brand_id": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join -> 409: Synthetic Brand Gamma is switched off. Switch it on before adding links.",
+          "ConflictException: Synthetic Brand Gamma is switched off. Switch it on before adding links."
+        ]
+      }
+    ]
+  }
+}

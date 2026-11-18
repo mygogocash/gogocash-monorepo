@@ -1,0 +1,5 @@
+# Pin a sort in a read by inserting the rows against its order
+
+- Lesson: A recording pins a `sort` in the service (not in the query) only when the rows reach it in the wrong order. A collection scan returns rows in the order they were inserted, so a seed whose rows were inserted in ascending id order never takes the comparator's `-1` arm and the sort can be deleted with every recording still green. Insert the row with the higher id first in at least one step, and run a mutant that removes the sort.
+- Why: The brand join reads the up to two rows of a campaign and sorts them by id so the oldest is the program (#6402 Part 35). With the Involve row inserted before its legacy twin, as the first draft of the seeds did, the rows came back already in order, and the mutant `return [...rows];` failed no step. Steps `147-legacy-joins-an-involve-campaign-whose-legacy-row-is-the-older-one` and `447-enforced-joins-an-involve-campaign-whose-legacy-row-is-the-older-one` insert the higher id first, and they are the only two steps that mutant J6 fails.
+- Source: #6402 Part 35 (`brand-join.recorded.mongo.spec.ts`, steps `147` and `447`)

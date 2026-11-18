@@ -1,0 +1,404 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/35040000000000000000000b/undo"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1009",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3f1-OKHT/Cc44ziZiu8kKqzqDoSBMHE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "grouping": {
+        "_id": "35040000000000000000000b",
+        "request_id": "fake-grouping-0011",
+        "country": "TH",
+        "brand_id": "350200000000000000000007",
+        "brand_name": "Synthetic Brand Created",
+        "brand_created": true,
+        "links": [
+          {
+            "offer_id": "350100000000000000000012",
+            "before_brand_id": "350200000000000000000002"
+          }
+        ],
+        "brand_before": null,
+        "brand_after": {
+          "brand_name": "Synthetic Brand Created",
+          "brand_slug": "synthetic_brand_created",
+          "logo": null,
+          "logo_asset": null,
+          "banner": null,
+          "banner_asset": null
+        },
+        "status": "undone",
+        "applied_by": {
+          "id": "seed-admin",
+          "label": "seed-admin@example.invalid"
+        },
+        "applied_at": "2026-11-10T05:00:00.000Z",
+        "undone_by": {
+          "id": "recorder-admin",
+          "label": "recorder@example.invalid"
+        },
+        "undone_at": "2026-11-15T07:31:00.000Z",
+        "undo_result": {
+          "reverted": [],
+          "skipped": [
+            "350100000000000000000012"
+          ],
+          "source_deleted": [
+            "350100000000000000000012"
+          ],
+          "brand_removed": false,
+          "media_restored": false,
+          "notes": [
+            "1 link stayed in Synthetic Brand Created because the brand it came from was deleted.",
+            "The brand was kept for the link that stayed."
+          ]
+        }
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T07:31:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "brand.grouping.undone",
+        "entity_type": "brand",
+        "entity_id": "350200000000000000000007",
+        "summary": "Undid grouping of 0 links into Synthetic Brand Created (TH)",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "grouping_id": "35040000000000000000000b",
+          "country": "TH",
+          "reverted": [],
+          "skipped": [
+            "350100000000000000000012"
+          ],
+          "source_deleted": [
+            "350100000000000000000012"
+          ],
+          "brand_removed": false,
+          "media_restored": false,
+          "brand_before": {
+            "brand_name": "Synthetic Brand Created",
+            "brand_slug": "synthetic_brand_created",
+            "logo": null,
+            "logo_asset": null,
+            "banner": null,
+            "banner_asset": null
+          },
+          "brand_after": null
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000012"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000007"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000002"
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000012"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000007"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "brand_id": {
+                "$oid": "350200000000000000000007"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "brand_routes",
+        "pipeline": [
+          {
+            "$match": {
+              "brand_id": {
+                "$oid": "350200000000000000000007"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "brand_groupings",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "applied",
+              "links.before_brand_id": {
+                "$oid": "350200000000000000000007"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000b"
+          },
+          "status": "applied"
+        },
+        "update": {
+          "$set": {
+            "status": "undone",
+            "undone_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "undone_at": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            },
+            "undo_result": {
+              "reverted": [],
+              "skipped": [
+                "350100000000000000000012"
+              ],
+              "source_deleted": [
+                "350100000000000000000012"
+              ],
+              "brand_removed": false,
+              "media_restored": false,
+              "notes": [
+                "1 link stayed in Synthetic Brand Created because the brand it came from was deleted.",
+                "The brand was kept for the link that stayed."
+              ]
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000012"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000007"
+            },
+            "cashback_allowed": true,
+            "commission_store": 3.5,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "merchant_id": 18,
+            "offer_id": 9118,
+            "offer_name": "Synthetic Link 18",
+            "source": "accesstrade",
+            "updatedAt": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            }
+          }
+        }
+      ],
+      "brand_groupings": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "35040000000000000000000b"
+            },
+            "applied_at": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "applied_by": {
+              "id": "seed-admin",
+              "label": "seed-admin@example.invalid"
+            },
+            "brand_after": {
+              "banner": null,
+              "banner_asset": null,
+              "brand_name": "Synthetic Brand Created",
+              "brand_slug": "synthetic_brand_created",
+              "logo": null,
+              "logo_asset": null
+            },
+            "brand_before": null,
+            "brand_created": true,
+            "brand_id": {
+              "$oid": "350200000000000000000007"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "links": [
+              {
+                "before_brand_id": {
+                  "$oid": "350200000000000000000002"
+                },
+                "offer_id": {
+                  "$oid": "350100000000000000000012"
+                }
+              }
+            ],
+            "payload_hash": "seeded-without-a-digest",
+            "request_id": "fake-grouping-0011",
+            "status": "undone",
+            "undo_result": {
+              "brand_removed": false,
+              "media_restored": false,
+              "notes": [
+                "1 link stayed in Synthetic Brand Created because the brand it came from was deleted.",
+                "The brand was kept for the link that stayed."
+              ],
+              "reverted": [],
+              "skipped": [
+                "350100000000000000000012"
+              ],
+              "source_deleted": [
+                "350100000000000000000012"
+              ]
+            },
+            "undone_at": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            },
+            "undone_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T07:31:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

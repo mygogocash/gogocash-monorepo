@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/brand-pages/350200000000000000000063/TH",
+    "body": {
+      "name": "X"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-c0Hz9uXBO0E+3zZ1g3prGbBtBmo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Brand not found.",
+      "timestamp": "2026-11-15T07:17:00.000Z",
+      "path": "/admin/brand-pages/350200000000000000000063/TH"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1,
+          "brand_slug": 1,
+          "former_slugs": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "logo_asset": 1,
+          "logo_circle_asset": 1,
+          "banner_asset": 1,
+          "main_links": 1,
+          "program_orders": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/brand-pages/350200000000000000000063/TH -> 404: Brand not found.",
+          "NotFoundException: Brand not found."
+        ]
+      }
+    ]
+  }
+}

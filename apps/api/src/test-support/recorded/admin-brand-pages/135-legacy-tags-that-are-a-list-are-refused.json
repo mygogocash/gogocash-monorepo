@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/brand-pages/350200000000000000000001/TH",
+    "body": {
+      "offer_display_tags": []
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-Yg0KdSsNqQqB0gf0MAWkVylLhvA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "offer_display_tags must be an object",
+      "timestamp": "2026-11-15T07:15:00.000Z",
+      "path": "/admin/brand-pages/350200000000000000000001/TH"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/brand-pages/350200000000000000000001/TH -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

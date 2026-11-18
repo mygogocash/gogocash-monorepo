@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/brand-pages/350200000000000000000001/TH/order",
+    "body": {
+      "offer_id": "350100000000000000000002",
+      "place": "first"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "229",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e5-asLIjUkgarXAxGqVJv9DW5kps4Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "place must not be greater than 99, place must not be less than 0, place must be an integer number",
+      "timestamp": "2026-11-15T08:41:00.000Z",
+      "path": "/admin/brand-pages/350200000000000000000001/TH/order"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/brand-pages/350200000000000000000001/TH/order -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

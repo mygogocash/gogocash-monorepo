@@ -1,0 +1,281 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-match",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "websites": [
+        "synthetictwo.invalid"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1649",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"671-9oI0wpu/wDACLDjj/CIa2Vc04Es\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "matched",
+      "from": {
+        "name": "Synthetic Brand One",
+        "websites": [
+          "synthetictwo.invalid"
+        ],
+        "countries": [
+          "TH"
+        ]
+      },
+      "countries": [
+        {
+          "country": "TH",
+          "in_your_markets": true,
+          "candidates": [
+            {
+              "brand_id": "350200000000000000000001",
+              "name": "Synthetic Brand One",
+              "logo": "https://example.invalid/logo-one.png",
+              "reason": "similar_name",
+              "programs_in_country": 1,
+              "partners_in_country": [
+                "Involve Asia"
+              ],
+              "switched_off": false,
+              "joinable": true,
+              "country": "TH",
+              "recommended": false
+            },
+            {
+              "brand_id": "350200000000000000000003",
+              "name": "Synthetic Brand One",
+              "logo": "",
+              "reason": "similar_name",
+              "programs_in_country": 1,
+              "partners_in_country": [
+                "Involve Asia"
+              ],
+              "switched_off": false,
+              "joinable": true,
+              "country": "TH",
+              "recommended": false
+            },
+            {
+              "brand_id": "350200000000000000000006",
+              "name": "Synthetic Brand One Global",
+              "logo": "",
+              "reason": "similar_name",
+              "programs_in_country": 1,
+              "partners_in_country": [
+                "Involve Asia"
+              ],
+              "switched_off": false,
+              "joinable": true,
+              "country": "TH",
+              "recommended": false
+            },
+            {
+              "brand_id": "350200000000000000000002",
+              "name": "Synthetic Brand One Mall",
+              "logo": "",
+              "reason": "similar_name",
+              "programs_in_country": 1,
+              "partners_in_country": [
+                "Involve Asia"
+              ],
+              "switched_off": false,
+              "joinable": true,
+              "country": "TH",
+              "recommended": false
+            },
+            {
+              "brand_id": "350200000000000000000004",
+              "name": "Synthetic Brand One TH",
+              "logo": "",
+              "reason": "similar_name",
+              "programs_in_country": 1,
+              "partners_in_country": [
+                "Involve Asia"
+              ],
+              "switched_off": true,
+              "joinable": true,
+              "country": "TH",
+              "recommended": false
+            },
+            {
+              "brand_id": "350200000000000000000008",
+              "name": "Synthetic Brand One SG",
+              "logo": "",
+              "reason": "similar_name",
+              "programs_in_country": 0,
+              "partners_in_country": [],
+              "switched_off": false,
+              "joinable": true,
+              "country": "TH",
+              "recommended": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 7101
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "partner_display_name": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "preview_url": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "$or": [
+            {
+              "disabled": false
+            },
+            {
+              "disabled": true,
+              "switched_off": {
+                "$type": "object"
+              }
+            }
+          ],
+          "brand_name": {
+            "$regex": "^[^\\p{L}\\p{M}\\p{N}]*(?:[sS<U+015A><U+015B><U+015C><U+015D><U+015E><U+015F><U+0160><U+0161><U+0218><U+0219><U+1E60><U+1E61><U+1E62><U+1E63><U+1E64><U+1E65><U+1E66><U+1E67><U+1E68><U+1E69>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[yY<U+00DD><U+00FD><U+00FF><U+0176><U+0177><U+0178><U+0232><U+0233><U+1E8E><U+1E8F><U+1E99><U+1EF2><U+1EF3><U+1EF4><U+1EF5><U+1EF6><U+1EF7><U+1EF8><U+1EF9>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[nN<U+00D1><U+00F1><U+0143><U+0144><U+0145><U+0146><U+0147><U+0148><U+01F8><U+01F9><U+1E44><U+1E45><U+1E46><U+1E47><U+1E48><U+1E49><U+1E4A><U+1E4B>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[tT<U+0162><U+0163><U+0164><U+0165><U+021A><U+021B><U+1E6A><U+1E6B><U+1E6C><U+1E6D><U+1E6E><U+1E6F><U+1E70><U+1E71><U+1E97>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[hH<U+0124><U+0125><U+021E><U+021F><U+1E22><U+1E23><U+1E24><U+1E25><U+1E26><U+1E27><U+1E28><U+1E29><U+1E2A><U+1E2B><U+1E96>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[eE<U+00C8><U+00C9><U+00CA><U+00CB><U+00E8><U+00E9><U+00EA><U+00EB><U+0112><U+0113><U+0114><U+0115><U+0116><U+0117><U+0118><U+0119><U+011A><U+011B><U+0204><U+0205><U+0206><U+0207><U+0228><U+0229><U+1E14><U+1E15><U+1E16><U+1E17><U+1E18><U+1E19><U+1E1A><U+1E1B><U+1E1C><U+1E1D><U+1EB8><U+1EB9><U+1EBA><U+1EBB><U+1EBC><U+1EBD><U+1EBE><U+1EBF><U+1EC0><U+1EC1><U+1EC2><U+1EC3><U+1EC4><U+1EC5><U+1EC6><U+1EC7>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[tT<U+0162><U+0163><U+0164><U+0165><U+021A><U+021B><U+1E6A><U+1E6B><U+1E6C><U+1E6D><U+1E6E><U+1E6F><U+1E70><U+1E71><U+1E97>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[iI<U+00CC><U+00CD><U+00CE><U+00CF><U+00EC><U+00ED><U+00EE><U+00EF><U+0128><U+0129><U+012A><U+012B><U+012C><U+012D><U+012E><U+012F><U+0130><U+01CF><U+01D0><U+0208><U+0209><U+020A><U+020B><U+1E2C><U+1E2D><U+1E2E><U+1E2F><U+1EC8><U+1EC9><U+1ECA><U+1ECB>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[cC<U+00C7><U+00E7><U+0106><U+0107><U+0108><U+0109><U+010A><U+010B><U+010C><U+010D><U+1E08><U+1E09>]\\p{M}*(?![\\p{L}\\p{M}\\p{N}])|[sS<U+015A><U+015B><U+015C><U+015D><U+015E><U+015F><U+0160><U+0161><U+0218><U+0219><U+1E60><U+1E61><U+1E62><U+1E63><U+1E64><U+1E65><U+1E66><U+1E67><U+1E68><U+1E69>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[yY<U+00DD><U+00FD><U+00FF><U+0176><U+0177><U+0178><U+0232><U+0233><U+1E8E><U+1E8F><U+1E99><U+1EF2><U+1EF3><U+1EF4><U+1EF5><U+1EF6><U+1EF7><U+1EF8><U+1EF9>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[nN<U+00D1><U+00F1><U+0143><U+0144><U+0145><U+0146><U+0147><U+0148><U+01F8><U+01F9><U+1E44><U+1E45><U+1E46><U+1E47><U+1E48><U+1E49><U+1E4A><U+1E4B>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[tT<U+0162><U+0163><U+0164><U+0165><U+021A><U+021B><U+1E6A><U+1E6B><U+1E6C><U+1E6D><U+1E6E><U+1E6F><U+1E70><U+1E71><U+1E97>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[hH<U+0124><U+0125><U+021E><U+021F><U+1E22><U+1E23><U+1E24><U+1E25><U+1E26><U+1E27><U+1E28><U+1E29><U+1E2A><U+1E2B><U+1E96>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[eE<U+00C8><U+00C9><U+00CA><U+00CB><U+00E8><U+00E9><U+00EA><U+00EB><U+0112><U+0113><U+0114><U+0115><U+0116><U+0117><U+0118><U+0119><U+011A><U+011B><U+0204><U+0205><U+0206><U+0207><U+0228><U+0229><U+1E14><U+1E15><U+1E16><U+1E17><U+1E18><U+1E19><U+1E1A><U+1E1B><U+1E1C><U+1E1D><U+1EB8><U+1EB9><U+1EBA><U+1EBB><U+1EBC><U+1EBD><U+1EBE><U+1EBF><U+1EC0><U+1EC1><U+1EC2><U+1EC3><U+1EC4><U+1EC5><U+1EC6><U+1EC7>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[tT<U+0162><U+0163><U+0164><U+0165><U+021A><U+021B><U+1E6A><U+1E6B><U+1E6C><U+1E6D><U+1E6E><U+1E6F><U+1E70><U+1E71><U+1E97>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[iI<U+00CC><U+00CD><U+00CE><U+00CF><U+00EC><U+00ED><U+00EE><U+00EF><U+0128><U+0129><U+012A><U+012B><U+012C><U+012D><U+012E><U+012F><U+0130><U+01CF><U+01D0><U+0208><U+0209><U+020A><U+020B><U+1E2C><U+1E2D><U+1E2E><U+1E2F><U+1EC8><U+1EC9><U+1ECA><U+1ECB>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[cC<U+00C7><U+00E7><U+0106><U+0107><U+0108><U+0109><U+010A><U+010B><U+010C><U+010D><U+1E08><U+1E09>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[bB<U+1E02><U+1E03><U+1E04><U+1E05><U+1E06><U+1E07>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[rR<U+0154><U+0155><U+0156><U+0157><U+0158><U+0159><U+0210><U+0211><U+0212><U+0213><U+1E58><U+1E59><U+1E5A><U+1E5B><U+1E5C><U+1E5D><U+1E5E><U+1E5F>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[aA<U+00C0><U+00C1><U+00C2><U+00C3><U+00C4><U+00C5><U+00E0><U+00E1><U+00E2><U+00E3><U+00E4><U+00E5><U+0100><U+0101><U+0102><U+0103><U+0104><U+0105><U+01CD><U+01CE><U+01DE><U+01DF><U+01E0><U+01E1><U+01FA><U+01FB><U+0200><U+0201><U+0202><U+0203><U+0226><U+0227><U+1E00><U+1E01><U+1EA0><U+1EA1><U+1EA2><U+1EA3><U+1EA4><U+1EA5><U+1EA6><U+1EA7><U+1EA8><U+1EA9><U+1EAA><U+1EAB><U+1EAC><U+1EAD><U+1EAE><U+1EAF><U+1EB0><U+1EB1><U+1EB2><U+1EB3><U+1EB4><U+1EB5><U+1EB6><U+1EB7>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[nN<U+00D1><U+00F1><U+0143><U+0144><U+0145><U+0146><U+0147><U+0148><U+01F8><U+01F9><U+1E44><U+1E45><U+1E46><U+1E47><U+1E48><U+1E49><U+1E4A><U+1E4B>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[dD<U+010E><U+010F><U+1E0A><U+1E0B><U+1E0C><U+1E0D><U+1E0E><U+1E0F><U+1E10><U+1E11><U+1E12><U+1E13>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[oO<U+00D2><U+00D3><U+00D4><U+00D5><U+00D6><U+00F2><U+00F3><U+00F4><U+00F5><U+00F6><U+014C><U+014D><U+014E><U+014F><U+0150><U+0151><U+01A0><U+01A1><U+01D1><U+01D2><U+01EA><U+01EB><U+01EC><U+01ED><U+020C><U+020D><U+020E><U+020F><U+022A><U+022B><U+022C><U+022D><U+022E><U+022F><U+0230><U+0231><U+1E4C><U+1E4D><U+1E4E><U+1E4F><U+1E50><U+1E51><U+1E52><U+1E53><U+1ECC><U+1ECD><U+1ECE><U+1ECF><U+1ED0><U+1ED1><U+1ED2><U+1ED3><U+1ED4><U+1ED5><U+1ED6><U+1ED7><U+1ED8><U+1ED9><U+1EDA><U+1EDB><U+1EDC><U+1EDD><U+1EDE><U+1EDF><U+1EE0><U+1EE1><U+1EE2><U+1EE3>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[nN<U+00D1><U+00F1><U+0143><U+0144><U+0145><U+0146><U+0147><U+0148><U+01F8><U+01F9><U+1E44><U+1E45><U+1E46><U+1E47><U+1E48><U+1E49><U+1E4A><U+1E4B>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]*[eE<U+00C8><U+00C9><U+00CA><U+00CB><U+00E8><U+00E9><U+00EA><U+00EB><U+0112><U+0113><U+0114><U+0115><U+0116><U+0117><U+0118><U+0119><U+011A><U+011B><U+0204><U+0205><U+0206><U+0207><U+0228><U+0229><U+1E14><U+1E15><U+1E16><U+1E17><U+1E18><U+1E19><U+1E1A><U+1E1B><U+1E1C><U+1E1D><U+1EB8><U+1EB9><U+1EBA><U+1EBB><U+1EBC><U+1EBD><U+1EBE><U+1EBF><U+1EC0><U+1EC1><U+1EC2><U+1EC3><U+1EC4><U+1EC5><U+1EC6><U+1EC7>]\\p{M}*(?![\\p{L}\\p{M}\\p{N}]))",
+            "$options": "i"
+          }
+        },
+        "limit": 100,
+        "sort": [
+          [
+            "brand_name",
+            1
+          ],
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "$or": [
+            {
+              "disabled": false
+            },
+            {
+              "disabled": true,
+              "switched_off": {
+                "$type": "object"
+              }
+            }
+          ],
+          "brand_name": {
+            "$regex": "^[^\\p{L}\\p{M}\\p{N}]*[sS<U+015A><U+015B><U+015C><U+015D><U+015E><U+015F><U+0160><U+0161><U+0218><U+0219><U+1E60><U+1E61><U+1E62><U+1E63><U+1E64><U+1E65><U+1E66><U+1E67><U+1E68><U+1E69>]\\p{M}*[yY<U+00DD><U+00FD><U+00FF><U+0176><U+0177><U+0178><U+0232><U+0233><U+1E8E><U+1E8F><U+1E99><U+1EF2><U+1EF3><U+1EF4><U+1EF5><U+1EF6><U+1EF7><U+1EF8><U+1EF9>]\\p{M}*[nN<U+00D1><U+00F1><U+0143><U+0144><U+0145><U+0146><U+0147><U+0148><U+01F8><U+01F9><U+1E44><U+1E45><U+1E46><U+1E47><U+1E48><U+1E49><U+1E4A><U+1E4B>]\\p{M}*[tT<U+0162><U+0163><U+0164><U+0165><U+021A><U+021B><U+1E6A><U+1E6B><U+1E6C><U+1E6D><U+1E6E><U+1E6F><U+1E70><U+1E71><U+1E97>]\\p{M}*[hH<U+0124><U+0125><U+021E><U+021F><U+1E22><U+1E23><U+1E24><U+1E25><U+1E26><U+1E27><U+1E28><U+1E29><U+1E2A><U+1E2B><U+1E96>]\\p{M}*[eE<U+00C8><U+00C9><U+00CA><U+00CB><U+00E8><U+00E9><U+00EA><U+00EB><U+0112><U+0113><U+0114><U+0115><U+0116><U+0117><U+0118><U+0119><U+011A><U+011B><U+0204><U+0205><U+0206><U+0207><U+0228><U+0229><U+1E14><U+1E15><U+1E16><U+1E17><U+1E18><U+1E19><U+1E1A><U+1E1B><U+1E1C><U+1E1D><U+1EB8><U+1EB9><U+1EBA><U+1EBB><U+1EBC><U+1EBD><U+1EBE><U+1EBF><U+1EC0><U+1EC1><U+1EC2><U+1EC3><U+1EC4><U+1EC5><U+1EC6><U+1EC7>]\\p{M}*[tT<U+0162><U+0163><U+0164><U+0165><U+021A><U+021B><U+1E6A><U+1E6B><U+1E6C><U+1E6D><U+1E6E><U+1E6F><U+1E70><U+1E71><U+1E97>]\\p{M}*[iI<U+00CC><U+00CD><U+00CE><U+00CF><U+00EC><U+00ED><U+00EE><U+00EF><U+0128><U+0129><U+012A><U+012B><U+012C><U+012D><U+012E><U+012F><U+0130><U+01CF><U+01D0><U+0208><U+0209><U+020A><U+020B><U+1E2C><U+1E2D><U+1E2E><U+1E2F><U+1EC8><U+1EC9><U+1ECA><U+1ECB>]\\p{M}*[cC<U+00C7><U+00E7><U+0106><U+0107><U+0108><U+0109><U+010A><U+010B><U+010C><U+010D><U+1E08><U+1E09>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]+[bB<U+1E02><U+1E03><U+1E04><U+1E05><U+1E06><U+1E07>]\\p{M}*[rR<U+0154><U+0155><U+0156><U+0157><U+0158><U+0159><U+0210><U+0211><U+0212><U+0213><U+1E58><U+1E59><U+1E5A><U+1E5B><U+1E5C><U+1E5D><U+1E5E><U+1E5F>]\\p{M}*[aA<U+00C0><U+00C1><U+00C2><U+00C3><U+00C4><U+00C5><U+00E0><U+00E1><U+00E2><U+00E3><U+00E4><U+00E5><U+0100><U+0101><U+0102><U+0103><U+0104><U+0105><U+01CD><U+01CE><U+01DE><U+01DF><U+01E0><U+01E1><U+01FA><U+01FB><U+0200><U+0201><U+0202><U+0203><U+0226><U+0227><U+1E00><U+1E01><U+1EA0><U+1EA1><U+1EA2><U+1EA3><U+1EA4><U+1EA5><U+1EA6><U+1EA7><U+1EA8><U+1EA9><U+1EAA><U+1EAB><U+1EAC><U+1EAD><U+1EAE><U+1EAF><U+1EB0><U+1EB1><U+1EB2><U+1EB3><U+1EB4><U+1EB5><U+1EB6><U+1EB7>]\\p{M}*[nN<U+00D1><U+00F1><U+0143><U+0144><U+0145><U+0146><U+0147><U+0148><U+01F8><U+01F9><U+1E44><U+1E45><U+1E46><U+1E47><U+1E48><U+1E49><U+1E4A><U+1E4B>]\\p{M}*[dD<U+010E><U+010F><U+1E0A><U+1E0B><U+1E0C><U+1E0D><U+1E0E><U+1E0F><U+1E10><U+1E11><U+1E12><U+1E13>]\\p{M}*[^\\p{L}\\p{M}\\p{N}]+[oO<U+00D2><U+00D3><U+00D4><U+00D5><U+00D6><U+00F2><U+00F3><U+00F4><U+00F5><U+00F6><U+014C><U+014D><U+014E><U+014F><U+0150><U+0151><U+01A0><U+01A1><U+01D1><U+01D2><U+01EA><U+01EB><U+01EC><U+01ED><U+020C><U+020D><U+020E><U+020F><U+022A><U+022B><U+022C><U+022D><U+022E><U+022F><U+0230><U+0231><U+1E4C><U+1E4D><U+1E4E><U+1E4F><U+1E50><U+1E51><U+1E52><U+1E53><U+1ECC><U+1ECD><U+1ECE><U+1ECF><U+1ED0><U+1ED1><U+1ED2><U+1ED3><U+1ED4><U+1ED5><U+1ED6><U+1ED7><U+1ED8><U+1ED9><U+1EDA><U+1EDB><U+1EDC><U+1EDD><U+1EDE><U+1EDF><U+1EE0><U+1EE1><U+1EE2><U+1EE3>]\\p{M}*[nN<U+00D1><U+00F1><U+0143><U+0144><U+0145><U+0146><U+0147><U+0148><U+01F8><U+01F9><U+1E44><U+1E45><U+1E46><U+1E47><U+1E48><U+1E49><U+1E4A><U+1E4B>]\\p{M}*[eE<U+00C8><U+00C9><U+00CA><U+00CB><U+00E8><U+00E9><U+00EA><U+00EB><U+0112><U+0113><U+0114><U+0115><U+0116><U+0117><U+0118><U+0119><U+011A><U+011B><U+0204><U+0205><U+0206><U+0207><U+0228><U+0229><U+1E14><U+1E15><U+1E16><U+1E17><U+1E18><U+1E19><U+1E1A><U+1E1B><U+1E1C><U+1E1D><U+1EB8><U+1EB9><U+1EBA><U+1EBB><U+1EBC><U+1EBD><U+1EBE><U+1EBF><U+1EC0><U+1EC1><U+1EC2><U+1EC3><U+1EC4><U+1EC5><U+1EC6><U+1EC7>]\\p{M}*(?:[^\\p{L}\\p{M}\\p{N}]+(?:international|deeplinkable|philippines|indonesia|singapore|malaysia|thailand|general|vietnam|global|taiwan|bonus|india|hong|kong|viet|cpa|cpc|cpi|cpl|cpm|cpo|cps|kol|nam|new|non|hk|id|in|my|ph|sg|th|tw|vn)(?![\\p{L}\\p{M}\\p{N}]))*[^\\p{L}\\p{M}\\p{N}]*$",
+            "$options": "i"
+          }
+        },
+        "limit": 50,
+        "sort": [
+          [
+            "brand_name",
+            1
+          ],
+          [
+            "_id",
+            1
+          ]
+        ],
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "$in": [
+              {
+                "$oid": "350200000000000000000001"
+              },
+              {
+                "$oid": "350200000000000000000003"
+              },
+              {
+                "$oid": "350200000000000000000006"
+              },
+              {
+                "$oid": "350200000000000000000008"
+              },
+              {
+                "$oid": "350200000000000000000004"
+              },
+              {
+                "$oid": "350200000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "preview_url": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

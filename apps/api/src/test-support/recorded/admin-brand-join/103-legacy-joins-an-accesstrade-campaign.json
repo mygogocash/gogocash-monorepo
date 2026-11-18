@@ -1,0 +1,324 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "accesstrade",
+      "campaign_id": "7103",
+      "picks": [
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000002"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "346",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15a-6Iv7Ep4vyaSSN6L5TYLSRi7tjyY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "join": {
+        "undo_id": "6af954740305060402000001",
+        "request_id": "fake-join-1001",
+        "partner": "accesstrade",
+        "campaign_id": "7103",
+        "program_id": "350100000000000000000003",
+        "brand_id": "350200000000000000000002",
+        "brand_name": "Synthetic Brand Beta",
+        "countries": [
+          "TH"
+        ],
+        "status": "joined",
+        "joined_at": "2026-11-15T06:43:00.000Z",
+        "undone_at": null
+      },
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T06:43:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "brand.join.applied",
+        "entity_type": "brand",
+        "entity_id": "350200000000000000000002",
+        "summary": "Joined Synthetic Campaign 3 (AccessTrade 7103) to Synthetic Brand Beta in TH",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "join_id": "6af954740305060402000001",
+          "partner": "accesstrade",
+          "campaign_id": "7103",
+          "program_id": "350100000000000000000003",
+          "brand_id": "350200000000000000000002",
+          "countries": [
+            "TH"
+          ],
+          "program_before": {
+            "brand_id": null
+          },
+          "program_after": {
+            "brand_id": "350200000000000000000002"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "accesstrade",
+          "offer_id": 7103
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "brand_id": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "status": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "is_global": 1,
+          "default_country": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000003"
+          },
+          "brand_id": null,
+          "status": "approved",
+          "disabled": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "countries": null,
+          "is_global": null
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:43:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000002"
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:43:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_joins",
+        "document": {
+          "request_id": "fake-join-1001",
+          "payload_hash": "468eef1de7dda69c4a48e948dad9a33f26d26317b1d9edb8279d2fae43e7f245",
+          "partner": "accesstrade",
+          "campaign_id": "7103",
+          "program_id": {
+            "$oid": "350100000000000000000003"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000002"
+          },
+          "brand_name": "Synthetic Brand Beta",
+          "countries": [
+            "TH"
+          ],
+          "program_before": {
+            "brand_id": null,
+            "status": "approved",
+            "disabled": false
+          },
+          "status": "joined",
+          "joined_by": {
+            "id": "recorder-admin",
+            "label": "recorder@example.invalid"
+          },
+          "joined_at": {
+            "$date": "2026-11-15T06:43:00.000Z"
+          },
+          "undone_by": null,
+          "undone_at": null,
+          "createdAt": {
+            "$date": "2026-11-15T06:43:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:43:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000003"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "disabled": false,
+            "merchant_id": 3,
+            "offer_id": 7103,
+            "offer_name": "Synthetic Campaign 3",
+            "source": "accesstrade",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T06:43:00.000Z"
+            }
+          }
+        }
+      ],
+      "brands": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "brand_name": "Synthetic Brand Beta",
+            "brand_slug": "synthetic_brand_beta",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "default_country": "TH",
+            "description": "",
+            "disabled": false,
+            "is_global": false,
+            "updatedAt": {
+              "$date": "2026-11-15T06:43:00.000Z"
+            }
+          }
+        }
+      ],
+      "brand_joins": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af954740305060402000001"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "brand_name": "Synthetic Brand Beta",
+            "campaign_id": "7103",
+            "countries": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T06:43:00.000Z"
+            },
+            "joined_at": {
+              "$date": "2026-11-15T06:43:00.000Z"
+            },
+            "joined_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "partner": "accesstrade",
+            "payload_hash": "468eef1de7dda69c4a48e948dad9a33f26d26317b1d9edb8279d2fae43e7f245",
+            "program_before": {
+              "brand_id": null,
+              "disabled": false,
+              "status": "approved"
+            },
+            "program_id": {
+              "$oid": "350100000000000000000003"
+            },
+            "request_id": "fake-join-1001",
+            "status": "joined",
+            "undone_at": null,
+            "undone_by": null,
+            "updatedAt": {
+              "$date": "2026-11-15T06:43:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/brand-grouping?country=GLOBAL"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-QywsvjJMOYEwz44TohtF1XRsj6o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Pick a country, e.g. TH.",
+      "timestamp": "2026-11-15T05:20:00.000Z",
+      "path": "/admin/brand-grouping?country=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/brand-grouping?country=[redacted] -> 400: Pick a country, e.g. TH.",
+          "BadRequestException: Pick a country, e.g. TH."
+        ]
+      }
+    ]
+  }
+}

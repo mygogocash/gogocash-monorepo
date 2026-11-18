@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/preview",
+    "body": {
+      "country": "TH",
+      "brand_name": "Synthetic Brand New",
+      "offer_ids": [
+        "350100000000000000000001",
+        "350100000000000000000001"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-GSDHqkN9UqwSQNDr2fS/tXmAY7Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "All offer_ids's elements must be unique",
+      "timestamp": "2026-11-15T06:07:00.000Z",
+      "path": "/admin/brand-grouping/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/preview -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

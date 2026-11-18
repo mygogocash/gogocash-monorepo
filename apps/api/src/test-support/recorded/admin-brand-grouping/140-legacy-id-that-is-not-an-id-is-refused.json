@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/not-an-id/undo"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-JSG8ajoXG8/AeV546+VCkJuZzQg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid grouping id.",
+      "timestamp": "2026-11-15T07:20:00.000Z",
+      "path": "/admin/brand-grouping/not-an-id/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/not-an-id/undo -> 400: Invalid grouping id.",
+          "BadRequestException: Invalid grouping id."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping",
+    "body": {
+      "country": "GLOBAL",
+      "brand_name": "Synthetic Brand New",
+      "offer_ids": [
+        "350100000000000000000001",
+        "350100000000000000000002"
+      ],
+      "request_id": "fake-grouping-1001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-967W95myWayQHTBLj7gguxngUng\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Pick a country, e.g. TH.",
+      "timestamp": "2026-11-15T11:53:00.000Z",
+      "path": "/admin/brand-grouping"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping -> 400: Pick a country, e.g. TH.",
+          "BadRequestException: Pick a country, e.g. TH."
+        ]
+      }
+    ]
+  }
+}

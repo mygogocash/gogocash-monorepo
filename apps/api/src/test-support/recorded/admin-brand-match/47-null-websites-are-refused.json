@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-match",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "websites": null
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "284",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11c-I38eq0M3Zt2v0hvYczCS++2b4ew\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "each value in websites must be shorter than or equal to 253 characters, each value in websites must be a string, websites must contain no more than 20 elements, websites must be an array",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/brand-match"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-match -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

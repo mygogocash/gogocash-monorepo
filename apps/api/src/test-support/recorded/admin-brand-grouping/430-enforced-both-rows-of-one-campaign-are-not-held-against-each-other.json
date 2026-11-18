@@ -1,0 +1,620 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping",
+    "body": {
+      "country": "TH",
+      "brand_name": "Synthetic Brand New",
+      "offer_ids": [
+        "35010000000000000000000f",
+        "350100000000000000000010"
+      ],
+      "request_id": "fake-grouping-1001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "2505",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c9-spDvz913Wai18fzFLU1K2LMFolw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "grouping": {
+        "_id": "6af9a1180305060402000003",
+        "request_id": "fake-grouping-1001",
+        "country": "TH",
+        "brand_id": "6af9a1180305060402000001",
+        "brand_name": "Synthetic Brand New",
+        "brand_created": true,
+        "links": [
+          {
+            "offer_id": "35010000000000000000000f",
+            "before_brand_id": null
+          },
+          {
+            "offer_id": "350100000000000000000010",
+            "before_brand_id": null
+          }
+        ],
+        "brand_before": null,
+        "brand_after": {
+          "brand_name": "Synthetic Brand New",
+          "brand_slug": "synthetic_brand_new"
+        },
+        "status": "applied",
+        "applied_by": {
+          "id": "recorder-admin",
+          "label": "recorder@example.invalid"
+        },
+        "applied_at": "2026-11-15T12:10:00.000Z",
+        "undone_by": null,
+        "undone_at": null,
+        "undo_result": null
+      },
+      "preview": {
+        "country": "TH",
+        "brand": {
+          "_id": null,
+          "is_new": true,
+          "name": "Synthetic Brand New",
+          "slug": "synthetic_brand_new",
+          "logo": "",
+          "cover": "",
+          "logo_offer_id": null,
+          "cover_offer_id": null
+        },
+        "links": [
+          {
+            "offer_id": "35010000000000000000000f",
+            "name": "Synthetic Link 15",
+            "partner": "Involve Asia",
+            "state": "live",
+            "highest_rate": 4.5,
+            "is_worldwide": false,
+            "countries": [
+              "TH"
+            ],
+            "top_brands": false,
+            "already_in_brand": false,
+            "move_from": null,
+            "before": {
+              "name": "Synthetic Link 15",
+              "logo": "",
+              "cover": "",
+              "brand_id": null,
+              "brand_name": null
+            },
+            "after": {
+              "name": "Synthetic Brand New",
+              "logo": "",
+              "cover": ""
+            }
+          },
+          {
+            "offer_id": "350100000000000000000010",
+            "name": "Synthetic Link 16",
+            "partner": "Manual link",
+            "state": "live",
+            "highest_rate": 1.5,
+            "is_worldwide": false,
+            "countries": [
+              "TH"
+            ],
+            "top_brands": false,
+            "already_in_brand": false,
+            "move_from": null,
+            "before": {
+              "name": "Synthetic Link 16",
+              "logo": "",
+              "cover": "",
+              "brand_id": null,
+              "brand_name": null
+            },
+            "after": {
+              "name": "Synthetic Brand New",
+              "logo": "",
+              "cover": ""
+            }
+          }
+        ],
+        "markets": {
+          "before": [],
+          "after": [
+            "TH"
+          ]
+        },
+        "main_links": [
+          {
+            "country": "TH",
+            "offer_id": null,
+            "name": null,
+            "customer_rate": null,
+            "live_links": 2,
+            "needs_choice": true
+          }
+        ],
+        "logo_choices": [],
+        "cover_choices": [],
+        "unchanged": [
+          "Each link keeps its own countries, rates, Max cap and tracking; grouping only records which brand it belongs to.",
+          "Brand routes and route mode are not touched."
+        ],
+        "warnings": [
+          "None of the chosen links has a logo the app can show, so the brand will have no logo of its own yet.",
+          "None of the chosen links has a cover the app can show, so the brand will have no cover of its own yet.",
+          "Some countries have two or more live links and no main link yet. Pick one on the brand page after grouping."
+        ],
+        "blockers": [],
+        "sources": [],
+        "join_brand": null,
+        "plan_hash": "6d3dc06f4f5db286cf914aa2c347789352e31d781d518eac2abea378f1dc2738",
+        "changes": {
+          "link_offer_ids": [
+            "35010000000000000000000f",
+            "350100000000000000000010"
+          ],
+          "moves": [],
+          "brand_media": {}
+        }
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T12:10:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "brand.grouping.applied",
+        "entity_type": "brand",
+        "entity_id": "6af9a1180305060402000001",
+        "summary": "Grouped 2 links into Synthetic Brand New (TH)",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "grouping_id": "6af9a1180305060402000003",
+          "country": "TH",
+          "offer_ids": [
+            "35010000000000000000000f",
+            "350100000000000000000010"
+          ],
+          "moved_from": [],
+          "brand_created": true,
+          "brand_before": null,
+          "brand_after": {
+            "brand_name": "Synthetic Brand New",
+            "brand_slug": "synthetic_brand_new"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "request_id": "fake-grouping-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "35010000000000000000000f"
+              },
+              {
+                "$oid": "350100000000000000000010"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "cap_currency": 1,
+          "partner_hidden_at": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1,
+          "createdAt": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_period_mode": 1,
+          "flow_type": 1,
+          "is_global": 1,
+          "categories": 1,
+          "offer_display_tags": 1,
+          "extra_store": 1,
+          "is_platform": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "logo_asset": 1,
+          "banner_asset": 1,
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "brand_slug": "synthetic_brand_new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$in": [
+              8002
+            ]
+          },
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "35010000000000000000000f"
+              },
+              {
+                "$oid": "350100000000000000000010"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brands",
+        "document": {
+          "brand_name": "Synthetic Brand New",
+          "brand_slug": "synthetic_brand_new",
+          "default_country": "TH",
+          "is_global": false,
+          "description": "",
+          "categories": [],
+          "shop_status": "draft",
+          "shop_visible": false,
+          "fulfillment_owner": "gogocash",
+          "disabled": false,
+          "route_mode": "legacy",
+          "createdAt": {
+            "$date": "2026-11-15T12:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T12:10:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "35010000000000000000000f"
+          },
+          "brand_id": null
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "6af9a1180305060402000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "350100000000000000000010"
+          },
+          "brand_id": null
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "6af9a1180305060402000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$in": [
+              8002
+            ]
+          },
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "35010000000000000000000f"
+              },
+              {
+                "$oid": "350100000000000000000010"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_groupings",
+        "document": {
+          "request_id": "fake-grouping-1001",
+          "payload_hash": "134b7f5714abf1d0b83f487307e41b964eb80249d617303f5d686951764fbc80",
+          "country": "TH",
+          "brand_id": {
+            "$oid": "6af9a1180305060402000001"
+          },
+          "brand_created": true,
+          "links": [
+            {
+              "offer_id": {
+                "$oid": "35010000000000000000000f"
+              },
+              "before_brand_id": null
+            },
+            {
+              "offer_id": {
+                "$oid": "350100000000000000000010"
+              },
+              "before_brand_id": null
+            }
+          ],
+          "brand_before": null,
+          "brand_after": {
+            "brand_name": "Synthetic Brand New",
+            "brand_slug": "synthetic_brand_new"
+          },
+          "status": "applied",
+          "applied_by": {
+            "id": "recorder-admin",
+            "label": "recorder@example.invalid"
+          },
+          "applied_at": {
+            "$date": "2026-11-15T12:10:00.000Z"
+          },
+          "undone_by": null,
+          "undone_at": null,
+          "undo_result": null,
+          "createdAt": {
+            "$date": "2026-11-15T12:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T12:10:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "35010000000000000000000f"
+            },
+            "brand_id": {
+              "$oid": "6af9a1180305060402000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 4.5,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "merchant_id": 15,
+            "offer_id": 8002,
+            "offer_name": "Synthetic Link 15",
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350100000000000000000010"
+            },
+            "brand_id": {
+              "$oid": "6af9a1180305060402000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 1.5,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "merchant_id": 16,
+            "offer_id": 8002,
+            "offer_name": "Synthetic Link 16",
+            "updatedAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            }
+          }
+        }
+      ],
+      "brands": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9a1180305060402000001"
+            },
+            "brand_name": "Synthetic Brand New",
+            "brand_slug": "synthetic_brand_new",
+            "categories": [],
+            "createdAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            },
+            "default_country": "TH",
+            "description": "",
+            "disabled": false,
+            "fulfillment_owner": "gogocash",
+            "is_global": false,
+            "route_mode": "legacy",
+            "shop_status": "draft",
+            "shop_visible": false,
+            "updatedAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            }
+          }
+        }
+      ],
+      "brand_groupings": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9a1180305060402000003"
+            },
+            "applied_at": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            },
+            "applied_by": {
+              "id": "recorder-admin",
+              "label": "recorder@example.invalid"
+            },
+            "brand_after": {
+              "brand_name": "Synthetic Brand New",
+              "brand_slug": "synthetic_brand_new"
+            },
+            "brand_before": null,
+            "brand_created": true,
+            "brand_id": {
+              "$oid": "6af9a1180305060402000001"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            },
+            "links": [
+              {
+                "before_brand_id": null,
+                "offer_id": {
+                  "$oid": "35010000000000000000000f"
+                }
+              },
+              {
+                "before_brand_id": null,
+                "offer_id": {
+                  "$oid": "350100000000000000000010"
+                }
+              }
+            ],
+            "payload_hash": "134b7f5714abf1d0b83f487307e41b964eb80249d617303f5d686951764fbc80",
+            "request_id": "fake-grouping-1001",
+            "status": "applied",
+            "undo_result": null,
+            "undone_at": null,
+            "undone_by": null,
+            "updatedAt": {
+              "$date": "2026-11-15T12:10:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-join",
+    "body": {
+      "partner": "involve",
+      "campaign_id": "7101",
+      "picks": [
+        {
+          "country": "TH",
+          "brand_id": "350200000000000000000002"
+        }
+      ],
+      "request_id": "fake-join-1001"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "209",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d1-xZD6qw1JeBYIcP+D819TQykihsU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This request id was already used for a different join, so nothing was joined.",
+      "code": "BRAND_JOIN_REQUEST_REUSED",
+      "timestamp": "2026-11-15T06:46:00.000Z",
+      "path": "/admin/brand-join"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_joins",
+        "filter": {
+          "request_id": "fake-join-1001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-join -> 409: This request id was already used for a different join, so nothing was joined.",
+          "ConflictException: This request id was already used for a different join, so nothing was joined."
+        ]
+      }
+    ]
+  }
+}

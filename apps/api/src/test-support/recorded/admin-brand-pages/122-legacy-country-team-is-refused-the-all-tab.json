@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/brand-pages/350200000000000000000002/ALL",
+    "body": {
+      "name": "Synthetic Brand Beta Renamed"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-5SMVW2OZyzO3sejfkzltuSZ4XuI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Pick a country tab.",
+      "timestamp": "2026-11-15T07:02:00.000Z",
+      "path": "/admin/brand-pages/350200000000000000000002/ALL"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "topBrands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/brand-pages/350200000000000000000002/ALL -> 403: Pick a country tab.",
+          "ForbiddenException: Pick a country tab."
+        ]
+      }
+    ]
+  }
+}

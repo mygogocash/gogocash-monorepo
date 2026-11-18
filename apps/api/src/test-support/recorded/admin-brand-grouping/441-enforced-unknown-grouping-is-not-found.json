@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/350400000000000000000063/undo"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-GS3I73G+2oqRfe1QUZWpuNlmFZo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Grouping not found.",
+      "timestamp": "2026-11-15T12:21:00.000Z",
+      "path": "/admin/brand-grouping/350400000000000000000063/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "350400000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/350400000000000000000063/undo -> 404: Grouping not found.",
+          "NotFoundException: Grouping not found."
+        ]
+      }
+    ]
+  }
+}
