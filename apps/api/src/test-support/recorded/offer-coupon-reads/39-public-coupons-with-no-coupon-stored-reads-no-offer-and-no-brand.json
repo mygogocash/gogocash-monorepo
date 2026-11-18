@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/public-coupons"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2-l9Fw4VUO7kr8CvBlt4zaMCqXZ0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": []
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "description": 1,
+          "code": 1,
+          "code_enabled": 1,
+          "offer_id": 1,
+          "start_date": 1,
+          "end_date": 1,
+          "start_time": 1,
+          "end_time": 1,
+          "eligibility": 1,
+          "min_spend": 1,
+          "min_spend_currency": 1,
+          "max_cap": 1,
+          "max_cap_enabled": 1,
+          "max_cap_currency": 1,
+          "discount": 1,
+          "discount_type": 1,
+          "discount_currency": 1,
+          "quantity": 1,
+          "unlimited_amount_enabled": 1,
+          "one_time_use_enabled": 1,
+          "usage_per_user": 1,
+          "terms_and_conditions": 1,
+          "disabled": 1,
+          "quantity_used": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"archived_at\":{\"$exists\":false}},\"sort\":{\"end_date\":1,\"createdAt\":-1},\"projection\":{\"_id\":1,\"name\":1,\"description\":1,\"code\":1,\"code_enabled\":1,\"offer_id\":1,\"start_date\":1,\"end_date\":1,\"start_time\":1,\"end_time\":1,\"eligibility\":1,\"min_spend\":1,\"min_spend_currency\":1,\"max_cap\":1,\"max_cap_enabled\":1,\"max_cap_currency\":1,\"discount\":1,\"discount_type\":1,\"discount_currency\":1,\"quantity\":1,\"unlimited_amount_enabled\":1,\"one_time_use_enabled\":1,\"usage_per_user\":1,\"terms_and_conditions\":1,\"disabled\":1,\"quantity_used\":1},\"limit\":200}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

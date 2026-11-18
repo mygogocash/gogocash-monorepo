@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=1&limit=10"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-cGyFO9Fk4Q2hobrKvFR+PL+s2XQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/get-coupon?page=[redacted]&limit=[redacted]"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/get-coupon?page=[redacted]&limit=[redacted] -> 500: Cannot read properties of undefined (reading 'trim')",
+          "TypeError: Cannot read properties of undefined (reading 'trim')"
+        ]
+      }
+    ],
+    "commands": [],
+    "exact": [],
+    "coupons": [],
+    "offers": []
+  }
+}

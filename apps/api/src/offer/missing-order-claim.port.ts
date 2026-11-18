@@ -134,6 +134,10 @@ export type ClaimListMember = {
  * - the offer or the member, when it is stored;
  * - `null`, when the claim names one that is not stored, or stores `null`;
  * - no key at all, when the claim stores none.
+ * A stored array names its first element, as populate joined it, except a
+ * stored array whose first element is an array or an object holding an `_id`,
+ * which populate joins differently; see the fuzz spec
+ * (`missing-order-claim.populate-fuzz.mongo.spec.ts`).
  * Every other field is the claim's own, as stored, with the store's defaults
  * for what the claim lacks: `status` 'pending', `currency` 'THB' and `remarks`
  * '' (so the legacy `note` is not shown in their place).

@@ -1,0 +1,128 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=1&limit=50&search=legacy"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "282",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11a-2cpnSzuMaAZEwcpm+ij15IbaXbY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 50,
+      "total": 1,
+      "totalPages": 1,
+      "data": [
+        {
+          "quantity_used": 0,
+          "disabled": false,
+          "_id": "655a0bf40000000000000000",
+          "name": "Legacy 150",
+          "offer_id": {
+            "_id": "655a0b8a0000000000000000",
+            "offer_name": "Shop A"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-31",
+          "legacy_flag": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "$or": [
+            {
+              "name": {
+                "$regex": "legacy",
+                "$options": "i"
+              }
+            },
+            {
+              "code": {
+                "$regex": "legacy",
+                "$options": "i"
+              }
+            }
+          ],
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 50,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0b8a0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "name": {
+                    "$regex": "legacy",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "code": {
+                    "$regex": "legacy",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "archived_at": {
+                "$exists": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"$or\":[{\"name\":{\"$regex\":\"legacy\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"legacy\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}},\"skip\":0,\"limit\":50}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0b8a0000000000000000\"}]}},\"projection\":{\"offer_name\":1}}",
+      "{\"aggregate\":\"coupons\",\"pipeline\":[{\"$match\":{\"$or\":[{\"name\":{\"$regex\":\"legacy\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\"legacy\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

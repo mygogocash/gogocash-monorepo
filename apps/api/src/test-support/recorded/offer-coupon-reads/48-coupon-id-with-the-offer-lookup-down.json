@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon-id/655a0b8a0000000000000000"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-la/CYM0hdFy3lRbc6KueEszIxkM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/get-coupon-id/655a0b8a0000000000000000"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/get-coupon-id/655a0b8a0000000000000000 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          },
+          "offer_id": {
+            "$oid": "655a0b8a0000000000000000"
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "description": 1,
+          "code": 1,
+          "code_enabled": 1,
+          "offer_id": 1,
+          "start_date": 1,
+          "end_date": 1,
+          "start_time": 1,
+          "end_time": 1,
+          "eligibility": 1,
+          "min_spend": 1,
+          "min_spend_currency": 1,
+          "max_cap": 1,
+          "max_cap_enabled": 1,
+          "max_cap_currency": 1,
+          "discount": 1,
+          "discount_type": 1,
+          "discount_currency": 1,
+          "quantity": 1,
+          "unlimited_amount_enabled": 1,
+          "one_time_use_enabled": 1,
+          "usage_per_user": 1,
+          "terms_and_conditions": 1,
+          "disabled": 1,
+          "quantity_used": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"archived_at\":{\"$exists\":false},\"offer_id\":{\"$oid\":\"655a0b8a0000000000000000\"}},\"sort\":{\"end_date\":1,\"createdAt\":-1},\"projection\":{\"_id\":1,\"name\":1,\"description\":1,\"code\":1,\"code_enabled\":1,\"offer_id\":1,\"start_date\":1,\"end_date\":1,\"start_time\":1,\"end_time\":1,\"eligibility\":1,\"min_spend\":1,\"min_spend_currency\":1,\"max_cap\":1,\"max_cap_enabled\":1,\"max_cap_currency\":1,\"discount\":1,\"discount_type\":1,\"discount_currency\":1,\"quantity\":1,\"unlimited_amount_enabled\":1,\"one_time_use_enabled\":1,\"usage_per_user\":1,\"terms_and_conditions\":1,\"disabled\":1,\"quantity_used\":1}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}
