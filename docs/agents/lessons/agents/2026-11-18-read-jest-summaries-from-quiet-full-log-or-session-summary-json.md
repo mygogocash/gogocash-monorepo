@@ -1,0 +1,5 @@
+# Read Jest summaries from quiet's per-run log or session summary.json, not capped stdout
+
+- Lesson: Take `Test Suites:` and `Tests:` counts and failing test names from `quiet`'s full log file (using a dedicated `QUIET_LOG_DIR` or matching by order and command) rather than `quiet` stdout or its `N failure block(s)` count, prove a named spec ran via `npm test -- --listTests` or `[mongo-test] every spec file ran a test: N ran`, and for `quiet node session.mjs` read `<outDir>/summary.json` and each job's Jest JSON `failureMessages`.
+- Why: `quiet` caps output at 120 lines (dropping summaries on `#6774` and `#6776`), counts any logged `Error:` line as a failure block (88 blocks on a green API suite in `#6770`), prints no per-suite `PASS` lines (`#6774`), shares `~/.cache/gogocash-quiet` across sessions (`#6776`), and buffers `session.mjs` stdout until completion (`#6764`).
+- Source: #6764 ([6764-50d8aed-r2]), #6770 ([6770-b04dc17]), #6774 ([6774-682b2e8-firstpass], [6774-682b2e8]), #6776 ([6776-56f94d6-firstpass])
