@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mongo.adapter';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 import {
   QuestConversionQuarantine,
@@ -249,7 +250,10 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
     ingest = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle,
     );

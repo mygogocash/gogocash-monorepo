@@ -80,7 +80,11 @@ import {
   type ConversionLifecycleOutcome,
   QuestConversionLifecycleService,
 } from 'src/quest-task-engine/conversion-lifecycle.service';
-import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
+import {
+  ConversionIngestPort,
+  isMintNetwork,
+  type MintIdentity,
+} from './conversion-ingest.port';
 import {
   applyAttributionQuarantine,
   applyCapCurrencyHold,
@@ -201,31 +205,6 @@ import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-
  * covers both while still catching a backdated purchase.
  */
 const POSTBACK_MINT_CLOCK_SLACK_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Which `deeplinks.source` values count as a mint for a network. `source` must
- * be matched as "'involve' OR absent" for Involve — see {@link
- * ConversionIngestService.hasIssuedMint}. Null for a network we never mint for.
- *
- * #3111: an Impact mint writes a `source: 'impact'` receipt (impact.provider.ts),
- * so Impact counts like Optimise and AccessTrade.
- */
-function mintSourceFilter(source: string): Record<string, unknown> | null {
-  if (source === 'involve') {
-    return {
-      $or: [
-        { source: 'involve' },
-        { source: { $exists: false } },
-        { source: XTRA_CLICK_SOURCE },
-      ],
-    };
-  }
-  return source === 'optimise' ||
-    source === 'accesstrade' ||
-    source === 'impact'
-    ? { source }
-    : null;
-}
 
 /** The release record `releaseQuarantinedAttribution` stamps on `raw`. */
 const RELEASE_RECORD_FIELDS = [
@@ -1274,8 +1253,10 @@ export class ConversionIngestService {
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
+    // #6466 Part 4: the catalogue and mint-evidence reads (the offers and the
+    // member's tracking links) go through the port. Required, in the place
+    // the Deeplink model held, so a construction by position keeps its order.
+    private readonly store: ConversionIngestPort,
     // #1890 — read-only, and only ever `{ market: 1 }` by `_id`. REQUIRED, not
     // @Optional(): an optional model that is not wired resolves to `undefined`
     // and the market stamp silently stops, which is the exact failure mode
@@ -1382,32 +1363,17 @@ export class ConversionIngestService {
    * found.
    */
   async resolveMerchantId(offerId: number): Promise<number> {
-    const explicit = await this.offerModel
-      .findOne({ offer_id: offerId, source: 'involve' })
-      .select('merchant_id')
-      .lean();
+    const explicit = await this.store.involveOfferMerchant(offerId);
     if (explicit) {
       return explicit.merchant_id ?? 0;
     }
 
-    const relinked = await this.offerModel
-      .findOne({
-        source: 'involve',
-        $or: [
-          { provider_offer_id: offerId },
-          { provider_merchant_id: offerId },
-        ],
-      })
-      .select('merchant_id')
-      .lean();
+    const relinked = await this.store.relinkedInvolveOfferMerchant(offerId);
     if (relinked) {
       return relinked.merchant_id ?? 0;
     }
 
-    const legacy = await this.offerModel
-      .findOne({ offer_id: offerId, source: { $exists: false } })
-      .select('merchant_id')
-      .lean();
+    const legacy = await this.store.legacyOfferMerchant(offerId);
     return legacy?.merchant_id ?? 0;
   }
 
@@ -1415,17 +1381,11 @@ export class ConversionIngestService {
     providerOfferId: number,
     providerMerchantId: number,
   ): Promise<boolean> {
-    const binding = await this.offerModel
-      .findOne({
-        source: 'manual',
-        provider_offer_id: providerOfferId,
-        ...(providerMerchantId > 0
-          ? { provider_merchant_id: providerMerchantId }
-          : {}),
-      })
-      .select('_id')
-      .lean();
-    return binding !== null;
+    // A partner merchant id that is not above zero matches any merchant.
+    return this.store.hasManualProviderBinding(
+      providerOfferId,
+      providerMerchantId > 0 ? providerMerchantId : null,
+    );
   }
 
   /**
@@ -1467,27 +1427,19 @@ export class ConversionIngestService {
     if (!Number.isSafeInteger(merchantId) || Number(merchantId) <= 0) {
       return false;
     }
-    const sourceFilter = mintSourceFilter(source);
-    if (!sourceFilter) return false;
-    const found = await this.deeplinkModel.exists({
-      ...sourceFilter,
-      user_id: new Types.ObjectId(userId),
+    if (!isMintNetwork(source)) return false;
+    const found = await this.store.hasMint(userId, source, {
       offer_id: offerId,
-      merchant_id: merchantId,
+      merchant_id: Number(merchantId),
     });
-    if (found !== null) return true;
+    if (found) return true;
     if (source !== 'involve') return false;
     const relinked = await this.relinkedInvolveMintIdentity(
       offerId,
       Number(merchantId),
     );
     if (!relinked) return false;
-    const relinkedMint = await this.deeplinkModel.exists({
-      ...sourceFilter,
-      user_id: new Types.ObjectId(userId),
-      ...relinked,
-    });
-    return relinkedMint !== null;
+    return this.store.hasMint(userId, source, relinked);
   }
 
   /**
@@ -1499,17 +1451,8 @@ export class ConversionIngestService {
   private async relinkedInvolveMintIdentity(
     offerId: number,
     merchantId: number,
-  ): Promise<{ offer_id: number; merchant_id: number } | null> {
-    const catalog = await this.offerModel
-      .findOne({
-        source: { $in: ['involve', null] },
-        $or: [
-          { provider_offer_id: offerId },
-          { provider_merchant_id: offerId },
-        ],
-      })
-      .select('offer_id merchant_id')
-      .lean<{ offer_id?: number; merchant_id?: number } | null>();
+  ): Promise<MintIdentity | null> {
+    const catalog = await this.store.relinkedInvolveCatalogueIdentity(offerId);
     const catalogOfferId = Number(catalog?.offer_id);
     const catalogMerchantId = Number(catalog?.merchant_id);
     if (
@@ -1539,25 +1482,17 @@ export class ConversionIngestService {
     merchantId: number,
   ): Promise<Date | null> {
     if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return null;
-    const sourceFilter = mintSourceFilter(source);
-    if (!sourceFilter) return null;
-    const firstMint = (identity: { offer_id: number; merchant_id: number }) =>
-      this.deeplinkModel
-        .findOne({
-          ...sourceFilter,
-          user_id: new Types.ObjectId(userId),
-          ...identity,
-        })
-        .sort({ createdAt: 1 })
-        .select('createdAt')
-        .lean<{ createdAt?: unknown } | null>();
-    let mint = await firstMint({ offer_id: offerId, merchant_id: merchantId });
+    if (!isMintNetwork(source)) return null;
+    let mint = await this.store.firstMint(userId, source, {
+      offer_id: offerId,
+      merchant_id: merchantId,
+    });
     if (!mint && source === 'involve') {
       const relinked = await this.relinkedInvolveMintIdentity(
         offerId,
         merchantId,
       );
-      if (relinked) mint = await firstMint(relinked);
+      if (relinked) mint = await this.store.firstMint(userId, source, relinked);
     }
     const mintedAt =
       mint?.createdAt instanceof Date
@@ -1585,9 +1520,10 @@ export class ConversionIngestService {
     merchantId: number,
   ): Promise<string[]> {
     if (!Number.isSafeInteger(merchantId) || merchantId <= 0) return [];
-    const sourceFilter = mintSourceFilter(source);
-    if (!sourceFilter) return [];
-    const identities = [{ offer_id: offerId, merchant_id: merchantId }];
+    if (!isMintNetwork(source)) return [];
+    const identities: MintIdentity[] = [
+      { offer_id: offerId, merchant_id: merchantId },
+    ];
     if (source === 'involve') {
       const relinked = await this.relinkedInvolveMintIdentity(
         offerId,
@@ -1595,15 +1531,7 @@ export class ConversionIngestService {
       );
       if (relinked) identities.push(relinked);
     }
-    const links = await this.deeplinkModel
-      .find({
-        ...sourceFilter,
-        user_id: new Types.ObjectId(userId),
-        $and: [{ $or: identities }],
-      })
-      .select('_id')
-      .lean<Array<{ _id: unknown }>>();
-    return links.map((link) => String(link._id));
+    return this.store.mintIds(userId, source, identities);
   }
 
   /**

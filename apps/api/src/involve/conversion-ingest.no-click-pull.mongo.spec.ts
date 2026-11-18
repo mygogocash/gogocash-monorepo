@@ -24,6 +24,7 @@ import {
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
 /*
@@ -154,7 +155,10 @@ describeLocalMongo(
       ingest = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle,
       );

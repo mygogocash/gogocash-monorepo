@@ -17,6 +17,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
@@ -179,6 +180,10 @@ import {
     MintLedgerRetentionService,
     MintLedgerRetentionCron,
     ConversionIngestService,
+    // #6466 Part 4: the catalogue and mint-evidence reads ConversionIngestService
+    // makes. A dropped provider fails Nest bootstrap, because the service
+    // injects the port non-optionally; involve.module.spec pins the wiring.
+    CONVERSION_INGEST_PORT_PROVIDER,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
     RejectionReasonService,
