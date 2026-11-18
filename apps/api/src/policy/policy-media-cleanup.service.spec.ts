@@ -846,6 +846,34 @@ describe('PolicyMediaCleanupService (#6462 Part 5, on its port)', () => {
       expect(h.runs[runIndex].outcome).toEqual({ rejected: failure });
     });
 
+    // #6784 review M-1: the two #6462 Part 4 sites #6773's L-2 named, each
+    // with its own write refused inside its run.
+    it.each([
+      [
+        'the quarantine (Part 4), its write',
+        'quarantine',
+        {
+          asset: {
+            provider: 'legacy-unverified',
+            ownership: 'legacy-unverified',
+            url: 'https://legacy.example/unit.png',
+          },
+        },
+      ],
+      ['the release (Part 4), its write', 'release', {}],
+    ] as const)('%s', async (_site, method, overrides) => {
+      const h = makeHarness();
+      const failure = refused();
+      h.port.pendingForRequest.mockResolvedValueOnce([pendingRow(overrides)]);
+      (h.port[method] as jest.Mock).mockRejectedValueOnce(failure);
+      await expect(h.service.processRequest('cleanup-request-1')).rejects.toBe(
+        failure,
+      );
+      expect(h.runs).toHaveLength(1);
+      expect(h.runs[0].calls).toEqual([method]);
+      expect(h.runs[0].outcome).toEqual({ rejected: failure });
+    });
+
     it.each([
       [
         'site 5, the untracked hold',

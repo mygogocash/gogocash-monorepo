@@ -59,10 +59,17 @@
     },
     {
       "id": "central-physical-cleanup",
+      "path": "apps/api/src/policy/policy-media-cleanup.service.ts",
+      "domains": ["Category", "Offer", "Brand"],
+      "classification": "registry-deletion-fenced",
+      "evidence": ["beginDelete(", "claimWorker(", "deleteCommandOwnedStrict("]
+    },
+    {
+      "id": "central-physical-cleanup-fence",
       "path": "apps/api/src/policy/policy-media-cleanup.mongo.adapter.ts",
       "domains": ["Category", "Offer", "Brand"],
       "classification": "registry-deletion-fenced",
-      "evidence": ["worker_token", "deleteCommandOwnedStrict"]
+      "evidence": ["worker_token", "claimWorker", "completeDeleted"]
     },
     {
       "id": "integrity-readiness-migration",

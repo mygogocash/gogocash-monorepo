@@ -56,11 +56,13 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
 /**
  * #6462 Part 4, money rules on a real replica set. The service's two
  * transaction sites, `quarantine` and `release`, each roll back whole when
- * the transaction fails after the write: the cleanup row and the integrity
- * epoch stay as they were. The failure is a plain throw after the write, so
- * the store does not abort it on its own. Two cleanups of one row at once
- * lose no attempt. A journal through a token commits and rolls back with
- * its transaction, and so does one through a caller's session.
+ * the transaction fails after the write, and when the write itself is
+ * refused: the cleanup row and the integrity epoch stay as they were. The
+ * first failure is a plain throw after the write, so the store does not
+ * abort it on its own. Two cleanups of one row at once, each held after its
+ * read until both have read, lose no attempt. A journal through a token
+ * commits and rolls back with its transaction, and so does one through a
+ * caller's session.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -225,6 +227,54 @@ const REGISTRY_CLAIM = ({ update }: Write) =>
 const REGISTRY_FINISH = ({ update }: Write) => update.$set?.state === 'deleted';
 const REGISTRY_FAILURE = ({ update }: Write) =>
   update.$set?.state === 'deleting' && update.$set?.last_error !== undefined;
+// #6462 Part 4's two sites: each counts an attempt and lifts any worker
+// claim, and only the quarantine holds the row for an operator.
+const QUARANTINE = ({ update }: Write) =>
+  update.$inc !== undefined &&
+  update.$unset !== undefined &&
+  update.$set?.reconciliation_required === true;
+const RELEASE = ({ update }: Write) =>
+  update.$inc !== undefined &&
+  update.$unset !== undefined &&
+  update.$set?.reconciliation_required === undefined;
+
+/**
+ * Counts the writes on `model` that `picks` matches. Every write still goes
+ * to the store.
+ */
+function countWrites(
+  model: Model<any>,
+  picks: (write: Write) => boolean,
+): () => number {
+  const original = model.findOneAndUpdate as (...args: unknown[]) => unknown;
+  let count = 0;
+  jest.spyOn(model, 'findOneAndUpdate').mockImplementation(((
+    ...args: unknown[]
+  ) => {
+    const [filter = {}, update = {}, options = {}] = args as [
+      Record<string, any>?,
+      Record<string, any>?,
+      Record<string, any>?,
+    ];
+    if (picks({ filter, update, options })) count += 1;
+    return original.apply(model, args);
+  }) as never);
+  return () => count;
+}
+
+/** `promise`, or a rejection naming what did not happen within 30 s. */
+function within<T>(promise: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${what} did not happen within 30 s`)),
+        30_000,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 /**
  * A port whose `pendingForRequest` answers only when `parties` callers have
@@ -345,6 +395,26 @@ describeLocalMongo(
       );
     }
 
+    /**
+     * The service with each caller held after its pending read until both
+     * have read (#6784 review M-1, #6773 L-3): the overlap a race test
+     * needs, on every run.
+     */
+    function makeRacingService(): {
+      service: PolicyMediaCleanupService;
+      arrived: () => number;
+    } {
+      let arrived = () => 0;
+      const service = makeService(makeFence(), {
+        wrapPort: (port) => {
+          const held = holdingPendingReads(port);
+          arrived = held.arrived;
+          return held.port;
+        },
+      });
+      return { service, arrived: () => arrived() };
+    }
+
     async function epoch(): Promise<number | undefined> {
       const marker = await states.collection.findOne({
         key: 'category-integrity',
@@ -452,6 +522,10 @@ describeLocalMongo(
       });
     });
 
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
     afterAll(async () => {
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
@@ -474,6 +548,23 @@ describeLocalMongo(
           ),
         );
         await expect(service.processRequest(REQUEST)).rejects.toBe(failure);
+        expect(await cleanupRows()).toEqual(before);
+        expect(await epoch()).toBe(0);
+      });
+
+      // #6784 review M-1 (#6773 L-2): a service that swallowed this failure
+      // inside the run would commit the epoch alone.
+      it('its write refused inside the transaction leaves the row and the epoch unchanged, and the caller gets its error', async () => {
+        await seedRow({
+          asset: legacyAsset(LEGACY_URL),
+          reason: 'offer-replaced',
+        });
+        const before = await cleanupRows();
+        const refused = refusal('the store refused the quarantine');
+        refuseWrite(cleanups, QUARANTINE, refused);
+        await expect(makeService().processRequest(REQUEST)).rejects.toBe(
+          refused,
+        );
         expect(await cleanupRows()).toEqual(before);
         expect(await epoch()).toBe(0);
       });
@@ -504,29 +595,28 @@ describeLocalMongo(
           asset: legacyAsset(LEGACY_URL),
           reason: 'offer-replaced',
         });
-        const service = makeService();
+        const { service, arrived } = makeRacingService();
         const results = await Promise.all([
           service.processRequest(REQUEST),
           service.processRequest(REQUEST),
         ]);
+        // Both read the row before either held it, so both quarantine it:
+        // two attempts and two epochs, none lost.
+        expect(arrived()).toBe(2);
+        expect(results).toEqual([
+          { deleted: 0, pending: 1 },
+          { deleted: 0, pending: 1 },
+        ]);
         const row = (await cleanupRows()).find((item) =>
           id.equals(item._id as Types.ObjectId),
         );
-        const readers = results.reduce(
-          (sum, result) => sum + result.pending,
-          0,
-        );
-        // A cleanup that read the row before the other held it quarantines
-        // it too; one that read it after finds nothing. Either way every
-        // quarantine is one attempt and one epoch, and none is lost.
-        expect(readers).toBeGreaterThanOrEqual(1);
         expect(row).toMatchObject({
-          attempts: readers,
+          attempts: 2,
           reconciliation_required: true,
           last_error: LEGACY_ERROR,
           status: 'pending',
         });
-        expect(await epoch()).toBe(readers);
+        expect(await epoch()).toBe(2);
       });
     });
 
@@ -544,6 +634,19 @@ describeLocalMongo(
           ),
         );
         await expect(service.processRequest(REQUEST)).rejects.toBe(failure);
+        expect(await cleanupRows()).toEqual(before);
+        expect(await epoch()).toBe(0);
+      });
+
+      // #6784 review M-1 (#6773 L-2): as the quarantine's.
+      it('its write refused inside the transaction leaves the row and the epoch unchanged, and the caller gets its error', async () => {
+        await seedRow();
+        const before = await cleanupRows();
+        const refused = refusal('the store refused the release');
+        refuseWrite(cleanups, RELEASE, refused);
+        await expect(makeService().processRequest(REQUEST)).rejects.toBe(
+          refused,
+        );
         expect(await cleanupRows()).toEqual(before);
         expect(await epoch()).toBe(0);
       });
@@ -568,11 +671,13 @@ describeLocalMongo(
 
       it('two cleanups of one unproven row at once both release it: two attempts, two epochs', async () => {
         const id = await seedRow();
-        const service = makeService();
+        const { service, arrived } = makeRacingService();
         const results = await Promise.all([
           service.processRequest(REQUEST),
           service.processRequest(REQUEST),
         ]);
+        // Both read the row before either released it.
+        expect(arrived()).toBe(2);
         expect(results).toEqual([
           { deleted: 0, pending: 1 },
           { deleted: 0, pending: 1 },
@@ -1280,7 +1385,7 @@ describeLocalMongo(
 
       describe('two callers at once give one outcome', () => {
         /** The service with both callers held after their pending read. */
-        function racing() {
+        function racing(media?: (call: number) => Promise<void>) {
           let held:
             | { port: MongoPolicyMediaCleanupAdapter; arrived: () => number }
             | undefined;
@@ -1289,8 +1394,54 @@ describeLocalMongo(
               held = holdingPendingReads(port);
               return held.port;
             },
+            media,
           });
           return { ...h, arrived: () => held?.arrived() ?? 0 };
+        }
+
+        /**
+         * Two `start` calls at once, held after their pending read, with the
+         * first strict delete also held until the other call has finished
+         * (#6784 review L-1). The winner's claim has committed and its finish
+         * has not, so the other call's claim run meets the winner's active
+         * registry delete lease, and only that lease can refuse it. Answers
+         * the other call's result, every row as it stood while the delete
+         * was held, both results, and the registry claims sent.
+         */
+        async function raceThroughTheClaimWindow<T>(
+          start: (h: ReturnType<typeof racing>) => Promise<T>,
+        ) {
+          let resume!: () => void;
+          const deleteHeld = new Promise<void>((resolve) => {
+            resume = resolve;
+          });
+          let reached!: () => void;
+          const firstInDelete = new Promise<void>((resolve) => {
+            reached = resolve;
+          });
+          const claimsSent = countWrites(registries, REGISTRY_CLAIM);
+          const h = racing(async (call) => {
+            if (call !== 1) return;
+            reached();
+            await deleteHeld;
+          });
+          const calls = [start(h), start(h)];
+          let other: T;
+          let whileHeld: Stored;
+          try {
+            await within(firstInDelete, 'a strict delete');
+            // The winner is held in its delete, so the first call to settle
+            // is the other one.
+            other = await within(
+              Promise.race(calls),
+              'the other call finishing while the delete was held',
+            );
+            whileHeld = await stored();
+          } finally {
+            resume();
+          }
+          const results = await Promise.all(calls);
+          return { h, other, whileHeld, results, claims: claimsSent() };
         }
 
         it('two compensations of one media write command at once: one fail mark lands, the other finds its fence gone', async () => {
@@ -1327,16 +1478,46 @@ describeLocalMongo(
           expect(after.states[0]).toMatchObject({ write_epoch: 4 });
         });
 
+        /**
+         * The row and the registry as the winner's claim left them: the other
+         * call held nothing, noted nothing and counted no attempt, and the
+         * registry still holds the winner's token.
+         */
+        function expectClaimedByTheWinner(rows: Stored): void {
+          expect(rows.cleanups).toHaveLength(1);
+          expect(rows.registry).toHaveLength(1);
+          expect(rows.registry[0]).toMatchObject({
+            state: 'deleting',
+            revision: 2,
+            delete_token: expect.any(String),
+          });
+          expect(rows.cleanups[0]).toMatchObject({
+            status: 'pending',
+            attempts: 1,
+            reconciliation_required: false,
+            worker_token: rows.registry[0].delete_token,
+          });
+          expect(rows.cleanups[0]).not.toHaveProperty('last_error');
+        }
+
         it('two compensations of one media write command with a planned object at once journal it once and delete it once', async () => {
           await seedMediaWrite([OWNED_W], true);
-          const h = racing();
-          const results = await Promise.all([
-            compensateWrite(h),
-            compensateWrite(h),
-          ]);
-          expect(h.arrived()).toBe(2);
-          expect([...results].sort()).toEqual([false, true]);
-          expect(h.mediaCalls).toHaveLength(1);
+          const race = await raceThroughTheClaimWindow(compensateWrite);
+          expect(race.h.arrived()).toBe(2);
+          // The other compensation met the winner's lease and was refused
+          // busy: it sent no registry claim, so its cleanup stayed pending
+          // and it left the command compensating. Its claim run committed
+          // the fourth epoch while the winner was held.
+          expect(race.other).toBe(false);
+          expect(race.claims).toBe(1);
+          expectClaimedByTheWinner(race.whileHeld);
+          expect(race.whileHeld.writeCommands[0]).toMatchObject({
+            status: 'compensating',
+            compensation_token: WRITE_TOKEN,
+          });
+          expect(race.whileHeld.states[0]).toMatchObject({ write_epoch: 4 });
+          expect([...race.results].sort()).toEqual([false, true]);
+          expect(race.h.mediaCalls).toHaveLength(1);
           const after = await stored();
           expect(after.cleanups).toHaveLength(1);
           expect(after.cleanups[0]).toMatchObject({
@@ -1397,16 +1578,21 @@ describeLocalMongo(
 
         it('two cleanups of one tracked row at once: one claims and deletes it, the other is refused', async () => {
           await seedProvenRow('tracked');
-          const h = racing();
-          const results = await Promise.all([
+          const race = await raceThroughTheClaimWindow((h) =>
             h.service.processRequest(REQUEST_5),
-            h.service.processRequest(REQUEST_5),
-          ]);
-          expect(h.arrived()).toBe(2);
-          expect(results.map((result) => result.deleted).sort()).toEqual([
+          );
+          expect(race.h.arrived()).toBe(2);
+          // The other cleanup met the winner's lease and was refused busy:
+          // it sent no registry claim and wrote nothing to the row. Its
+          // claim run committed the second epoch while the winner was held.
+          expect(race.other).toEqual({ deleted: 0, pending: 1 });
+          expect(race.claims).toBe(1);
+          expectClaimedByTheWinner(race.whileHeld);
+          expect(race.whileHeld.states[0]).toMatchObject({ write_epoch: 2 });
+          expect(race.results.map((result) => result.deleted).sort()).toEqual([
             0, 1,
           ]);
-          expect(h.mediaCalls).toHaveLength(1);
+          expect(race.h.mediaCalls).toHaveLength(1);
           const after = await stored();
           expect(after.cleanups[0]).toMatchObject({
             status: 'deleted',
