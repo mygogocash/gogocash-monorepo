@@ -26,6 +26,8 @@ import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
+import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { SupportLineAutoAckPort } from './support-line-auto-ack.port';
 import { SupportRetentionCron } from './support-retention.cron';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
 import { SupportRetentionPort } from './support-retention.port';
@@ -191,6 +193,25 @@ describe('SupportInboxModule wiring (S10)', () => {
     ]);
   });
 
+  // #6468 Part 6: the LINE auto-ack adapter has three model parameters, in
+  // this order: the thread, the message and the member. A pair exchanged, or
+  // one model twice, sends the ack to the wrong collection (the claim to the
+  // message collection, the language read to the thread collection), and every
+  // other test builds the adapter by hand, so only this and the distinct-model
+  // check in the test below can see it. The member model is the user module's:
+  // it is read here, in this module's own adapter, and needs no named exception.
+  it('injects the thread, message and user models, in that order, into the LINE auto-ack adapter, and registers all three', () => {
+    expect(injectedTokensOf(MongoSupportLineAutoAckAdapter)).toEqual([
+      getModelToken(SupportThread.name),
+      getModelToken(SupportMessage.name),
+      getModelToken(User.name),
+    ]);
+    const registered = registeredModelTokens();
+    expect(registered).toContain(getModelToken(SupportThread.name));
+    expect(registered).toContain(getModelToken(SupportMessage.name));
+    expect(registered).toContain(getModelToken(User.name));
+  });
+
   it('has no circular import: nothing it imports leads back to it', () => {
     expect(reachable(SupportInboxModule).has(SupportInboxModule)).toBe(false);
     expect(reachable(NotificationModule).has(SupportInboxModule)).toBe(false);
@@ -308,6 +329,30 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(serviceModels.users).toEqual({ __model: User.name });
     expect(serviceModels.threads).toBeUndefined();
     expect(serviceModels.messages).toBeUndefined();
+    // #6468 Part 6: the LINE auto-ack reaches the thread, the ack message and
+    // the member's language through the port, and the inbox service holds that
+    // one adapter.
+    expect(moduleRef.get(SupportLineAutoAckPort)).toBeInstanceOf(
+      MongoSupportLineAutoAckAdapter,
+    );
+    // The adapter holds the thread model as `threads`, the message model as
+    // `messages` and the user model as `users`: not exchanged, and not one
+    // model twice.
+    const lineAckModels = moduleRef.get(SupportLineAutoAckPort) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+      users?: unknown;
+    };
+    expect(lineAckModels.threads).toEqual({ __model: SupportThread.name });
+    expect(lineAckModels.messages).toEqual({ __model: SupportMessage.name });
+    expect(lineAckModels.users).toEqual({ __model: User.name });
+    expect(
+      (
+        moduleRef.get(SupportInboxService) as unknown as {
+          lineAck?: unknown;
+        }
+      ).lineAck,
+    ).toBe(moduleRef.get(SupportLineAutoAckPort));
     await moduleRef.close();
   });
 });

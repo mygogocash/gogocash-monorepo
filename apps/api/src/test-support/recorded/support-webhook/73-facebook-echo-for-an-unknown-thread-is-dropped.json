@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/facebook-messenger",
+    "headers": {
+      "x-hub-signature-256": "sha256=cda6cc5683f998e0179796d98d02f0e564634f3083c99f76d243e3501afcb680"
+    },
+    "body": {
+      "object": "page",
+      "entry": [
+        {
+          "id": "recorded-page",
+          "time": 1794718800000,
+          "messaging": [
+            {
+              "sender": {
+                "id": "recorded-page"
+              },
+              "recipient": {
+                "id": "recorded-psid-7"
+              },
+              "timestamp": 1794718740007,
+              "message": {
+                "mid": "recorded-messenger-echo-7",
+                "text": "Page reply text",
+                "is_echo": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-BLNJBYa403wBivaceI5cV17Xsn8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"messenger\",\"channel_user_id\":\"recorded-psid-7\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

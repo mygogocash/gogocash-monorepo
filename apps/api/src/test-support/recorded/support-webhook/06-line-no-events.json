@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/line-messaging",
+    "headers": {
+      "x-line-signature": "Qru76g7g9S0WMpe4YBim4UtbGkSfSx/WBeDjF9wogFg="
+    },
+    "body": {
+      "destination": "U-recorded-destination",
+      "events": []
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-BLNJBYa403wBivaceI5cV17Xsn8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

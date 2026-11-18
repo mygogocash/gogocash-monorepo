@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/webhooks/facebook-messenger?hub.mode=subscribe&hub.verify_token=6ab43ba7035dd87cc2fc18d8690ba835b2eb2bcad1f162337dc9dbca5752bac8&hub.challenge=recorded-challenge-1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "20",
+      "content-type": "text/plain; charset=utf-8",
+      "etag": "W/\"14-Y0ZfV96G2Qn35NaPrAvmtwLb3cg\"",
+      "x-powered-by": "Express"
+    },
+    "body": "recorded-challenge-1"
+  },
+  "effects": {
+    "logs": [],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

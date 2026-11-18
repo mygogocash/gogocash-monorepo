@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/webhooks/line-messaging",
+    "headers": {
+      "x-line-signature": "6InvRS0eZXpu12YoDBggvn7Pp8+SZ0ekwvMuIDaybL0="
+    },
+    "body": {
+      "destination": "U-recorded-destination",
+      "events": [
+        {
+          "type": "message",
+          "mode": "active",
+          "timestamp": 1794718740011,
+          "source": {
+            "type": "user",
+            "userId": "U-recorded-line-sender-11"
+          },
+          "webhookEventId": "recorded-event-11",
+          "deliveryContext": {
+            "isRedelivery": false
+          },
+          "replyToken": "recorded-reply-token-11",
+          "message": {
+            "id": "recorded-line-message-11",
+            "type": "text",
+            "text": "Hello, my order is missing"
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-BLNJBYa403wBivaceI5cV17Xsn8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "accepted": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "provider": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"line_oa\",\"provider_message_id\":\"recorded-line-message-11\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}
