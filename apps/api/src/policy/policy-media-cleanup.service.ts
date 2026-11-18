@@ -1,8 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash } from 'node:crypto';
-import { ClientSession, Model, Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import type { TransactionToken } from 'src/data-access/transaction.port';
@@ -23,18 +22,6 @@ import {
   type PolicyMediaCleanupRow,
 } from './policy-media-cleanup.port';
 import { PolicyMediaCleanupCallerSession } from './policy-media-cleanup.session';
-import {
-  PolicyLifecycleCommand,
-  PolicyLifecycleCommandDocument,
-} from './schemas/policy-lifecycle-command.schema';
-import {
-  PolicyMediaCleanup,
-  PolicyMediaCleanupDocument,
-} from './schemas/policy-media-cleanup.schema';
-import {
-  PolicyMediaWriteCommand,
-  PolicyMediaWriteCommandDocument,
-} from './schemas/policy-media-write-command.schema';
 
 export const LEGACY_REPLACEMENT_CLEANUP_REASONS = [
   'legacy-category-replaced',
@@ -291,12 +278,6 @@ export class PolicyMediaCleanupService {
   private readonly logger = new Logger(PolicyMediaCleanupService.name);
 
   constructor(
-    @InjectModel(PolicyMediaCleanup.name)
-    private readonly cleanupModel: Model<PolicyMediaCleanupDocument>,
-    @InjectModel(PolicyLifecycleCommand.name)
-    private readonly lifecycleCommandModel: Model<PolicyLifecycleCommandDocument>,
-    @InjectModel(PolicyMediaWriteCommand.name)
-    private readonly writeCommandModel: Model<PolicyMediaWriteCommandDocument>,
     private readonly media: StoredMediaService,
     private readonly registry: PolicyMediaAssetRegistryService,
     private readonly integrityFence: PolicyIntegrityFenceService,
@@ -454,20 +435,17 @@ export class PolicyMediaCleanupService {
     requestKey: string,
     compensationToken: string,
   ): Promise<boolean> {
-    await this.integrityFence.withIntegrityMutation(async (session) => {
-      const command = await this.writeCommandModel
-        .findOne({
-          request_key: requestKey,
-          status: 'compensating',
-          compensation_token: compensationToken,
-        })
-        .session(session)
-        .lean();
+    await this.integrityFence.withIntegrityMutationWithTx(async (tx) => {
+      const command = await this.cleanups.compensatingMediaWrite(
+        requestKey,
+        compensationToken,
+        tx,
+      );
       if (!command) throw new Error('Media compensation ownership was lost');
       await this.journalCommandOwnedAssets(
         {
           owner_type: command.owner_type,
-          owner_id: command.owner_id,
+          owner_id: command.owner_id as Types.ObjectId,
           request_key: command.request_key,
           payload_hash: command.payload_hash,
           attempt_token: command.attempt_token,
@@ -476,28 +454,13 @@ export class PolicyMediaCleanupService {
             (item) => item.asset,
           ) as CommandOwnedStoredMediaAsset[],
         },
-        session,
+        tx,
       );
     });
     const result = await this.processRequest(requestKey);
     if (result.pending > 0) return false;
-    return this.integrityFence.withIntegrityMutation(async (session) =>
-      Boolean(
-        await this.writeCommandModel
-          .findOneAndUpdate(
-            {
-              request_key: requestKey,
-              status: 'compensating',
-              compensation_token: compensationToken,
-            },
-            {
-              $set: { status: 'failed' },
-              $unset: { compensation_token: 1, lease_expires_at: 1 },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean(),
-      ),
+    return this.integrityFence.withIntegrityMutationWithTx((tx) =>
+      this.cleanups.failMediaWrite(requestKey, compensationToken, tx),
     );
   }
 
@@ -505,15 +468,12 @@ export class PolicyMediaCleanupService {
     requestKey: string,
     compensationToken: string,
   ): Promise<boolean> {
-    await this.integrityFence.withIntegrityMutation(async (session) => {
-      const command = await this.lifecycleCommandModel
-        .findOne({
-          request_key: requestKey,
-          status: 'compensating',
-          compensation_token: compensationToken,
-        })
-        .session(session)
-        .lean();
+    await this.integrityFence.withIntegrityMutationWithTx(async (tx) => {
+      const command = await this.cleanups.compensatingLifecycle(
+        requestKey,
+        compensationToken,
+        tx,
+      );
       if (!command) throw new Error('Policy compensation ownership was lost');
       const asset = commandOwnedAsset(command.planned_asset);
       if (!asset) {
@@ -527,41 +487,20 @@ export class PolicyMediaCleanupService {
       await this.journalCommandOwnedAssets(
         {
           owner_type: 'category',
-          owner_id: command.category_id,
+          owner_id: command.category_id as Types.ObjectId,
           request_key: command.request_key,
           payload_hash: command.payload_hash,
           attempt_token: command.attempt_token,
           reason: 'precommit-failure',
           assets: [asset],
         },
-        session,
+        tx,
       );
     });
     const result = await this.processRequest(requestKey);
     if (result.pending > 0) return false;
-    return this.integrityFence.withIntegrityMutation(async (session) =>
-      Boolean(
-        await this.lifecycleCommandModel
-          .findOneAndUpdate(
-            {
-              request_key: requestKey,
-              status: 'compensating',
-              compensation_token: compensationToken,
-            },
-            {
-              $set: { status: 'failed' },
-              $unset: {
-                planned_asset: 1,
-                upload_state: 1,
-                compensation_token: 1,
-                compensation_claimed_at: 1,
-                lease_expires_at: 1,
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean(),
-      ),
+    return this.integrityFence.withIntegrityMutationWithTx((tx) =>
+      this.cleanups.failLifecycle(requestKey, compensationToken, tx),
     );
   }
 
@@ -571,20 +510,6 @@ export class PolicyMediaCleanupService {
       if (await this.tryCleanup(row)) deleted += 1;
     }
     return { deleted, pending: rows.length - deleted };
-  }
-
-  private rowFence(row: CleanupRow) {
-    return {
-      _id: row._id,
-      request_key: row.request_key,
-      payload_hash: row.payload_hash,
-      attempt_token: row.attempt_token,
-      reason: row.reason,
-      status: 'pending' as const,
-      'asset.object_key': row.asset?.object_key,
-      'asset.url': row.asset?.url,
-      'asset.sha256': row.asset?.sha256,
-    };
   }
 
   private async quarantine(row: CleanupRow, lastError: string) {
@@ -622,99 +547,72 @@ export class PolicyMediaCleanupService {
     }
 
     let deleteToken: string | undefined;
-    await this.integrityFence.withIntegrityMutation(async (session) => {
+    await this.integrityFence.withIntegrityMutationWithTx(async (tx) => {
       deleteToken = undefined;
-      const current = await this.cleanupModel
-        .findOne(this.rowFence(row))
-        .session(session)
-        .lean();
-      if (!current) return;
-      const claim = await this.registry.beginDeleteInSession(
-        asset.url,
-        session,
-      );
+      if (!(await this.cleanups.stillPending(row, tx))) return;
+      const claim = await this.registry.beginDelete(asset.url, tx);
       if (claim.claimed === false) {
         if (claim.reason === 'untracked') {
-          await this.cleanupModel.findOneAndUpdate(
-            this.rowFence(row),
-            {
-              $set: {
-                reconciliation_required: true,
-                last_error:
-                  'Media registry ownership is untracked; automatic deletion is forbidden',
-              },
-              $inc: { attempts: 1 },
-            },
-            { session },
+          await this.cleanups.holdUntracked(
+            row,
+            'Media registry ownership is untracked; automatic deletion is forbidden',
+            tx,
           );
         } else if (claim.reason === 'referenced') {
-          await this.cleanupModel.findOneAndUpdate(
-            this.rowFence(row),
-            {
-              $set: {
-                last_error: `Media is still globally referenced (${claim.references.total}); automatic deletion was refused`,
-              },
-              $inc: { attempts: 1 },
-            },
-            { session },
+          await this.cleanups.noteReferenced(
+            row,
+            `Media is still globally referenced (${claim.references.total}); automatic deletion was refused`,
+            tx,
           );
         }
         return;
       }
-      const owned = await this.cleanupModel.findOneAndUpdate(
-        this.rowFence(row),
-        { $set: { worker_token: claim.delete_token }, $inc: { attempts: 1 } },
-        { returnDocument: 'after', session },
-      );
-      if (!owned) throw new Error('Cleanup worker fence was lost');
+      if (!(await this.cleanups.claimWorker(row, claim.delete_token, tx))) {
+        throw new Error('Cleanup worker fence was lost');
+      }
       deleteToken = claim.delete_token;
     });
     if (!deleteToken) return false;
+    const workerToken = deleteToken;
 
+    // The strict delete runs between the claim and the finish, never inside
+    // a transaction: a retried run must not delete twice.
     try {
       await this.media.deleteCommandOwnedStrict(
         asset,
         this.folderFor(row, asset),
       );
-      await this.integrityFence.withIntegrityMutation(async (session) => {
+      await this.integrityFence.withIntegrityMutationWithTx(async (tx) => {
         const finalized = await this.registry.finalizeDeleted(
           asset.url,
-          deleteToken!,
-          session,
+          workerToken,
+          tx,
         );
         if (!finalized)
           throw new Error('Media registry finalize fence was lost');
-        const completed = await this.cleanupModel.findOneAndUpdate(
-          { ...this.rowFence(row), worker_token: deleteToken },
-          {
-            $set: {
-              status: 'deleted',
-              deleted_at: new Date(),
-              reconciliation_required: false,
-            },
-            $unset: { worker_token: 1, lease_expires_at: 1, last_error: 1 },
-          },
-          { returnDocument: 'after', session },
+        const completed = await this.cleanups.completeDeleted(
+          row,
+          workerToken,
+          new Date(),
+          tx,
         );
         if (!completed) throw new Error('Cleanup finalize fence was lost');
       });
       return true;
     } catch (error) {
-      await this.integrityFence.withIntegrityMutation(async (session) => {
+      await this.integrityFence.withIntegrityMutationWithTx(async (tx) => {
         const released = await this.registry.failDelete(
           asset.url,
-          deleteToken!,
+          workerToken,
           error,
-          session,
+          tx,
         );
         if (!released) throw new Error('Media registry failure fence was lost');
-        const pending = await this.cleanupModel.findOneAndUpdate(
-          { ...this.rowFence(row), worker_token: deleteToken },
-          {
-            $set: { last_error: errorMessage(error) },
-            $unset: { worker_token: 1, lease_expires_at: 1 },
-          },
-          { returnDocument: 'after', session },
+        const pending = await this.cleanups.releaseWorker(
+          row,
+          workerToken,
+          errorMessage(error),
+          tx,
         );
         if (!pending) throw new Error('Cleanup failure fence was lost');
       });

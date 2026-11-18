@@ -2,10 +2,10 @@ import { Types } from 'mongoose';
 
 /**
  * In-memory stand-in for the three collections `MongoPolicyMediaCleanupAdapter`
- * reads and writes (#6462 Part 4): the cleanup journal, the policy lifecycle
- * commands and the media write commands. The real adapter runs the port
- * contract on it, so the CI unit suite, which skips the replica-set specs,
- * sees the same behaviour.
+ * reads and writes (#6462 Parts 4 and 5): the cleanup journal, the policy
+ * lifecycle commands and the media write commands. The real adapter runs the
+ * port contract on it, so the CI unit suite, which skips the replica-set
+ * specs, sees the same behaviour.
  *
  * It matches as MongoDB does and casts nothing: an ObjectId matches only an
  * equal ObjectId, a string only an equal string, a Date only an equal Date.
@@ -236,6 +236,15 @@ class FakeQuery<T> implements PromiseLike<T> {
 
   limit(max: number): this {
     this.max = max;
+    return this;
+  }
+
+  /**
+   * A read's session (#6462 Part 5). Reads change nothing to take back, and
+   * the store applies every write at once, so a read in a transaction sees
+   * the same rows as one outside it.
+   */
+  session(_session: unknown): this {
     return this;
   }
 

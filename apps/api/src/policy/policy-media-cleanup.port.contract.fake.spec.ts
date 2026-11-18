@@ -24,8 +24,10 @@ describe('MongoPolicyMediaCleanupAdapter on the fake store (#6462 Part 4)', () =
       store.mediaWriteCommandModel() as never,
     );
 
-  function cleanupRows(): Array<Record<string, unknown>> {
-    return [...store.cleanups]
+  function rowsOf(
+    collection: Array<Record<string, unknown>>,
+  ): Array<Record<string, unknown>> {
+    return [...collection]
       .sort((left, right) => String(left._id).localeCompare(String(right._id)))
       .map((row) => {
         const copy = { ...row };
@@ -35,6 +37,8 @@ describe('MongoPolicyMediaCleanupAdapter on the fake store (#6462 Part 4)', () =
         return copy;
       });
   }
+
+  const cleanupRows = () => rowsOf(store.cleanups);
 
   describePolicyMediaCleanupPortContract('fake', () => ({
     port: adapter,
@@ -58,6 +62,8 @@ describe('MongoPolicyMediaCleanupAdapter on the fake store (#6462 Part 4)', () =
     storeMediaWriteCommands: async (rows) =>
       store.insert(store.mediaWriteCommands, rows),
     cleanupRows: async () => cleanupRows(),
+    lifecycleCommandRows: async () => rowsOf(store.lifecycleCommands),
+    mediaWriteCommandRows: async () => rowsOf(store.mediaWriteCommands),
   }));
 
   const journal = (): PolicyMediaCleanupJournalEntry => ({

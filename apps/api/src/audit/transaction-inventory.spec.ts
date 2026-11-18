@@ -101,10 +101,16 @@ describe('transaction inventory', () => {
   });
 
   // A public wrapper is called through another service's field, in another
-  // file. The first version of this scan missed all of these.
+  // file. The first version of this scan missed all of these. A caller that
+  // speaks the token reaches the same fence through
+  // `withIntegrityMutationWithTx` (#6462 Parts 4 and 5 moved nine), so both
+  // count.
   it('finds callers that reach a wrapper through another object', () => {
     const callers = inventory.sites.filter(
-      (s) => s.kind === 'wrapper-caller' && s.via === 'withIntegrityMutation',
+      (s) =>
+        s.kind === 'wrapper-caller' &&
+        (s.via === 'withIntegrityMutation' ||
+          s.via === 'withIntegrityMutationWithTx'),
     );
     expect(callers.length).toBeGreaterThanOrEqual(30);
     expect(callers.some((s) => s.file === 'brand/brand.service.ts')).toBe(true);
