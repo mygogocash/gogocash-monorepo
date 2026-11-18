@@ -1,0 +1,81 @@
+{
+  "call": {
+    "method": "InvolveService.ensureManualProviderIdentityIndex",
+    "case": "the exact index is already there"
+  },
+  "output": true,
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "command": "createIndexes",
+        "collection": "offers",
+        "body": {
+          "createIndexes": "offers",
+          "indexes": [
+            {
+              "name": "manual_offer_provider_identity_unique_v1",
+              "unique": true,
+              "partialFilterExpression": {
+                "source": "manual",
+                "provider_offer_id": {
+                  "$type": "number"
+                },
+                "provider_merchant_id": {
+                  "$type": "number"
+                }
+              },
+              "key": {
+                "source": 1,
+                "provider_offer_id": 1,
+                "provider_merchant_id": 1
+              }
+            }
+          ]
+        },
+        "bson": "4001000002637265617465496e646578657300070000006f66666572730004696e6465786573001801000003300010010000026e616d6500290000006d616e75616c5f6f666665725f70726f76696465725f6964656e746974795f756e697175655f76310008756e697175650001037061727469616c46696c74657245787072657373696f6e006f00000002736f7572636500070000006d616e75616c000370726f76696465725f6f666665725f6964001700000002247479706500070000006e756d62657200000370726f76696465725f6d65726368616e745f6964001700000002247479706500070000006e756d626572000000036b6579004200000010736f7572636500010000001070726f76696465725f6f666665725f696400010000001070726f76696465725f6d65726368616e745f6964000100000000000000"
+      }
+    ],
+    "indexes": {
+      "offers": [
+        {
+          "name": "manual_offer_provider_identity_unique_v1",
+          "key": [
+            [
+              "source",
+              1
+            ],
+            [
+              "provider_offer_id",
+              1
+            ],
+            [
+              "provider_merchant_id",
+              1
+            ]
+          ],
+          "unique": true,
+          "partialFilterExpression": {
+            "source": "manual",
+            "provider_offer_id": {
+              "$type": "number"
+            },
+            "provider_merchant_id": {
+              "$type": "number"
+            }
+          }
+        }
+      ],
+      "deeplinks": [],
+      "gogosense_activation_events": [],
+      "affiliate_mint_reservations": []
+    },
+    "offerRows": [],
+    "deeplinkRows": [],
+    "eventRows": [],
+    "reservationRows": []
+  }
+}

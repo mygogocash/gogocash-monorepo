@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 import { InvolveService } from 'src/involve/involve.service';
+import { MongoInvolveStorageIndexAdapter } from 'src/involve/involve-storage-index.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   localMongoDatabaseUri,
@@ -405,6 +406,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
       {} as never,
       {} as never,
       categoryIntegrity as never,
+      new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
       {
         dispatch: async (input: Record<string, unknown>) => {
           dispatched.push(input);

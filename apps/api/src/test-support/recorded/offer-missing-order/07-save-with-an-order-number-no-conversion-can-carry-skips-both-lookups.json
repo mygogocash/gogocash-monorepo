@@ -1,0 +1,243 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/saveMissingOrder",
+    "body": {
+      "offer_id": "655884ea0000000000000000",
+      "orderId": "ORDERABC",
+      "purchaseDate": "10-11-2026",
+      "note": "Recorded claim.",
+      "amount": "1,250.50"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "297",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"129-Jt5GpkWVCEJYZ1cjz1jtkSONzLc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af93c500102030405000001",
+      "merchantName": "Alpha Shop",
+      "orderId": "ORDERABC",
+      "orderAmount": 1250.5,
+      "currency": "THB",
+      "purchaseDate": "2026-11-10T00:00:00.000Z",
+      "remarks": "Recorded claim.",
+      "status": "pending",
+      "submittedDate": "2026-11-15T05:00:00.000Z",
+      "resolvedAt": null,
+      "rejectionReasonType": null
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "username": 1,
+          "name": 1,
+          "email": 1,
+          "mobile": 1,
+          "phone": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "tracking_taps",
+        "filter": {
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "offer_id": 501,
+          "partner": "involve",
+          "result": "success",
+          "occurred_at": {
+            "$lt": {
+              "$date": "2026-11-11T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "occurred_at": 1,
+          "partner": 1,
+          "flow": 1,
+          "result": 1,
+          "user_id": 1,
+          "client_platform": 1,
+          "client_version": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "missionorders",
+        "document": {
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "customer_snapshot": {
+            "name": "recorded-member",
+            "email": "recorded-member@example.com",
+            "phone": "0812345678"
+          },
+          "offer_snapshot": {
+            "source": "involve",
+            "provider_offer_id": 501,
+            "name": "Alpha Shop"
+          },
+          "order_id": "ORDERABC",
+          "purchase_date": {
+            "$date": "2026-11-10T00:00:00.000Z"
+          },
+          "order_amount": 1250.5,
+          "currency": "THB",
+          "remarks": "Recorded claim.",
+          "evidence_refs": [],
+          "notes": [],
+          "assigned_to": null,
+          "resolution_note": null,
+          "rejection_reason": null,
+          "rejection_reason_type": null,
+          "resolved_at": null,
+          "schema_version": 2,
+          "dedupe_key": "sha256 of user_id, offer_id and order_id, verified",
+          "attachments": [],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "status": "pending",
+          "partner_submitted_at": null,
+          "partner_submitted_by": null,
+          "partner_submitted_by_name": null,
+          "partner_submitted_to": null,
+          "partner_record_status": null,
+          "partner_record_linked_at": null,
+          "resolved_by": null,
+          "tap_id": {
+            "$oid": "655885aa0000000000000000"
+          },
+          "tap_occurred_at": {
+            "$date": "2026-11-10T08:00:00.000Z"
+          },
+          "tap_partner": "involve",
+          "tap_flow": "shop_now",
+          "tap_client_platform": "android",
+          "tap_client_version": "1.2.3",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655884ea0000000000000000\"}},\"projection\":{\"source\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"655884e10000000000000000\"}},\"projection\":{\"username\":1,\"name\":1,\"email\":1,\"mobile\":1,\"phone\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"tracking_taps\",\"filter\":{\"user_id\":{\"$oid\":\"655884e10000000000000000\"},\"offer_id\":501,\"partner\":\"involve\",\"result\":\"success\",\"occurred_at\":{\"$lt\":{\"$date\":\"2026-11-11T00:00:00.000Z\"}}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"_id\":1,\"occurred_at\":1,\"partner\":1,\"flow\":1,\"result\":1,\"user_id\":1,\"client_platform\":1,\"client_version\":1},\"limit\":1,\"singleBatch\":true,\"maxTimeMS\":500}",
+      "{\"insert\":\"missionorders\",\"documents\":[{\"offer_id\":{\"$oid\":\"655884ea0000000000000000\"},\"customer_snapshot\":{\"name\":\"recorded-member\",\"email\":\"recorded-member@example.com\",\"phone\":\"0812345678\"},\"offer_snapshot\":{\"source\":\"involve\",\"provider_offer_id\":501,\"name\":\"Alpha Shop\"},\"order_id\":\"ORDERABC\",\"purchase_date\":{\"$date\":\"2026-11-10T00:00:00.000Z\"},\"order_amount\":1250.5,\"currency\":\"THB\",\"remarks\":\"Recorded claim.\",\"evidence_refs\":[],\"notes\":[],\"assigned_to\":null,\"resolution_note\":null,\"rejection_reason\":null,\"rejection_reason_type\":null,\"resolved_at\":null,\"schema_version\":2,\"dedupe_key\":\"sha256 of user_id, offer_id and order_id, verified\",\"attachments\":[],\"user_id\":{\"$oid\":\"655884e10000000000000000\"},\"status\":\"pending\",\"partner_submitted_at\":null,\"partner_submitted_by\":null,\"partner_submitted_by_name\":null,\"partner_submitted_to\":null,\"partner_record_status\":null,\"partner_record_linked_at\":null,\"resolved_by\":null,\"tap_id\":{\"$oid\":\"655885aa0000000000000000\"},\"tap_occurred_at\":{\"$date\":\"2026-11-10T08:00:00.000Z\"},\"tap_partner\":\"involve\",\"tap_flow\":\"shop_now\",\"tap_client_platform\":\"android\",\"tap_client_version\":\"1.2.3\",\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "missionorders": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "offer_id": {
+            "$oid": "655884ea0000000000000000"
+          },
+          "customer_snapshot": {
+            "name": "recorded-member",
+            "email": "recorded-member@example.com",
+            "phone": "0812345678"
+          },
+          "offer_snapshot": {
+            "source": "involve",
+            "provider_offer_id": 501,
+            "name": "Alpha Shop"
+          },
+          "order_id": "ORDERABC",
+          "purchase_date": {
+            "$date": "2026-11-10T00:00:00.000Z"
+          },
+          "order_amount": 1250.5,
+          "currency": "THB",
+          "remarks": "Recorded claim.",
+          "evidence_refs": [],
+          "notes": [],
+          "assigned_to": null,
+          "resolution_note": null,
+          "rejection_reason": null,
+          "rejection_reason_type": null,
+          "resolved_at": null,
+          "schema_version": 2,
+          "dedupe_key": "sha256 of user_id, offer_id and order_id, verified",
+          "attachments": [],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "status": "pending",
+          "partner_submitted_at": null,
+          "partner_submitted_by": null,
+          "partner_submitted_by_name": null,
+          "partner_submitted_to": null,
+          "partner_record_status": null,
+          "partner_record_linked_at": null,
+          "resolved_by": null,
+          "tap_id": {
+            "$oid": "655885aa0000000000000000"
+          },
+          "tap_occurred_at": {
+            "$date": "2026-11-10T08:00:00.000Z"
+          },
+          "tap_partner": "involve",
+          "tap_flow": "shop_now",
+          "tap_client_platform": "android",
+          "tap_client_version": "1.2.3",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}

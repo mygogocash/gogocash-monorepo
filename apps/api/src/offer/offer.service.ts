@@ -179,7 +179,6 @@ import {
 } from './landing-rail.contract';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
-import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
 import {
   offerDeleteBlockedBody,
   offerHistoryFilters,
@@ -192,13 +191,13 @@ import {
 } from './mission-order.contract';
 import {
   TRACKED_ORDER_PROJECTION,
-  claimedOrderFilter,
   combinedTrackedOrderStatus,
   normalizeClaimOrderNumber,
   trackedOrderFilter,
   trackedOrderIdentity,
 } from './missing-order-tracked-order';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './missing-order-claim-window';
+import { MissingOrderClaimPort } from './missing-order-claim.port';
 import { readMissingOrderClaimFields } from './missing-order-claim-fields';
 import {
   assertMissingOrderEvidenceAcceptable,
@@ -972,6 +971,18 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @Inject(UserReadPort)
   private readonly userRead!: UserReadPort;
+
+  /**
+   * The member's missing-order claims: the offer a claim is filed against, the
+   * tap it copies, the open-claim check, the write, and the list and its count
+   * (#6463 Part 12). Property-injected like `categoryRead`. OfferModule
+   * provides the port, so a missing one fails boot. The two reads of models
+   * that belong to other modules stay here as named exceptions: `Conversion`
+   * (#6405) in `assertMissingOrderNotRepeated` and `User` (#6399) in
+   * `saveMissingOrder`.
+   */
+  @Inject(MissingOrderClaimPort)
+  private readonly missingOrders!: MissingOrderClaimPort;
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
@@ -3391,10 +3402,13 @@ export class OfferService implements OnApplicationBootstrap {
         .select(TRACKED_ORDER_PROJECTION)
         .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT)
         .lean(),
-      this.missionOrderModel
-        .findOne(claimedOrderFilter(userObjectId, orderNumber) as never)
-        .select('_id')
-        .lean(),
+      // Not awaited here: this call starts its read at once, as the service's
+      // own `findOne` did when `Promise.all` took it, and throws at the call
+      // when the model throws while the query is built.
+      this.missingOrders.hasOpenClaimForOrder(
+        userObjectId.toHexString(),
+        orderNumber,
+      ),
     ]);
     const tracked = (
       (candidates ?? []) as unknown as Record<string, unknown>[]
@@ -3519,15 +3533,17 @@ export class OfferService implements OnApplicationBootstrap {
         throw error;
       }
     }
+    // The member's own row stays a named exception (`User`, #6399). Its query
+    // is built before the offer read starts, so a model that throws while
+    // building it stops the offer read from ever starting, as it did when both
+    // sat in one array.
+    const memberQuery = this.userModel
+      .findOne({ _id: userObjectId })
+      .select('username name email mobile phone merged_into_user_id')
+      .lean();
     const [offer, user] = await Promise.all([
-      this.offerModel
-        .findById(offerObjectId)
-        .select('source offer_id offer_name offer_name_display')
-        .lean(),
-      this.userModel
-        .findOne({ _id: userObjectId })
-        .select('username name email mobile phone merged_into_user_id')
-        .lean(),
+      this.missingOrders.findClaimOffer(offerObjectId.toHexString()),
+      memberQuery,
     ]);
     if (!offer) {
       throw new NotFoundException(`Offer ${payload.offer_id} not found`);
@@ -3581,8 +3597,8 @@ export class OfferService implements OnApplicationBootstrap {
     // chain member -> tap -> claim survives the tap record's expiry. Tracing
     // only, and read before any evidence is stored; a claim with no recorded
     // tap is saved exactly as before.
-    const tapSnapshot = await readClaimTapSnapshot(this.trackingTapModel, {
-      userId: userObjectId,
+    const tapSnapshot = await this.missingOrders.findClaimTapSnapshot({
+      userId: userObjectId.toHexString(),
       partner: offerSource,
       providerOfferId,
       purchaseDate,
@@ -3635,9 +3651,9 @@ export class OfferService implements OnApplicationBootstrap {
     }
     const evidenceRefs = storedEvidenceRefs;
 
-    const missingOrder = new this.missionOrderModel({
-      user_id: userObjectId,
-      offer_id: offerObjectId,
+    const saved = await this.missingOrders.createMissingOrderClaim({
+      user_id: userObjectId.toHexString(),
+      offer_id: offerObjectId.toHexString(),
       customer_snapshot: buildMissionOrderCustomerSnapshot(userRow),
       offer_snapshot: {
         source: offerSource,
@@ -3660,7 +3676,6 @@ export class OfferService implements OnApplicationBootstrap {
       ),
       ...(tapSnapshot ?? {}),
     });
-    const saved = await missingOrder.save();
     if (this.analytics) {
       // #5497: today's date before 07:00 in Bangkok is still ahead of UTC.
       const daysSincePurchase = Math.max(
@@ -3687,11 +3702,7 @@ export class OfferService implements OnApplicationBootstrap {
           ),
         );
     }
-    const savedRow =
-      typeof (saved as any).toObject === 'function'
-        ? (saved as any).toObject()
-        : saved;
-    return toCustomerMissionOrderClaim(savedRow as Record<string, unknown>);
+    return toCustomerMissionOrderClaim(saved);
   }
 
   async getMissingOrder(
@@ -3701,8 +3712,6 @@ export class OfferService implements OnApplicationBootstrap {
     user_id: string,
     filters?: MissingOrderListFilters,
   ) {
-    // Escape user input before using it as a regex (ReDoS / injection guard).
-    const safeSearch = escapeRegexLiteral(search ?? '');
     /*
      * Status and date filters (founder call 2026-08-14) are applied in the QUERY, never to
      * an already-paginated page: filtering after the fact returns a short page and a total
@@ -3728,31 +3737,20 @@ export class OfferService implements OnApplicationBootstrap {
     };
     const dateFrom = parseDate(filters?.dateFrom);
     const dateTo = parseDate(filters?.dateTo);
-    const purchaseDateRange = {
-      ...(dateFrom ? { $gte: dateFrom } : {}),
-      ...(dateTo ? { $lte: dateTo } : {}),
+    // The search text goes to the port as typed. The adapter escapes it before
+    // it becomes a regex (ReDoS / injection guard), and builds the filter.
+    const query = {
+      search: search ?? '',
+      status,
+      purchasedFrom: dateFrom,
+      purchasedTo: dateTo,
     };
+    const data = await this.missingOrders.listClaims(user_id, query, {
+      skip: (page - 1) * limit,
+      limit,
+    });
 
-    const filter = {
-      $or: [
-        { order_id: { $regex: safeSearch, $options: 'i' } },
-        { orderId: { $regex: safeSearch, $options: 'i' } },
-      ],
-      ...(status ? { status } : {}),
-      ...(Object.keys(purchaseDateRange).length
-        ? { purchase_date: purchaseDateRange }
-        : {}),
-      user_id: new Types.ObjectId(user_id),
-    };
-    const data = await this.missionOrderModel
-      .find(filter)
-      .populate('offer_id', ['offer_name'])
-      .populate('user_id', ['name', 'email'])
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .exec();
-
-    const total = await this.missionOrderModel.countDocuments(filter);
+    const total = await this.missingOrders.countClaims(user_id, query);
     const totalPages = Math.ceil(total / limit);
 
     return {
@@ -3760,9 +3758,7 @@ export class OfferService implements OnApplicationBootstrap {
       limit,
       total,
       totalPages,
-      data: data.map((row) =>
-        toCustomerMissionOrderClaim(row as unknown as Record<string, unknown>),
-      ),
+      data: data.map((row) => toCustomerMissionOrderClaim(row)),
     };
   }
 }

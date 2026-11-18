@@ -148,6 +148,42 @@ describe('MongoOfferCategoryReadAdapter on the fake store (CI)', () => {
       }
     });
 
+    // The shared contract expects "some error" from the broken store, because
+    // MongoDB's own failure has another message. On the fake that also admits
+    // a TypeError from a chain method the broken store lacks, so the store's
+    // own error is pinned here, for every read of the port (#6463 Part 12).
+    it('fails every read with the store error, never a TypeError from a method the broken store lacks', async () => {
+      const broken = new MongoOfferCategoryReadAdapter(
+        brokenOfferStore() as never,
+      );
+      const reads: Record<string, () => Promise<unknown>> = {
+        findActive: () => broken.findActive(''),
+        findActiveWithSearch: () => broken.findActive('food'),
+        findActiveForSummary: () => broken.findActiveForSummary(''),
+        findActiveByName: () => broken.findActiveByName('food'),
+      };
+
+      const ends: Record<string, string> = {};
+      for (const [name, read] of Object.entries(reads)) {
+        ends[name] = await read().then(
+          () => 'answered',
+          (error: unknown) =>
+            error instanceof Error
+              ? `${error.name}: ${error.message}`
+              : String(error),
+        );
+      }
+
+      expect(ends).toEqual(
+        Object.fromEntries(
+          Object.keys(reads).map((name) => [
+            name,
+            'Error: database unavailable',
+          ]),
+        ),
+      );
+    });
+
     it('keeps an ObjectId out of the rows it hands out', async () => {
       store.insert([
         storedWithObjectIds(
