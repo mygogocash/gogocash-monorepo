@@ -36,6 +36,7 @@ import {
   LegacyRewardManifestRecord,
   LegacyRewardManifestSchema,
 } from './schemas/legacy-reward-manifest.schema';
+import { MongoTasksAdapter } from './tasks.mongo.adapter';
 import { TasksService } from './tasks.service';
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -321,7 +322,16 @@ suite('legacy reward schedulers — real Mongo rs0 concurrency', () => {
     // addPointsToUser reports `points_granted` to analytics after a first write.
     pointService.analytics = { capture: async () => undefined };
     const specialService = Object.create(TasksService.prototype) as any;
-    specialService.questModel = questModel;
+    // #6401 Part 10b: the quests and manifests are read through the port.
+    specialService.store = new MongoTasksAdapter(
+      {} as never,
+      {} as never,
+      {} as never,
+      questModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     specialService.pointService = pointService;
     const rankService = Object.create(WithdrawService.prototype) as any;
     rankService.questModel = questModel;

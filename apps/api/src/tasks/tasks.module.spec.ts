@@ -8,6 +8,11 @@ import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { TasksModule } from './tasks.module';
 import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { Quest } from 'src/point/schemas/quest.schema';
+import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
+import { User } from 'src/user/schemas/user.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
 import { TasksService } from './tasks.service';
 
@@ -51,9 +56,9 @@ describe('TasksModule', () => {
     );
   });
 
-  // #6401 Part 10a: TasksService reads and writes conversions and the
-  // transition journal through TasksPort, which this module provides on
-  // MongoDB with the two models the adapter injects.
+  // #6401 Parts 10a and 10b: TasksService reads and writes only through
+  // TasksPort, which this module provides on MongoDB with the seven models the
+  // adapter injects.
   it('provides the tasks port on MongoDB beside TasksService, with the models its adapter injects', () => {
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, TasksModule) as
@@ -66,6 +71,11 @@ describe('TasksModule', () => {
       expect.arrayContaining([
         getModelToken(Conversion.name),
         getModelToken(QuestConversionTransition.name),
+        getModelToken(Offer.name),
+        getModelToken(Quest.name),
+        getModelToken(User.name),
+        getModelToken(FeeRate.name),
+        getModelToken(ReferralPayout.name),
       ]),
     );
   });

@@ -14,6 +14,7 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 
 import { TasksController } from './tasks.controller';
+import { MongoTasksAdapter } from './tasks.mongo.adapter';
 import { TasksService } from './tasks.service';
 
 const WORDS =
@@ -37,8 +38,20 @@ describe('GET /tasks/update-status-conversions-is-pending/:id over HTTP, with th
     switch: process.env.INVOLVE_RECONCILIATION_ENABLED,
   };
   const lean = jest.fn();
+  const conversionModel = { find: jest.fn(() => ({ lean })) };
   const fakes = {
-    conversionModel: { find: jest.fn(() => ({ lean })) },
+    conversionModel,
+    // #6401 Part 10b: the method reads the pending rows through the tasks
+    // port, here the MongoDB adapter over the same stand-in model.
+    store: new MongoTasksAdapter(
+      conversionModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     involveService: { getConversionAll: jest.fn() },
     conversionIngestService: { upsertFromAuthoritativePull: jest.fn() },
   };

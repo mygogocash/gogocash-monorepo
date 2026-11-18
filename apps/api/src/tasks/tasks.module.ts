@@ -174,7 +174,7 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
   controllers: [TasksController],
   providers: [
     TasksService,
-    // #6401 Part 10a: the paid-to-approved sweep reads and writes through it.
+    // #6401 Parts 10a and 10b: TasksService reads and writes only through it.
     TASKS_PORT_PROVIDER,
     GoogleDriveService,
     JobService,

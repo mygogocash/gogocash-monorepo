@@ -224,13 +224,6 @@ describeLocalMongo(
         }),
       };
       const service = new TasksService(
-        conversionModel as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
         {} as never,
         ingest as never,
         {} as never,
@@ -239,6 +232,11 @@ describeLocalMongo(
         new MongoTasksAdapter(
           conversionModel as never,
           transitionModel as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
         ),
         { durableJournalRequired: async () => options.journal } as never,
       );
