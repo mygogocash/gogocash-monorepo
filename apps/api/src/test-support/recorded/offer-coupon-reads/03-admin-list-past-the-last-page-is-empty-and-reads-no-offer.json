@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=9&limit=50&search="
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "57",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"39-mFB+0dnorcthWyETP3ADPWSjuag\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 9,
+      "limit": 50,
+      "total": 18,
+      "totalPages": 1,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 50,
+        "sort": null,
+        "projection": null,
+        "skip": 400
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "archived_at": {
+                "$exists": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"archived_at\":{\"$exists\":false}},\"skip\":400,\"limit\":50}",
+      "{\"aggregate\":\"coupons\",\"pipeline\":[{\"$match\":{\"archived_at\":{\"$exists\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

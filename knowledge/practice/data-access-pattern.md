@@ -459,10 +459,16 @@ No new lint is needed: in a listed module the lint already refuses
     under another name from a file it does not read.
 - **Listing a module:** add it to `MODULES_BEHIND_THE_LAYER` in the Part that
   moves it.
-- **Named exceptions:** a reference that has to stay, such as one to a
-  collection another module owns, gets a named exception
-  `{ file, call, ticket, why }`. It excuses exactly one reference, and an
-  exception nothing uses is a finding.
+- **Records another module owns** (founder decision, 18 Nov 2026, #6402
+  question 2, option A): a module reads and writes them in its **own**
+  adapter. The calls stay as they are today and move behind the layer with
+  the rest of the module. The module does not wait for the ticket that owns
+  those records, and takes no named exception for them. A join stays with the
+  module that runs it. Every Stage 1 ticket uses this one rule.
+- **Named exceptions:** a reference that has to stay outside the layer, such
+  as one in a founder-locked or shared file the Part may not edit, gets a
+  named exception `{ file, call, ticket, why }`. It excuses exactly one
+  reference, and an exception nothing uses is a finding.
 - **Exceptions today:** `countries` `AdminRegion` (#6402), `floating-widget`
   `mongoSessionOf(tx)` for its audit row (#6402), `ads` `Point` (#6403), and
   the 11000 in `ads/ad-double-reversal.ts` (#6403).

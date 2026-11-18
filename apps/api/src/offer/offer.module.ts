@@ -45,6 +45,7 @@ import { MISSING_ORDER_CLAIM_PORT_PROVIDER } from './missing-order-claim.mongo.a
 import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
+import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
 import { OFFER_FAVORITE_PORT_PROVIDER } from './offer-favorite.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
@@ -181,6 +182,10 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     // A member's missing-order claims: the open-claim check, the tap a claim
     // copies, the write, and the list with its count (#6463 Part 12).
     MISSING_ORDER_CLAIM_PORT_PROVIDER,
+    // The coupon reads that open no transaction: the admin list and its
+    // country scope, a shop's public coupons, the browse and the brand card
+    // tags' coupons (#6463 Part 13).
+    OFFER_COUPON_READ_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,

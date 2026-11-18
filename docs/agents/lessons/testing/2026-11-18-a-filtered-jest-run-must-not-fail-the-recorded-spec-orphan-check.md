@@ -1,0 +1,5 @@
+# A filtered Jest run must not fail the recorded spec's "no step replayed" check
+
+- Lesson: A check that every recording was replayed must skip, and name the filter, when Jest runs only some tests (`jest -t`, Stryker's per-test mode, and a focused test while `CI` is unset). `useRecordedApp` now does; Jest keeps `-t` on the test global under the symbol `JEST_STATE_SYMBOL` (`recorded-boot.spec.ts` fails if a Jest upgrade moves it). A focused test is not a filter in CI: a committed `.only` must still fail the check there.
+- Why: With the check on, every mutant a recorded test covered ended as `RuntimeError` under Stryker's per-test mode (35 of 35 in the #6767 trial), they were left out of the score, and the run still exited 0. Counting a focused test as narrowed in CI too let a recorded file with one `it.only` pass with only a `console.warn`, where main's harness failed it with `No step replayed`, and `apps/api/.oxlintrc.json` has no Jest plugin, so no `jest/no-focused-tests` catches the `.only` first (#6785 review).
+- Source: #6769

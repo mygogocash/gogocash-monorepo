@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon?page=1&limit=50&search=%20Alpha"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-Iwg3Y1DNlZNgM1LAx2bsIdQg3GY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 50,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "$or": [
+            {
+              "name": {
+                "$regex": " Alpha",
+                "$options": "i"
+              }
+            },
+            {
+              "code": {
+                "$regex": " Alpha",
+                "$options": "i"
+              }
+            }
+          ],
+          "archived_at": {
+            "$exists": false
+          }
+        },
+        "limit": 50,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "name": {
+                    "$regex": " Alpha",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "code": {
+                    "$regex": " Alpha",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "archived_at": {
+                "$exists": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"$or\":[{\"name\":{\"$regex\":\" Alpha\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\" Alpha\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}},\"skip\":0,\"limit\":50}",
+      "{\"aggregate\":\"coupons\",\"pipeline\":[{\"$match\":{\"$or\":[{\"name\":{\"$regex\":\" Alpha\",\"$options\":\"i\"}},{\"code\":{\"$regex\":\" Alpha\",\"$options\":\"i\"}}],\"archived_at\":{\"$exists\":false}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

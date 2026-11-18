@@ -86,6 +86,11 @@ import type {
 } from './offer-browse-read.port';
 import { OfferCatalogueReadPort } from './offer-catalogue-read.port';
 import { OfferCategoryReadPort } from './offer-category-read.port';
+import {
+  OfferCouponReadPort,
+  PUBLIC_COUPON_FIELDS,
+  type CouponListQuery,
+} from './offer-coupon-read.port';
 import { OfferFavoritePort } from './offer-favorite.port';
 import type {
   FavoriteOfferRow,
@@ -137,7 +142,6 @@ import {
   adminV2SummaryBlock,
   noSummaryPart,
 } from 'src/admin/summary/admin-v2-summary';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { countriesToIso2Tokens } from 'src/utils/country';
 import { toMarket } from 'src/utils/market';
 import {
@@ -149,7 +153,6 @@ import {
   assertOfferWritable,
   clampRequestedCountry,
   clampRequestedMarket,
-  countrySetInClause,
   defaultCountryLabelForAccess,
   isHqCountrySet,
   tokensFromOffer,
@@ -222,8 +225,10 @@ import {
 import {
   customerOfferName,
   loadLinkedBrandNames,
+  loadLinkedBrandNamesFrom,
   withCustomerOfferName,
 } from './customer-offer-names';
+import { BrandNameLookupPort } from './brand-name-lookup.port';
 import {
   MARKET_DEDUPE_BRAND_SELECT,
   type MarketDedupeBrand,
@@ -395,38 +400,6 @@ function commandOwnedOfferAssets(
   }
   return [...assets.values()];
 }
-
-const PUBLIC_COUPON_FIELDS = [
-  '_id',
-  'name',
-  'description',
-  'code',
-  'code_enabled',
-  'offer_id',
-  'start_date',
-  'end_date',
-  'start_time',
-  'end_time',
-  'eligibility',
-  'min_spend',
-  'min_spend_currency',
-  'max_cap',
-  'max_cap_enabled',
-  'max_cap_currency',
-  'discount',
-  'discount_type',
-  'discount_currency',
-  'quantity',
-  'unlimited_amount_enabled',
-  'one_time_use_enabled',
-  'usage_per_user',
-  'terms_and_conditions',
-] as const;
-const PUBLIC_COUPON_SELECT = [
-  ...PUBLIC_COUPON_FIELDS,
-  'disabled',
-  'quantity_used',
-].join(' ');
 
 /**
  * Row cap for the unauthenticated cross-brand coupon browse (#2611).
@@ -983,6 +956,25 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @Inject(MissingOrderClaimPort)
   private readonly missingOrders!: MissingOrderClaimPort;
+
+  /**
+   * The coupon reads that open no transaction (#6463 Part 13): the admin list
+   * and its country scope, a shop's public coupons, the cross-brand browse and
+   * the live coupons the brand card tags read. Property-injected like
+   * `categoryRead`. OfferModule provides the port, so a missing one fails boot.
+   * The coupon writes and their three transactions stay on `couponModel` until
+   * Part 15.
+   */
+  @Inject(OfferCouponReadPort)
+  private readonly couponRead!: OfferCouponReadPort;
+
+  /**
+   * The linked brands' names for the customer-facing coupon names (#6463
+   * Part 13). `Brand` is owned by #6464; the adapter is the named exception.
+   * `brandModel` stays for the three other reads of it, until their Parts.
+   */
+  @Inject(BrandNameLookupPort)
+  private readonly brandNames!: BrandNameLookupPort;
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
@@ -2544,12 +2536,9 @@ export class OfferService implements OnApplicationBootstrap {
     const coupons =
       offerIds.length === 0
         ? []
-        : ((await this.couponModel
-            .find({
-              archived_at: { $exists: false },
-              offer_id: { $in: offerIds },
-            })
-            .lean()) as unknown as Record<string, unknown>[]);
+        : ((await this.couponRead.findLiveCouponsOfOffers(
+            offerIds.map((id) => id.toHexString()),
+          )) as unknown as Record<string, unknown>[]);
     const couponsByOffer = new Map<string, Record<string, unknown>[]>();
     for (const coupon of coupons) {
       const offerId =
@@ -3051,44 +3040,26 @@ export class OfferService implements OnApplicationBootstrap {
     search: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const filter: Record<string, unknown> = {
-      archived_at: { $exists: false },
-    };
+    let offerIds: string[] | undefined;
     if (!isHqCountrySet(access.countrySet)) {
-      const clause = countrySetInClause(access.countrySet);
-      if (!clause) {
-        return { page, limit, total: 0, totalPages: 0, data: [] };
-      }
-      const offerIds = await this.offerModel.distinct('_id', clause);
+      offerIds = await this.couponRead.findOfferIdsInCountrySet(
+        access.countrySet,
+      );
       if (offerIds.length === 0) {
         return { page, limit, total: 0, totalPages: 0, data: [] };
       }
-      filter.offer_id = { $in: offerIds };
     }
-    if (search.trim().length > 0) {
-      filter.$or = [
-        {
-          name: {
-            $regex: escapeRegexLiteral(search),
-            $options: 'i',
-          },
-        },
-        {
-          code: {
-            $regex: escapeRegexLiteral(search),
-            $options: 'i',
-          },
-        },
-      ];
-    }
-    const data = await this.couponModel
-      .find(filter)
-      .populate('offer_id', ['offer_name'])
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .exec();
+    // A blank search is no rule. Any other is sent as typed, spaces included.
+    const query: CouponListQuery = {
+      ...(offerIds === undefined ? {} : { offerIds }),
+      ...(search.trim().length > 0 ? { search } : {}),
+    };
+    const data = await this.couponRead.listCoupons(query, {
+      skip: (page - 1) * limit,
+      limit,
+    });
 
-    const total = await this.couponModel.countDocuments(filter);
+    const total = await this.couponRead.countCoupons(query);
     const totalPages = Math.ceil(total / limit);
 
     return { page, limit, total, totalPages, data };
@@ -3188,20 +3159,9 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getCouponId(id: string, now = new Date()) {
     const offerId = requireObjectId(id, 'offer id');
-    const coupons = (await this.couponModel
-      .find({
-        archived_at: { $exists: false },
-        offer_id: offerId,
-      })
-      .populate('offer_id', [
-        'offer_name',
-        'offer_name_display',
-        'tracking_link',
-        'brand_id',
-      ])
-      .select(PUBLIC_COUPON_SELECT)
-      .sort({ end_date: 1, createdAt: -1 })
-      .lean()) as unknown as Record<string, any>[];
+    const coupons = (await this.couponRead.findPublicCouponsOfOffer(
+      offerId.toHexString(),
+    )) as unknown as Record<string, any>[];
     const eligible = coupons.filter((coupon) =>
       isPublicCouponEligible(coupon, now),
     );
@@ -3224,19 +3184,9 @@ export class OfferService implements OnApplicationBootstrap {
    * knows whose coupon it is) and {@link PUBLIC_COUPON_BROWSE_LIMIT}.
    */
   async getPublicCoupons(now = new Date()) {
-    const coupons = (await this.couponModel
-      .find({ archived_at: { $exists: false } })
-      .populate('offer_id', [
-        'offer_name',
-        'offer_name_display',
-        'tracking_link',
-        'logo_circle',
-        'brand_id',
-      ])
-      .select(PUBLIC_COUPON_SELECT)
-      .sort({ end_date: 1, createdAt: -1 })
-      .limit(PUBLIC_COUPON_BROWSE_LIMIT)
-      .lean()) as unknown as Record<string, any>[];
+    const coupons = (await this.couponRead.findPublicCoupons(
+      PUBLIC_COUPON_BROWSE_LIMIT,
+    )) as unknown as Record<string, any>[];
     const eligible = coupons.filter((coupon) =>
       isPublicCouponEligible(coupon, now),
     );
@@ -3260,7 +3210,7 @@ export class OfferService implements OnApplicationBootstrap {
       !(offer instanceof Types.ObjectId);
     const offers = coupons.map((coupon) => coupon.offer_id).filter(populated);
     if (offers.length === 0) return coupons;
-    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    const brandNames = await loadLinkedBrandNamesFrom(this.brandNames, offers);
     return coupons.map((coupon) =>
       populated(coupon.offer_id)
         ? {

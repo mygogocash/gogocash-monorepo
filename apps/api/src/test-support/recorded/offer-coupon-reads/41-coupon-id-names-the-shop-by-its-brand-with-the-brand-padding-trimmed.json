@@ -1,0 +1,133 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/get-coupon-id/655a0b8f0000000000000000"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "375",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"177-w7+fAJIE54hX2PYOw2Dp/68WKmg\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "655a0bee0000000000000000",
+        "name": "Vietnam 80",
+        "code": "",
+        "code_enabled": false,
+        "offer_id": {
+          "_id": "655a0b8f0000000000000000",
+          "offer_name": "Shop VN",
+          "offer_name_display": "Padded Brand"
+        },
+        "start_date": "2026-11-01",
+        "end_date": "2026-12-31",
+        "discount": 10,
+        "discount_type": "percent",
+        "quantity": 0,
+        "unlimited_amount_enabled": true,
+        "link_available": true,
+        "remaining_quantity": null
+      }
+    ]
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "coupons",
+        "filter": {
+          "archived_at": {
+            "$exists": false
+          },
+          "offer_id": {
+            "$oid": "655a0b8f0000000000000000"
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "name": 1,
+          "description": 1,
+          "code": 1,
+          "code_enabled": 1,
+          "offer_id": 1,
+          "start_date": 1,
+          "end_date": 1,
+          "start_time": 1,
+          "end_time": 1,
+          "eligibility": 1,
+          "min_spend": 1,
+          "min_spend_currency": 1,
+          "max_cap": 1,
+          "max_cap_enabled": 1,
+          "max_cap_currency": 1,
+          "discount": 1,
+          "discount_type": 1,
+          "discount_currency": 1,
+          "quantity": 1,
+          "unlimited_amount_enabled": 1,
+          "one_time_use_enabled": 1,
+          "usage_per_user": 1,
+          "terms_and_conditions": 1,
+          "disabled": 1,
+          "quantity_used": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0b8f0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "brand_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655a0ba10000000000000000"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"coupons\",\"filter\":{\"archived_at\":{\"$exists\":false},\"offer_id\":{\"$oid\":\"655a0b8f0000000000000000\"}},\"sort\":{\"end_date\":1,\"createdAt\":-1},\"projection\":{\"_id\":1,\"name\":1,\"description\":1,\"code\":1,\"code_enabled\":1,\"offer_id\":1,\"start_date\":1,\"end_date\":1,\"start_time\":1,\"end_time\":1,\"eligibility\":1,\"min_spend\":1,\"min_spend_currency\":1,\"max_cap\":1,\"max_cap_enabled\":1,\"max_cap_currency\":1,\"discount\":1,\"discount_type\":1,\"discount_currency\":1,\"quantity\":1,\"unlimited_amount_enabled\":1,\"one_time_use_enabled\":1,\"usage_per_user\":1,\"terms_and_conditions\":1,\"disabled\":1,\"quantity_used\":1}}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0b8f0000000000000000\"}]}},\"projection\":{\"offer_name\":1,\"offer_name_display\":1,\"tracking_link\":1,\"brand_id\":1}}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655a0ba10000000000000000\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1}}"
+    ],
+    "coupons": [],
+    "offers": []
+  }
+}

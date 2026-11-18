@@ -1,0 +1,5 @@
+# The Mongo runner refuses jest options, so set TMPDIR to keep a clone's jest cache inside the clone
+
+- Lesson: `npm run test:mongo` (`scripts/mongo-test-replset.mjs`) takes spec paths only and exits with "the runner takes spec file paths only" on `--cacheDirectory` or any other jest option, and it does so after the run has already waited for its heavy1 slot. To give a copy of the tree a jest cache you can delete, set `TMPDIR` to a folder inside the copy before the command (`TMPDIR=<copy>/tmp ~/gogocash-pipeline/bin/heavy1 <label> -- ~/gogocash-pipeline/bin/quiet npm run test:mongo -w gogocash-api -- <specs>`): jest's default cache and the runner's data folder both follow it, and `<copy>/tmp` is deleted with the copy, by its literal path.
+- Why: #6463 Part 13. A recording run from a clone waited six minutes for a slot, then ended at once on `--cacheDirectory`; every clone path opens a transform cache of its own under the default temp folder, and the data volume was at 6 GiB free that morning.
+- Source: #6463 Part 13
