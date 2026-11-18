@@ -282,10 +282,42 @@ function nameNewThread(
 
 type Row = Record<string, unknown>;
 
+/**
+ * What `inner` saw, with every key of every row in order, while `on()` is
+ * true. MongoDB lays out the fields of a row an upsert creates in an order of
+ * its own, which changes from run to run (`channel` and `channel_user_id`
+ * swapped between two recordings of the same code, #6765 L3). The replay
+ * compares objects without regard to key order, so it stays green either way,
+ * but a second recording would differ in its bytes. Only the step that opens a
+ * thread turns it on: the other steps change rows that were seeded, whose key
+ * order is the seed's.
+ */
+function sortedKeysWhen(on: () => boolean, inner: EffectSource): EffectSource {
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value as Row)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([key, inside]) => [key, sorted(inside)]),
+      );
+    }
+    return value;
+  };
+  return {
+    begin: () => inner.begin(),
+    end: async () => {
+      const rows = await inner.end();
+      return on() ? sorted(rows) : rows;
+    },
+  };
+}
+
 describeLocalMongo('support chat member routes, recorded (#6468)', () => {
   jest.setTimeout(120_000);
   const conn = () => connection();
   let hookRunning = false;
+  let sortThreadKeys = false;
   const collections = () => [
     THREADS,
     MESSAGES,
@@ -313,9 +345,12 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
           end: () => commandLog.stop(),
         },
         logs: nestLogLines(),
-        threads: nameNewThread(
-          conn,
-          changedRowsIn(conn, THREADS, { omitInsertedId: true }),
+        threads: sortedKeysWhen(
+          () => sortThreadKeys,
+          nameNewThread(
+            conn,
+            changedRowsIn(conn, THREADS, { omitInsertedId: true }),
+          ),
         ),
         messages: nameNewThread(conn, changedRowsIn(conn, MESSAGES)),
         commands: nameNewThread(conn, {
@@ -346,6 +381,7 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
   afterEach(() => {
     for (const spy of spies) spy.mockRestore();
     spies.length = 0;
+    sortThreadKeys = false;
     process.env.SUPPORT_CHAT_ENABLED = '1';
   });
 
@@ -553,6 +589,66 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
     );
   }
 
+  /** `countDocuments` whose promise rejects: the count fails. */
+  function failNextCount(model: Model<never>, error: Error): void {
+    spies.push(
+      jest
+        .spyOn(model, 'countDocuments')
+        .mockImplementationOnce((() => Promise.reject(error)) as never),
+    );
+  }
+
+  /**
+   * Runs `run` while the server itself refuses, with code 121 (not a duplicate
+   * key), every write to `collection` whose result fails `validator`: a store
+   * failure of exactly one write, whatever code sends it, so the same step
+   * replays on the code after a move. The collection writes freely again
+   * afterwards.
+   */
+  async function whileRefusing<T>(
+    collection: string,
+    validator: Row,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    await conn().db!.command({
+      collMod: collection,
+      validator,
+      validationLevel: 'strict',
+      validationAction: 'error',
+    });
+    try {
+      return await run();
+    } finally {
+      await conn().db!.command({
+        collMod: collection,
+        validator: {},
+        validationLevel: 'off',
+      });
+    }
+  }
+
+  /**
+   * Rejects the thread `updateOne` whose update is only a `$max`: the bump an
+   * auto-reply makes after it is stored. The status writes and the ack claim
+   * carry a `$set` and run as usual.
+   */
+  function failTheThreadBump(error: Error): void {
+    const model = threadModel() as unknown as {
+      updateOne: (...args: unknown[]) => unknown;
+    };
+    const original = model.updateOne.bind(model);
+    spies.push(
+      jest.spyOn(model, 'updateOne').mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const update = args[1] as Row;
+        return Object.keys(update).join() === '$max'
+          ? Promise.reject(error)
+          : original(...args);
+      }) as never),
+    );
+  }
+
   /** Runs `action` after the member's thread is read or made, before the insert. */
   function afterThreadOpens(action: () => Promise<void>): void {
     const original = SupportInboxService.prototype.getOrCreateMemberThread;
@@ -743,6 +839,12 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
     );
   });
 
+  it('19-list-the-thread-read-fails', async () => {
+    await seedWorld();
+    failNextFindOne(threadModel() as Model<never>, storeError('thread store'));
+    await replay('19-list-the-thread-read-fails', getMessages('?locale=en'));
+  });
+
   // ---- POST /support/chat/messages ---------------------------------------
 
   it('20-send-bad-client-id', async () => {
@@ -788,6 +890,7 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
 
   it('25-send-opens-the-first-thread', async () => {
     actor.sub = NEW_MEMBER;
+    sortThreadKeys = true;
     await replay(
       '25-send-opens-the-first-thread',
       postMessage(text(25, 'Where is my cashback from order 7731?')),
@@ -1171,6 +1274,259 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
     );
   });
 
+  // ---- POST /support/chat/messages: the thread, the cap, the status --------
+  // #6468 Part 5. The calls that read the member's thread, count the unread
+  // and the day's messages, set the thread's status after a send, and write the
+  // auto-replies. Each store failure is one write or read failing alone.
+
+  /** A thread a person on staff closed, with the fields the close leaves. */
+  const closeTheThread = () =>
+    threadsCollection().updateOne(
+      { _id: oid(threadId(THREAD)) },
+      {
+        $set: {
+          status: 'closed',
+          closed_at: at(-DAY_MS),
+          closed_by_admin_id: 'admin-7',
+          resolved_via: 'admin',
+        },
+      },
+    );
+  const setThread = (over: Row) =>
+    threadsCollection().updateOne(
+      { _id: oid(threadId(THREAD)) },
+      { $set: over },
+    );
+  const sendTopic = (n: number) =>
+    postMessage({
+      client_message_id: clientId(n),
+      kind: 'topic',
+      topic: 'withdrawal',
+    });
+  const sendOutcome = (n: number, outcome: 'helped' | 'need_help') =>
+    postMessage({
+      client_message_id: clientId(n),
+      kind: 'self_serve_outcome',
+      outcome,
+    });
+  /** The quiet time after an ack before the next one: 12 hours. */
+  const ACK_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+  it('50-send-the-daily-cap-count-fails', async () => {
+    await seedWorld();
+    failNextCount(messageModel() as Model<never>, storeError('message store'));
+    await replay(
+      '50-send-the-daily-cap-count-fails',
+      postMessage(text(50, 'Nothing is written')),
+    );
+  });
+
+  it('51-send-the-daily-cap-counts-a-message-exactly-a-day-old', async () => {
+    await seedThread(MEMBER, THREAD);
+    await messagesCollection().insertMany([
+      ...Array.from({ length: 199 }, (_, index) =>
+        message(THREAD, index + 1, -DAY_MS + 60_000 + index * 1_000),
+      ),
+      // Exactly a day old, so inside the window: the 200th.
+      message(THREAD, 500, -DAY_MS),
+    ]);
+    await replay(
+      '51-send-the-daily-cap-counts-a-message-exactly-a-day-old',
+      postMessage(text(51, 'One too many')),
+    );
+  });
+
+  it('52-send-text-reopens-a-closed-thread', async () => {
+    await seedWorld();
+    await closeTheThread();
+    await replay(
+      '52-send-text-reopens-a-closed-thread',
+      postMessage(text(52, 'It is still not fixed.')),
+    );
+  });
+
+  it('53-send-a-topic-into-a-closed-thread-reopens-it-as-self-serve', async () => {
+    await seedWorld();
+    await closeTheThread();
+    await replay(
+      '53-send-a-topic-into-a-closed-thread-reopens-it-as-self-serve',
+      sendTopic(53),
+    );
+  });
+
+  it('54-send-that-answers-it-into-a-closed-thread-changes-nothing', async () => {
+    await seedWorld();
+    await closeTheThread();
+    await replay(
+      '54-send-that-answers-it-into-a-closed-thread-changes-nothing',
+      sendOutcome(54, 'helped'),
+    );
+  });
+
+  it('55-send-the-open-write-fails', async () => {
+    await seedWorld();
+    await closeTheThread();
+    await whileRefusing(THREADS, { status: { $ne: 'open' } }, () =>
+      replay(
+        '55-send-the-open-write-fails',
+        postMessage(text(55, 'Stored, then refused')),
+      ),
+    );
+  });
+
+  it('56-send-the-close-write-fails', async () => {
+    await seedWorld();
+    await whileRefusing(THREADS, { status: { $ne: 'closed' } }, () =>
+      replay('56-send-the-close-write-fails', sendOutcome(56, 'helped')),
+    );
+  });
+
+  it('57-send-the-self-serve-write-fails', async () => {
+    await seedWorld();
+    await closeTheThread();
+    await whileRefusing(THREADS, { status: { $ne: 'self_serve' } }, () =>
+      replay('57-send-the-self-serve-write-fails', sendTopic(57)),
+    );
+  });
+
+  it('58-send-the-stamp-fails', async () => {
+    await seedWorld();
+    await whileRefusing(THREADS, { last_inbound_at: { $ne: NOW } }, () =>
+      replay(
+        '58-send-the-stamp-fails',
+        postMessage(text(58, 'Stored, then not stamped')),
+      ),
+    );
+  });
+
+  it('59-send-no-second-ack-inside-the-window', async () => {
+    await seedWorld();
+    await setThread({ last_auto_ack_at: at(-3_600_000) });
+    await replay(
+      '59-send-no-second-ack-inside-the-window',
+      postMessage(text(59, 'Anyone there?')),
+    );
+  });
+
+  it('90-send-an-ack-exactly-at-the-cutoff-is-not-claimed', async () => {
+    await seedWorld();
+    await setThread({ last_auto_ack_at: at(-ACK_WINDOW_MS) });
+    await replay(
+      '90-send-an-ack-exactly-at-the-cutoff-is-not-claimed',
+      postMessage(text(90, 'Anyone there?')),
+    );
+  });
+
+  it('91-send-an-ack-a-millisecond-before-the-cutoff-is-claimed', async () => {
+    await seedWorld();
+    await setThread({ last_auto_ack_at: at(-ACK_WINDOW_MS - 1) });
+    await replay(
+      '91-send-an-ack-a-millisecond-before-the-cutoff-is-claimed',
+      postMessage(text(91, 'Anyone there?')),
+    );
+  });
+
+  it('92-send-the-ack-claim-fails', async () => {
+    await seedWorld();
+    await whileRefusing(THREADS, { last_auto_ack_at: { $ne: NOW } }, () =>
+      replay(
+        '92-send-the-ack-claim-fails',
+        postMessage(text(92, 'Is anyone there?')),
+      ),
+    );
+  });
+
+  it('93-send-the-ack-insert-fails', async () => {
+    await seedWorld();
+    await whileRefusing(MESSAGES, { kind: { $ne: 'auto_reply' } }, () =>
+      replay(
+        '93-send-the-ack-insert-fails',
+        postMessage(text(93, 'Hello again')),
+      ),
+    );
+  });
+
+  it('94-send-the-ack-is-already-stored', async () => {
+    await seedWorld();
+    // The ack's key is `auto:ack:<the message just stored>`: another request
+    // writes it between the member's insert and the ack's.
+    aroundNextCreate(async (create) => {
+      const created = (await create()) as { _id: Types.ObjectId };
+      await asAnotherRequest(async () => {
+        await messagesCollection().insertOne(
+          message(
+            THREAD,
+            950,
+            -500,
+            outbound({
+              provider_message_id: `auto:ack:${String(created._id)}`,
+              body: 'An ack stored first',
+              kind: 'auto_reply',
+              system_code: 'ack',
+              system_vars: {},
+              sent_by_admin_id: null,
+              sender_display_name: null,
+            }),
+          ),
+        );
+      });
+      return created;
+    });
+    await replay(
+      '94-send-the-ack-is-already-stored',
+      postMessage(text(94, 'Hello once more')),
+    );
+  });
+
+  it('95-send-the-ack-thread-bump-fails', async () => {
+    await seedWorld();
+    failTheThreadBump(storeError('thread store'));
+    await replay(
+      '95-send-the-ack-thread-bump-fails',
+      postMessage(text(95, 'Hello, any news?')),
+    );
+  });
+
+  // Rows from before the fields existed, and values a legacy writer stored in
+  // another type. The move must read each one as the service always did.
+
+  it('77-send-into-a-legacy-thread-with-no-times-and-no-version', async () => {
+    // No `__v`, no `last_message_at`, no `retain_until`, no read position and
+    // no ack time: each stamp and the ack claim meet a missing field.
+    await threadsCollection().insertOne({
+      _id: oid(threadId(THREAD)),
+      channel: 'in_app',
+      channel_user_id: MEMBER,
+      gogocash_user_id: oid(MEMBER),
+      status: 'open',
+      last_inbound_at: at(-60_000),
+      createdAt: at(-3_600_000),
+      updatedAt: at(-3_600_000),
+    });
+    await replay(
+      '77-send-into-a-legacy-thread-with-no-times-and-no-version',
+      postMessage(text(77, 'Is this thread still mine?')),
+    );
+  });
+
+  it('96-send-refused-while-the-block-is-an-empty-object', async () => {
+    await seedWorld();
+    await setThread({ support_block: {} });
+    await replay(
+      '96-send-refused-while-the-block-is-an-empty-object',
+      postMessage(text(96, 'Hello?')),
+    );
+  });
+
+  it('97-send-the-thread-read-fails', async () => {
+    await seedWorld();
+    failNextFindOne(threadModel() as Model<never>, storeError('thread store'));
+    await replay(
+      '97-send-the-thread-read-fails',
+      postMessage(text(97, 'Nothing is written')),
+    );
+  });
+
   // ---- POST /support/chat/read -------------------------------------------
 
   /** A thread whose read position is `(offsetMs, row)`, or none. */
@@ -1367,6 +1723,15 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
     );
   });
 
+  it('75-read-the-thread-read-fails', async () => {
+    await seedWorld();
+    failNextFindOne(threadModel() as Model<never>, storeError('thread store'));
+    await replay(
+      '75-read-the-thread-read-fails',
+      postRead(cursorOfRow(14, -1_000)),
+    );
+  });
+
   // ---- GET /support/chat -------------------------------------------------
 
   it('80-home-has-no-thread', async () => {
@@ -1403,5 +1768,54 @@ describeLocalMongo('support chat member routes, recorded (#6468)', () => {
       ),
     );
     await replay('83-home-unread-stops-at-99', getHome());
+  });
+
+  it('84-home-the-thread-read-fails', async () => {
+    await seedWorld();
+    failNextFindOne(threadModel() as Model<never>, storeError('thread store'));
+    await replay('84-home-the-thread-read-fails', getHome());
+  });
+
+  it('85-home-a-line-thread-is-not-the-members', async () => {
+    // The same user id under another channel: not the member's in-app thread.
+    await seedThread(MEMBER, 9, { channel: 'line_oa' });
+    await seedThread(OTHER_MEMBER, OTHER_THREAD);
+    await replay('85-home-a-line-thread-is-not-the-members', getHome());
+  });
+
+  it('86-home-a-thread-with-no-owner', async () => {
+    await seedThread(MEMBER, THREAD, { gogocash_user_id: null });
+    await replay('86-home-a-thread-with-no-owner', getHome());
+  });
+
+  it('87-home-unread-after-a-time-only-position', async () => {
+    await seedWorld();
+    await setThread(readAt([-6_000, null]));
+    await replay('87-home-unread-after-a-time-only-position', getHome());
+  });
+
+  it('89-home-a-read-position-whose-id-is-stored-as-text', async () => {
+    // Not an ObjectId, so only the time of the position counts.
+    await seedWorld();
+    await setThread({
+      member_last_read_at: at(-6_000),
+      member_last_read_id: messageId(6),
+    });
+    await replay(
+      '89-home-a-read-position-whose-id-is-stored-as-text',
+      getHome(),
+    );
+  });
+
+  it('98-home-an-owner-stored-as-text', async () => {
+    await seedWorld();
+    await setThread({ gogocash_user_id: MEMBER });
+    await replay('98-home-an-owner-stored-as-text', getHome());
+  });
+
+  it('88-home-the-unread-count-fails', async () => {
+    await seedWorld();
+    failNextCount(messageModel() as Model<never>, storeError('message store'));
+    await replay('88-home-the-unread-count-fails', getHome());
   });
 });

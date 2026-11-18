@@ -13,14 +13,73 @@ import {
 import { VISIBLE_TO_MEMBER, newerThanCursor } from './support-chat-filters';
 import {
   SupportChatPort,
+  type InsertAutoReplyResult,
   type InsertMemberMessageResult,
+  type NewAutoReply,
   type NewMemberMessage,
   type SupportChatContextSnapshot,
   type SupportChatCursor,
   type SupportChatMessage,
+  type SupportChatReadPosition,
   type SupportChatReadThread,
+  type SupportChatStatusRule,
+  type SupportChatThread,
 } from './support-chat.port';
 import { olderThanCursor } from './support-paging';
+
+/** A thread row as the driver hands it back, lean or from a find-and-modify. */
+type ThreadRow = {
+  _id: Types.ObjectId;
+  gogocash_user_id?: unknown;
+  status?: string | null;
+  last_message_at?: Date | null;
+  member_last_read_at?: Date | null;
+  member_last_read_id?: unknown;
+  staff_last_read_at?: Date | null;
+  support_blocked_until?: Date | null;
+  support_block?: unknown;
+};
+
+/**
+ * A thread as the port promises it: only the fields the member routes read, ids
+ * as hex, a field the row lacks left out and a stored null kept as null. The
+ * owner is its text, as the service compared it. A read position's id is an
+ * ObjectId or none: any other stored value reads as no id, as the unread count
+ * always did. The block is only whether it is there.
+ */
+function toThread(row: ThreadRow): SupportChatThread {
+  return {
+    _id: String(row._id),
+    ...(row.gogocash_user_id !== undefined
+      ? {
+          gogocash_user_id:
+            row.gogocash_user_id === null ? null : String(row.gogocash_user_id),
+        }
+      : {}),
+    ...(row.status !== undefined ? { status: row.status } : {}),
+    ...(row.last_message_at !== undefined
+      ? { last_message_at: row.last_message_at }
+      : {}),
+    ...(row.member_last_read_at !== undefined
+      ? { member_last_read_at: row.member_last_read_at }
+      : {}),
+    ...(row.member_last_read_id !== undefined
+      ? {
+          member_last_read_id:
+            row.member_last_read_id instanceof Types.ObjectId
+              ? row.member_last_read_id.toHexString()
+              : null,
+        }
+      : {}),
+    ...(row.staff_last_read_at !== undefined
+      ? { staff_last_read_at: row.staff_last_read_at }
+      : {}),
+    ...(row.support_blocked_until !== undefined
+      ? { support_blocked_until: row.support_blocked_until }
+      : {}),
+    support_blocked: Boolean(row.support_block),
+  };
+}
 
 /** A message row as the driver hands it back, lean or from `toObject()`. */
 type MessageRow = {
@@ -91,6 +150,14 @@ const asCursor = (cursor: SupportChatCursor) => ({
   id: new Types.ObjectId(cursor.id),
 });
 
+/** The plain row of a document `create` answered: its `toObject()`, or the value as it is. */
+function createdRow(created: unknown): MessageRow {
+  const document = created as { toObject?: () => unknown };
+  return (
+    typeof document.toObject === 'function' ? document.toObject() : created
+  ) as MessageRow;
+}
+
 /**
  * MongoDB's own refusal of a duplicate key: an error with code 11000. The
  * check is the one `SupportChatService` made before the move, no wider.
@@ -105,7 +172,7 @@ function isDuplicateKey(error: unknown): boolean {
 
 /**
  * `SupportChatPort` on MongoDB, the `support_messages` and `support_threads`
- * collections (#6468 Part 4). Each method sends the command
+ * collections (#6468 Parts 4 and 5). Each method sends the command
  * `SupportChatService` sent before the move, call for call: the same filters
  * and key order, sort, limit, a lean read, and no `.exec()`. Ids cross the
  * port as hex; the driver still sees `ObjectId`s. A store failure is left to
@@ -221,11 +288,7 @@ export class MongoSupportChatAdapter extends SupportChatPort {
       if (!winner) throw error;
       return { outcome: 'duplicate', winner: toMessage(winner) };
     }
-    const document = created as { toObject?: () => unknown };
-    const row = (
-      typeof document.toObject === 'function' ? document.toObject() : created
-    ) as MessageRow;
-    return { outcome: 'inserted', message: toMessage(row) };
+    return { outcome: 'inserted', message: toMessage(createdRow(created)) };
   }
 
   async deleteMessage(messageId: string): Promise<boolean> {
@@ -271,6 +334,167 @@ export class MongoSupportChatAdapter extends SupportChatPort {
       { $set: { member_last_read_id: id } },
     );
     return Boolean(sameMillisecond.matchedCount);
+  }
+
+  async findMemberThread(memberId: string): Promise<SupportChatThread | null> {
+    const row = (await this.threads
+      .findOne({ channel: 'in_app', channel_user_id: memberId })
+      .lean()) as unknown as ThreadRow | null;
+    return row ? toThread(row) : null;
+  }
+
+  async countUnreadMessages(query: {
+    threadId: string;
+    readPosition: SupportChatReadPosition | null;
+    limit: number;
+  }): Promise<number> {
+    const filter: Record<string, unknown> = {
+      thread_id: new Types.ObjectId(query.threadId),
+      direction: 'outbound',
+      ...VISIBLE_TO_MEMBER,
+    };
+    const position = query.readPosition;
+    if (position) {
+      if (position.id !== null) {
+        Object.assign(
+          filter,
+          newerThanCursor(asCursor({ at: position.at, id: position.id })),
+        );
+      } else {
+        filter.createdAt = { $gt: position.at };
+      }
+    }
+    return this.messages.countDocuments(filter, { limit: query.limit });
+  }
+
+  async countMemberMessagesSince(query: {
+    threadId: string;
+    since: Date;
+    limit: number;
+  }): Promise<number> {
+    return this.messages.countDocuments(
+      {
+        thread_id: new Types.ObjectId(query.threadId),
+        direction: 'inbound',
+        createdAt: { $gte: query.since },
+      },
+      { limit: query.limit },
+    );
+  }
+
+  async applyMemberMessage(
+    threadId: string,
+    rule: SupportChatStatusRule,
+    stamp: { now: Date; retainUntil: Date },
+  ): Promise<SupportChatThread | null> {
+    const id = new Types.ObjectId(threadId);
+    const reopen = {
+      closed_at: null,
+      closed_by_admin_id: null,
+      resolved_via: null,
+    };
+    if (rule === 'open_for_staff') {
+      await this.threads.updateOne(
+        { _id: id },
+        { $set: { status: 'open', ...reopen } },
+      );
+    } else if (rule === 'close_as_self_served') {
+      await this.threads.updateOne(
+        { _id: id, status: { $ne: 'closed' } },
+        {
+          $set: {
+            status: 'closed',
+            closed_at: stamp.now,
+            closed_by_admin_id: null,
+            resolved_via: 'self_serve',
+          },
+        },
+      );
+    } else {
+      await this.threads.updateOne(
+        { _id: id, status: 'closed' },
+        { $set: { status: 'self_serve', ...reopen } },
+      );
+    }
+
+    const row = (await this.threads
+      .findOneAndUpdate(
+        { _id: id },
+        {
+          $set: { last_inbound_at: stamp.now },
+          $max: {
+            last_message_at: stamp.now,
+            retain_until: stamp.retainUntil,
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()) as unknown as ThreadRow | null;
+    return row ? toThread(row) : null;
+  }
+
+  async claimAutoAck(query: {
+    threadId: string;
+    cutoff: Date;
+    now: Date;
+  }): Promise<boolean> {
+    // One ack per thread per window, however many messages arrive at once.
+    const claimed = await this.threads.updateOne(
+      {
+        _id: new Types.ObjectId(query.threadId),
+        $or: [
+          { last_auto_ack_at: null },
+          { last_auto_ack_at: { $lt: query.cutoff } },
+        ],
+      },
+      { $set: { last_auto_ack_at: query.now } },
+    );
+    return Boolean(claimed.matchedCount);
+  }
+
+  async insertAutoReply(reply: NewAutoReply): Promise<InsertAutoReplyResult> {
+    let created: unknown;
+    try {
+      created = await this.messages.create({
+        thread_id: new Types.ObjectId(reply.threadId),
+        channel: 'in_app',
+        provider_message_id: reply.providerMessageId,
+        direction: 'outbound',
+        body: reply.body,
+        sent_by_admin_id: null,
+        kind: 'auto_reply',
+        system_code: reply.systemCode,
+        system_vars: reply.systemVars,
+        delivery_kind: 'in_app',
+        ...(reply.context
+          ? {
+              context: {
+                type: reply.context.type,
+                ref_id: new Types.ObjectId(reply.context.refId),
+                snapshot: reply.context.snapshot,
+              },
+            }
+          : {}),
+        ...(reply.topic ? { topic: reply.topic } : {}),
+      });
+    } catch (error) {
+      // Already written for this inbound message (a replayed insert).
+      if (isDuplicateKey(error)) return { outcome: 'duplicate' };
+      throw error;
+    }
+    return { outcome: 'inserted', message: toMessage(createdRow(created)) };
+  }
+
+  async extendThreadActivity(query: {
+    threadId: string;
+    at: Date;
+    retainUntil: Date;
+  }): Promise<boolean> {
+    const result = await this.threads.updateOne(
+      { _id: new Types.ObjectId(query.threadId) },
+      { $max: { last_message_at: query.at, retain_until: query.retainUntil } },
+    );
+    return Boolean(result.matchedCount);
   }
 }
 

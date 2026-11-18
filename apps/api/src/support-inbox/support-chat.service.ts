@@ -28,15 +28,7 @@ import { Model, Types } from 'mongoose';
 import { User } from '../user/schemas/user.schema';
 
 import type { SendMemberSupportMessageDto } from './dto/support-chat-send.dto';
-import {
-  SupportMessage,
-  type SupportContextSnapshot,
-  type SupportMessageDocument,
-} from './schemas/support-message.schema';
-import {
-  SupportThread,
-  type SupportThreadDocument,
-} from './schemas/support-thread.schema';
+import type { SupportContextSnapshot } from './schemas/support-message.schema';
 import {
   SUPPORT_AUTO_ACK_COOLDOWN_MS,
   buildAckReply,
@@ -45,15 +37,17 @@ import {
   type SupportAutoReplyDraft,
 } from './support-auto-reply';
 import { SupportChatContextService } from './support-chat-context.service';
-import { VISIBLE_TO_MEMBER, newerThanCursor } from './support-chat-filters';
 import {
   serializeMemberMessage,
   serializeMemberThread,
 } from './support-chat-serializer';
 import {
   SupportChatPort,
+  type NewAutoReply,
   type SupportChatCursor,
   type SupportChatMessage,
+  type SupportChatStatusRule,
+  type SupportChatThread,
 } from './support-chat.port';
 import { readSupportHours, supportHoursSummary } from './support-hours';
 import { SupportInboxService } from './support-inbox.service';
@@ -113,21 +107,6 @@ function isStrippedCodePoint(code: number): boolean {
   if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
   return BIDI_CODE_POINTS.has(code);
 }
-
-type MemberThreadLean = {
-  _id: Types.ObjectId;
-  channel: string;
-  channel_user_id: string;
-  gogocash_user_id?: Types.ObjectId | null;
-  status?: string | null;
-  last_message_at?: Date | null;
-  member_last_read_at?: Date | null;
-  member_last_read_id?: Types.ObjectId | null;
-  staff_last_read_at?: Date | null;
-  support_blocked_until?: Date | null;
-  /** #4273: present while staff block the chat; only its presence is read. */
-  support_block?: unknown;
-};
 
 type NormalizedSend =
   | { kind: 'text'; text: string }
@@ -353,19 +332,6 @@ function portCursor(cursor: SupportCursor): SupportChatCursor {
   return { at: cursor.at, id: String(cursor.id) };
 }
 
-/**
- * Only the auto-reply insert reads it now (`insertAutoReply`): the member's own
- * send reads a duplicate through the chat port (#6468 Part 4). Part 5 moves
- * this one too and the helper goes.
- */
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
 function retainUntil(at: Date): Date {
   return new Date(at.getTime() + 730 * DAY_MS);
 }
@@ -375,15 +341,13 @@ export class SupportChatService {
   private readonly logger = new Logger(SupportChatService.name);
 
   constructor(
-    @InjectModel(SupportThread.name)
-    private readonly threads: Model<SupportThreadDocument>,
-    @InjectModel(SupportMessage.name)
-    private readonly messages: Model<SupportMessageDocument>,
+    // The member's language: a `User` read that stays until #6399.
     @InjectModel(User.name)
     private readonly users: Model<User>,
     private readonly inbox: SupportInboxService,
     private readonly contexts: SupportChatContextService,
-    // #6468 Part 4: the member's messages and read position go through it.
+    // #6468 Parts 4 and 5: the member's thread, messages, counts, status and
+    // auto-replies go through it.
     private readonly chatPort: SupportChatPort,
   ) {}
 
@@ -532,7 +496,11 @@ export class SupportChatService {
     }
     const row = inserted.message;
 
-    const updated = await this.applyMemberStatus(thread._id, input, now);
+    const updated = await this.applyMemberStatus(
+      String(thread._id),
+      input,
+      now,
+    );
     if (!updated) {
       // Nothing may outlive the erasure: no thread points at this row.
       await this.chatPort.deleteMessage(row._id);
@@ -589,11 +557,9 @@ export class SupportChatService {
 
   private async findMemberThread(
     userId: string,
-  ): Promise<MemberThreadLean | null> {
+  ): Promise<SupportChatThread | null> {
     if (!EXACT_OBJECT_ID_HEX.test(userId)) return null;
-    const row = (await this.threads
-      .findOne({ channel: 'in_app', channel_user_id: userId })
-      .lean()) as MemberThreadLean | null;
+    const row = await this.chatPort.findMemberThread(userId);
     if (!row) return null;
     if (String(row.gogocash_user_id ?? '') !== userId) {
       // Never serve a thread whose owner does not match its key.
@@ -616,22 +582,15 @@ export class SupportChatService {
     return normalizeUserLocale(user?.locale);
   }
 
-  private async unreadCount(thread: MemberThreadLean): Promise<number> {
-    const filter: Record<string, unknown> = {
-      thread_id: thread._id,
-      direction: 'outbound',
-      ...VISIBLE_TO_MEMBER,
-    };
+  private async unreadCount(thread: SupportChatThread): Promise<number> {
     const readAt = thread.member_last_read_at;
-    if (readAt instanceof Date) {
-      const readId = thread.member_last_read_id;
-      if (readId instanceof Types.ObjectId) {
-        Object.assign(filter, newerThanCursor({ at: readAt, id: readId }));
-      } else {
-        filter.createdAt = { $gt: readAt };
-      }
-    }
-    const count = await this.messages.countDocuments(filter, {
+    const count = await this.chatPort.countUnreadMessages({
+      threadId: thread._id,
+      // A position with no id covers every message at its millisecond.
+      readPosition:
+        readAt instanceof Date
+          ? { at: readAt, id: thread.member_last_read_id ?? null }
+          : null,
       limit: UNREAD_CAP,
     });
     return Math.min(count, UNREAD_CAP);
@@ -642,8 +601,8 @@ export class SupportChatService {
    * the member's send with 403 `SUPPORT_CHAT_PAUSED`, a code the app already
    * shows. A block sends no `until` and never its reason.
    */
-  private assertNotPaused(thread: MemberThreadLean, now: Date): void {
-    if (thread.support_block) {
+  private assertNotPaused(thread: SupportChatThread, now: Date): void {
+    if (thread.support_blocked) {
       throw new ForbiddenException(
         codedError(
           403,
@@ -665,18 +624,12 @@ export class SupportChatService {
     }
   }
 
-  private async assertDailyCap(
-    threadId: Types.ObjectId,
-    now: Date,
-  ): Promise<void> {
-    const sent = await this.messages.countDocuments(
-      {
-        thread_id: threadId,
-        direction: 'inbound',
-        createdAt: { $gte: new Date(now.getTime() - DAY_MS) },
-      },
-      { limit: SUPPORT_CHAT_DAILY_CAP },
-    );
+  private async assertDailyCap(threadId: string, now: Date): Promise<void> {
+    const sent = await this.chatPort.countMemberMessagesSince({
+      threadId,
+      since: new Date(now.getTime() - DAY_MS),
+      limit: SUPPORT_CHAT_DAILY_CAP,
+    });
     if (sent >= SUPPORT_CHAT_DAILY_CAP) {
       throw new HttpException(
         codedError(
@@ -730,55 +683,25 @@ export class SupportChatService {
    * account erasure can.
    */
   private async applyMemberStatus(
-    threadId: Types.ObjectId,
+    threadId: string,
     input: NormalizedSend,
     now: Date,
-  ): Promise<MemberThreadLean | null> {
-    const reopen = {
-      closed_at: null,
-      closed_by_admin_id: null,
-      resolved_via: null,
-    };
+  ): Promise<SupportChatThread | null> {
     const toQueue =
       input.kind === 'text' ||
       (input.kind === 'self_serve_outcome' && input.outcome === 'need_help');
     const helped =
       input.kind === 'self_serve_outcome' && input.outcome === 'helped';
+    const rule: SupportChatStatusRule = toQueue
+      ? 'open_for_staff'
+      : helped
+        ? 'close_as_self_served'
+        : 'keep_out_of_queue';
 
-    if (toQueue) {
-      await this.threads.updateOne(
-        { _id: threadId },
-        { $set: { status: 'open', ...reopen } },
-      );
-    } else if (helped) {
-      await this.threads.updateOne(
-        { _id: threadId, status: { $ne: 'closed' } },
-        {
-          $set: {
-            status: 'closed',
-            closed_at: now,
-            closed_by_admin_id: null,
-            resolved_via: 'self_serve',
-          },
-        },
-      );
-    } else {
-      await this.threads.updateOne(
-        { _id: threadId, status: 'closed' },
-        { $set: { status: 'self_serve', ...reopen } },
-      );
-    }
-
-    return (await this.threads
-      .findOneAndUpdate(
-        { _id: threadId },
-        {
-          $set: { last_inbound_at: now },
-          $max: { last_message_at: now, retain_until: retainUntil(now) },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()) as MemberThreadLean | null;
+    return this.chatPort.applyMemberMessage(threadId, rule, {
+      now,
+      retainUntil: retainUntil(now),
+    });
   }
 
   /**
@@ -786,7 +709,7 @@ export class SupportChatService {
    * only) and never fail the member's send: the message is already stored.
    */
   private async insertAutoReplies(
-    thread: MemberThreadLean,
+    thread: SupportChatThread,
     inbound: SupportChatMessage,
     input: NormalizedSend,
     context: { refId: Types.ObjectId; snapshot: SupportContextSnapshot } | null,
@@ -801,17 +724,12 @@ export class SupportChatService {
         // Claim the 12h ack slot atomically: one ack per thread per window,
         // however many messages arrive at once.
         const cutoff = new Date(now.getTime() - SUPPORT_AUTO_ACK_COOLDOWN_MS);
-        const claimed = await this.threads.updateOne(
-          {
-            _id: thread._id,
-            $or: [
-              { last_auto_ack_at: null },
-              { last_auto_ack_at: { $lt: cutoff } },
-            ],
-          },
-          { $set: { last_auto_ack_at: now } },
-        );
-        if (claimed.matchedCount) {
+        const claimed = await this.chatPort.claimAutoAck({
+          threadId: thread._id,
+          cutoff,
+          now,
+        });
+        if (claimed) {
           await this.insertAutoReply(
             thread._id,
             `auto:ack:${inboundId}`,
@@ -827,7 +745,7 @@ export class SupportChatService {
           {
             context: {
               type: input.context.type,
-              ref_id: context.refId,
+              refId: String(context.refId),
               snapshot: context.snapshot,
             },
           },
@@ -850,34 +768,27 @@ export class SupportChatService {
   }
 
   private async insertAutoReply(
-    threadId: Types.ObjectId,
+    threadId: string,
     providerMessageId: string,
     draft: SupportAutoReplyDraft,
-    extra: Record<string, unknown>,
+    about: Pick<NewAutoReply, 'context' | 'topic'>,
   ): Promise<void> {
-    try {
-      const row = await this.messages.create({
-        thread_id: threadId,
-        channel: 'in_app',
-        provider_message_id: providerMessageId,
-        direction: 'outbound',
-        body: draft.body,
-        sent_by_admin_id: null,
-        kind: 'auto_reply',
-        system_code: draft.system_code,
-        system_vars: draft.system_vars,
-        delivery_kind: 'in_app',
-        ...extra,
-      });
-      const at = row.createdAt instanceof Date ? row.createdAt : new Date();
-      await this.threads.updateOne(
-        { _id: threadId },
-        { $max: { last_message_at: at, retain_until: retainUntil(at) } },
-      );
-    } catch (error) {
-      // Already written for this inbound message (a replayed insert).
-      if (isDuplicateKey(error)) return;
-      throw error;
-    }
+    const inserted = await this.chatPort.insertAutoReply({
+      threadId,
+      providerMessageId,
+      body: draft.body,
+      systemCode: draft.system_code,
+      systemVars: draft.system_vars,
+      ...about,
+    });
+    // Already written for this inbound message (a replayed insert).
+    if (inserted.outcome === 'duplicate') return;
+    const row = inserted.message;
+    const at = row.createdAt instanceof Date ? row.createdAt : new Date();
+    await this.chatPort.extendThreadActivity({
+      threadId,
+      at,
+      retainUntil: retainUntil(at),
+    });
   }
 }
