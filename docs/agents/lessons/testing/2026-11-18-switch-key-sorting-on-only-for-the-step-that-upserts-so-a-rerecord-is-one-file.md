@@ -1,0 +1,5 @@
+# Switch key sorting on only for the step that upserts, so a re-record is one file
+
+- Lesson: To sort the keys of the one recorded step whose row MongoDB lays out in an order of its own (an upsert), wrap that effect source in one that sorts only while a flag is set, set the flag in that step and clear it in `afterEach`. Wrapping the effect for every step changes the bytes of every recording that touches that collection, since the other steps change seeded rows whose key order is the seed's. Then record the folder twice from scratch, the second time in another time zone, and `diff -r` the two: here 0 files differ in raw bytes.
+- Why: #6765 L3: step 25's `channel` and `channel_user_id` swapped between two re-records of the same code. With the flag, step 25 is the only committed recording that changed (its key order only), and the 91 other steps replay unedited.
+- Source: #6765 (L3), fixed in #6468 Part 5 (`apps/api/src/support-inbox/support-chat.recorded.mongo.spec.ts`, `sortedKeysWhen`)

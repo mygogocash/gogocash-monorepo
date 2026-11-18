@@ -180,12 +180,13 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(registered).toContain(getModelToken(SupportMessage.name));
   });
 
-  // The service keeps the models its later calls still read, the member too
-  // (User moves in #6399). The order is the one its constructor reads them in.
-  it('injects the thread, message and user models, in that order, into the chat service', () => {
+  // #6468 Part 5: every thread and message call of the chat service goes
+  // through the port, so the service injects one model only: the member's, a
+  // read that stays until #6399. A thread or message model coming back would
+  // be a call that bypasses the port, and the lint's named exception for it is
+  // gone.
+  it('injects the user model, and no thread or message model, into the chat service', () => {
     expect(injectedTokensOf(SupportChatService)).toEqual([
-      getModelToken(SupportThread.name),
-      getModelToken(SupportMessage.name),
       getModelToken(User.name),
     ]);
   });
@@ -297,15 +298,16 @@ describe('SupportInboxModule wiring (S10)', () => {
         }
       ).chatPort,
     ).toBe(moduleRef.get(SupportChatPort));
-    // The service's own thread, message and member models are three objects.
+    // #6468 Part 5: the service holds the member model as `users` and no
+    // thread or message model at all.
     const serviceModels = moduleRef.get(SupportChatService) as unknown as {
       threads?: unknown;
       messages?: unknown;
       users?: unknown;
     };
-    expect(serviceModels.threads).toEqual({ __model: SupportThread.name });
-    expect(serviceModels.messages).toEqual({ __model: SupportMessage.name });
     expect(serviceModels.users).toEqual({ __model: User.name });
+    expect(serviceModels.threads).toBeUndefined();
+    expect(serviceModels.messages).toBeUndefined();
     await moduleRef.close();
   });
 });

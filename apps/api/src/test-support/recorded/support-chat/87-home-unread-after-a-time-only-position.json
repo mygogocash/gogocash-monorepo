@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat?locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-cache",
+      "content-length": "213",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"25dbdf4a2bef220abb13e8f18337d890\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "thread": {
+        "state": "with_team",
+        "unread_count": 4,
+        "last_message_at": "2026-11-15T04:59:00.000Z"
+      },
+      "topics": [
+        "missing_cashback",
+        "withdrawal",
+        "coupon",
+        "account",
+        "other"
+      ],
+      "support_hours": null,
+      "attachments_enabled": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"support_messages\",\"pipeline\":[{\"$match\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"direction\":\"outbound\",\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]},\"createdAt\":{\"$gt\":{\"$date\":\"2026-11-15T04:59:54.000Z\"}}}},{\"$limit\":99},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

@@ -434,6 +434,23 @@ const NO_COLLECTION_COMMANDS = new Set([
 ]);
 
 /**
+ * A summarized write with the keys of its update and of its inserted document
+ * sorted. A write that copies a stored row (the reviewed release and the claim
+ * attach write the row they read back) carries that row's field order, which
+ * MongoDB lays out differently on each server run, so a recording of it would
+ * differ in its bytes from one run to the next. Filters, sorts and pipelines
+ * keep the order they were sent in: that order is part of the command.
+ */
+function withSortedWriteBody(row: unknown): unknown {
+  const write = row as Record<string, unknown>;
+  return {
+    ...write,
+    ...('update' in write ? { update: sortKeys(write.update) } : {}),
+    ...('document' in write ? { document: sortKeys(write.document) } : {}),
+  };
+}
+
+/**
  * Driver commands on every collection of the step's database during one
  * step, summarized as the shared log does, plus what it drops:
  * `inTransaction: true` on a command sent with `autocommit: false`, and
@@ -443,7 +460,10 @@ const NO_COLLECTION_COMMANDS = new Set([
  * No collection is left out: a command on a collection no step seeds or reads
  * is recorded all the same.
  */
-function commandLog(connection: () => Connection): EffectSource {
+function commandLog(
+  connection: () => Connection,
+  sortWriteBodies: boolean,
+): EffectSource {
   const seen: unknown[] = [];
   type Started = { commandName: string; command: Record<string, unknown> };
   let listener: ((event: Started) => void) | undefined;
@@ -474,10 +494,11 @@ function commandLog(connection: () => Connection): EffectSource {
           }
         }
         for (const row of rows) {
+          const kept = sortWriteBodies ? withSortedWriteBody(row) : row;
           seen.push(
             command.autocommit === false
-              ? { ...(row as object), inTransaction: true }
-              : row,
+              ? { ...(kept as object), inTransaction: true }
+              : kept,
           );
         }
       };
@@ -514,6 +535,21 @@ export type IngestRigOptions = {
    * for byte the same file. Off, they keep the order the server stored them in.
    */
   sortRowKeys?: boolean;
+  /**
+   * What the provisional-score stand-in does now, read on every call (#6466
+   * Part 3): `on`, the default and what Parts 1 and 2 record, answers that the
+   * queue is on and takes the order; `off` makes it answer that the queue is
+   * off, so the service enqueues nothing; `fails` makes the enqueue itself
+   * reject, which the service logs and swallows.
+   */
+  provisionalScore?: () => 'on' | 'off' | 'fails';
+  /**
+   * Sort the keys of the writes a step sends (the update and the inserted
+   * document) and of the arguments the stand-ins receive, so a re-recording is
+   * byte for byte the same file when a step copies a stored row into them. Off,
+   * they keep the order they were sent in, as Parts 1 and 2 record them.
+   */
+  sortCopiedRowKeys?: boolean;
 };
 
 /** Which service a step runs: the legacy writer, the task-v2 writer, or none. */
@@ -531,6 +567,22 @@ export type Fail = {
   every?: boolean;
   /** The error carries this driver code (11000 is a duplicate key). */
   code?: number;
+};
+
+/**
+ * The `exec` a new wrapper must call: the one in place now. When another
+ * wrapper of the same step (a rival, a failure) has already spied on it,
+ * `jest.spyOn` hands back that same spy and `mockImplementation` replaces its
+ * implementation, so a wrapper that called "the exec in place" would call
+ * itself. The implementation to chain to is read before it is replaced, which
+ * lets one step hold a rival and a failure together (#6466 Part 3).
+ */
+const execInPlace = (): ((...args: unknown[]) => unknown) => {
+  const now = mongoose.Query.prototype.exec as unknown as jest.Mock;
+  const chained = jest.isMockFunction(now)
+    ? now.getMockImplementation()
+    : undefined;
+  return (chained ?? now) as never;
 };
 
 /** The error a failed store call is rejected with. */
@@ -587,10 +639,16 @@ export function useIngestRig(options: IngestRigOptions) {
           mockFxToUsd.mockClear();
         },
         end() {
-          return normalizeIds(JSON.parse(JSON.stringify(calls)));
+          const copy: unknown = JSON.parse(JSON.stringify(calls));
+          return normalizeIds(
+            options.sortCopiedRowKeys === true ? sortKeys(copy) : copy,
+          );
         },
       },
-      commands: commandLog(() => connection),
+      commands: commandLog(
+        () => connection,
+        options.sortCopiedRowKeys === true,
+      ),
       rows: {
         begin: () => undefined,
         async end() {
@@ -667,7 +725,7 @@ export function useIngestRig(options: IngestRigOptions) {
             ? Promise.reject(storeError(fail.code))
             : original(...args)) as never);
     } else {
-      const original = mongoose.Query.prototype.exec;
+      const original = execInPlace();
       spy = jest
         .spyOn(mongoose.Query.prototype, 'exec')
         .mockImplementation(function (
@@ -730,7 +788,7 @@ export function useIngestRig(options: IngestRigOptions) {
           return original(...args);
         }) as never);
     } else {
-      const original = mongoose.Query.prototype.exec;
+      const original = execInPlace();
       spy = jest
         .spyOn(mongoose.Query.prototype, 'exec')
         .mockImplementation(async function (
@@ -948,9 +1006,14 @@ export function useIngestRig(options: IngestRigOptions) {
         { dispatch: record('notifications') } as never,
         models.activations as never,
         {
-          enabledForIngestion: record('enabledForIngestion', () => true),
+          enabledForIngestion: record(
+            'enabledForIngestion',
+            () => (options.provisionalScore?.() ?? 'on') !== 'off',
+          ),
           enqueuePersistedConversion: record('provisionalScore', () =>
-            Promise.resolve(1),
+            (options.provisionalScore?.() ?? 'on') === 'fails'
+              ? Promise.reject(new Error('score queue down (injected)'))
+              : Promise.resolve(1),
           ),
         } as never,
         { observeConversion: record('sponsorAttribution') } as never,

@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/messages",
+    "body": {
+      "client_message_id": "00000000-0000-4000-8000-000000000033",
+      "kind": "text",
+      "body": "One too many"
+    }
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-r330UjnxPqBb39vzbx7BYiLT4ZM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 429,
+      "message": "You've sent a lot of messages today. Please try again later.",
+      "code": "RATE_LIMITED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/messages"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/messages → 429: You've sent a lot of messages today. Please try again later."
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64b000000000000000000001\"}},\"projection\":{\"locale\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"channel\":\"in_app\",\"provider_message_id\":\"in_app:64b000000000000000000001:00000000-0000-4000-8000-000000000033\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"support_messages\",\"pipeline\":[{\"$match\":{\"thread_id\":{\"$oid\":\"64b100000000000000000001\"},\"direction\":\"inbound\",\"createdAt\":{\"$gte\":{\"$date\":\"2026-11-14T05:00:00.000Z\"}}}},{\"$limit\":200},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

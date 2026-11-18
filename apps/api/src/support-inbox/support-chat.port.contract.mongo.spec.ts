@@ -143,7 +143,7 @@ describeLocalMongo('MongoSupportChatAdapter on a real MongoDB (#6468)', () => {
             }
           : {}),
         status: row.status,
-        last_inbound_at: row.createdAt,
+        last_inbound_at: row.last_inbound_at ?? row.createdAt,
         ...(row.member_last_read_at !== undefined
           ? { member_last_read_at: row.member_last_read_at }
           : {}),
@@ -153,6 +153,29 @@ describeLocalMongo('MongoSupportChatAdapter on a real MongoDB (#6468)', () => {
                 row.member_last_read_id === null
                   ? null
                   : new Types.ObjectId(row.member_last_read_id),
+            }
+          : {}),
+        // Each of these is stored only when the fixture names it.
+        ...Object.fromEntries(
+          (
+            [
+              'staff_last_read_at',
+              'support_blocked_until',
+              'last_message_at',
+              'last_auto_ack_at',
+              'closed_at',
+              'closed_by_admin_id',
+              'resolved_via',
+              'retain_until',
+            ] as const
+          )
+            .filter((key) => row[key] !== undefined)
+            .map((key) => [key, row[key]]),
+        ),
+        ...(row.support_block !== undefined
+          ? {
+              support_block:
+                row.support_block === null ? null : { ...row.support_block },
             }
           : {}),
         createdAt: row.createdAt,
@@ -203,6 +226,35 @@ describeLocalMongo('MongoSupportChatAdapter on a real MongoDB (#6468)', () => {
     storedMessages: () => stored(MESSAGES),
     brokenPort: () =>
       new MongoSupportChatAdapter(brokenThreads, brokenMessages),
+    // A collection validator, as the server's own refusal of one write: code
+    // 121, which is not a duplicate key. Reads, and writes that pass it, go on.
+    refusing: async (collection, rule, run) => {
+      const name = collection === 'threads' ? THREADS : MESSAGES;
+      const validator =
+        rule === 'everything'
+          ? {
+              $jsonSchema: {
+                bsonType: 'object',
+                required: ['no_stored_row_has_this_field'],
+              },
+            }
+          : { [rule.field]: { $ne: rule.value } };
+      await connection.db!.command({
+        collMod: name,
+        validator,
+        validationLevel: 'strict',
+        validationAction: 'error',
+      });
+      try {
+        await run();
+      } finally {
+        await connection.db!.command({
+          collMod: name,
+          validator: {},
+          validationLevel: 'off',
+        });
+      }
+    },
   }));
 
   it('keeps the collection names the chat always wrote to', () => {
