@@ -1,0 +1,5 @@
+# A document hides the fields its schema does not declare, but `toObject()` shows them
+
+- Lesson: When a hydrated read moves behind a port and returns `toObject()` rows, keep only the keys the schema declares (`model.schema.path(key) !== undefined`, plus `__v`). A stored field that is not a schema path (a legacy `created_at`) stays in the document's data but is not readable through it, so code written against the document saw `undefined`. `toObject()` shows it, and a mapper that reads `row.createdAt ?? row.created_at` then answers a date where it answered `''`. Pin it in the store-neutral contract with a legacy row that stores such a field, and give the fake model a `schema` and a `toObject()` that shows every stored field, so the adapter's filter is what the CI-run test exercises.
+- Why: #6463 Part 12. Five recorded list steps (a legacy claim with `created_at`) failed on the moved code with `submittedDate` changed from `""` to a date. The move changed one answer that no unit test of the mapper could have shown.
+- Source: #6463 Part 12

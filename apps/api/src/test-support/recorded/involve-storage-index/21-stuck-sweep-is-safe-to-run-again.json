@@ -1,0 +1,61 @@
+{
+  "call": {
+    "method": "InvolveService.ensureStuckReservationSweepIndex",
+    "case": "the exact index is already there"
+  },
+  "output": true,
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "command": "createIndexes",
+        "collection": "affiliate_mint_reservations",
+        "body": {
+          "createIndexes": "affiliate_mint_reservations",
+          "indexes": [
+            {
+              "name": "affiliate_mint_reservation_stuck_sweep_v1",
+              "key": {
+                "status": 1,
+                "lease_expires_at": 1,
+                "ops_alerted_at": 1
+              }
+            }
+          ]
+        },
+        "bson": "be00000002637265617465496e6465786573001c000000616666696c696174655f6d696e745f7265736572766174696f6e730004696e6465786573008100000003300079000000026e616d65002a000000616666696c696174655f6d696e745f7265736572766174696f6e5f737475636b5f73776565705f763100036b6579003b000000107374617475730001000000106c656173655f657870697265735f61740001000000106f70735f616c65727465645f6174000100000000000000"
+      }
+    ],
+    "indexes": {
+      "offers": [],
+      "deeplinks": [],
+      "gogosense_activation_events": [],
+      "affiliate_mint_reservations": [
+        {
+          "name": "affiliate_mint_reservation_stuck_sweep_v1",
+          "key": [
+            [
+              "status",
+              1
+            ],
+            [
+              "lease_expires_at",
+              1
+            ],
+            [
+              "ops_alerted_at",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    "offerRows": [],
+    "deeplinkRows": [],
+    "eventRows": [],
+    "reservationRows": []
+  }
+}

@@ -40,7 +40,11 @@ import { isPayoutValidationEnforced } from './dto/payout.validators';
 import { resolveBaseWithdrawFee } from './resolve-withdraw-fee';
 import { Withdraw } from './schemas/withdraw.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
-import { isWithdrawalRequestsEnabledForMarket } from './withdraw-gate';
+import {
+  WithdrawalsBrakeError,
+  isWithdrawalRequestsEnabledForMarket,
+  isWithdrawalsEnabled,
+} from './withdraw-gate';
 import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
 
 /** #5862 L-6: one daily sweep's counts (no member is named). */
@@ -131,8 +135,22 @@ export class AccountClosurePayoutService implements OnModuleInit {
    * refused by the scheduler write fence (the cron's run lost the lock). It
    * wrote nothing, so the sweep ends there with one
    * `scheduler_fence_refused` warning and the counts so far.
+   *
+   * #6758: the sweep runs on the worker, so it reads the master brake
+   * (`WITHDRAWALS_ENABLED=false`) in the worker's own environment: when it
+   * starts (then it reads and rejects nothing), before each member, and as
+   * the last step of each reject's transaction
+   * (`rejectPendingAccountClosurePayout`), which aborts that reject whole.
+   * Each case ends the sweep with one warning naming the brake. A payout it
+   * leaves is taken back by the first daily run after the brake is lifted.
    */
   async sweepCancelledDeletions(): Promise<AccountClosurePayoutSweepCounts> {
+    if (!isWithdrawalsEnabled()) {
+      this.logger.warn(
+        'account_closure_payout sweep skipped WITHDRAWALS_ENABLED=false',
+      );
+      return { found: 0, rejected: 0, kept: 0, failed: 0 };
+    }
     const memberIds = await findClosurePayoutsOfCancelledDeletions({
       withdrawModel: this.withdrawModel,
       userModel: this.userModel,
@@ -144,7 +162,14 @@ export class AccountClosurePayoutService implements OnModuleInit {
       failed: 0,
     };
     let fenceRefused = false;
+    let braked = false;
     for (const userId of memberIds) {
+      // #6758: before each member, so a brake set while the sweep runs stops
+      // it before the next reject.
+      if (!isWithdrawalsEnabled()) {
+        braked = true;
+        break;
+      }
       try {
         const outcome =
           await this.withdrawService.rejectAccountClosurePayoutOnCancel(
@@ -167,6 +192,12 @@ export class AccountClosurePayoutService implements OnModuleInit {
           fenceRefused = true;
           break;
         }
+        // #6758: the brake was set while this reject ran. Its transaction
+        // was aborted, so nothing of it committed; not a failed member.
+        if (error instanceof WithdrawalsBrakeError) {
+          braked = true;
+          break;
+        }
         counts.failed += 1;
         this.logger.error(
           `account_closure_payout sweep_failed ${
@@ -175,7 +206,11 @@ export class AccountClosurePayoutService implements OnModuleInit {
         );
       }
     }
-    if (fenceRefused) {
+    if (braked) {
+      this.logger.warn(
+        `account_closure_payout sweep stopped WITHDRAWALS_ENABLED=false found=${counts.found} rejected=${counts.rejected} kept=${counts.kept} failed=${counts.failed}`,
+      );
+    } else if (fenceRefused) {
       this.logger.warn(
         `account_closure_payout sweep scheduler_fence_refused found=${counts.found} rejected=${counts.rejected} kept=${counts.kept} failed=${counts.failed}`,
       );

@@ -16,6 +16,10 @@ import {
   InvolveService,
   PROVIDER_TIMEOUT_MS,
 } from './involve.service';
+import {
+  INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
+  MongoInvolveStorageIndexAdapter,
+} from './involve-storage-index.mongo.adapter';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
@@ -299,6 +303,7 @@ describe('InvolveService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         InvolveService,
+        INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
         { provide: CACHE_MANAGER, useValue: cache },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
@@ -343,6 +348,10 @@ describe('InvolveService', () => {
       feeRateModel as never,
       involveShopModel as never,
       {} as never,
+      new MongoInvolveStorageIndexAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
     );
 
   it('should be defined', () => {
@@ -908,6 +917,10 @@ describe('InvolveService', () => {
         feeRateModel as never,
         involveShopModel as never,
         categoryIntegrity as never,
+        new MongoInvolveStorageIndexAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -951,6 +964,10 @@ describe('InvolveService', () => {
         feeRateModel as never,
         involveShopModel as never,
         categoryIntegrity as never,
+        new MongoInvolveStorageIndexAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -1364,6 +1381,10 @@ describe('InvolveService', () => {
         feeRateModel as never,
         involveShopModel as never,
         categoryIntegrity as never,
+        new MongoInvolveStorageIndexAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         undefined,
         mintQuota as never,
       );

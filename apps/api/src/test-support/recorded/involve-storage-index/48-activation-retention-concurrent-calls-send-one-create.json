@@ -1,0 +1,62 @@
+{
+  "call": {
+    "method": "InvolveService.ensureManualActivationRetentionIndex",
+    "case": "two concurrent calls on one service"
+  },
+  "output": [
+    true,
+    true
+  ],
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "command": "createIndexes",
+        "collection": "gogosense_activation_events",
+        "body": {
+          "createIndexes": "gogosense_activation_events",
+          "indexes": [
+            {
+              "name": "manual_offer_activation_expiry_v1",
+              "expireAfterSeconds": 0,
+              "partialFilterExpression": {
+                "source": "shop_detail_manual"
+              },
+              "key": {
+                "expires_at": 1
+              }
+            }
+          ]
+        },
+        "bson": "e500000002637265617465496e6465786573001c000000676f676f73656e73655f61637469766174696f6e5f6576656e74730004696e646578657300a8000000033000a0000000026e616d6500220000006d616e75616c5f6f666665725f61637469766174696f6e5f6578706972795f7631001065787069726541667465725365636f6e64730000000000037061727469616c46696c74657245787072657373696f6e002400000002736f75726365001300000073686f705f64657461696c5f6d616e75616c0000036b6579001500000010657870697265735f6174000100000000000000"
+      }
+    ],
+    "indexes": {
+      "offers": [],
+      "deeplinks": [],
+      "gogosense_activation_events": [
+        {
+          "name": "manual_offer_activation_expiry_v1",
+          "key": [
+            [
+              "expires_at",
+              1
+            ]
+          ],
+          "expireAfterSeconds": 0,
+          "partialFilterExpression": {
+            "source": "shop_detail_manual"
+          }
+        }
+      ],
+      "affiliate_mint_reservations": []
+    },
+    "offerRows": [],
+    "deeplinkRows": [],
+    "eventRows": [],
+    "reservationRows": []
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "call": {
+    "method": "InvolveService.hasDestinationIdentityIndex",
+    "case": "deeplinks is a view"
+  },
+  "output": false,
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "command": "listIndexes",
+        "collection": "deeplinks",
+        "body": {
+          "listIndexes": "deeplinks",
+          "cursor": {}
+        },
+        "bson": "2d000000026c697374496e6465786573000a000000646565706c696e6b730003637572736f7200050000000000"
+      }
+    ],
+    "indexes": {
+      "offers": [],
+      "deeplinks": [],
+      "gogosense_activation_events": [],
+      "affiliate_mint_reservations": []
+    },
+    "offerRows": [],
+    "deeplinkRows": [],
+    "eventRows": [],
+    "reservationRows": []
+  }
+}

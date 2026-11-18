@@ -1192,7 +1192,7 @@ test('ci.yml mutation job: a 30-minute ceiling, and each pull request keeps its 
   const cache = steps[cacheAt];
   const pinned = /uses:\s*actions\/cache@([0-9a-f]{40})\b/.exec(cache)?.[1];
   assert.ok(pinned, 'actions/cache must be SHA-pinned');
-  assert.match(read(SETUP), new RegExp(`actions/cache@${pinned}\\b`), 'the same actions/cache pin as the install');
+  assert.match(read(SETUP), new RegExp(`actions/cache/restore@${pinned}\\b`), 'the same actions/cache pin as the install');
   assert.match(cache, /path:\s*\.stryker-reports\/incremental-\*\.json\s*$/m);
   // Keyed on the pull request number, not the branch: a branch name can be
   // another's prefix (fix/agent-guard-lows-6503 and fix/agent-guard-lows-6503-r2).
@@ -3621,8 +3621,22 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
+ *
+ * 2026-11-18: CVE-2026-112366 (picomatch 2.3.2 and 4.0.7, GHSA-fc5q-39xc-vjpf)
+ * was added, expiring 2026-11-25. GitHub reviewed the advisory on 2026-11-17 and
+ * the Trivy DB built at 2026-11-17T19:04Z reports it HIGH on every release
+ * through 4.0.7 with no fixed version, which failed trivy-fs on every head from
+ * about 02:55 ICT. The attack needs an attacker-chosen glob pattern and no served
+ * process is given one (the reachability evidence is in the .trivyignore.yaml
+ * comment block), so the waiver stands until picomatch publishes a fix that
+ * clears min-release-age=7 and a root overrides pin replaces it.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  {
+    id: 'CVE-2026-112366',
+    purls: ['pkg:npm/picomatch@2.3.2', 'pkg:npm/picomatch@4.0.7'],
+  },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
@@ -4824,4 +4838,281 @@ test('DevSecOps lane reuse fails toward a full scan', () => {
   assert.equal(run(body()), 'reused=false');
   assert.equal(run('not json'), 'reused=false');
   assert.equal(run('', true), 'reused=false', 'an API error must scan');
+});
+
+// #6768 item 2: pull request runs only read caches, and one main-only job
+// writes them. Depot Cache scopes entries by repository, not by branch. Main
+// push run 8l78fvb12r restored turbo-Linux-45a69b050b..., which pull request
+// run rm5q1tc10z had saved. Main's node_modules entry (nm-Linux-...-a5b94297...)
+// was saved by #6685's pull request run lnjfc5k6xf. Depot also injects a
+// write-capable cache token into every step. A job or workflow `env:` does not
+// override it (probe 1km87x0mhb); a step `env:` or a GITHUB_ENV line does.
+const CACHE_WRITER = 'cache-writer';
+const CACHE_WRITER_IF = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+const HIDDEN_CODE_AT_SHA = 'node scripts/check-hidden-code.mjs --ref "$GITHUB_SHA"';
+const CACHE_PIN = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
+// Keys saved before #6768, when every pull request run could save.
+const PRE_6768_KEYS = [
+  'nm-Linux-node26-npm12.0.1-a5b942977d684f86681789e48a1fc02fbf9d1e1751ad7f588adffd4ee476c5f6',
+  'npm-store-Linux-24343e337c0a7d11e5ae8eba9c8d6d4aacc1edc38d5ead726455bf7201bf8e5d',
+  'turbo-Linux-45a69b050b1285dd0b7fe3f7d82d303e7c94b095',
+  'trivy-db-0.72.0-2026-11-17',
+];
+const activeWorkflowFiles = () => [
+  ...readdirSync(resolve(repoRoot, '.depot/workflows'))
+    .filter((name) => name.endsWith('.yml'))
+    .map((name) => `.depot/workflows/${name}`),
+  ...readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR))
+    .filter((name) => name.endsWith('.yml'))
+    .map((name) => `${GH_WORKFLOWS_DIR}/${name}`),
+];
+// The steps of a composite action: list items four spaces deep under runs.steps.
+const compositeSteps = (body) => stripComments(body).split(/^(?= {4}- )/m).slice(1);
+const namedStep = (steps, name) => {
+  const found = steps.filter((step) => new RegExp(`^\\s*-?\\s*name: ${escapeRegExp(name)}\\s*$`, 'm').test(step));
+  assert.equal(found.length, 1, `exactly one step named "${name}"`);
+  return found[0];
+};
+const cacheKey = (step) => /^\s*key:\s*(.+?)\s*$/m.exec(step)?.[1];
+const restoreKeys = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^\s*restore-keys:\s*\|\s*$/.test(line));
+  if (at === -1) return [];
+  const indent = lines[at].search(/\S/);
+  const keys = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '') continue;
+    if (line.search(/\S/) <= indent) break;
+    keys.push(line.trim());
+  }
+  return keys;
+};
+const stepCondition = (step) => /^\s*if:\s*(.+?)\s*$/m.exec(step)?.[1];
+// The `run: |` body of a composite step, unindented.
+const compositeRunScript = (step) => {
+  const lines = step.split('\n');
+  const at = lines.findIndex((line) => /^ {6}run: \|\s*$/.test(line));
+  assert.notEqual(at, -1, 'the step must have a run: | script');
+  const script = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() !== '' && !line.startsWith('        ')) break;
+    script.push(line.slice(8));
+  }
+  return script.join('\n');
+};
+
+test('the setup composite restores only, and saves only with cache-write: "true" (#6768)', () => {
+  const raw = read(SETUP);
+  const steps = compositeSteps(raw);
+  // actions/cache saves in a post step for every caller, pull requests
+  // included, so the composite uses its restore and save halves instead.
+  assert.doesNotMatch(stripComments(raw), /uses:\s*actions\/cache@/, 'no combined actions/cache step in the composite');
+  const input = /^ {2}cache-write:\n((?: {4}.+\n)+)/m.exec(raw)?.[1] ?? '';
+  assert.match(input, /^ {4}default:\s*"false"\s*$/m, 'cache-write must default to "false"');
+
+  const restoreNm = namedStep(steps, 'Restore node_modules');
+  const restoreStore = namedStep(steps, 'Restore npm download store');
+  const restoreTurbo = namedStep(steps, 'Restore turbo cache');
+  for (const step of [restoreNm, restoreStore, restoreTurbo]) {
+    assert.match(step, new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`), 'restore with the pinned restore half');
+  }
+  const saves = steps.filter((step) => /uses:\s*actions\/cache\/save@/.test(step));
+  assert.equal(saves.length, 2, 'the composite saves node_modules and the npm store, nothing else');
+  const saveNm = namedStep(steps, 'Save node_modules');
+  const saveStore = namedStep(steps, 'Save npm download store');
+  for (const step of [saveNm, saveStore]) {
+    assert.match(step, new RegExp(`uses:\\s*actions/cache/save@${CACHE_PIN}\\b`), 'save with the pinned save half');
+  }
+  assert.equal(stepCondition(saveNm), "inputs.cache-write == 'true' && steps.nm-cache.outputs.cache-hit != 'true'");
+  assert.equal(
+    stepCondition(saveStore),
+    "inputs.cache-write == 'true' && steps.nm-cache.outputs.cache-hit != 'true' && steps.npm-store.outputs.cache-hit != 'true'",
+  );
+  assert.match(restoreNm, /^ {6}id: nm-cache\s*$/m);
+  assert.match(restoreStore, /^ {6}id: npm-store\s*$/m);
+  assert.equal(cacheKey(saveNm), '${{ steps.nm-cache.outputs.cache-primary-key }}', 'saved under the key it was restored from');
+  assert.equal(cacheKey(saveStore), '${{ steps.npm-store.outputs.cache-primary-key }}', 'saved under the key it was restored from');
+  const paths = (step) =>
+    step
+      .slice(step.indexOf('path:'), step.indexOf('key:'))
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+  assert.deepEqual(paths(saveNm), paths(restoreNm), 'node_modules is saved from the paths it is restored to');
+  const body = stripComments(raw);
+  const install = body.indexOf('run: npm ci');
+  assert.ok(install > 0);
+  for (const step of [saveNm, saveStore]) {
+    assert.ok(body.indexOf(step) > install, 'a save runs after npm ci, never before the install it stores');
+  }
+});
+
+test('composite callers run turbo remote read-only, with the turbo token blanked through GITHUB_ENV (#6768)', () => {
+  const raw = read(SETUP);
+  const steps = compositeSteps(raw);
+  const readOnly = namedStep(steps, 'Run turbo read-only, without the turbo token');
+  assert.equal(stepCondition(readOnly), "inputs.cache-write != 'true'", 'every caller but the cache writer');
+  const body = stripComments(raw);
+  assert.ok(body.indexOf(readOnly) >= 0);
+  assert.ok(
+    body.indexOf(readOnly) < body.indexOf('run: npm ci'),
+    'blank the token before npm ci runs any lifecycle script',
+  );
+  // Run the step's script and read what it leaves for the later steps.
+  const dir = mkdtempSync(join(tmpdir(), 'turbo-read-only-'));
+  try {
+    const githubEnv = join(dir, 'github-env');
+    writeFileSync(githubEnv, '');
+    const result = spawnSync('bash', ['-c', compositeRunScript(readOnly)], {
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_ENV: githubEnv },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readFileSync(githubEnv, 'utf8').split('\n').filter(Boolean), [
+      'TURBO_CACHE=local:rw,remote:r',
+      'TURBO_TOKEN=',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // npm ci never needs the token, in any job: a step env wins over Depot's.
+  const install = namedStep(steps, 'Install (root, workspace-aware)');
+  assert.match(install, /^ {8}TURBO_TOKEN:\s*""\s*$/m, 'npm ci runs without the turbo token');
+});
+
+test('no workflow blanks TURBO_TOKEN in a job or workflow env, which Depot ignores (#6768)', () => {
+  // Probe 1km87x0mhb: a job-level TURBO_TOKEN: "" (or any value) left the
+  // injected token in the step; a step env and a GITHUB_ENV line replaced it.
+  for (const file of [...activeWorkflowFiles().filter((f) => f.startsWith('.depot/')), SETUP]) {
+    const stepEnvIndent = file === SETUP ? 8 : 10;
+    for (const line of stripComments(read(file)).split('\n')) {
+      const key = /^( *)TURBO_TOKEN:/.exec(line);
+      if (!key) continue;
+      assert.ok(
+        key[1].length >= stepEnvIndent,
+        `${file}: a TURBO_TOKEN outside a step env does not replace the token Depot injects; blank it in a step env or GITHUB_ENV`,
+      );
+    }
+  }
+});
+
+test('exactly one job writes caches: ci.yml cache-writer, on a push to main, after the hidden-code scan (#6768)', () => {
+  const writers = [];
+  for (const file of activeWorkflowFiles()) {
+    for (const line of stripComments(read(file)).split('\n')) {
+      if (/^\s*cache-write:/.test(line) && !/^\s*cache-write:\s*"false"\s*$/.test(line)) writers.push(`${file}: ${line.trim()}`);
+    }
+  }
+  assert.deepEqual(writers, [`${CI}: cache-write: "true"`], 'only ci.yml cache-writer passes cache-write: "true"');
+
+  const ci = read(CI);
+  const job = jobBlock(ci, CACHE_WRITER);
+  assert.equal(/^ {4}if:\s*(.+?)\s*$/m.exec(job)?.[1], CACHE_WRITER_IF, 'a push to main only; a depot ci run has ref main but is not a push');
+  assert.match(job, /cache-write:\s*"true"/);
+  const steps = jobSteps(job);
+  const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
+  assert.ok(scanAt > 0, 'the writer scans the exact commit it saves');
+  for (const step of steps.slice(0, scanAt)) {
+    assert.match(step, /^ {6}- uses:\s*actions\/(checkout|setup-node)@/, 'only checkout and setup-node run before the scan');
+  }
+  const installAt = steps.findIndex((step) => /uses:\s*\.\/\.depot\/actions\/setup-node-monorepo/.test(step));
+  const saveAt = steps.findIndex((step) => /uses:\s*actions\/cache\/save@/.test(step));
+  assert.ok(scanAt < installAt && installAt < saveAt, 'scan, then install (which saves node_modules), then the .turbo save');
+
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(!gateDependencies(gate).includes(CACHE_WRITER), 'the writer is not part of CI gate');
+  assert.ok(!gateResultReferences(gate).includes(CACHE_WRITER), 'CI gate does not read the writer');
+});
+
+test('the cache writer runs the turbo task CI runs, writes the remote cache without reading it, and saves .turbo where readers look (#6768)', () => {
+  const ci = read(CI);
+  const command = 'npx turbo run typecheck --filter=gogocash-admin';
+  assert.ok(jobBlock(ci, 'admin-typecheck').includes(command), 'the writer warms the task admin-typecheck runs');
+  const steps = jobSteps(jobBlock(ci, CACHE_WRITER));
+  const turbo = steps.find((step) => step.includes(command));
+  assert.ok(turbo, 'the writer runs the admin typecheck through turbo');
+  // Every pull request job uploaded with remote:rw before #6768, so reading
+  // the remote cache here could carry such an artifact into the saved .turbo.
+  assert.match(turbo, /^ {10}TURBO_CACHE:\s*"local:rw,remote:w"\s*$/m);
+  const save = steps.find((step) => /uses:\s*actions\/cache\/save@/.test(step));
+  assert.match(save, new RegExp(`uses:\\s*actions/cache/save@${CACHE_PIN}\\b`));
+  assert.match(save, /^ {10}path:\s*\.turbo\s*$/m);
+  const restore = namedStep(compositeSteps(read(SETUP)), 'Restore turbo cache');
+  assert.equal(cacheKey(save), cacheKey(restore), 'saved under the key the composite restores first');
+  assert.deepEqual(restoreKeys(restore), ['turbo-main-${{ runner.os }}-']);
+  assert.ok(cacheKey(save).startsWith(restoreKeys(restore)[0]), 'readers find the newest writer entry by prefix');
+
+  assert.match(ci, /^env:\n {2}TURBO_CACHE:\s*"local:rw,remote:r"\s*$/m, 'ci.yml defaults every job to remote read-only');
+  for (const line of stripComments(ci).split('\n')) {
+    if (/TURBO_CACHE:/.test(line) && !/"local:rw,remote:r"/.test(line)) {
+      assert.ok(jobBlock(ci, CACHE_WRITER).includes(line), `only the cache writer may widen TURBO_CACHE: ${line.trim()}`);
+    }
+  }
+});
+
+test('cache keys start a main namespace that no pre-#6768 entry can match (#6768)', () => {
+  const setupSteps = compositeSteps(read(SETUP));
+  const trivySteps = jobSteps(jobBlock(read(DEVSECOPS), 'trivy-fs'));
+  const writerSteps = jobSteps(jobBlock(read(CI), CACHE_WRITER));
+  const cacheSteps = [...setupSteps, ...trivySteps, ...writerSteps].filter((step) =>
+    /uses:\s*actions\/cache\/(restore|save)@/.test(step),
+  );
+  assert.equal(cacheSteps.length, 8, 'composite 3 restores + 2 saves, trivy restore + save, writer .turbo save');
+  const asLinux = (template) =>
+    template.replaceAll('${{ runner.os }}', 'Linux').replace(/\$\{\{[^}]*\}\}/g, 'x');
+  const restoreIds = new Set(
+    cacheSteps.map((step) => /^\s*id:\s*(\S+)\s*$/m.exec(step)?.[1]).filter(Boolean),
+  );
+  for (const step of cacheSteps) {
+    const key = cacheKey(step);
+    const sameAsRestore = /^\$\{\{ steps\.([\w-]+)\.outputs\.cache-primary-key \}\}$/.exec(key);
+    if (sameAsRestore) {
+      assert.ok(restoreIds.has(sameAsRestore[1]), `${key} must name a restore step checked here`);
+      continue;
+    }
+    assert.match(key, /^(nm|npm-store|turbo|trivy-db)-main-/, `${key} must be in the main namespace`);
+    for (const candidate of [key, ...restoreKeys(step)]) {
+      for (const old of PRE_6768_KEYS) {
+        assert.ok(!old.startsWith(asLinux(candidate)), `${candidate} would restore the pre-#6768 entry ${old}`);
+        assert.notEqual(asLinux(candidate), old);
+      }
+    }
+  }
+});
+
+test('pull request runs only read the Trivy DB; a push to main saves it after a hidden-code scan (#6768)', () => {
+  const job = jobBlock(read(DEVSECOPS), 'trivy-fs');
+  assert.doesNotMatch(job, /uses:\s*actions\/cache@/, 'no post-step save from a pull request run');
+  const steps = jobSteps(job);
+  const restoreAt = steps.findIndex((step) => /uses:\s*actions\/cache\/restore@/.test(step));
+  const scanAt = steps.findIndex((step) => step.includes(HIDDEN_CODE_AT_SHA));
+  const saveAt = steps.findIndex((step) => /uses:\s*actions\/cache\/save@/.test(step));
+  assert.ok(restoreAt >= 0 && restoreAt < steps.findIndex((step) => step.includes('--download-db-only')));
+  // Last, as the post step was (post-if: success()): only a green scan saves.
+  assert.equal(saveAt, steps.length - 1, 'the save is the last step');
+  assert.equal(scanAt, saveAt - 1, 'the hidden-code scan runs right before the save');
+  const condition = `steps.reuse.outputs.reused != 'true' && ${CACHE_WRITER_IF}`;
+  assert.equal(stepCondition(steps[scanAt]), condition);
+  assert.equal(stepCondition(steps[saveAt]), condition);
+  assert.match(steps[restoreAt], /^ {8}id: trivy-db\s*$/m);
+  assert.equal(cacheKey(steps[saveAt]), '${{ steps.trivy-db.outputs.cache-primary-key }}');
+  assert.match(steps[saveAt], new RegExp(`uses:\\s*actions/cache/save@${CACHE_PIN}\\b`));
+  assert.match(steps[restoreAt], new RegExp(`uses:\\s*actions/cache/restore@${CACHE_PIN}\\b`));
+});
+
+test('actions/cache with its post-step save stays where no main run reads what it saves (#6768)', () => {
+  // ci.yml mutation runs on pull requests only and keys on the PR number; the
+  // e2e-preview job runs on main and preview only; the macOS lane is a manual
+  // GitHub Actions run (#6768 notes it as a follow-up).
+  const combined = {};
+  for (const file of [...activeWorkflowFiles(), SETUP]) {
+    const count = (stripComments(read(file)).match(/uses:\s*actions\/cache@/g) ?? []).length;
+    if (count > 0) combined[file] = count;
+  }
+  assert.deepEqual(combined, { [CI]: 1, [E2E_PREVIEW]: 1, [GH_MACOS_IOS]: 1 });
+  assert.match(jobBlock(read(CI), 'mutation'), /uses:\s*actions\/cache@/);
+  assert.match(jobBlock(read(CI), 'mutation'), /^ {4}if: github\.event_name == 'pull_request' && /m);
+  const e2e = jobBlock(read(E2E_PREVIEW), 'e2e');
+  assert.match(e2e, /uses:\s*actions\/cache@/);
+  assert.match(e2e, /^ {4}if: .*\(github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/main'\)\s*$/m);
 });
