@@ -27,6 +27,10 @@ import {
   POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
 } from './policy-media-cleanup.mongo.adapter';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
+import {
+  MongoPolicyMediaWriteAdapter,
+  POLICY_MEDIA_WRITE_PORT_PROVIDER,
+} from './policy-media-write.mongo.adapter';
 import { PolicyMediaWriteService } from './policy-media-write.service';
 import {
   PolicyCategorySource,
@@ -96,6 +100,8 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
     MongoPolicyMediaCleanupAdapter,
     POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
     POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
+    MongoPolicyMediaWriteAdapter,
+    POLICY_MEDIA_WRITE_PORT_PROVIDER,
     CategoryIntegrityService,
     PolicyMediaAssetRegistryService,
     PolicyMediaCleanupService,

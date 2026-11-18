@@ -1,0 +1,5 @@
+# A registry token call inside a run gives its 409 back outside the run
+
+- Lesson: When a moved journal swaps `registerCommandOwnedInSession(asset, session)` for `registerCommandOwned(asset, tx)` inside `TransactionPort.run`, a taken media URL no longer answers the registry's 409 inside the run: it throws `DuplicateKeyError` and the run rejects. Catch it outside `run`, tell it from the command insert's own duplicate with a flag set just before the registry rows (and reset at the top of each attempt, since the store may run `fn` again), answer the registry's 409 with the same status, code and message, and rethrow the insert's `cause` so the caller still receives the store's own E11000. Never catch inside `fn`.
+- Why: Without it a duplicate URL turns a 409 into a 500, and a duplicate request key reaches callers as a code-less `DuplicateKeyError` where main handed them the store's E11000. A unit test whose stub run calls `fn` twice is what kills a flag that is not reset.
+- Source: #6462 Part 6 (`apps/api/src/policy/policy-media-write.service.ts`, `journalBeforePut`)

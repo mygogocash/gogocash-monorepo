@@ -1,0 +1,88 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "recoverExpiredCommands",
+    "marker": "applying",
+    "fence": "warm"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ServiceUnavailableException",
+      "status": 503,
+      "response": {
+        "statusCode": 503,
+        "code": "POLICY_CATEGORY_INTEGRITY_NOT_READY",
+        "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+        "reason": "Migration marker changed during the mutation"
+      }
+    },
+    "media": [],
+    "owner": []
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "$or": [
+            {
+              "lease_expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "lease_expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "status": {
+            "$in": [
+              "uploading",
+              "committing",
+              "compensating"
+            ]
+          }
+        },
+        "limit": 25,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

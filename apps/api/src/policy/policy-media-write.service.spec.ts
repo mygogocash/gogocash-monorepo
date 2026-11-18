@@ -4,12 +4,17 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import {
+  MongoTransactionAdapter,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import {
   CommandOwnedStoredMediaAsset,
   PreparedCommandOwnedUpload,
 } from 'src/media/stored-media.service';
 
+import { MongoPolicyMediaWriteAdapter } from './policy-media-write.mongo.adapter';
 import {
   PolicyMediaWriteInput,
   PolicyMediaWriteService,
@@ -208,18 +213,36 @@ function makeHarness(options: { commitReplyLost?: boolean } = {}) {
       async (prepared: PreparedCommandOwnedUpload) => prepared.asset,
     ),
   };
+  // #6462 Part 6: the journal registers through the registry's token method.
+  // One mock under both names keeps the assertions below until Part 7
+  // rewrites this spec.
+  const registerCommandOwned = jest.fn().mockResolvedValue({});
   const registry = {
-    registerCommandOwnedInSession: jest.fn().mockResolvedValue({}),
+    registerCommandOwned,
+    registerCommandOwnedInSession: registerCommandOwned,
     touchAttachInSession: jest.fn().mockResolvedValue({ tracked: true }),
   };
   const cleanup = {
     compensateMediaWriteCommand: jest.fn().mockResolvedValue(true),
   };
+  // An open transaction, so the token stand-in can be made for it. The
+  // field is not enumerable, so the session still equals
+  // `{ id: 'integrity-session' }` in the assertions below.
+  const integritySession = Object.defineProperty(
+    { id: 'integrity-session' },
+    'transaction',
+    { value: { isActive: true } },
+  );
   const integrityFence = {
     assertReady: jest.fn().mockResolvedValue(undefined),
     fenceReady: jest.fn().mockResolvedValue(undefined),
-    withIntegrityMutation: jest.fn((writer) =>
-      writer({ id: 'integrity-session' }),
+    withIntegrityMutation: jest.fn((writer) => writer(integritySession)),
+    // #6462 Part 6: the claims run through the token entry point; it runs
+    // through the session stand-in above, as the fence's bridge does.
+    withIntegrityMutationWithTx: jest.fn((writer) =>
+      integrityFence.withIntegrityMutation((session: never) =>
+        writer(mongoTokenFor(session)),
+      ),
     ),
   };
   const service = new PolicyMediaWriteService(
@@ -229,6 +252,8 @@ function makeHarness(options: { commitReplyLost?: boolean } = {}) {
     registry as never,
     cleanup as never,
     integrityFence as never,
+    new MongoPolicyMediaWriteAdapter(commandModel as never),
+    new MongoTransactionAdapter(connection as never),
   );
 
   return {

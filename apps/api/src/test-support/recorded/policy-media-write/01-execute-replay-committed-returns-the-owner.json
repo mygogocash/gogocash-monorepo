@@ -1,0 +1,42 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "execute",
+    "replay": "committed, same payload"
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "owner_id": "646260000000000000000003",
+        "title": "Recorded offer"
+      }
+    },
+    "media": [],
+    "owner": [
+      {
+        "call": "readCommittedOwner"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}
