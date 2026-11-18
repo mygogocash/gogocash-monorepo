@@ -1,5 +1,7 @@
 import { InvolveService } from './involve.service';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
+import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
 type Row = Record<string, unknown>;
 
@@ -74,6 +76,8 @@ function setup(input: {
     {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
+    new MongoInvolveReadAdapter(offerModel as never, {} as never, {} as never),
+    new MongoUserReadAdapter({} as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,
