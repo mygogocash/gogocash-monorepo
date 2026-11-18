@@ -1,0 +1,224 @@
+{
+  "call": {
+    "method": "releaseQuarantinedAttribution",
+    "note": "another release wrote first; the third read of conversions (the answer) rejects (injected)",
+    "conversion_id": "7001",
+    "release": {
+      "reviewedBy": "Synthetic Reviewer",
+      "audit": "appends",
+      "clickProof": "none"
+    },
+    "kind": "legacy",
+    "env": {},
+    "injected": "a rival writes first through a second connection; the third read of conversions (findOne) rejects"
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "clickProof": [],
+      "durableJournalRequired": [
+        []
+      ],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "conversion_status": "quarantined",
+              "flag_reason": "unmatched_attribution",
+              "hold_release": {
+                "$exists": false
+              },
+              "raw.original_conversion_status": "pending",
+              "ingest_fx_pending": {
+                "$ne": true
+              },
+              "payout": 37.55,
+              "sale_amount": 1250.5,
+              "currency": "THB"
+            }
+          ],
+          "conversion_id": 7001
+        },
+        "update": {
+          "$set": {
+            "__v": 0,
+            "_id": {
+              "$oid": "generated-id-1"
+            },
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "conversion_id": 7001,
+            "conversion_status": "pending",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "flag_reason": "unmatched_attribution",
+            "flag_source": "system",
+            "flagged": false,
+            "hold_release": {
+              "at": {
+                "$date": "2026-11-17T06:04:00.000Z"
+              },
+              "by": "Synthetic Reviewer",
+              "reason": "unmatched_attribution"
+            },
+            "lifecycle_transition_version": 0,
+            "market": "TH",
+            "offer_name": "Synthetic Shop",
+            "order_number_keys": [],
+            "payout": 37.55,
+            "quest_synthetic_reward": false,
+            "raw": {
+              "original_conversion_status": "pending",
+              "released_at": "2026-11-17T06:04:00.000Z",
+              "released_by": "Synthetic Reviewer",
+              "released_from_status": "quarantined"
+            },
+            "sale_amount": 1250.5,
+            "terms_fee_percent": 30,
+            "terms_max_cap": 500,
+            "terms_member_rate": 2.5,
+            "terms_snapshot_at": {
+              "$date": "2026-11-17T06:04:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-17T06:04:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "__v": 0,
+          "_id": "generated-id-2",
+          "aff_sub1": "user_id:0fa100000000000000000003",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 6999,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-17T06:04:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unmatched_attribution",
+          "flag_source": "system",
+          "flagged": true,
+          "lifecycle_transition_version": 0,
+          "market": "TH",
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "order_number_keys": [],
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "6999",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "original_conversion_status": "pending"
+          },
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_member_rate": 2.5,
+          "terms_snapshot_at": "2026-11-17T06:04:00.000Z",
+          "updatedAt": "2026-11-17T06:04:00.000Z",
+          "user_id": "fixed:0fa100000000000000000003"
+        },
+        {
+          "__v": 0,
+          "_id": "generated-id-1",
+          "aff_sub1": "user_id:0fa100000000000000000002",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 7001,
+          "conversion_status": "pending",
+          "createdAt": "2026-11-17T06:04:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unmatched_attribution",
+          "flag_source": "system",
+          "flagged": false,
+          "hold_release": {
+            "at": "2026-11-17T07:30:00.000Z",
+            "by": "Rival Reviewer",
+            "reason": "unmatched_attribution"
+          },
+          "lifecycle_transition_version": 0,
+          "market": "TH",
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "order_number_keys": [],
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "original_conversion_status": "pending",
+            "released_at": "2026-11-17T07:30:00.000Z",
+            "released_by": "Rival Reviewer",
+            "released_from_status": "quarantined"
+          },
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_member_rate": 2.5,
+          "terms_snapshot_at": "2026-11-17T06:04:00.000Z",
+          "updatedAt": "2026-11-17T06:04:00.000Z",
+          "user_id": "fixed:0fa100000000000000000002"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

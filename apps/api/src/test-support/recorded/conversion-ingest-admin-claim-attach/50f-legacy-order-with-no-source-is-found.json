@@ -1,0 +1,144 @@
+{
+  "call": {
+    "method": "previewClaimAttach",
+    "note": "a legacy order has no source field: the read asks for involve or none (direct seed)",
+    "conversion_id": "7001",
+    "user_id": "0fa100000000000000000002",
+    "kind": "legacy",
+    "env": {}
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "attachable": true,
+      "conversion_id": "7001",
+      "user_id": "0fa100000000000000000002",
+      "restored_status": "pending",
+      "before": {
+        "conversion_status": "quarantined",
+        "flag_reason": "unattributed_manual_link",
+        "flagged": true,
+        "user_id": null,
+        "attribution_source": null,
+        "market": null
+      },
+      "after": {
+        "conversion_status": "pending",
+        "flag_reason": "unattributed_manual_link",
+        "flagged": false,
+        "user_id": "0fa100000000000000000002",
+        "attribution_source": "member_claim",
+        "market": "TH"
+      },
+      "evidence": {
+        "offer_id": 10,
+        "offer_name": "Synthetic Shop",
+        "currency": "THB",
+        "sale_amount": 1250.5,
+        "payout": 37.55,
+        "datetime_conversion": "2026-11-15T05:00:00.000Z",
+        "merchant_order_refs": []
+      },
+      "state_hash": "generated-idgenerated-id494c0dba115f08a3"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "verifyStateHash": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "conversion_id": 7001
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1,
+          "disabled": 1,
+          "deletion_requested_at": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "_id": "generated-id-1",
+          "conversion_id": 7001,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-15T05:00:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unattributed_manual_link",
+          "flagged": true,
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "payout": 37.55,
+          "raw": {
+            "original_conversion_status": "pending"
+          },
+          "sale_amount": 1250.5,
+          "updatedAt": "2026-11-15T05:00:00.000Z"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

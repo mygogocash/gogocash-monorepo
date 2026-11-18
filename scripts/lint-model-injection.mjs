@@ -241,24 +241,6 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'support-inbox/support-chat.service.ts',
-    call: '11000',
-    ticket: '#6468',
-    why: 'Member chat reads a duplicate key when an auto-reply insert repeats an earlier one (insertAutoReply). The member send reads its duplicate in the chat adapter since Part 4; Part 5 of #6468 moves this read too.',
-  },
-  {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'Member chat still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '@InjectModel(SupportMessage.name)',
-    ticket: '#6468',
-    why: 'Member chat still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-chat.service.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: 'Member chat reads the signed-in member. User moves behind the layer in #6399.',

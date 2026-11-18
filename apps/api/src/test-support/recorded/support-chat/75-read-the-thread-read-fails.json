@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/support/chat/read",
+    "body": {
+      "through": "MTc5NDcxODc5OTAwMDo2NGIyMDAwMDAwMDAwMDAwMDAwMDAwMGU"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-gkY+6n601ddQY5oxWoDXxzrbSv0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/support/chat/read"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /support/chat/read → 500: the thread store is down"
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

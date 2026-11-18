@@ -1157,13 +1157,12 @@ test('the command line names a duplicate-key code and the rule it breaks', () =>
   }
 });
 
-test('every duplicate-key exception names its ticket: the Point ledger reversal, the two support-inbox reads that later parts of #6468 still own, then the two reads of the kept resolver script store that #6423 ports', () => {
+test('every duplicate-key exception names its ticket: the Point ledger reversal, the one support-inbox read that a later part of #6468 still owns, then the two reads of the kept resolver script store that #6423 ports', () => {
   const codes = EXCEPTIONS.filter((e) => /^\d+$/.test(e.call));
   assert.deepEqual(
     codes.map((e) => `${e.file} ${e.call} ${e.ticket}`),
     [
       'ads/ad-double-reversal.ts 11000 #6403',
-      'support-inbox/support-chat.service.ts 11000 #6468',
       'support-inbox/support-inbox.service.ts 11000 #6468',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',

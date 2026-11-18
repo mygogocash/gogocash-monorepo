@@ -534,7 +534,7 @@
 
 {"file":"apps/api/src/support-inbox/schemas/support-message.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"SupportMessage","count":1}]}
 
-{"file":"apps/api/src/support-inbox/support-chat.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"SupportChatService.applyMemberStatus","count":1}]}
+{"file":"apps/api/src/support-inbox/support-chat.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSupportChatAdapter.applyMemberMessage","count":1}]}
 
 {"file":"apps/api/src/support-inbox/support-inbox-indexes.ts","rawDriverCalls":[{"enclosing":"SupportIndexBootstrap.build","ordinal":1,"via":"createIndex","target":""}]}
 
