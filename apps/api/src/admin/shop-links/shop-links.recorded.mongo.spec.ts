@@ -1184,5 +1184,31 @@ describeLocalMongo(
     step('87-create-marketplace-unknown', create({ marketplace: 'tiktok' }));
     step('88-create-rate-below-zero', create({ cashback_rate: -1 }));
     step('89-create-programme-id-malformed', create({ offer_id: 'abc' }));
+
+    // ---- two shops with one name: the list breaks the tie by id -------------
+    // A new step goes at the END of the file: the clock is a step's place in
+    // it. The higher id goes in first, so the collection's own order is the
+    // opposite of the list's.
+    it('seeds two shops with one name', async () => {
+      await side.collection(SHOP_LINKS).insertMany([
+        shop(61, {
+          shop_name: 'Synthetic Tie Shop',
+          ...link(
+            'shopee.co.th',
+            '/synthetic-tie-b',
+            'shopee.co.th/synthetic-tie-b',
+          ),
+        }),
+        shop(60, {
+          shop_name: 'Synthetic Tie Shop',
+          ...link(
+            'shopee.co.th',
+            '/synthetic-tie-a',
+            'shopee.co.th/synthetic-tie-a',
+          ),
+        }),
+      ]);
+    });
+    step('90-list-two-shops-one-name', get(`${ROUTE}?search=Tie%20Shop`));
   },
 );

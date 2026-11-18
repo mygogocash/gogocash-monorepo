@@ -89,7 +89,12 @@ import { MissingOrdersService } from './missing-orders.service';
  *    without them: no live fee (saved terms still price an order) and an
  *    empty tap log, and a read of the tap log that fails. The tracer keeps
  *    the log's first time once it has read one, so those two come first;
- *  - the writes come last.
+ *  - the writes come after the reads;
+ *  - the steps from 84 on go in last, and their rows go in right before
+ *    them (the "late seeds"): the page-size and page-number clamps, the
+ *    tracked-order line caps, and the decoy rows the first 83 steps lack. New
+ *    steps always go at the END of the file: the clock is a step's place in
+ *    it, and a row added earlier would change every recording after it.
  */
 /**
  * MongoDB does not order a `$group`'s output, and the order changed between
@@ -731,6 +736,226 @@ const TAPS = [
   }),
 ];
 
+// ---- late seeds: what the first 83 steps leave out ------------------------
+
+/**
+ * These rows go in after step 83, so every earlier recording stays as it was.
+ * Each group has a member of its own, so a step shows one group alone: 5 the
+ * tracked-order caps, 6 the advertiser fields, 7 the windows, 10 and 11 the
+ * failed-tap read.
+ */
+const LATE_USERS = [5, 6, 7, 10, 11].map((n) =>
+  seededUser(n, { market: 'TH' }),
+);
+
+const hoursAfter = (iso: string, hours: number) =>
+  new Date(at(iso).getTime() + hours * 60 * 60 * 1000);
+const minutesAfter = (iso: string, minutes: number) =>
+  new Date(at(iso).getTime() + minutes * 60 * 1000);
+
+/** Claims 25 to 29: sent to the partner, still at "sent", member 7's. */
+const sentClaim = (n: number, over: Record<string, unknown>) =>
+  claim(n, {
+    user_id: member(7),
+    status: 'under_review',
+    createdAt: at('2026-10-01T01:00:00.000Z'),
+    ...over,
+  });
+
+/** Claims 30 to 33: settled by the partner, member 7's. */
+const settledClaim = (n: number, over: Record<string, unknown>) =>
+  claim(n, {
+    user_id: member(7),
+    createdAt: at('2026-10-25T01:00:00.000Z'),
+    ...over,
+  });
+
+const LATE_CLAIMS = [
+  // 19 and 20: member 5's claims for the two tracked-order caps.
+  claim(19, { user_id: member(5), createdAt: at('2026-11-14T01:00:00.000Z') }),
+  claim(20, { user_id: member(5), createdAt: at('2026-11-14T02:00:00.000Z') }),
+  // 21 to 24: member 6's orders, each named in a different advertiser field:
+  // adv_sub1 (a Shopee checkout and order pair), then adv_sub3, 4 and 5 (a
+  // Trip.com booking, whose adv_sub2 only names its type).
+  claim(21, { user_id: member(6), createdAt: at('2026-11-13T04:00:00.000Z') }),
+  claim(22, {
+    user_id: member(6),
+    order_id: 'TRIPBK-1022',
+    createdAt: at('2026-11-13T03:00:00.000Z'),
+  }),
+  claim(23, {
+    user_id: member(6),
+    order_id: 'TRIPBK-1023',
+    createdAt: at('2026-11-13T02:00:00.000Z'),
+  }),
+  claim(24, {
+    user_id: member(6),
+    order_id: 'TRIPBK-1024',
+    createdAt: at('2026-11-13T01:00:00.000Z'),
+  }),
+  // 25 to 29, against the recorded day (15 Nov 05:00; a step's own clock runs
+  // a few hours past it). The "no answer" window is 30 days: 25 was sent 36
+  // days ago and its partner record is linked (only that keeps it off the
+  // list); 26 was sent 30 days and 11 hours ago, so a window of 31 days or
+  // more would leave it out; 27 was sent 29 days ago, so a window of 29 days
+  // or less would put it on the list; 28 and 29 were sent at the same moment,
+  // so the list breaks the tie by id (29 goes in first, so the collection's
+  // own order is the opposite of the list's).
+  sentClaim(25, {
+    partner_submitted_at: at('2026-10-10T05:00:00.000Z'),
+    partner_record_status: 'approved',
+    partner_record_conversion_ids: ['conv-1025'],
+    partner_record_linked_at: at('2026-11-05T00:00:00.000Z'),
+  }),
+  sentClaim(26, { partner_submitted_at: at('2026-10-15T18:00:00.000Z') }),
+  sentClaim(27, { partner_submitted_at: at('2026-10-17T05:00:00.000Z') }),
+  sentClaim(29, { partner_submitted_at: at('2026-10-13T05:00:00.000Z') }),
+  sentClaim(28, { partner_submitted_at: at('2026-10-13T05:00:00.000Z') }),
+  // 30 to 33: the stats count the last 7 days. 30 and 32 were settled 6 days
+  // before the recorded day (counted); 31 and 33 were settled 7 days and 5
+  // hours before it, just outside the week (a week of 8 days or more would
+  // count them).
+  settledClaim(30, {
+    status: 'approved',
+    resolved_at: at('2026-11-09T05:00:00.000Z'),
+    resolution_note: 'Approved by the partner',
+  }),
+  settledClaim(31, {
+    status: 'approved',
+    resolved_at: at('2026-11-08T00:00:00.000Z'),
+    resolution_note: 'Approved by the partner',
+  }),
+  settledClaim(32, {
+    status: 'rejected',
+    resolved_at: at('2026-11-09T05:00:00.000Z'),
+    rejection_reason: 'Not eligible',
+  }),
+  settledClaim(33, {
+    status: 'rejected',
+    resolved_at: at('2026-11-08T00:00:00.000Z'),
+    rejection_reason: 'Not eligible',
+  }),
+  // 34 and 35: the claims whose members' failed taps the last step reads.
+  claim(34, {
+    user_id: member(10),
+    order_id: 'ORD-F-034',
+    createdAt: at('2026-11-12T02:00:00.000Z'),
+  }),
+  claim(35, {
+    user_id: member(11),
+    order_id: 'ORD-F-035',
+    createdAt: at('2026-11-12T01:00:00.000Z'),
+  }),
+];
+
+const LATE_CONVERSIONS = [
+  // Claim 19's order has eleven lines, an hour apart: the detail shows the
+  // ten newest and never the oldest (conversion 7100).
+  ...Array.from({ length: 11 }, (_, i) =>
+    conversion(100 + i, 'ORD-1019', {
+      user_id: member(5),
+      datetime_conversion: hoursAfter('2026-11-02T00:00:00.000Z', i),
+    }),
+  ),
+  // Claim 20's order has one line (7220) and twenty NEWER rows that name the
+  // order in adv_sub3 only, their own order being another one. The read keeps
+  // the newest twenty, the order check drops every one of them, and the real
+  // line, the twenty-first, is never read.
+  ...Array.from({ length: 20 }, (_, i) =>
+    conversion(200 + i, 'OTHER-2001', {
+      user_id: member(5),
+      adv_sub3: 'ORD-1020',
+      datetime_conversion: hoursAfter('2026-11-05T00:00:00.000Z', i),
+    }),
+  ),
+  conversion(220, 'ORD-1020', {
+    user_id: member(5),
+    datetime_conversion: at('2026-11-01T00:00:00.000Z'),
+  }),
+  // Claims 21 to 24: the order sits in adv_sub1, 3, 4 and 5 and in no other.
+  conversion(300, 'Synthetic product', {
+    user_id: member(6),
+    offer_name: 'Shopee Synthetic TH - CPS',
+    adv_sub1: 'CHECKOUT-1021|ORD-1021',
+  }),
+  conversion(301, 'FlightInternate', {
+    user_id: member(6),
+    offer_name: 'Trip.com Synthetic - CPS',
+    adv_sub3: 'TRIPBK-1022',
+  }),
+  conversion(302, 'HotelInternate', {
+    user_id: member(6),
+    offer_name: 'Trip.com Synthetic - CPS',
+    adv_sub4: 'TRIPBK-1023',
+  }),
+  conversion(303, 'Activity', {
+    user_id: member(6),
+    offer_name: 'Trip.com Synthetic - CPS',
+    adv_sub5: 'TRIPBK-1024',
+  }),
+];
+
+const LATE_TAPS = [
+  // Member 10: 201 failed taps in claim 34's window, a minute apart. The read
+  // keeps the newest 200, so the oldest, the only one with its own code, is
+  // never counted and the count is marked as a lower bound.
+  ...Array.from({ length: 201 }, (_, i) =>
+    tap(100 + i, {
+      user_id: member(10),
+      occurred_at: minutesAfter('2026-10-31T00:00:00.000Z', i),
+      failure_code: i === 0 ? 'OLDEST_CODE' : 'BURST_CODE',
+    }),
+  ),
+  // Member 11: three failed taps in claim 35's window and, the newest of all,
+  // one that succeeded. Only failures count.
+  tap(400, {
+    user_id: member(11),
+    occurred_at: at('2026-10-31T01:00:00.000Z'),
+    failure_code: 'CODE_A',
+  }),
+  tap(401, {
+    user_id: member(11),
+    occurred_at: at('2026-10-31T01:10:00.000Z'),
+    failure_code: 'CODE_B',
+  }),
+  tap(402, {
+    user_id: member(11),
+    occurred_at: at('2026-10-31T01:20:00.000Z'),
+    failure_code: 'CODE_A',
+  }),
+  tap(403, {
+    user_id: member(11),
+    occurred_at: at('2026-10-31T02:00:00.000Z'),
+    result: 'success',
+    failure_code: undefined,
+  }),
+];
+
+/**
+ * A second seed, right before the last step: claim 36's order has one real
+ * line (7320) and 19 NEWER rows that name the order in adv_sub3 only. The
+ * real line is the 20th row read, the last one the read keeps, so it shows.
+ * With claim 20 (its line is the 21st, so it never shows) the two steps pin
+ * the read at exactly 20 rows.
+ */
+const LATE_CLAIM_AT_THE_CAP = claim(36, {
+  user_id: member(5),
+  createdAt: at('2026-11-14T03:00:00.000Z'),
+});
+const LATE_CONVERSIONS_AT_THE_CAP = [
+  ...Array.from({ length: 19 }, (_, i) =>
+    conversion(230 + i, 'OTHER-2002', {
+      user_id: member(5),
+      adv_sub3: 'ORD-1036',
+      datetime_conversion: hoursAfter('2026-11-05T00:00:00.000Z', i),
+    }),
+  ),
+  conversion(320, 'ORD-1036', {
+    user_id: member(5),
+    datetime_conversion: at('2026-11-01T00:00:00.000Z'),
+  }),
+];
+
 // ---- effects and helpers --------------------------------------------------
 
 /** The command as the driver puts it on the wire (BSON round trip). */
@@ -1313,14 +1538,29 @@ describeLocalMongo(
     step('74-note-viewer-refused', note(3, 'x'), viewer);
 
     it('75-note-claim-deleted-meanwhile', async () => {
-      await afterClaimRead(
-        () =>
-          side
-            .collection(CLAIMS_COLLECTION)
-            .deleteOne({ _id: claimId(11) as never }),
-        () => replay('75-note-claim-deleted-meanwhile', note(11, 'x')),
-      );
-      await side.collection(CLAIMS_COLLECTION).insertOne({ ...CLAIMS[10] });
+      try {
+        await afterClaimRead(
+          () =>
+            side
+              .collection(CLAIMS_COLLECTION)
+              .deleteOne({ _id: claimId(11) as never }),
+          () => replay('75-note-claim-deleted-meanwhile', note(11, 'x')),
+        );
+      } finally {
+        // Put the claim back whatever the replay did: steps 76 to 83 read the
+        // collection, and a claim left deleted would bury the real failure
+        // under a run of unrelated ones. An upsert, because a replay that
+        // failed before the rival ran leaves the claim in place.
+        await side
+          .collection(CLAIMS_COLLECTION)
+          .replaceOne(
+            { _id: claimId(11) as never },
+            { ...CLAIMS[10] } as never,
+            {
+              upsert: true,
+            },
+          );
+      }
     });
 
     it('76-note-activity-refused', async () => {
@@ -1354,5 +1594,55 @@ describeLocalMongo(
     step('81-list-partner-accesstrade', list('partner=accesstrade'));
     step('82-list-partner-impact', list('partner=impact'));
     step('83-submit-support-role', submit(18), { role: 'support' });
+
+    // ---- the page size and the page number, past their bounds -------------
+    // `limit` is clamped to 1..100 (0 reads as the default 20) and `page` to
+    // at least 1. Each step is a narrow list, so the answer is the `meta`
+    // block and a few rows.
+    step(
+      '84-list-limit-101-reads-as-100',
+      list(`limit=101&userId=${member(3)}`),
+    );
+    step('85-list-limit-0-reads-as-20', list(`limit=0&userId=${member(3)}`));
+    step(
+      '86-list-limit-minus-5-reads-as-1',
+      list(`limit=-5&userId=${member(2)}`),
+    );
+    step(
+      '87-list-page-0-reads-as-1',
+      list(`page=0&limit=2&userId=${member(2)}`),
+    );
+    step(
+      '88-list-page-minus-3-reads-as-1',
+      list(`page=-3&limit=2&userId=${member(2)}`),
+    );
+
+    // ---- a search that reaches a claim through one field only --------------
+    step('89-list-search-email-only', list('search=synthetic-8%40example'));
+    step('90-list-search-programme-name-only', list('search=Charlie'));
+
+    it('seeds the claims, orders and taps the last steps read', async () => {
+      await seed(User, LATE_USERS);
+      await seed(MissionOrder, LATE_CLAIMS);
+      await seed(Conversion, LATE_CONVERSIONS);
+      await seed(TrackingTap, LATE_TAPS);
+    });
+
+    // ---- the caps on the tracked lines, and the advertiser fields ----------
+    step('91-detail-11-lines-shows-10', get(`${ROUTE}/${claimId(19)}`));
+    step('92-detail-line-past-read-cap', get(`${ROUTE}/${claimId(20)}`));
+    step('93-list-order-in-each-adv-sub', list(`userId=${member(6)}`));
+
+    // ---- the windows and the failed-tap read, with their decoys ------------
+    step('94-list-stage-no-answer-edges', list('stage=no_answer'));
+    step('95-stats-week-and-no-answer-edges', get(`${ROUTE}/stats`));
+    step('96-list-failed-taps-cap-and-success', list('search=ORD-F-'));
+
+    // ---- the read cap from below: the real line is the 20th row read -------
+    it('seeds the order whose line is the last one read', async () => {
+      await seed(MissionOrder, [LATE_CLAIM_AT_THE_CAP]);
+      await seed(Conversion, LATE_CONVERSIONS_AT_THE_CAP);
+    });
+    step('97-detail-line-at-read-cap', get(`${ROUTE}/${claimId(36)}`));
   },
 );

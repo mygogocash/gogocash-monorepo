@@ -548,6 +548,14 @@ describeLocalMongo(
       }
     });
 
+    // The write's answer comes from a stub on the raw collection's
+    // `updateOne`. A real rival cannot produce it: inside the transaction its
+    // write raises a write conflict, it never makes this update match nothing.
+    // So the stubbed call never reaches the driver, and this recording has no
+    // `update` command: only the two reads of the reservation, the cached-link
+    // read and the abort. Part 32 moves the clear and MUST keep
+    // `collection.updateOne` as the seam this stub stands on, or this step
+    // proves nothing.
     it('26-clear-write-matches-nothing', async () => {
       await seed();
       await answering(

@@ -515,5 +515,13 @@ describeLocalMongo(
       'short',
       accept('optimise', { reason: 12345678901 }),
     );
+
+    // The baseline keeps the admin's id cut at 128 characters and the label
+    // at 320 (the audit row keeps both whole). A new step goes at the END of
+    // the file: the clock is a step's place in it.
+    step('40-accept-long-admin-name', 'short', accept('optimise'), {
+      sub: 'S'.repeat(200),
+      username: 'N'.repeat(400),
+    });
   },
 );
