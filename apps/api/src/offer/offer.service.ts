@@ -91,6 +91,7 @@ import {
   PUBLIC_COUPON_FIELDS,
   type CouponListQuery,
 } from './offer-coupon-read.port';
+import { OfferCouponWritePort } from './offer-coupon-write.port';
 import { OfferFavoritePort } from './offer-favorite.port';
 import type {
   FavoriteOfferRow,
@@ -159,7 +160,13 @@ import {
   type AdminCountrySet,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
-import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
+import { requireObjectId } from 'src/common/mongo-query';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   coerceOptionalDayCount,
   resolveTrackingPeriod,
@@ -535,6 +542,20 @@ function invalidCouponField(field: string): never {
  * strictNullChecks off, so a required `actor` does not stop an explicit
  * `undefined`.
  */
+/**
+ * #6463 Part 15: a coupon save's run, failed. `TransactionPort.run` reports a
+ * duplicate key that leaves the run as `DuplicateKeyError` (#6557); before the
+ * move the store's own error reached the caller. Neither the coupons nor the
+ * activity events have a unique index today, but the cause is thrown again so
+ * the caller gets the very object it got before (and the exception filter
+ * logs the same line), as the policy media write does (#6462 Part 6). Any
+ * other error leaves as it came.
+ */
+function rethrowStoreDuplicate(error: unknown): never {
+  if (error instanceof DuplicateKeyError) throw error.cause ?? error;
+  throw error;
+}
+
 function assertCouponActorId(actorId: string | undefined): void {
   if (typeof actorId !== 'string' || !actorId.trim()) {
     throw new UnauthorizedException(
@@ -962,11 +983,26 @@ export class OfferService implements OnApplicationBootstrap {
    * and its country scope, a shop's public coupons, the cross-brand browse and
    * the live coupons the brand card tags read. Property-injected like
    * `categoryRead`. OfferModule provides the port, so a missing one fails boot.
-   * The coupon writes and their three transactions stay on `couponModel` until
-   * Part 15.
+   * The coupon writes go through `couponWrites` (Part 15).
    */
   @Inject(OfferCouponReadPort)
   private readonly couponRead!: OfferCouponReadPort;
+
+  /**
+   * The coupon create, edit and archive, and the reads that decide them
+   * (#6463 Part 15). Property-injected like `categoryRead`. OfferModule
+   * provides the port, so a missing one fails boot.
+   */
+  @Inject(OfferCouponWritePort)
+  private readonly couponWrites!: OfferCouponWritePort;
+
+  /**
+   * The transaction each coupon save shares with its Platform activity event
+   * (#3960, #6463 Part 15). Property-injected like `categoryRead`. OfferModule
+   * provides the port, so a missing one fails boot.
+   */
+  @Inject(TransactionPort)
+  private readonly transactions!: TransactionPort;
 
   /**
    * The linked brands' names for the customer-facing coupon names (#6463
@@ -2804,13 +2840,13 @@ export class OfferService implements OnApplicationBootstrap {
   ) {
     assertCouponUpdateRuntimeShape(body);
     assertCouponActorId(actor?.id);
-    const offerId = requireObjectId(String(body.offer_id), 'offer_id');
+    const offerId = requireObjectId(
+      String(body.offer_id),
+      'offer_id',
+    ).toHexString();
     if (!isHqCountrySet(access.countrySet)) {
-      const offer = await this.offerModel
-        .findById(offerId)
-        .select('countries_iso countries')
-        .lean()
-        .exec();
+      // Read before the transaction, as it was: no session.
+      const offer = await this.couponWrites.findOfferCountries(offerId);
       if (!offer) {
         throw new NotFoundException('Offer not found');
       }
@@ -2884,15 +2920,13 @@ export class OfferService implements OnApplicationBootstrap {
     const couponAuditRow = (row: Record<string, unknown>) =>
       Object.fromEntries(couponAuditKeys.map((key) => [key, row[key]]));
     if (body?.id) {
-      const couponId = requireObjectId(body.id);
+      const couponId = requireObjectId(body.id).toHexString();
+      const activity = this.couponActivityWriter();
       // The read is in the transaction, so the before values are the ones the
-      // save replaced.
-      return this.inCouponTransaction(async (session, activity) => {
-        const before = await this.couponModel
-          .findById(couponId)
-          .session(session)
-          .lean()
-          .exec();
+      // save replaced. The rows keep the stored values (an id stays an
+      // ObjectId), so the event stores the types it stored before the move.
+      const saved = this.transactions.run(async (tx) => {
+        const before = await this.couponWrites.findCouponInRun(couponId, tx);
         // #5603: the check above covers the offer the request names; this one
         // covers the offer the coupon belongs to now, so a country admin
         // cannot move, rewrite or switch off another country's coupon. An id
@@ -2901,73 +2935,70 @@ export class OfferService implements OnApplicationBootstrap {
           await this.assertStoredCouponOfferWritable(
             before.offer_id,
             access,
-            session,
+            tx,
           );
         }
-        const updated = await this.couponModel.findByIdAndUpdate(
+        const updated = await this.couponWrites.updateCoupon(
           couponId,
-          mongoSetUpdate(patch),
-          { returnDocument: 'after', session },
+          patch,
+          tx,
         );
         if (before && updated) {
-          const beforeRow = couponAuditRow(
-            before as unknown as Record<string, unknown>,
-          );
-          const afterRow = couponAuditRow(
-            updated.toObject() as unknown as Record<string, unknown>,
-          );
+          const beforeRow = couponAuditRow(before);
+          const afterRow = couponAuditRow(updated);
           const changes = diffActivityFields(
             beforeRow,
             afterRow,
             couponAuditKeys,
           );
           if (changes.length > 0) {
-            await activity.appendRequired(
+            await this.appendCouponActivity(
+              activity,
               {
                 actor_type: 'admin',
                 actor_id: actor.id,
                 actor_label: actor.label,
                 action: 'brand_coupon.updated',
                 entity_type: 'brand_coupon',
-                entity_id: String(couponId),
+                entity_id: couponId,
                 summary: summarizeActivityChanges(changes),
                 metadata: { changes },
               },
-              session,
+              tx,
             );
           }
         }
         return updated;
       });
+      return saved.catch(rethrowStoreDuplicate);
     }
-    return this.inCouponTransaction(async (session, activity) => {
-      const [created] = await this.couponModel.create(
-        [{ ...patch, disabled: disabled as boolean }],
-        { session },
-      );
-      const afterRow = couponAuditRow(
-        created.toObject() as unknown as Record<string, unknown>,
-      );
+    const activity = this.couponActivityWriter();
+    const fields = { ...patch, disabled: disabled as boolean };
+    const created = this.transactions.run(async (tx) => {
+      const row = await this.couponWrites.createCoupon(fields, tx);
+      const afterRow = couponAuditRow(row);
       const changes = diffActivityFields(
         Object.fromEntries(couponAuditKeys.map((key) => [key, null])),
         afterRow,
         couponAuditKeys,
       );
-      await activity.appendRequired(
+      await this.appendCouponActivity(
+        activity,
         {
           actor_type: 'admin',
           actor_id: actor.id,
           actor_label: actor.label,
           action: 'brand_coupon.created',
           entity_type: 'brand_coupon',
-          entity_id: String(created._id),
+          entity_id: String(row._id),
           summary: summarizeActivityChanges(changes),
           metadata: { changes },
         },
-        session,
+        tx,
       );
-      return created;
+      return row;
     });
+    return created.catch(rethrowStoreDuplicate);
   }
 
   /**
@@ -2986,19 +3017,16 @@ export class OfferService implements OnApplicationBootstrap {
   private async assertStoredCouponOfferWritable(
     offerId: unknown,
     access: AdminGeoAccess,
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<void> {
     if (isHqCountrySet(access.countrySet)) return;
     // Refused before the read: Mongoose would throw a CastError, a 500.
     if (!Types.ObjectId.isValid(String(offerId ?? ''))) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    const offer = await this.offerModel
-      .findById(offerId)
-      .select('countries_iso countries')
-      .session(session)
-      .lean()
-      .exec();
+    // The stored value goes to the read as it is stored: a list or an id as
+    // text is read as findById reads it.
+    const offer = await this.couponWrites.findOfferCountries(offerId, tx);
     if (!offer) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
@@ -3006,32 +3034,38 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   /**
-   * #3960: `work` in one transaction on the coupon collection's connection,
-   * with the Platform activity writer it records through. A brand coupon's
-   * discount, cap and quantity are money settings, so each save and its event
-   * commit together, as a tier's and a plan's do (#5594): a lost event aborts
-   * the save, and a save that fails records nothing. OfferModule imports
-   * AdminActivityModule, so a missing writer is a wiring fault; the save is
-   * refused rather than left unlogged.
+   * #3960: the Platform activity writer a coupon save records through. A brand
+   * coupon's discount, cap and quantity are money settings, so each save and
+   * its event commit together in one `TransactionPort.run`, as a tier's and a
+   * plan's do (#5594): a lost event aborts the save, and a save that fails
+   * records nothing. OfferModule imports AdminActivityModule, so a missing
+   * writer is a wiring fault: the save is refused before the run opens, rather
+   * than left unlogged.
    */
-  private async inCouponTransaction<T>(
-    work: (
-      session: ClientSession,
-      activity: AdminActivityService,
-    ) => Promise<T>,
-  ): Promise<T> {
+  private couponActivityWriter(): AdminActivityService {
     const activity = this.adminActivity;
     if (!activity) {
       throw new InternalServerErrorException(
         'Platform activity is not available, so the coupon was not saved.',
       );
     }
-    const session = await this.couponModel.db.startSession();
-    try {
-      return await session.withTransaction(() => work(session, activity));
-    } finally {
-      await session.endSession();
-    }
+    return activity;
+  }
+
+  /**
+   * A coupon save's Platform activity event, written in the save's run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so the
+   * run's token hands its session over until that service moves behind the
+   * data-access layer (#6402). This is the one reference to `mongoSessionOf`
+   * in this file, the named exception the lint will list when the offer module
+   * joins it (#6463 Part 18). A failed write is not caught: it ends the run.
+   */
+  private appendCouponActivity(
+    activity: AdminActivityService,
+    entry: Parameters<AdminActivityService['appendRequired']>[0],
+    tx: TransactionToken,
+  ): Promise<void> {
+    return activity.appendRequired(entry, mongoSessionOf(tx));
   }
 
   async getCoupon(
@@ -3070,56 +3104,51 @@ export class OfferService implements OnApplicationBootstrap {
     actor: { adminEmail?: string; adminId: string },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const couponId = requireObjectId(id, 'coupon id');
+    const couponId = requireObjectId(id, 'coupon id').toHexString();
     assertCouponActorId(actor?.adminId);
     if (!isHqCountrySet(access.countrySet)) {
-      const coupon = await this.couponModel
-        .findById(couponId)
-        .select('offer_id')
-        .lean()
-        .exec();
+      // Both read before the transaction, as they were: no session.
+      const coupon = await this.couponWrites.findCouponOfferId(couponId);
       if (!coupon) {
         throw new NotFoundException('Coupon not found.');
       }
-      const offer = await this.offerModel
-        .findById(coupon.offer_id)
-        .select('countries_iso countries')
-        .lean()
-        .exec();
+      // The stored value goes to the read as it is stored, with no check: a
+      // value that cannot be an id fails the read (a 500), as before.
+      const offer = await this.couponWrites.findOfferCountries(coupon.offer_id);
       if (!offer) {
         throw new NotFoundException('Offer not found');
       }
       assertOfferWritable(tokensFromOffer(offer), access);
     }
     const archivedAt = new Date();
+    const archive = {
+      archived_at: archivedAt,
+      archived_by_admin_id: actor.adminId,
+      ...(actor.adminEmail
+        ? { archived_by_admin_email: actor.adminEmail }
+        : {}),
+      disabled: true,
+    };
+    const activity = this.couponActivityWriter();
     // #3960: the delete and its Platform activity event share one
     // transaction, so a lost event leaves the coupon live.
-    return this.inCouponTransaction(async (session, activity) => {
-      const archived = await this.couponModel.findOneAndUpdate(
-        {
-          _id: couponId,
-          archived_at: { $exists: false },
-        },
-        mongoSetUpdate({
-          archived_at: archivedAt,
-          archived_by_admin_id: actor.adminId,
-          ...(actor.adminEmail
-            ? { archived_by_admin_email: actor.adminEmail }
-            : {}),
-          disabled: true,
-        }),
-        { returnDocument: 'after', session },
+    const answer = this.transactions.run(async (tx) => {
+      const archived = await this.couponWrites.archiveIfLive(
+        couponId,
+        archive,
+        tx,
       );
 
       if (archived) {
-        await activity.appendRequired(
+        await this.appendCouponActivity(
+          activity,
           {
             actor_type: 'admin',
             actor_id: actor.adminId,
             actor_label: actor.adminEmail?.trim() || actor.adminId,
             action: 'brand_coupon.archived',
             entity_type: 'brand_coupon',
-            entity_id: couponId.toHexString(),
+            entity_id: couponId,
             summary: 'Archived brand coupon',
             metadata: {
               changes: [
@@ -3131,30 +3160,28 @@ export class OfferService implements OnApplicationBootstrap {
               ],
             },
           },
-          session,
+          tx,
         );
         return {
           alreadyArchived: false,
           archived: true,
-          id: couponId.toHexString(),
+          id: couponId,
           message: 'Coupon deleted successfully.',
         };
       }
 
-      const existingCoupon = await this.couponModel
-        .exists({ _id: couponId })
-        .session(session);
-      if (!existingCoupon) {
+      if (!(await this.couponWrites.couponExists(couponId, tx))) {
         throw new NotFoundException('Coupon not found.');
       }
 
       return {
         alreadyArchived: true,
         archived: true,
-        id: couponId.toHexString(),
+        id: couponId,
         message: 'Coupon was already deleted.',
       };
     });
+    return answer.catch(rethrowStoreDuplicate);
   }
 
   async getCouponId(id: string, now = new Date()) {
