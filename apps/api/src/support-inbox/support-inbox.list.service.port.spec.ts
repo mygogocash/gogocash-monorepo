@@ -58,6 +58,7 @@ const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
 const MEMBER_WORDS = 'made up words about my late kilo refund';
 const USERNAME = 'made-up-name-alpha';
 const LINE_ID = 'U-made-up-line-zulu';
+const MESSENGER_ID = 'made-up-psid-romeo';
 const SEARCH = 'made-up-search-quebec';
 
 const HQ: AdminGeoAccess = { scope: { kind: 'hq' }, countrySet: 'all' };
@@ -554,6 +555,10 @@ describe('SupportInboxService inbox list on a stub port (#6468 Part 7a)', () => 
           staff_last_read_at: ago(25),
         }),
         pageThread(2, { channel_user_id: LINE_ID }),
+        pageThread(3, {
+          channel: 'messenger',
+          channel_user_id: MESSENGER_ID,
+        }),
       ];
       const answers: Answers = {
         listed: rows,
@@ -617,6 +622,7 @@ describe('SupportInboxService inbox list on a stub port (#6468 Part 7a)', () => 
           MEMBER_WORDS,
           USERNAME,
           LINE_ID,
+          MESSENGER_ID,
           SEARCH,
           MEMBER(1),
         ]) {
