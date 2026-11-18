@@ -119,7 +119,12 @@ function setup(
     {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
-    new MongoInvolveReadAdapter(offerModel as never, {} as never, {} as never),
+    new MongoInvolveReadAdapter(
+      offerModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     new MongoUserReadAdapter({} as never),
     opsAlerts as never,
     undefined,
