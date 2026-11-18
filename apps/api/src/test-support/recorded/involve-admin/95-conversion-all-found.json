@@ -1,0 +1,746 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/conversion-all",
+    "body": {
+      "page": 1,
+      "limit": 10
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "3979",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f8b-aY89N9Cb8hjj/Ewi1n05h9o339w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "0fc100000000000000000007",
+          "conversion_id": 107,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 30,
+          "datetime_conversion": "2026-11-14T05:00:00.000Z",
+          "conversion_status": "approved",
+          "catalog_policy_resolved": true,
+          "payoutNew": 21,
+          "offer_name_display": "Stored 7001",
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        },
+        {
+          "_id": "0fc100000000000000000006",
+          "conversion_id": 106,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 80,
+          "datetime_conversion": "2026-11-13T05:00:00.000Z",
+          "conversion_status": "approved",
+          "catalog_policy_resolved": true,
+          "payoutNew": 56,
+          "offer_name_display": "Stored 7001",
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        },
+        {
+          "_id": "0fc100000000000000000001",
+          "conversion_id": 101,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 5000,
+          "datetime_conversion": "2026-11-12T05:00:00.000Z",
+          "conversion_status": "approved",
+          "catalog_policy_resolved": true,
+          "payoutNew": 1000,
+          "offer_name_display": "Stored 7001",
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        },
+        {
+          "_id": "0fc100000000000000000002",
+          "conversion_id": 102,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "THB",
+          "sale_amount": 10,
+          "payout": 200,
+          "datetime_conversion": "2026-11-11T05:00:00.000Z",
+          "conversion_status": "pending",
+          "catalog_policy_resolved": true,
+          "payoutNew": 140,
+          "offer_name_display": "Stored 7001",
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        },
+        {
+          "_id": "0fc100000000000000000003",
+          "conversion_id": 103,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 50,
+          "datetime_conversion": "2026-11-09T05:00:00.000Z",
+          "conversion_status": "rejected",
+          "rejection_reason_type": "cancelled_or_returned",
+          "catalog_policy_resolved": true,
+          "payoutNew": 35,
+          "offer_name_display": "Stored 7001",
+          "rejection_brand": "Stored 7001"
+        },
+        {
+          "_id": "0fc100000000000000000004",
+          "conversion_id": 104,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 40,
+          "datetime_conversion": "2026-11-08T05:00:00.000Z",
+          "conversion_status": "approved",
+          "catalog_policy_resolved": true,
+          "payoutNew": 28,
+          "offer_name_display": "Stored 7001",
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        },
+        {
+          "_id": "0fc100000000000000000005",
+          "conversion_id": 105,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "THB",
+          "sale_amount": 10,
+          "payout": 60,
+          "datetime_conversion": "2026-11-07T05:00:00.000Z",
+          "conversion_status": "approved",
+          "catalog_policy_resolved": true,
+          "payoutNew": 42,
+          "offer_name_display": "Optimise 7001",
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        },
+        {
+          "_id": "0fc100000000000000000008",
+          "conversion_id": 108,
+          "offer_id": 7999,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "unrelated-tag",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 10,
+          "datetime_conversion": "2026-11-06T05:00:00.000Z",
+          "conversion_status": "",
+          "catalog_policy_resolved": true,
+          "payoutNew": 7,
+          "offer_name_display": null,
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        },
+        {
+          "_id": "0fc100000000000000000009",
+          "conversion_id": 109,
+          "offer_id": 7001,
+          "merchant_id": 7001,
+          "offer_name": "Recorded Shop",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "currency": "USD",
+          "sale_amount": 10,
+          "payout": 4000,
+          "datetime_conversion": "2025-12-20T05:00:00.000Z",
+          "conversion_status": "approved",
+          "catalog_policy_resolved": true,
+          "payoutNew": 2800,
+          "offer_name_display": "Stored 7001",
+          "rejection_reason_type": null,
+          "rejection_brand": null
+        }
+      ],
+      "totalUSD": {
+        "pending": 4.2,
+        "approved": 3906.26
+      },
+      "totalTHB": {
+        "pending": 140,
+        "approved": 117192
+      },
+      "pagination": {
+        "total": 9,
+        "limit": 10,
+        "page": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "partner": [],
+    "rates": [
+      {
+        "fn": "convertToUSD",
+        "currency": "THB",
+        "amount": 42
+      },
+      {
+        "fn": "convertToUSD",
+        "currency": "THB",
+        "amount": 140
+      },
+      {
+        "fn": "convertToTHB",
+        "currency": "USD",
+        "amount": 21
+      },
+      {
+        "fn": "convertToTHB",
+        "currency": "USD",
+        "amount": 56
+      },
+      {
+        "fn": "convertToTHB",
+        "currency": "USD",
+        "amount": 1000
+      },
+      {
+        "fn": "convertToTHB",
+        "currency": "USD",
+        "amount": 28
+      },
+      {
+        "fn": "convertToTHB",
+        "currency": "USD",
+        "amount": 2800
+      }
+    ],
+    "cache": [],
+    "email": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "user_id": {
+                    "$oid": "0fa100000000000000000001"
+                  }
+                },
+                {
+                  "aff_sub1": "user_id:0fa100000000000000000001"
+                }
+              ]
+            }
+          },
+          {
+            "$addFields": {
+              "member_hold": {
+                "flag_reason": "$flag_reason",
+                "release_refused_reason": "$raw.release_refused_reason",
+                "hold_release": "$hold_release",
+                "flagged": "$flagged",
+                "partner_reversal_open_at": "$partner_reversal_open_at",
+                "original_conversion_status": "$raw.original_conversion_status"
+              }
+            }
+          },
+          {
+            "$addFields": {
+              "conversion_status": {
+                "$let": {
+                  "vars": {
+                    "lowered": {
+                      "$toLower": {
+                        "$trim": {
+                          "input": {
+                            "$ifNull": [
+                              "$conversion_status",
+                              ""
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "in": {
+                    "$cond": [
+                      {
+                        "$eq": [
+                          "$$lowered",
+                          "paid"
+                        ]
+                      },
+                      "approved",
+                      "$$lowered"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "offers",
+              "let": {
+                "oid": {
+                  "$ifNull": [
+                    "$catalog_offer_id",
+                    "$offer_id"
+                  ]
+                },
+                "src": {
+                  "$ifNull": [
+                    "$catalog_offer_source",
+                    {
+                      "$ifNull": [
+                        "$source",
+                        "involve"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "$expr": {
+                      "$and": [
+                        {
+                          "$eq": [
+                            {
+                              "$ifNull": [
+                                "$source",
+                                "involve"
+                              ]
+                            },
+                            "$$src"
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            "$offer_id",
+                            "$$oid"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$limit": 1
+                }
+              ],
+              "as": "offer"
+            }
+          },
+          {
+            "$unwind": {
+              "path": "$offer",
+              "preserveNullAndEmptyArrays": true
+            }
+          },
+          {
+            "$addFields": {
+              "max_cap": {
+                "$cond": [
+                  {
+                    "$or": [
+                      {
+                        "$eq": [
+                          "$catalog_offer_source",
+                          "manual"
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$attribution_source",
+                          "shop_detail_manual"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "$cond": [
+                      {
+                        "$isNumber": "$catalog_max_cap"
+                      },
+                      {
+                        "$cond": [
+                          {
+                            "$gt": [
+                              "$catalog_max_cap",
+                              0
+                            ]
+                          },
+                          "$catalog_max_cap",
+                          1000
+                        ]
+                      },
+                      null
+                    ]
+                  },
+                  {
+                    "$cond": [
+                      {
+                        "$isNumber": "$offer.max_cap"
+                      },
+                      {
+                        "$cond": [
+                          {
+                            "$gt": [
+                              "$offer.max_cap",
+                              0
+                            ]
+                          },
+                          "$offer.max_cap",
+                          1000
+                        ]
+                      },
+                      1000
+                    ]
+                  }
+                ]
+              },
+              "catalog_policy_resolved": {
+                "$cond": [
+                  {
+                    "$or": [
+                      {
+                        "$eq": [
+                          "$catalog_offer_source",
+                          "manual"
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$attribution_source",
+                          "shop_detail_manual"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "$and": [
+                      {
+                        "$isNumber": "$catalog_max_cap"
+                      },
+                      {
+                        "$gte": [
+                          "$catalog_max_cap",
+                          0
+                        ]
+                      },
+                      {
+                        "$gt": [
+                          "$catalog_policy_version",
+                          0
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$catalog_currency",
+                          {
+                            "$toUpper": {
+                              "$ifNull": [
+                                "$original_currency",
+                                {
+                                  "$ifNull": [
+                                    "$currency",
+                                    "THB"
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  true
+                ]
+              }
+            }
+          },
+          {
+            "$addFields": {
+              "payoutNew": {
+                "$cond": [
+                  {
+                    "$or": [
+                      {
+                        "$in": [
+                          "$offer_name",
+                          [
+                            "reward_conversion_quest",
+                            "referral_bonus_conversion"
+                          ]
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$quest_synthetic_reward",
+                          true
+                        ]
+                      }
+                    ]
+                  },
+                  "$payout",
+                  {
+                    "$cond": [
+                      {
+                        "$isNumber": "$terms_fee_percent"
+                      },
+                      {
+                        "$divide": [
+                          {
+                            "$trunc": {
+                              "$round": [
+                                {
+                                  "$multiply": [
+                                    {
+                                      "$let": {
+                                        "vars": {
+                                          "payoutAfterFee": {
+                                            "$subtract": [
+                                              "$payout",
+                                              {
+                                                "$divide": [
+                                                  {
+                                                    "$multiply": [
+                                                      "$payout",
+                                                      "$terms_fee_percent"
+                                                    ]
+                                                  },
+                                                  100
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "in": {
+                                          "$cond": [
+                                            {
+                                              "$isNumber": "$terms_max_cap"
+                                            },
+                                            {
+                                              "$let": {
+                                                "vars": {
+                                                  "cap": {
+                                                    "$cond": [
+                                                      {
+                                                        "$gt": [
+                                                          "$terms_max_cap",
+                                                          0
+                                                        ]
+                                                      },
+                                                      "$terms_max_cap",
+                                                      1000
+                                                    ]
+                                                  }
+                                                },
+                                                "in": {
+                                                  "$cond": [
+                                                    {
+                                                      "$gt": [
+                                                        "$$payoutAfterFee",
+                                                        "$$cap"
+                                                      ]
+                                                    },
+                                                    "$$cap",
+                                                    "$$payoutAfterFee"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "$$payoutAfterFee"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    100
+                                  ]
+                                },
+                                6
+                              ]
+                            }
+                          },
+                          100
+                        ]
+                      },
+                      {
+                        "$let": {
+                          "vars": {
+                            "payoutAfterFee": {
+                              "$subtract": [
+                                "$payout",
+                                {
+                                  "$divide": [
+                                    {
+                                      "$multiply": [
+                                        "$payout",
+                                        30
+                                      ]
+                                    },
+                                    100
+                                  ]
+                                }
+                              ]
+                            },
+                            "conversionAt": {
+                              "$ifNull": [
+                                {
+                                  "$convert": {
+                                    "input": "$datetime_conversion",
+                                    "to": "date",
+                                    "onError": null,
+                                    "onNull": null
+                                  }
+                                },
+                                {
+                                  "$ifNull": [
+                                    {
+                                      "$convert": {
+                                        "input": "$createdAt",
+                                        "to": "date",
+                                        "onError": null,
+                                        "onNull": null
+                                      }
+                                    },
+                                    "$$NOW"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "in": {
+                            "$cond": [
+                              {
+                                "$lt": [
+                                  "$$conversionAt",
+                                  {
+                                    "$date": "2026-01-01T00:00:00.000Z"
+                                  }
+                                ]
+                              },
+                              "$$payoutAfterFee",
+                              {
+                                "$cond": [
+                                  {
+                                    "$gt": [
+                                      "$$payoutAfterFee",
+                                      "$max_cap"
+                                    ]
+                                  },
+                                  "$max_cap",
+                                  "$$payoutAfterFee"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$project": {
+              "conversion_id": 1,
+              "adv_sub1": 1,
+              "adv_sub2": 1,
+              "adv_sub3": 1,
+              "adv_sub4": 1,
+              "adv_sub5": 1,
+              "aff_sub1": 1,
+              "aff_sub2": 1,
+              "aff_sub3": 1,
+              "aff_sub4": 1,
+              "aff_sub5": 1,
+              "affiliate_remarks": 1,
+              "rejection_reason_type": 1,
+              "base_payout": 1,
+              "bonus_payout": 1,
+              "conversion_status": 1,
+              "currency": 1,
+              "datetime_conversion": 1,
+              "merchant_id": 1,
+              "offer_id": 1,
+              "offer_name": 1,
+              "offer_name_display": {
+                "$ifNull": [
+                  "$offer.offer_name_display",
+                  {
+                    "$ifNull": [
+                      "$offer.offer_name",
+                      null
+                    ]
+                  }
+                ]
+              },
+              "payout": 1,
+              "sale_amount": 1,
+              "add_point": 1,
+              "payoutNew": 1,
+              "catalog_policy_resolved": 1,
+              "_id": 1,
+              "member_hold": 1
+            }
+          },
+          {
+            "$sort": {
+              "datetime_conversion": -1
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {}
+  }
+}

@@ -1,0 +1,688 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/involve"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "647",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"287-pXi4vNCnEuvgXvAnKeE7fJ1xaVA\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "offer_id": 5116,
+        "merchant_id": 5116,
+        "offer_name": "Programme 5116",
+        "description": "Recorded programme",
+        "currency": "THB",
+        "commissions": [
+          {
+            "commission": "5%"
+          }
+        ],
+        "tracking_link": "https://shop.example.test/track/5116",
+        "preview_url": "https://shop.example.test/preview/5116",
+        "validation_terms": 30,
+        "payment_terms": 60,
+        "countries": "TH"
+      },
+      {
+        "offer_id": 5200,
+        "merchant_id": 5200,
+        "offer_name": "Programme 5200",
+        "description": "Recorded programme",
+        "currency": "THB",
+        "commissions": [
+          {
+            "commission": "5%"
+          }
+        ],
+        "tracking_link": "https://shop.example.test/track/5200",
+        "preview_url": "https://shop.example.test/preview/5200",
+        "validation_terms": 30,
+        "payment_terms": 60,
+        "countries": "TH"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [
+      {
+        "channel": "logger",
+        "level": "warn",
+        "message": "Involve catalogue sync hid nothing: short-list guard refused (short_list); list 2, last good 100, minimum 80"
+      }
+    ],
+    "partner": [
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/authenticate",
+        "key": "general",
+        "secret": "synthetic",
+        "authorization": null,
+        "timeout": 20000
+      },
+      {
+        "method": "POST",
+        "url": "https://api.involve.asia/api/offers/all",
+        "body": {
+          "page": 1,
+          "limit": 100,
+          "filters": {
+            "application_status": "Approved",
+            "offer_status": "Active",
+            "offer_type": "cps"
+          }
+        },
+        "authorization": "recorded-token",
+        "timeout": 20000
+      }
+    ],
+    "rates": [],
+    "cache": [
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": null
+      },
+      {
+        "op": "set",
+        "key": "access_token_involve",
+        "value": "recorded-token",
+        "ttl": 6600000
+      },
+      {
+        "op": "get",
+        "key": "access_token_involve",
+        "value": "recorded-token"
+      }
+    ],
+    "email": [
+      {
+        "to": [
+          "ops@example.test"
+        ],
+        "subject": "Involve sent a short brand list, so no brand was hidden",
+        "tags": {
+          "event": "ops.affiliate.catalogue_short_list",
+          "category": "ops"
+        },
+        "idempotencyKey": "ops.affiliate.catalogue_short_list:email:f3638a7e101a96dc128c44f7294abeb7",
+        "text": "This list is under 80% of the partner's last good list, which looks like an outage rather than brands leaving. Hiding every brand missing from it would hide brands that are still live.\n\nPartner : Involve\nBrands in this list : 2\nBrands in the last good list : 100\nSmallest list that may hide brands : 80\n\nRun ref : f3638a7e101a96dc128c44f7294abeb7\n\nRates and new brands from this list were still saved. Brands that were live stay live.\nCheck the partner's dashboard. If the brands really did leave, every list stays this short and nothing is hidden until a super admin accepts this list on Tracking health (Partner lists, Accept this list). The next sync then hides the brands that left.\n\nOpen tracking health: https://admin.gogocash.co/brands/tracking-liveness\n\nThis is an automated internal GoGoCash operations alert. Do not reply."
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1,
+          "partner_availability": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5116
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5116
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5116,
+            "merchant_id": 5116,
+            "provider_external_id": "5116",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://shop.example.test/track/5116",
+            "preview_url": "https://shop.example.test/preview/5116",
+            "partner_display_name": "Programme 5116",
+            "partner_description": "Recorded programme",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "currency": "THB",
+            "validation_terms": 30,
+            "payment_terms": 60,
+            "source": "involve",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5200
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "source": 1,
+          "offer_id": 1,
+          "commissions": 1,
+          "special_commissions": 1,
+          "commission_tracking": 1,
+          "tracking_type": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "commission_store": 1,
+          "max_cap": 1,
+          "fee_mode": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1,
+          "upsize_max_cap": 1,
+          "cap_currency": 1,
+          "partner_currency_held": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": 5200
+        },
+        "update": {
+          "$setOnInsert": {
+            "offer_id": 5200,
+            "merchant_id": 5200,
+            "provider_external_id": "5200",
+            "status": "pending_review",
+            "disabled": true,
+            "partner_availability": "available",
+            "cashback_allowed": null,
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "tracking_link": "https://shop.example.test/track/5200",
+            "preview_url": "https://shop.example.test/preview/5200",
+            "partner_display_name": "Programme 5200",
+            "partner_description": "Recorded programme",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "merchant_domains": [],
+            "is_require_approval": 0,
+            "tracking_period_mode": "auto",
+            "flow_type": "three_step",
+            "marketplace_store_offer": false,
+            "special_commissions": [],
+            "competitor_rates": [],
+            "extra_point": 1,
+            "product_type": [],
+            "upsize_start_date": null,
+            "upsize_end_date": null,
+            "upsize_start_time": null,
+            "upsize_end_time": null,
+            "upsize_special_commission": null,
+            "upsize_max_cap": null,
+            "affiliate_network_id": null,
+            "deeplink_store_id": null,
+            "is_global": false,
+            "is_platform": false
+          },
+          "$set": {
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "currency": "THB",
+            "validation_terms": 30,
+            "payment_terms": 60,
+            "source": "involve",
+            "sync_mode": "managed",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "involve"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          },
+          "$set": {
+            "last_refused_count": 2,
+            "last_refused_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "last_refused_why": "short_list",
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "insert",
+        "collection": "opsalertdeliveries",
+        "document": {
+          "event_key": "ops.affiliate.catalogue_short_list",
+          "recipient": "ops@example.test",
+          "channel": "email",
+          "idempotency_key": "ops.affiliate.catalogue_short_list:email:f3638a7e101a96dc128c44f7294abeb7",
+          "status": "claimed",
+          "createdAt": {
+            "$date": "2026-11-15T05:43:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:43:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "role": {
+            "$in": [
+              "superadmin",
+              "super_admin",
+              "approver",
+              "admin"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 0,
+          "email": 1,
+          "role": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "opsalertdeliveries",
+        "filter": {
+          "idempotency_key": "ops.affiliate.catalogue_short_list:email:f3638a7e101a96dc128c44f7294abeb7"
+        },
+        "update": {
+          "$set": {
+            "status": "sent",
+            "provider_message_id": "provider-message-1",
+            "sent_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string"
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1
+        }
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-1"
+            },
+            "affiliate_network_id": null,
+            "cashback_allowed": null,
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "competitor_rates": [],
+            "countries": "TH",
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "currency": "THB",
+            "deeplink_store_id": null,
+            "disabled": true,
+            "extra_point": 1,
+            "flow_type": "three_step",
+            "is_global": false,
+            "is_platform": false,
+            "is_require_approval": 0,
+            "marketplace_store_offer": false,
+            "merchant_domains": [],
+            "merchant_id": 5200,
+            "offer_id": 5200,
+            "partner_availability": "available",
+            "partner_description": "Recorded programme",
+            "partner_display_name": "Programme 5200",
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "payment_terms": 60,
+            "preview_url": "https://shop.example.test/preview/5200",
+            "product_type": [],
+            "provider_external_id": "5200",
+            "source": "involve",
+            "special_commissions": [],
+            "status": "pending_review",
+            "sync_mode": "managed",
+            "tracking_link": "https://shop.example.test/track/5200",
+            "tracking_period_mode": "auto",
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "upsize_end_date": null,
+            "upsize_end_time": null,
+            "upsize_max_cap": null,
+            "upsize_special_commission": null,
+            "upsize_start_date": null,
+            "upsize_start_time": null,
+            "validation_terms": 30
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "0fb100000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commissions": [
+              {
+                "commission": "5%"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "merchant_id": 5116,
+            "offer_id": 5116,
+            "offer_name": "Programme 5116",
+            "offer_name_display": "Stored 5116",
+            "partner_availability": "available",
+            "partner_last_sync_error": null,
+            "partner_last_sync_state": "succeeded",
+            "partner_last_synced_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "payment_terms": 60,
+            "source": "involve",
+            "status": "approved",
+            "sync_mode": "managed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "validation_terms": 30
+          }
+        }
+      ],
+      "opsalertdeliveries": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "generated-id-2"
+            },
+            "channel": "email",
+            "createdAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "event_key": "ops.affiliate.catalogue_short_list",
+            "idempotency_key": "ops.affiliate.catalogue_short_list:email:f3638a7e101a96dc128c44f7294abeb7",
+            "provider_message_id": "provider-message-1",
+            "recipient": "ops@example.test",
+            "sent_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "status": "sent",
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          }
+        }
+      ],
+      "partner_feed_baselines": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": "involve",
+            "last_good_at": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "last_good_count": 100,
+            "last_refused_at": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            },
+            "last_refused_count": 2,
+            "last_refused_why": "short_list",
+            "updatedAt": {
+              "$date": "2026-11-15T05:43:00.000Z"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

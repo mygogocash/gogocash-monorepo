@@ -1,0 +1,5 @@
+# A between-items stop test must show the next item never started
+
+- Lesson: When a job reads a stop switch both before each item and as the last step of each item's transaction, the between-items test must assert that the next item never began (no transaction opened, no service call for it), not only that its row is unchanged. The in-transaction read aborts the next item and leaves its row identical, so a missing between-items read still passes a row-only test. Place each case on a real replica set by setting the switch from the driver's `commandStarted` monitor at one exact command: `commitTransaction` for "between items", the item's last write for "mid-item". The service runs unpatched.
+- Why: In #6758 the worker's payout-details expiry gained both reads of `WITHDRAWALS_ENABLED`. The expire-pass race test on real MongoDB still passed with the between-rows read removed, because the ending's pre-commit read rolled the second request back. Asserting a single transaction made that mutant fail.
+- Source: #6758 item 2 (`apps/api/src/admin/payout-details-expiry/payout-details-expiry.brake.mongo.spec.ts`)

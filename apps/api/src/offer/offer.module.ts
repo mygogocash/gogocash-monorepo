@@ -41,6 +41,7 @@ import {
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
+import { MISSING_ORDER_CLAIM_PORT_PROVIDER } from './missing-order-claim.mongo.adapter';
 import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
@@ -177,6 +178,9 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     OFFER_BROWSE_READ_PORT_PROVIDER,
     // A member's favorites: the toggle, the list and its count (#6463 Part 11).
     OFFER_FAVORITE_PORT_PROVIDER,
+    // A member's missing-order claims: the open-claim check, the tap a claim
+    // copies, the write, and the list with its count (#6463 Part 12).
+    MISSING_ORDER_CLAIM_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,

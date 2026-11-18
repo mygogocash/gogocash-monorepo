@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/involve/import-offer",
+    "body": {
+      "offer_id": 5130
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-Y72RznqXShUWHj7WhDwfAeWSqpY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "outcome": "already_in_admin",
+      "offer": {
+        "_id": "0fb100000000000000000005",
+        "offer_id": 4000,
+        "status": "approved",
+        "name": "Relinked 4000"
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "partner": [],
+    "rates": [],
+    "cache": [],
+    "email": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 5130
+            },
+            {
+              "provider_offer_id": 5130
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "status": 1,
+          "offer_name_display": 1,
+          "offer_name": 1,
+          "partner_display_name": 1
+        }
+      }
+    ],
+    "rows": {}
+  }
+}

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
+import { INVOLVE_STORAGE_INDEX_PORT_PROVIDER } from './involve-storage-index.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveController } from './involve.controller';
 import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
@@ -155,6 +156,11 @@ import {
   // admin/gototrack/offer/point/withdraw inject InvolveService.
   providers: [
     InvolveService,
+    // #6465 Part 3: the index routines InvolveService runs at boot and before a
+    // mint or a manual activation. A dropped provider fails Nest bootstrap
+    // (UnknownDependenciesException) because InvolveService injects the port
+    // non-optionally; involve.module.spec pins the wiring.
+    INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
     InvolveMintQuotaService,
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,

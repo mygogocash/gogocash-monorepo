@@ -1,0 +1,1374 @@
+{
+  "call": {
+    "method": "upsertFromAuthoritativePull",
+    "note": "task-v2 under a fence, line on, an approval that restores a take-back: the conversion write fails with a duplicate key (injected), the claim is this order's own, the transaction runs again once and commits with the restored money",
+    "source": "involve",
+    "kind": "v2",
+    "env": {
+      "PARTNER_REVERSAL_LINE_ENABLED": "1"
+    },
+    "fence": {},
+    "row": {
+      "conversion_id": 7001,
+      "offer_id": 10,
+      "merchant_id": 77,
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "conversion_status": "approved",
+      "currency": "THB",
+      "sale_amount": 1250.5,
+      "payout": 40,
+      "aff_sub1": "user_id:0fa100000000000000000001",
+      "adv_sub2": "ORDER-90001"
+    }
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "conversion_id": 7001,
+      "offer_id": 10,
+      "merchant_id": 77,
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "local-stamp:2026-11-15T05:00:00.000Z",
+      "conversion_status": "approved",
+      "currency": "THB",
+      "sale_amount": 1250.5,
+      "payout": 40,
+      "aff_sub1": "user_id:0fa100000000000000000001",
+      "adv_sub2": "ORDER-90001",
+      "source": "involve",
+      "raw": {
+        "attribution_receipt_source": "involve"
+      },
+      "user_id": "fixed:0fa100000000000000000001",
+      "market": "TH",
+      "order_number_keys": [
+        "ORDER-90001"
+      ]
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "warn",
+        "message": "partner_reversal_restored source=involve conversion_id=7001 episode=1 currency=THB"
+      }
+    ],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [
+        [
+          {
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "merchant_id": 77,
+            "offer_name": "Synthetic Shop",
+            "datetime_conversion": "local-stamp:2026-11-15T05:00:00.000Z",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "sale_amount": 1250.5,
+            "payout": 40,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-90001",
+            "source": "involve",
+            "raw": {
+              "attribution_receipt_source": "involve"
+            },
+            "user_id": "0fa100000000000000000001",
+            "market": "TH",
+            "order_number_keys": [
+              "ORDER-90001"
+            ]
+          },
+          null,
+          {
+            "authoritative": true,
+            "transitionVersion": 2
+          }
+        ]
+      ],
+      "sponsorAttribution": [
+        [
+          {
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "merchant_id": 77,
+            "offer_name": "Synthetic Shop",
+            "datetime_conversion": "local-stamp:2026-11-15T05:00:00.000Z",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "sale_amount": 1250.5,
+            "payout": 40,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-90001",
+            "source": "involve",
+            "raw": {
+              "attribution_receipt_source": "involve"
+            },
+            "user_id": "0fa100000000000000000001",
+            "market": "TH",
+            "order_number_keys": [
+              "ORDER-90001"
+            ]
+          }
+        ]
+      ],
+      "trackingTaps": [
+        [
+          null,
+          {
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "merchant_id": 77,
+            "offer_name": "Synthetic Shop",
+            "datetime_conversion": "local-stamp:2026-11-15T05:00:00.000Z",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "sale_amount": 1250.5,
+            "payout": 40,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-90001",
+            "source": "involve",
+            "raw": {
+              "attribution_receipt_source": "involve"
+            },
+            "user_id": "0fa100000000000000000001",
+            "market": "TH"
+          }
+        ]
+      ],
+      "partnerNotices": [],
+      "rejectionReasons": [
+        [
+          {
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "merchant_id": 77,
+            "offer_name": "Synthetic Shop",
+            "datetime_conversion": "local-stamp:2026-11-15T05:00:00.000Z",
+            "conversion_status": "approved",
+            "currency": "THB",
+            "sale_amount": 1250.5,
+            "payout": 40,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-90001",
+            "source": "involve",
+            "raw": {
+              "attribution_receipt_source": "involve"
+            },
+            "user_id": "0fa100000000000000000001",
+            "market": "TH",
+            "order_number_keys": [
+              "ORDER-90001"
+            ]
+          },
+          "involve"
+        ]
+      ],
+      "revisionFence": [
+        {
+          "at": "2026-11-15T05:00:00.000Z",
+          "session": true
+        }
+      ],
+      "durableJournalRequired": [
+        []
+      ],
+      "assertReady": [
+        []
+      ],
+      "enabledForIngestion": [
+        []
+      ],
+      "fx": [],
+      "writeFence": [
+        {
+          "call": "assertInSession",
+          "session": true
+        },
+        {
+          "call": "assertInSession",
+          "session": true
+        }
+      ],
+      "adminActivity": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            },
+            {
+              "source": "involve_xtra_click"
+            }
+          ],
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 10,
+          "merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_status": 1,
+          "flag_reason": 1,
+          "user_id": 1,
+          "aff_sub1": 1,
+          "hold_release": 1,
+          "hold_keep": 1,
+          "raw.hold_kept_at": 1,
+          "programme_cashback_held_at": 1,
+          "cap_currency_held_at": 1,
+          "raw.released_at": 1,
+          "raw.released_by": 1,
+          "raw.released_from_status": 1,
+          "raw.release_note": 1,
+          "raw.compensation_adjustment_id": 1,
+          "raw.compensated_at": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "provider_offer_id": 10,
+          "provider_merchant_id": 77
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "conversion_status": 1,
+          "flag_reason": 1,
+          "user_id": 1,
+          "aff_sub1": 1,
+          "hold_release": 1,
+          "hold_keep": 1,
+          "raw.hold_kept_at": 1,
+          "programme_cashback_held_at": 1,
+          "cap_currency_held_at": 1,
+          "raw.released_at": 1,
+          "raw.released_by": 1,
+          "raw.released_from_status": 1,
+          "raw.release_note": 1,
+          "raw.compensation_adjustment_id": 1,
+          "raw.compensated_at": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "type": "credit",
+          "reward_kind": "compensation",
+          "compensation_order.order_number_key": {
+            "$in": [
+              "ORDER-90001"
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "projection": {
+          "_id": 1,
+          "createdAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "idempotency_key": "partner-reversal:generated-id-1:1:restore"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "walletadjustments",
+        "document": {
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "type": "credit",
+          "amount": 26.28,
+          "currency": "THB",
+          "reason": "Synthetic Shop notice: confirmed again",
+          "partner_reversal": {
+            "kind": "restore",
+            "conversion_object_id": {
+              "$oid": "generated-id-1"
+            },
+            "conversion_id": "7001",
+            "source": "involve",
+            "episode": 1,
+            "partner_status": "approved",
+            "brand": "Synthetic Shop"
+          },
+          "admin_id": "system:partner-reversal",
+          "admin_name": "Partner notice (automatic)",
+          "idempotency_key": "partner-reversal:generated-id-1:1:restore",
+          "idempotency_effect_hash": "hash-of-generated-id",
+          "createdAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "generated-id-1"
+          },
+          "partner_reversal_open_at": {
+            "$exists": true
+          },
+          "partner_reversal_count": 1
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            }
+          },
+          "$unset": {
+            "partner_reversal_open_at": ""
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "7001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "merchant_id": 77,
+          "adv_sub2": "ORDER-90001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "conversion_merchant_order_claims",
+        "filter": {
+          "_id": "merchant-order:v1:generated-idgenerated-ida7ef43ca4f8d4c32"
+        },
+        "update": {
+          "$setOnInsert": {
+            "_id": "merchant-order:v1:generated-idgenerated-ida7ef43ca4f8d4c32",
+            "canonical_identity": "involve:default:7001",
+            "merchant_id": 77,
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "created_at": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "conversion_merchant_order_claims",
+        "filter": {
+          "_id": "merchant-order:v1:generated-idgenerated-ida7ef43ca4f8d4c32"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversion_merchant_order_claims",
+        "filter": {
+          "_id": "merchant-order:v1:generated-idgenerated-ida7ef43ca4f8d4c32"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "idempotency_key": "partner-reversal:generated-id-1:1:restore"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "walletadjustments",
+        "document": {
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "type": "credit",
+          "amount": 26.28,
+          "currency": "THB",
+          "reason": "Synthetic Shop notice: confirmed again",
+          "partner_reversal": {
+            "kind": "restore",
+            "conversion_object_id": {
+              "$oid": "generated-id-1"
+            },
+            "conversion_id": "7001",
+            "source": "involve",
+            "episode": 1,
+            "partner_status": "approved",
+            "brand": "Synthetic Shop"
+          },
+          "admin_id": "system:partner-reversal",
+          "admin_name": "Partner notice (automatic)",
+          "idempotency_key": "partner-reversal:generated-id-1:1:restore",
+          "idempotency_effect_hash": "hash-of-generated-id",
+          "createdAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "generated-id-1"
+          },
+          "partner_reversal_open_at": {
+            "$exists": true
+          },
+          "partner_reversal_count": 1
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            }
+          },
+          "$unset": {
+            "partner_reversal_open_at": ""
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "7001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "merchant_id": 77,
+          "adv_sub2": "ORDER-90001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "update",
+        "collection": "conversion_merchant_order_claims",
+        "filter": {
+          "_id": "merchant-order:v1:generated-idgenerated-ida7ef43ca4f8d4c32"
+        },
+        "update": {
+          "$setOnInsert": {
+            "_id": "merchant-order:v1:generated-idgenerated-ida7ef43ca4f8d4c32",
+            "canonical_identity": "involve:default:7001",
+            "merchant_id": 77,
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "created_at": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "inTransaction": true
+      },
+      {
+        "op": "find",
+        "collection": "conversion_merchant_order_claims",
+        "filter": {
+          "_id": "merchant-order:v1:generated-idgenerated-ida7ef43ca4f8d4c32"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "generated-id-1"
+          },
+          "lifecycle_transition_version": 1
+        },
+        "update": {
+          "$set": {
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "merchant_id": 77,
+            "offer_name": "Synthetic Shop",
+            "datetime_conversion": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "conversion_status": "approved",
+            "currency": "THB",
+            "sale_amount": 1250.5,
+            "payout": 40,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-90001",
+            "source": "involve",
+            "raw": {
+              "attribution_receipt_source": "involve"
+            },
+            "user_id": {
+              "$oid": "0fa100000000000000000001"
+            },
+            "market": "TH",
+            "order_number_keys": [
+              "ORDER-90001"
+            ],
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "lifecycle_transition_version": 2,
+            "lifecycle_transition_id": "conversion:involve:default:7001:transition:v2",
+            "lifecycle_occurred_at": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            },
+            "lifecycle_ordering_key": "2026-11-17T09:06:00.000Z:generated-idgenerated-iddcdf41462af92a26",
+            "lifecycle_payload_hash": "generated-idgenerated-iddcdf41462af92a26",
+            "updatedAt": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_conversion_transitions",
+        "document": {
+          "transition_id": "conversion:involve:default:7001:transition:v2",
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "conversion_id": {
+            "$oid": "generated-id-1"
+          },
+          "transition_version": 2,
+          "from_status": "approved",
+          "to_status": "approved",
+          "event_type": "approved",
+          "occurred_at": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "ordering_key": "2026-11-17T09:06:00.000Z:generated-idgenerated-iddcdf41462af92a26",
+          "payload_hash": "generated-idgenerated-iddcdf41462af92a26",
+          "previous": {
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "offer_name": "Synthetic Shop",
+            "merchant_id": 77,
+            "user_id": {
+              "$oid": "0fa100000000000000000001"
+            },
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-90001",
+            "conversion_status": "approved",
+            "datetime_conversion": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "sale_amount": 1250.5,
+            "payout": 37.55,
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "quest_synthetic_reward": false
+          },
+          "current": {
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "conversion_id": 7001,
+            "offer_id": 10,
+            "offer_name": "Synthetic Shop",
+            "merchant_id": 77,
+            "user_id": {
+              "$oid": "0fa100000000000000000001"
+            },
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "adv_sub2": "ORDER-90001",
+            "conversion_status": "approved",
+            "datetime_conversion": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "sale_amount": 1250.5,
+            "payout": 40,
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "quest_synthetic_reward": false
+          },
+          "quarantined": false,
+          "createdAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "insert",
+        "collection": "quest_outbox",
+        "document": {
+          "source_type": "affiliate_conversion",
+          "source_event_id": "conversion:involve:default:7001:transition:v2",
+          "aggregate_id": "involve:default:7001",
+          "event_type": "approved",
+          "transition_version": 2,
+          "occurred_at": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "payload": {
+            "transition_id": "conversion:involve:default:7001:transition:v2",
+            "source": "involve",
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "transition_version": 2,
+            "conversion_id": {
+              "$oid": "generated-id-1"
+            },
+            "from_status": "approved",
+            "to_status": "approved",
+            "event_type": "approved",
+            "occurred_at": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            },
+            "ordering_key": "2026-11-17T09:06:00.000Z:generated-idgenerated-iddcdf41462af92a26",
+            "payload_hash": "generated-idgenerated-iddcdf41462af92a26",
+            "previous": {
+              "source": "involve",
+              "provider_account": "default",
+              "provider_conversion_id": "7001",
+              "conversion_id": 7001,
+              "offer_id": 10,
+              "offer_name": "Synthetic Shop",
+              "merchant_id": 77,
+              "user_id": {
+                "$oid": "0fa100000000000000000001"
+              },
+              "aff_sub1": "user_id:0fa100000000000000000001",
+              "adv_sub2": "ORDER-90001",
+              "conversion_status": "approved",
+              "datetime_conversion": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "currency": "THB",
+              "sale_amount": 1250.5,
+              "payout": 37.55,
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "quest_synthetic_reward": false
+            },
+            "current": {
+              "source": "involve",
+              "provider_account": "default",
+              "provider_conversion_id": "7001",
+              "conversion_id": 7001,
+              "offer_id": 10,
+              "offer_name": "Synthetic Shop",
+              "merchant_id": 77,
+              "user_id": {
+                "$oid": "0fa100000000000000000001"
+              },
+              "aff_sub1": "user_id:0fa100000000000000000001",
+              "adv_sub2": "ORDER-90001",
+              "conversion_status": "approved",
+              "datetime_conversion": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "currency": "THB",
+              "sale_amount": 1250.5,
+              "payout": 40,
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "quest_synthetic_reward": false
+            },
+            "quarantined": false
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-17T09:06:00.000Z"
+          },
+          "__v": 0
+        },
+        "inTransaction": true
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "createdAt": 1,
+          "offer_name": 1,
+          "quest_synthetic_reward": 1,
+          "catalog_currency": 1,
+          "catalog_policy_version": 1,
+          "original_currency": 1,
+          "currency": 1,
+          "offer_id": 1,
+          "source": 1,
+          "catalog_offer_id": 1,
+          "catalog_offer_source": 1,
+          "attribution_source": 1,
+          "catalog_max_cap": 1,
+          "datetime_conversion": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "terms_member_rate": 1,
+          "terms_snapshot_at": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "conversion_status": {
+            "$ne": "quarantined"
+          },
+          "partner_status": {
+            "$ne": "approved"
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-17T09:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "__v": 0,
+          "_id": "generated-id-1",
+          "adv_sub2": "ORDER-90001",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 7001,
+          "conversion_status": "approved",
+          "createdAt": "2026-11-17T09:06:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flagged": false,
+          "lifecycle_occurred_at": "2026-11-17T09:06:00.000Z",
+          "lifecycle_ordering_key": "2026-11-17T09:06:00.000Z:generated-idgenerated-iddcdf41462af92a26",
+          "lifecycle_payload_hash": "generated-idgenerated-iddcdf41462af92a26",
+          "lifecycle_transition_id": "conversion:involve:default:7001:transition:v2",
+          "lifecycle_transition_version": 2,
+          "market": "TH",
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "order_number_keys": [
+            "ORDER-90001"
+          ],
+          "partner_approved_at": "2026-11-17T09:06:00.000Z",
+          "partner_reversal_count": 1,
+          "partner_status": "approved",
+          "payout": 40,
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "attribution_receipt_source": "involve"
+          },
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_member_rate": 2.5,
+          "terms_snapshot_at": "2026-11-17T09:06:00.000Z",
+          "updatedAt": "2026-11-17T09:06:00.000Z",
+          "user_id": "fixed:0fa100000000000000000001"
+        }
+      ],
+      "walletadjustments": [
+        {
+          "__v": 0,
+          "_id": "generated-id-2",
+          "admin_id": "system:partner-reversal",
+          "admin_name": "Partner notice (automatic)",
+          "amount": 26.28,
+          "createdAt": "2026-11-17T09:06:00.000Z",
+          "currency": "THB",
+          "idempotency_effect_hash": "hash-of-generated-id",
+          "idempotency_key": "partner-reversal:generated-id-1:1:take_back",
+          "partner_reversal": {
+            "brand": "Synthetic Shop",
+            "conversion_id": "7001",
+            "conversion_object_id": "generated-id-1",
+            "episode": 1,
+            "kind": "take_back",
+            "partner_status": "rejected",
+            "reason_type": "other",
+            "source": "involve"
+          },
+          "reason": "Synthetic Shop notice: The store did not confirm this order",
+          "type": "debit",
+          "updatedAt": "2026-11-17T09:06:00.000Z",
+          "user_id": "fixed:0fa100000000000000000001"
+        },
+        {
+          "__v": 0,
+          "_id": "generated-id-3",
+          "admin_id": "system:partner-reversal",
+          "admin_name": "Partner notice (automatic)",
+          "amount": 26.28,
+          "createdAt": "2026-11-17T09:06:00.000Z",
+          "currency": "THB",
+          "idempotency_effect_hash": "hash-of-generated-id",
+          "idempotency_key": "partner-reversal:generated-id-1:1:restore",
+          "partner_reversal": {
+            "brand": "Synthetic Shop",
+            "conversion_id": "7001",
+            "conversion_object_id": "generated-id-1",
+            "episode": 1,
+            "kind": "restore",
+            "partner_status": "approved",
+            "source": "involve"
+          },
+          "reason": "Synthetic Shop notice: confirmed again",
+          "type": "credit",
+          "updatedAt": "2026-11-17T09:06:00.000Z",
+          "user_id": "fixed:0fa100000000000000000001"
+        }
+      ],
+      "transitions": [
+        {
+          "__v": 0,
+          "_id": "generated-id-4",
+          "createdAt": "2026-11-17T09:06:00.000Z",
+          "current": {
+            "adv_sub2": "ORDER-90001",
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "conversion_id": 7001,
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "merchant_id": 77,
+            "offer_id": 10,
+            "offer_name": "Synthetic Shop",
+            "payout": 37.55,
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "quest_synthetic_reward": false,
+            "sale_amount": 1250.5,
+            "source": "involve",
+            "user_id": "fixed:0fa100000000000000000001"
+          },
+          "event_type": "approved",
+          "occurred_at": "2026-11-15T05:00:00.000Z",
+          "ordering_key": "2026-11-15T05:00:00.000Z:generated-idgenerated-id83de1e66fb6c3720",
+          "payload_hash": "generated-idgenerated-id83de1e66fb6c3720",
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "quarantined": false,
+          "source": "involve",
+          "to_status": "approved",
+          "transition_id": "conversion:involve:default:7001:transition:v1",
+          "transition_version": 1,
+          "updatedAt": "2026-11-17T09:06:00.000Z"
+        },
+        {
+          "__v": 0,
+          "_id": "generated-id-5",
+          "conversion_id": "generated-id-1",
+          "createdAt": "2026-11-17T09:06:00.000Z",
+          "current": {
+            "adv_sub2": "ORDER-90001",
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "conversion_id": 7001,
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "merchant_id": 77,
+            "offer_id": 10,
+            "offer_name": "Synthetic Shop",
+            "payout": 40,
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "quest_synthetic_reward": false,
+            "sale_amount": 1250.5,
+            "source": "involve",
+            "user_id": "fixed:0fa100000000000000000001"
+          },
+          "event_type": "approved",
+          "from_status": "approved",
+          "occurred_at": "2026-11-17T09:06:00.000Z",
+          "ordering_key": "2026-11-17T09:06:00.000Z:generated-idgenerated-iddcdf41462af92a26",
+          "payload_hash": "generated-idgenerated-iddcdf41462af92a26",
+          "previous": {
+            "adv_sub2": "ORDER-90001",
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "conversion_id": 7001,
+            "conversion_status": "approved",
+            "currency": "THB",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "merchant_id": 77,
+            "offer_id": 10,
+            "offer_name": "Synthetic Shop",
+            "payout": 37.55,
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "quest_synthetic_reward": false,
+            "sale_amount": 1250.5,
+            "source": "involve",
+            "user_id": "fixed:0fa100000000000000000001"
+          },
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "quarantined": false,
+          "source": "involve",
+          "to_status": "approved",
+          "transition_id": "conversion:involve:default:7001:transition:v2",
+          "transition_version": 2,
+          "updatedAt": "2026-11-17T09:06:00.000Z"
+        }
+      ],
+      "quarantines": [],
+      "outbox": [
+        {
+          "__v": 0,
+          "_id": "generated-id-6",
+          "aggregate_id": "involve:default:7001",
+          "attempts": 0,
+          "available_at": "2026-11-15T05:00:00.000Z",
+          "createdAt": "2026-11-17T09:06:00.000Z",
+          "event_type": "approved",
+          "occurred_at": "2026-11-15T05:00:00.000Z",
+          "payload": {
+            "current": {
+              "adv_sub2": "ORDER-90001",
+              "aff_sub1": "user_id:0fa100000000000000000001",
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "conversion_id": 7001,
+              "conversion_status": "approved",
+              "currency": "THB",
+              "datetime_conversion": "2026-11-15T05:00:00.000Z",
+              "merchant_id": 77,
+              "offer_id": 10,
+              "offer_name": "Synthetic Shop",
+              "payout": 37.55,
+              "provider_account": "default",
+              "provider_conversion_id": "7001",
+              "quest_synthetic_reward": false,
+              "sale_amount": 1250.5,
+              "source": "involve",
+              "user_id": "fixed:0fa100000000000000000001"
+            },
+            "event_type": "approved",
+            "occurred_at": "2026-11-15T05:00:00.000Z",
+            "ordering_key": "2026-11-15T05:00:00.000Z:generated-idgenerated-id83de1e66fb6c3720",
+            "payload_hash": "generated-idgenerated-id83de1e66fb6c3720",
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "quarantined": false,
+            "source": "involve",
+            "to_status": "approved",
+            "transition_id": "conversion:involve:default:7001:transition:v1",
+            "transition_version": 1
+          },
+          "source_event_id": "conversion:involve:default:7001:transition:v1",
+          "source_type": "affiliate_conversion",
+          "status": "pending",
+          "transition_version": 1,
+          "updatedAt": "2026-11-17T09:06:00.000Z"
+        },
+        {
+          "__v": 0,
+          "_id": "generated-id-7",
+          "aggregate_id": "involve:default:7001",
+          "attempts": 0,
+          "available_at": "2026-11-17T09:06:00.000Z",
+          "createdAt": "2026-11-17T09:06:00.000Z",
+          "event_type": "approved",
+          "occurred_at": "2026-11-17T09:06:00.000Z",
+          "payload": {
+            "conversion_id": "generated-id-1",
+            "current": {
+              "adv_sub2": "ORDER-90001",
+              "aff_sub1": "user_id:0fa100000000000000000001",
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "conversion_id": 7001,
+              "conversion_status": "approved",
+              "currency": "THB",
+              "datetime_conversion": "2026-11-15T05:00:00.000Z",
+              "merchant_id": 77,
+              "offer_id": 10,
+              "offer_name": "Synthetic Shop",
+              "payout": 40,
+              "provider_account": "default",
+              "provider_conversion_id": "7001",
+              "quest_synthetic_reward": false,
+              "sale_amount": 1250.5,
+              "source": "involve",
+              "user_id": "fixed:0fa100000000000000000001"
+            },
+            "event_type": "approved",
+            "from_status": "approved",
+            "occurred_at": "2026-11-17T09:06:00.000Z",
+            "ordering_key": "2026-11-17T09:06:00.000Z:generated-idgenerated-iddcdf41462af92a26",
+            "payload_hash": "generated-idgenerated-iddcdf41462af92a26",
+            "previous": {
+              "adv_sub2": "ORDER-90001",
+              "aff_sub1": "user_id:0fa100000000000000000001",
+              "base_payout": 0,
+              "bonus_payout": 0,
+              "conversion_id": 7001,
+              "conversion_status": "approved",
+              "currency": "THB",
+              "datetime_conversion": "2026-11-15T05:00:00.000Z",
+              "merchant_id": 77,
+              "offer_id": 10,
+              "offer_name": "Synthetic Shop",
+              "payout": 37.55,
+              "provider_account": "default",
+              "provider_conversion_id": "7001",
+              "quest_synthetic_reward": false,
+              "sale_amount": 1250.5,
+              "source": "involve",
+              "user_id": "fixed:0fa100000000000000000001"
+            },
+            "provider_account": "default",
+            "provider_conversion_id": "7001",
+            "quarantined": false,
+            "source": "involve",
+            "to_status": "approved",
+            "transition_id": "conversion:involve:default:7001:transition:v2",
+            "transition_version": 2
+          },
+          "source_event_id": "conversion:involve:default:7001:transition:v2",
+          "source_type": "affiliate_conversion",
+          "status": "pending",
+          "transition_version": 2,
+          "updatedAt": "2026-11-17T09:06:00.000Z"
+        }
+      ]
+    }
+  }
+}

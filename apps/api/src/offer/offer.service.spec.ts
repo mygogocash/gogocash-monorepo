@@ -18,6 +18,7 @@ import {
   MongoOfferFavoriteAdapter,
   OFFER_FAVORITE_PORT_PROVIDER,
 } from './offer-favorite.mongo.adapter';
+import { MISSING_ORDER_CLAIM_PORT_PROVIDER } from './missing-order-claim.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './offer.service';
 import { OfferService } from './offer.service';
@@ -30,7 +31,10 @@ import { Banner } from './schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
-import { MissionOrder } from './schemas/missing-order.schema';
+import {
+  MissionOrder,
+  MissionOrderSchema,
+} from './schemas/missing-order.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -182,7 +186,10 @@ describe('OfferService', () => {
       find: jest.fn().mockReturnValue(makeQuery([])),
       exists: jest.fn().mockReturnValue(makeQuery(null)),
     };
-    userModel = { findOne: jest.fn() };
+    userModel = {
+      findOne: jest.fn(),
+      find: jest.fn().mockReturnValue(makeQuery([])),
+    };
     // Unknown until a test says otherwise, as the model's `findOne` was.
     userRead = { existsById: jest.fn().mockResolvedValue(false) };
     categoryModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
@@ -268,6 +275,12 @@ describe('OfferService', () => {
     missionOrderModel.find = jest.fn().mockReturnValue(makeQuery([]));
     missionOrderModel.countDocuments = jest.fn().mockResolvedValue(0);
     missionOrderModel.exists = jest.fn().mockReturnValue(makeQuery(null));
+    // The claims port's adapter makes each listed row a document and reads the
+    // fields the schema declares (#6463 Part 12).
+    missionOrderModel.hydrate = jest.fn((row: unknown) => ({
+      toObject: () => ({ ...(row as object) }),
+    }));
+    missionOrderModel.schema = MissionOrderSchema;
     questModel = { findOne: jest.fn().mockReturnValue(makeQuery(null)) };
     featuredSearchModel = {
       find: jest.fn().mockReturnValue({
@@ -360,6 +373,7 @@ describe('OfferService', () => {
         OFFER_CATALOGUE_READ_PORT_PROVIDER,
         OFFER_BROWSE_READ_PORT_PROVIDER,
         OFFER_FAVORITE_PORT_PROVIDER,
+        MISSING_ORDER_CLAIM_PORT_PROVIDER,
         { provide: UserReadPort, useValue: userRead },
         // Admin reads resolve mintability's provider half through this registry.
         // A stub returning null for every source is the honest default here:
@@ -6189,9 +6203,11 @@ describe('OfferService', () => {
     function wireMissionOrderCtor() {
       let captured: any;
       const save = jest.fn().mockImplementation(async () => ({
-        ...captured,
-        _id: 'mo-1',
-        createdAt: new Date('2026-01-02T03:04:05.000Z'),
+        toObject: () => ({
+          ...captured,
+          _id: 'mo-1',
+          createdAt: new Date('2026-01-02T03:04:05.000Z'),
+        }),
       }));
       const ctor: any = jest.fn().mockImplementation((doc: any) => {
         captured = doc;
@@ -6199,7 +6215,9 @@ describe('OfferService', () => {
       });
       ctor.find = missionOrderModel.find;
       ctor.findOne = missionOrderModel.findOne;
-      (service as any).missionOrderModel = ctor;
+      // The claim is built and saved by the claims port's adapter (#6463 Part
+      // 12); the service keeps its own model for the delete guard only.
+      (service as any).missingOrders.missionOrderModel = ctor;
       return { save, getCaptured: () => captured };
     }
 
@@ -6311,7 +6329,10 @@ describe('OfferService', () => {
       });
       tapQuery.maxTimeMS = jest.fn().mockReturnValue(tapQuery);
       const findOne = jest.fn().mockReturnValue(tapQuery);
-      (service as any).trackingTapModel = { ...trackingTapModel, findOne };
+      (service as any).missingOrders.trackingTapModel = {
+        ...trackingTapModel,
+        findOne,
+      };
 
       const result = await service.saveMissingOrder(userId, payload, []);
 
@@ -6374,7 +6395,7 @@ describe('OfferService', () => {
 
     it('saveMissingOrder > given an unreadable tap log > then the claim is saved without a tap (#3109)', async () => {
       const { save, getCaptured } = wireMissionOrderCtor();
-      (service as any).trackingTapModel = {
+      (service as any).missingOrders.trackingTapModel = {
         ...trackingTapModel,
         findOne: jest.fn(() => {
           throw new Error('mongo down');

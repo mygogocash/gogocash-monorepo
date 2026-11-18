@@ -250,30 +250,34 @@ jobs:
       # with 2>/dev/null hiding the FATAL — inert code behind a confident comment.
       #
       # Keyed by UTC day, not run id. trivy-db is ~104 MiB on the wire, and a
-      # per-run key writes a new entry for every PR, push and scheduled run,
+      # per-run key writes a new entry for every push and scheduled run,
       # churning Depot Cache quota for no benefit. One entry per day matches how
       # often trivy-db is republished; `restore-keys` falls back to the newest
       # prior day, and attempt 1 refreshes it if NextUpdate has passed.
       #
-      # Note the ceiling this has: actions/cache v6.1.0 declares
-      # `post-if: success()` (verified in action.yml at the pinned SHA), so only
-      # a GREEN trivy-fs run saves. A run that could not fetch a DB has nothing
-      # new to save anyway, but a stretch of runs red on FINDINGS also stops
-      # refreshing the cache — so this reduces exposure to a CDN outage, it does
-      # not eliminate it. Version is in the key: a trivy upgrade must not inherit
-      # the old DB layout.
+      # Restore only (#6768). Depot Cache is not scoped by branch, so a DB that
+      # a pull request run saved would be read on main. Only a push to main
+      # saves, in the job's last two steps, after a hidden-code scan of that
+      # commit. Last, as the old actions/cache post step was (post-if:
+      # success()), so only a GREEN trivy-fs run saves. A run that could not
+      # fetch a DB has nothing new to save anyway, but a stretch of runs red on
+      # FINDINGS also stops refreshing the cache, so this reduces exposure to a
+      # CDN outage; it does not eliminate it. Version is in the key: a trivy
+      # upgrade must not inherit the old DB layout. The main- namespace started
+      # empty with #6768, so no DB a pull request run saved before then matches.
       - name: Resolve cache day (UTC)
         if: steps.reuse.outputs.reused != 'true'
         id: cache-day
         run: echo "utc=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Restore Trivy DB cache
+        id: trivy-db
         if: steps.reuse.outputs.reused != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TRIVY_CACHE_DIR }}
-          key: trivy-db-0.72.0-${{ steps.cache-day.outputs.utc }}
+          key: trivy-db-main-0.72.0-${{ steps.cache-day.outputs.utc }}
           restore-keys: |
-            trivy-db-0.72.0-
+            trivy-db-main-0.72.0-
       - name: Warm Trivy vulnerability database
         if: steps.reuse.outputs.reused != 'true'
         run: |
@@ -361,6 +365,15 @@ jobs:
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
             .
+      - name: Hidden code in this exact commit (before the Trivy DB is saved)
+        if: steps.reuse.outputs.reused != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node scripts/check-hidden-code.mjs --ref "$GITHUB_SHA"
+      - name: Save Trivy DB cache (push to main only)
+        if: steps.reuse.outputs.reused != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TRIVY_CACHE_DIR }}
+          key: ${{ steps.trivy-db.outputs.cache-primary-key }}
 
   # #2785: the lanes were rewritten four times by force-push, each time with an
   # unsigned copy of GitHub's merge commit carrying a payload in one build

@@ -1,0 +1,165 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/missing-order",
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "search": "SHAPE"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "652",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"28c-VEmR2OPiwAHgqnWqDHJFgrXdHWE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 2,
+      "totalPages": 1,
+      "data": [
+        {
+          "id": "6558862e0000000000000000",
+          "merchantName": "Alpha Shop",
+          "orderId": "SHAPE-OBJECT",
+          "orderAmount": 100,
+          "currency": "THB",
+          "purchaseDate": "2026-11-10T00:00:00.000Z",
+          "remarks": "Recorded claim.",
+          "status": "pending",
+          "submittedDate": "2026-11-11T05:00:00.000Z",
+          "resolvedAt": null,
+          "rejectionReasonType": null
+        },
+        {
+          "id": "6558862f0000000000000000",
+          "merchantName": "Alpha Shop",
+          "orderId": "SHAPE-PLAIN",
+          "orderAmount": 100,
+          "currency": "THB",
+          "purchaseDate": "2026-11-10T00:00:00.000Z",
+          "remarks": "Recorded claim.",
+          "status": "pending",
+          "submittedDate": "2026-11-11T05:00:00.000Z",
+          "resolvedAt": null,
+          "rejectionReasonType": null
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "SHAPE",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "SHAPE",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655884ea0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655884e10000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "email": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "order_id": {
+                    "$regex": "SHAPE",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "orderId": {
+                    "$regex": "SHAPE",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "user_id": {
+                "$oid": "655884e10000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"SHAPE\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"SHAPE\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}},\"skip\":0,\"limit\":10}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655884ea0000000000000000\"}]}},\"projection\":{\"offer_name\":1}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655884e10000000000000000\"}]}},\"projection\":{\"name\":1,\"email\":1}}",
+      "{\"aggregate\":\"missionorders\",\"pipeline\":[{\"$match\":{\"$or\":[{\"order_id\":{\"$regex\":\"SHAPE\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"SHAPE\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "missionorders": []
+  }
+}

@@ -7,13 +7,17 @@ import {
   captureSchedulerFence,
   runWithWriteFence,
 } from 'src/common/scheduler-lock/scheduler-fence';
-import { isWithdrawalsEnabled } from 'src/withdraw/withdraw-gate';
+import {
+  WithdrawalsBrakeError,
+  isWithdrawalsEnabled,
+} from 'src/withdraw/withdraw-gate';
 
 import {
   PAYOUT_DETAILS_EXPIRY_ENV,
   payoutDetailsExpiryMode,
 } from './payout-details-expiry';
 import {
+  PayoutDetailsExpiryBrakeError,
   PayoutDetailsExpiryFenceRefusedError,
   PayoutDetailsExpiryService,
 } from './payout-details-expiry.service';
@@ -30,6 +34,11 @@ import {
  * withdrawals are switched off. The switch is read on every tick. Logs counts
  * only, never a member or a request. Never throws: a failed tick is retried by
  * the next one.
+ *
+ * #6758: this runs on the worker, which reads the brake from its own
+ * environment. The sweep also reads it before every row and before each
+ * ending commits; a brake read mid-tick ends the tick with one
+ * `withdrawals_brake` warning carrying what the tick did before it.
  *
  * Write fence (#6358 Part 2): the run captures the scheduler lock's fence once,
  * at its start, and each ending's transaction checks it first. When another
@@ -72,6 +81,22 @@ export class PayoutDetailsExpiryCron {
           mode,
           // What the tick did before the refusal; counts only.
           ...(error instanceof PayoutDetailsExpiryFenceRefusedError
+            ? error.counts
+            : {}),
+        });
+        return;
+      }
+      // #6758: the brake was set while the tick ran. The rows it had not
+      // reached are untouched and an ending in flight was rolled back; the
+      // first tick after the brake is lifted picks them up.
+      if (error instanceof WithdrawalsBrakeError) {
+        this.logger.warn({
+          event: 'withdrawals_brake',
+          job: 'payout_details_expiry',
+          reason: 'WITHDRAWALS_ENABLED=false',
+          mode,
+          // What the tick did before the brake; counts only.
+          ...(error instanceof PayoutDetailsExpiryBrakeError
             ? error.counts
             : {}),
         });
