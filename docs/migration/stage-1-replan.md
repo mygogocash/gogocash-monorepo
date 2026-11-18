@@ -114,7 +114,7 @@ On those rates `admin/search` costs about 63 percent less per call than the pool
 
 ### The recipe (for a plain call)
 
-1. List the folder's calls by model (the scan's per-model rows). Set aside a model another module owns: it stays as one named exception and is not ported here.
+1. List the folder's calls by model (the scan's per-model rows). A model another module owns is ported here too, in this module's own adapter, with its calls unchanged (founder decision, 18 Nov 2026, #6402 question 2, option A; the rule is in [data-access-pattern.md](../../knowledge/practice/data-access-pattern.md)).
 2. For each owned model, write `<m>.port.ts`: an abstract class, plain row types, and one method per distinct call (merge calls with the same filter, sort and options). Write what each method promises in a doc comment: order, missing row, duplicate.
 3. Write `<m>.mongo.adapter.ts`: the constructor takes the model; each method sends exactly the old call, with the same chain (`.lean()`, `.select`, `.sort`, `.exec()` or none). Export the provider constant.
 4. Write the contract (`describe<M>PortContract`) and the real-MongoDB spec from the template: collection name, indexes, a failing view for the broken port.
@@ -316,7 +316,7 @@ Line and call counts are **M** (counted from those commits with `git diff --nums
 | Operator index migration scripts (rule 3)                                                              | none                                                                                                                                                                                                                                                                      | 3 files, 583 lines, left as scripts                                 |
 | A model owned by another module                                                                        | 6 calls blocked (`QuestOutbox`)                                                                                                                                                                                                                                           | 6 calls blocked (`User`), 7 with one helper the scan does not count |
 
-**The main blocker is the same in both: a model another module owns.** Neither folder can be put on the lint's list of modules behind the layer until that model has a port, or the call is a named exception: `partner` would need 6 named exceptions today and `notification` 5. The rules of #6557 removed the earlier blockers (duplicate keys, claims, raw access, and saves that carry no guard); the one save left is blocked by a guard that must be fixed first. The foreign model is about the order in which modules move, not about a rule.
+**The main blocker is the same in both: a model another module owns.** Neither folder can be put on the lint's list of modules behind the layer until that model has a port, or the call is a named exception: `partner` would need 6 named exceptions today and `notification` 5. The rules of #6557 removed the earlier blockers (duplicate keys, claims, raw access, and saves that carry no guard); the one save left is blocked by a guard that must be fixed first. The foreign model is about the order in which modules move, not about a rule. Since 18 Nov 2026 it no longer blocks either folder: the founder decided (#6402, question 2, option A) that a module ports the models it reads or writes in its own adapter, even when another module owns them.
 
 **Limits, so the figures are not over-read.**
 
