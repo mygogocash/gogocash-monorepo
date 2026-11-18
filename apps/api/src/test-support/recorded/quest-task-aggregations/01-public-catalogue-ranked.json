@@ -1,0 +1,695 @@
+{
+  "call": {
+    "service": "catalog",
+    "method": "getPublicCatalog"
+  },
+  "output": {
+    "resolved": {
+      "contract_version": 1,
+      "quest_id": "6403a2a00000000000000001",
+      "config_revision": 3,
+      "catalog_source": "legacy_compatibility",
+      "tasks": [
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001103",
+          "task_kind": "brand_purchase",
+          "points": 198,
+          "sort_order": 0,
+          "wording_en": "Make an order on Shop 103",
+          "wording_th": "สั่งซื้อที่ Shop 103",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001103",
+            "name": "Shop 103",
+            "href": "/shop/6403a2a00000000000001103"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001110",
+          "task_kind": "brand_purchase",
+          "points": 191,
+          "sort_order": 1,
+          "wording_en": "Make an order on Shop 110",
+          "wording_th": "สั่งซื้อที่ Shop 110",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001110",
+            "name": "Shop 110",
+            "href": "/shop/6403a2a00000000000001110"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001107",
+          "task_kind": "brand_purchase",
+          "points": 194,
+          "sort_order": 2,
+          "wording_en": "Make an order on Shop 107",
+          "wording_th": "สั่งซื้อที่ Shop 107",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001107",
+            "name": "Shop 107",
+            "href": "/shop/6403a2a00000000000001107"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001104",
+          "task_kind": "brand_purchase",
+          "points": 197,
+          "sort_order": 3,
+          "wording_en": "Make an order on Shop 104",
+          "wording_th": "สั่งซื้อที่ Shop 104",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001104",
+            "name": "Shop 104",
+            "href": "/shop/6403a2a00000000000001104"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001105",
+          "task_kind": "brand_purchase",
+          "points": 196,
+          "sort_order": 4,
+          "wording_en": "Make an order on Shop 105",
+          "wording_th": "สั่งซื้อที่ Shop 105",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001105",
+            "name": "Shop 105",
+            "href": "/shop/6403a2a00000000000001105"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001120",
+          "task_kind": "brand_purchase",
+          "points": 181,
+          "sort_order": 5,
+          "wording_en": "Make an order on Shop 120",
+          "wording_th": "สั่งซื้อที่ Shop 120",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001120",
+            "name": "Shop 120",
+            "href": "/shop/6403a2a00000000000001120"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001121",
+          "task_kind": "brand_purchase",
+          "points": 180,
+          "sort_order": 6,
+          "wording_en": "Make an order on Shop 121",
+          "wording_th": "สั่งซื้อที่ Shop 121",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001121",
+            "name": "Shop 121",
+            "href": "/shop/6403a2a00000000000001121"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001122",
+          "task_kind": "brand_purchase",
+          "points": 179,
+          "sort_order": 7,
+          "wording_en": "Make an order on Shop 122",
+          "wording_th": "สั่งซื้อที่ Shop 122",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001122",
+            "name": "Shop 122",
+            "href": "/shop/6403a2a00000000000001122"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001123",
+          "task_kind": "brand_purchase",
+          "points": 178,
+          "sort_order": 8,
+          "wording_en": "Make an order on Shop 123",
+          "wording_th": "สั่งซื้อที่ Shop 123",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001123",
+            "name": "Shop 123",
+            "href": "/shop/6403a2a00000000000001123"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001124",
+          "task_kind": "brand_purchase",
+          "points": 177,
+          "sort_order": 9,
+          "wording_en": "Make an order on Shop 124",
+          "wording_th": "สั่งซื้อที่ Shop 124",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001124",
+            "name": "Shop 124",
+            "href": "/shop/6403a2a00000000000001124"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001125",
+          "task_kind": "brand_purchase",
+          "points": 176,
+          "sort_order": 10,
+          "wording_en": "Make an order on Shop 125",
+          "wording_th": "สั่งซื้อที่ Shop 125",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001125",
+            "name": "Shop 125",
+            "href": "/shop/6403a2a00000000000001125"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001126",
+          "task_kind": "brand_purchase",
+          "points": 175,
+          "sort_order": 11,
+          "wording_en": "Make an order on Shop 126",
+          "wording_th": "สั่งซื้อที่ Shop 126",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001126",
+            "name": "Shop 126",
+            "href": "/shop/6403a2a00000000000001126"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001127",
+          "task_kind": "brand_purchase",
+          "points": 174,
+          "sort_order": 12,
+          "wording_en": "Make an order on Shop 127",
+          "wording_th": "สั่งซื้อที่ Shop 127",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001127",
+            "name": "Shop 127",
+            "href": "/shop/6403a2a00000000000001127"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001128",
+          "task_kind": "brand_purchase",
+          "points": 173,
+          "sort_order": 13,
+          "wording_en": "Make an order on Shop 128",
+          "wording_th": "สั่งซื้อที่ Shop 128",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001128",
+            "name": "Shop 128",
+            "href": "/shop/6403a2a00000000000001128"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001111",
+          "task_kind": "brand_purchase",
+          "points": 190,
+          "sort_order": 14,
+          "wording_en": "Make an order on Shop 111",
+          "wording_th": "สั่งซื้อที่ Shop 111",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001111",
+            "name": "Shop 111",
+            "href": "/shop/6403a2a00000000000001111"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001112",
+          "task_kind": "brand_purchase",
+          "points": 189,
+          "sort_order": 15,
+          "wording_en": "Make an order on Shop 112",
+          "wording_th": "สั่งซื้อที่ Shop 112",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001112",
+            "name": "Shop 112",
+            "href": "/shop/6403a2a00000000000001112"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001113",
+          "task_kind": "brand_purchase",
+          "points": 188,
+          "sort_order": 16,
+          "wording_en": "Make an order on Shop 113",
+          "wording_th": "สั่งซื้อที่ Shop 113",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001113",
+            "name": "Shop 113",
+            "href": "/shop/6403a2a00000000000001113"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001114",
+          "task_kind": "brand_purchase",
+          "points": 187,
+          "sort_order": 17,
+          "wording_en": "Make an order on Shop 114",
+          "wording_th": "สั่งซื้อที่ Shop 114",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001114",
+            "name": "Shop 114",
+            "href": "/shop/6403a2a00000000000001114"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001115",
+          "task_kind": "brand_purchase",
+          "points": 186,
+          "sort_order": 18,
+          "wording_en": "Make an order on Shop 115",
+          "wording_th": "สั่งซื้อที่ Shop 115",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001115",
+            "name": "Shop 115",
+            "href": "/shop/6403a2a00000000000001115"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001116",
+          "task_kind": "brand_purchase",
+          "points": 185,
+          "sort_order": 19,
+          "wording_en": "Make an order on Shop 116",
+          "wording_th": "สั่งซื้อที่ Shop 116",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001116",
+            "name": "Shop 116",
+            "href": "/shop/6403a2a00000000000001116"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001117",
+          "task_kind": "brand_purchase",
+          "points": 184,
+          "sort_order": 20,
+          "wording_en": "Make an order on Shop 117",
+          "wording_th": "สั่งซื้อที่ Shop 117",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001117",
+            "name": "Shop 117",
+            "href": "/shop/6403a2a00000000000001117"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001118",
+          "task_kind": "brand_purchase",
+          "points": 183,
+          "sort_order": 21,
+          "wording_en": "Make an order on Shop 118",
+          "wording_th": "สั่งซื้อที่ Shop 118",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001118",
+            "name": "Shop 118",
+            "href": "/shop/6403a2a00000000000001118"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001119",
+          "task_kind": "brand_purchase",
+          "points": 182,
+          "sort_order": 22,
+          "wording_en": "Make an order on Shop 119",
+          "wording_th": "สั่งซื้อที่ Shop 119",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001119",
+            "name": "Shop 119",
+            "href": "/shop/6403a2a00000000000001119"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001101",
+          "task_kind": "brand_purchase",
+          "points": 200,
+          "sort_order": 23,
+          "wording_en": "Make an order on Shop 101",
+          "wording_th": "สั่งซื้อที่ Shop 101",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001101",
+            "name": "Shop 101",
+            "href": "/shop/6403a2a00000000000001101"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001102",
+          "task_kind": "brand_purchase",
+          "points": 199,
+          "sort_order": 24,
+          "wording_en": "Make an order on Shop 102",
+          "wording_th": "สั่งซื้อที่ Shop 102",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001102",
+            "name": "Shop 102",
+            "href": "/shop/6403a2a00000000000001102"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001106",
+          "task_kind": "brand_purchase",
+          "points": 195,
+          "sort_order": 25,
+          "wording_en": "Make an order on Shop 106",
+          "wording_th": "สั่งซื้อที่ Shop 106",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001106",
+            "name": "Shop 106",
+            "href": "/shop/6403a2a00000000000001106"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001108",
+          "task_kind": "brand_purchase",
+          "points": 193,
+          "sort_order": 26,
+          "wording_en": "Make an order on Shop 108",
+          "wording_th": "สั่งซื้อที่ Shop 108",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001108",
+            "name": "Shop 108",
+            "href": "/shop/6403a2a00000000000001108"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001109",
+          "task_kind": "brand_purchase",
+          "points": 192,
+          "sort_order": 27,
+          "wording_en": "Make an order on Shop 109",
+          "wording_th": "สั่งซื้อที่ Shop 109",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001109",
+            "name": "Shop 109",
+            "href": "/shop/6403a2a00000000000001109"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001129",
+          "task_kind": "brand_purchase",
+          "points": 172,
+          "sort_order": 28,
+          "wording_en": "Make an order on Shop 129",
+          "wording_th": "สั่งซื้อที่ Shop 129",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001129",
+            "name": "Shop 129",
+            "href": "/shop/6403a2a00000000000001129"
+          }
+        },
+        {
+          "task_key": "legacy:offer:6403a2a00000000000001130",
+          "task_kind": "brand_purchase",
+          "points": 171,
+          "sort_order": 29,
+          "wording_en": "Make an order on Shop 130",
+          "wording_th": "สั่งซื้อที่ Shop 130",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001130",
+            "name": "Shop 130",
+            "href": "/shop/6403a2a00000000000001130"
+          }
+        },
+        {
+          "task_key": "legacy:points-threshold:300",
+          "task_kind": "points_threshold_bonus",
+          "points": 50,
+          "sort_order": 30,
+          "wording_en": "Reach 300 quest points",
+          "wording_th": "สะสมคะแนนเควสต์ให้ครบ 300 คะแนน",
+          "target": {
+            "kind": "quest_points_threshold",
+            "threshold_points": 300
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-17T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-17T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "quest_type": {
+            "$in": [
+              "ggq",
+              null
+            ]
+          },
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "extra_point": {
+            "$gt": 1
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 100,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_mobile": 1,
+          "logo_desktop": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "disabled": 1,
+          "status": 1,
+          "extra_point": 1,
+          "merchant_id": 1,
+          "brand_id": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "merchant_id": {
+                "$ne": null
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$merchant_id",
+              "conversions": {
+                "$sum": 1
+              }
+            }
+          },
+          {
+            "$sort": {
+              "conversions": -1,
+              "_id": 1
+            }
+          },
+          {
+            "$limit": 25
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"$or\":[{\"start_date\":{\"$exists\":false}},{\"start_date\":null},{\"start_date\":{\"$lte\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}}]},{\"$or\":[{\"end_date\":{\"$exists\":false}},{\"end_date\":null},{\"end_date\":{\"$gte\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}}]}],\"quest_type\":{\"$in\":[\"ggq\",null]},\"publication_status\":{\"$ne\":\"draft\"},\"status\":{\"$ne\":\"close\"}},\"sort\":{\"start_date\":-1,\"_id\":-1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"extra_point\":{\"$gt\":1},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"cashback_allowed\":{\"$ne\":false}},\"sort\":{\"extra_point\":-1,\"offer_name\":1,\"_id\":1},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_circle\":1,\"logo_mobile\":1,\"logo_desktop\":1,\"banner\":1,\"banner_mobile\":1,\"disabled\":1,\"status\":1,\"extra_point\":1,\"merchant_id\":1,\"brand_id\":1},\"limit\":100}",
+      "{\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":{\"$in\":[\"approved\",\"paid\"]},\"merchant_id\":{\"$ne\":null}}},{\"$group\":{\"_id\":\"$merchant_id\",\"conversions\":{\"$sum\":1}}},{\"$sort\":{\"conversions\":-1,\"_id\":1}},{\"$limit\":25}],\"cursor\":{}}",
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

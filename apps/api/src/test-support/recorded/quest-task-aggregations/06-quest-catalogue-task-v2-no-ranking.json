@@ -1,0 +1,155 @@
+{
+  "call": {
+    "service": "catalog",
+    "method": "getPublicCatalogForQuest",
+    "id": "6403a2a00000000000000003"
+  },
+  "output": {
+    "resolved": {
+      "contract_version": 1,
+      "quest_id": "6403a2a00000000000000003",
+      "config_revision": 0,
+      "catalog_source": "canonical",
+      "tasks": [
+        {
+          "task_key": "task_brand_103",
+          "task_kind": "brand_purchase",
+          "points": 60,
+          "sort_order": 0,
+          "wording_en": "Make an order on Shop 103",
+          "wording_th": "สั่งซื้อที่ Shop 103",
+          "target": {
+            "kind": "purchase",
+            "required_purchases": 1
+          },
+          "offer": {
+            "id": "6403a2a00000000000001103",
+            "name": "Shop 103",
+            "href": "/shop/6403a2a00000000000001103"
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-17T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-17T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          },
+          "_id": {
+            "$oid": "6403a2a00000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6403a2a00000000000001103"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_mobile": 1,
+          "logo_desktop": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "disabled": 1,
+          "status": 1,
+          "extra_point": 1,
+          "merchant_id": 1,
+          "brand_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quests\",\"filter\":{\"$and\":[{\"$or\":[{\"start_date\":{\"$exists\":false}},{\"start_date\":null},{\"start_date\":{\"$lte\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}}]},{\"$or\":[{\"end_date\":{\"$exists\":false}},{\"end_date\":null},{\"end_date\":{\"$gte\":{\"$date\":\"2026-11-17T05:00:00.000Z\"}}}]}],\"publication_status\":{\"$ne\":\"draft\"},\"status\":{\"$ne\":\"close\"},\"_id\":{\"$oid\":\"6403a2a00000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6403a2a00000000000001103\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_circle\":1,\"logo_mobile\":1,\"logo_desktop\":1,\"banner\":1,\"banner_mobile\":1,\"disabled\":1,\"status\":1,\"extra_point\":1,\"merchant_id\":1,\"brand_id\":1}}",
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

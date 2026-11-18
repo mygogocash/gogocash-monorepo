@@ -20,6 +20,7 @@ import {
   RecordQuestTaskActivityDto,
 } from './dto/quest-task-activity.dto';
 import { isActiveQuestRecord } from './quest-active-filter';
+import { QuestTaskActivityPort } from './quest-task-activity.port';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import {
   QuestTaskActivity,
@@ -33,14 +34,6 @@ const BANGKOK_TIMEZONE = 'Asia/Bangkok';
 type CatalogCacheEntry = {
   keys: Set<string>;
   expiresAt: number;
-};
-
-type AggregationRow = {
-  _id: { task_key: string; event_type: 'view' | 'click' };
-  task_type?: string | null;
-  totalOccurrences: number;
-  people: number;
-  peopleAuthed: number;
 };
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -96,6 +89,9 @@ export class QuestTaskInsightsService {
     @InjectModel(Quest.name)
     private readonly questModel: Model<Quest>,
     private readonly catalogService: QuestTaskCatalogService,
+    // #6403 Part 2a: the engagement roll-up reads through this port. The
+    // event upsert below still writes through the model.
+    private readonly activityPort: QuestTaskActivityPort,
   ) {}
 
   resetCatalogCacheForTests(): void {
@@ -170,47 +166,12 @@ export class QuestTaskInsightsService {
         throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
       }
     }
-    const match: Record<string, unknown> = { quest_id: oid };
     const fromDate = parseRangeBound(from, false);
     const toDate = parseRangeBound(to, true);
-    if (fromDate || toDate) {
-      const occurredAt: Record<string, Date> = {};
-      if (fromDate) occurredAt.$gte = fromDate;
-      if (toDate) occurredAt.$lte = toDate;
-      match.occurred_at = occurredAt;
-    }
-
-    const rows = (await this.activityModel.aggregate([
-      { $match: match },
-      {
-        $group: {
-          _id: {
-            task_key: '$task_key',
-            event_type: '$event_type',
-            actor_key: '$actor_key',
-            actor_kind: '$actor_kind',
-          },
-          task_type: { $first: '$task_type' },
-          occurrences: { $sum: '$occurrences' },
-        },
-      },
-      {
-        $group: {
-          _id: {
-            task_key: '$_id.task_key',
-            event_type: '$_id.event_type',
-          },
-          task_type: { $first: '$task_type' },
-          totalOccurrences: { $sum: '$occurrences' },
-          people: { $sum: 1 },
-          peopleAuthed: {
-            $sum: {
-              $cond: [{ $eq: ['$_id.actor_kind', 'user'] }, 1, 0],
-            },
-          },
-        },
-      },
-    ])) as AggregationRow[];
+    const rows = await this.activityPort.engagementByTask(oid.toHexString(), {
+      from: fromDate,
+      to: toDate,
+    });
 
     const byTask = new Map<
       string,
