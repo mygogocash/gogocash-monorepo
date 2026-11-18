@@ -45,6 +45,7 @@ function model(offer: Record<string, unknown> | null) {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     ),
     findOne,
   };
