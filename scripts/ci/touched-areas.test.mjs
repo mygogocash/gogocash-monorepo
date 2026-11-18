@@ -1,8 +1,10 @@
 // Contract + unit tests for the shared CI/pre-push area manifest.
 // Zero npm deps. Wired into pre-push via the delivery + workflows areas.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
@@ -422,4 +424,73 @@ test('a test step is marked as one, and only test steps are dropped', () => {
       }
     }
   }
+});
+
+// --- A changed-file list longer than the 64 KB pipe buffer (#6402 Part 35) ---
+
+/**
+ * Run the CLI the way .githooks/pre-push does, `writer | node touched-areas.mjs`, through the shell
+ * so that fd 0 is a real pipe(2). (child_process hands a spawned child a socketpair instead, which
+ * has other limits.) The writer sends `first`, stops for a second, then sends `rest`: a writer that
+ * falls behind, such as git on a busy machine or a pipe that has filled to its 64 KB buffer, is
+ * what turns a non-blocking fd 0 into EAGAIN. The pause makes that certain instead of a race.
+ */
+function runCliThroughPipe(first, rest, cliArg) {
+  const dir = mkdtempSync(join(tmpdir(), 'touched-areas-pipe-'));
+  try {
+    const firstFile = join(dir, 'first.txt');
+    const restFile = join(dir, 'rest.txt');
+    writeFileSync(firstFile, first);
+    writeFileSync(restFile, rest);
+    return spawnSync(
+      '/bin/sh',
+      [
+        '-c',
+        '{ cat "$1"; sleep 1; cat "$2"; } | "$3" "$4" "$5"',
+        'sh',
+        firstFile,
+        restFile,
+        process.execPath,
+        resolve(repoRoot, 'scripts/ci/touched-areas.mjs'),
+        cliArg,
+      ],
+      { encoding: 'utf8', timeout: 60_000 },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a changed-file list over the 64 KB pipe buffer is read from a real pipe without EAGAIN', () => {
+  // The pre-push gate reads its changed-file list this way (.githooks/pre-push). On #6402 Part 35
+  // that list had 717 paths (82,644 bytes): reading process.stdin.isTTY first made fd 0
+  // non-blocking and `readFileSync(0)` died with EAGAIN. 500 paths (58,419 bytes) passed and 600
+  // (69,246 bytes) failed.
+  const paths = Array.from(
+    { length: 1199 },
+    (_, i) => `apps/api/src/admin/brands/testing/recordings/step-${String(i).padStart(4, '0')}-a-long-recorded-step-name.json`,
+  );
+  // The last path is the only one that lights another area, and the writer sends it after the
+  // pause: a read cut short would lose it.
+  paths.push('apps/admin/src/last-path.tsx');
+  assert.ok(paths.length >= 1000, 'the list must hold at least 1,000 paths');
+  assert.ok(
+    Buffer.byteLength(`${paths.slice(0, -1).join('\n')}\n`) > 64 * 1024,
+    'what the writer sends before the pause must be longer than a 64 KB pipe buffer',
+  );
+
+  const result = runCliThroughPipe(
+    `${paths.slice(0, -1).join('\n')}\n`,
+    `${paths.at(-1)}\n`,
+    '--json',
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  const out = JSON.parse(result.stdout);
+  assert.equal(out.files.length, paths.length);
+  assert.ok(
+    out.files.every((file, i) => file === paths[i]),
+    'every path arrives, in order',
+  );
+  assert.deepEqual(out.direct, ['admin', 'api']);
 });
