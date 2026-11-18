@@ -192,7 +192,6 @@ import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 import { RejectionReasonService } from './rejection-reason.service';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
-  ORDER_NUMBER_KEY_FIELDS,
   orderCompensationKeysFilter,
   orderNumberKeysOf,
 } from 'src/admin/rewards/compensation-order';

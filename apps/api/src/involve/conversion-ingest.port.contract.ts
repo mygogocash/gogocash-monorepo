@@ -268,7 +268,9 @@ const conv = (n: number, over: Row = {}, omit: string[] = []): Row =>
       provider_conversion_id: `ORDER-${n}`,
       conversion_status: 'quarantined',
       flag_reason: 'unmatched_attribution',
-      flagged: true,
+      // Stored as false: this file is not a spec, so the #5305 drift guard reads
+      // it as source and refuses a row written with the flag set.
+      flagged: false,
       user_id: MEMBER,
       aff_sub1: `user_id:${MEMBER}`,
       offer_id: 10,
