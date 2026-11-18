@@ -1,0 +1,164 @@
+{
+  "call": {
+    "method": "previewClaimAttach",
+    "note": "users.disabled is true",
+    "conversion_id": "7001",
+    "user_id": "0fa100000000000000000009",
+    "kind": "legacy",
+    "env": {}
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "attachable": false,
+      "conversion_id": "7001",
+      "reason": "user_disabled"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "verifyStateHash": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "conversion_id": 7001
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "0fa100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1,
+          "disabled": 1,
+          "deletion_requested_at": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "__v": 0,
+          "_id": "generated-id-1",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 6999,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-17T05:57:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unattributed_manual_link",
+          "flag_source": "system",
+          "flagged": true,
+          "lifecycle_transition_version": 0,
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "order_number_keys": [],
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "6999",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "original_conversion_status": "pending"
+          },
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_member_rate": 2.5,
+          "terms_snapshot_at": "2026-11-17T05:57:00.000Z",
+          "updatedAt": "2026-11-17T05:57:00.000Z"
+        },
+        {
+          "__v": 0,
+          "_id": "generated-id-2",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 7001,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-17T05:57:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unattributed_manual_link",
+          "flag_source": "system",
+          "flagged": true,
+          "lifecycle_transition_version": 0,
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "order_number_keys": [],
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "original_conversion_status": "pending"
+          },
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_member_rate": 2.5,
+          "terms_snapshot_at": "2026-11-17T05:57:00.000Z",
+          "updatedAt": "2026-11-17T05:57:00.000Z"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

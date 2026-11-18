@@ -9,7 +9,7 @@ import {
 
 /**
  * The port contract on the real adapter over an in-memory store, so CI
- * (which skips the replica-set spec) still runs it (#6468 Part 4).
+ * (which skips the replica-set spec) still runs it (#6468 Parts 4 and 5).
  * The store compares values the way MongoDB does: an ObjectId matches only an
  * equal ObjectId, a Date only an equal or ordered Date, a null matches a
  * missing field, `$nin` matches a missing field, `$ne: null` does not, and a
@@ -17,10 +17,16 @@ import {
  * refuses a duplicate id, thread key or message key, as the schema's unique
  * indexes do (with MongoDB's own duplicate-key error), an operator it does
  * not read, and an option it does not model. An update stamps `updatedAt`, as
- * the schema's timestamps do.
+ * the schema's timestamps do. `$max` takes a value when the field is missing
+ * or null, or the value is later. A collection can be set to refuse a write
+ * that would leave a document with a field equal to a value, or any write, as
+ * a collection validator does: with code 121, ahead of a duplicate-key check.
  */
 
 type Doc = Record<string, unknown>;
+
+/** What a collection refuses while `refusing` runs: a validator, or nothing. */
+type Refusal = { field: string; value: unknown } | 'everything' | null;
 
 function isObjectId(value: unknown): value is Types.ObjectId {
   return value instanceof Types.ObjectId;
@@ -134,10 +140,53 @@ const noOptions = (name: string, rest: unknown[]) => {
   if (rest.length > 0) throw new Error(`fake: ${name} takes no options`);
 };
 
+/** MongoDB's refusal of a write that fails the collection's validator: code 121, not a duplicate key. */
+function validationError(): Error {
+  return Object.assign(new Error('Document failed validation'), { code: 121 });
+}
+
+/** A strict validator refuses a write when the document it would leave fails it. */
+function violates(row: Doc, refusal: Refusal): boolean {
+  if (refusal === null) return false;
+  if (refusal === 'everything') return true;
+  return valuesEqual(row[refusal.field], refusal.value);
+}
+
+/** `$max`: a missing or null field takes the value, and a later date replaces an earlier one. */
+function isGreater(value: unknown, stored: unknown): boolean {
+  const [valueType, valueKey] = comparable(value);
+  const [storedType, storedKey] = comparable(stored);
+  if (storedType === 'null') return true;
+  if (valueType !== 'date' || storedType !== 'date') {
+    throw new Error(
+      `fake: cannot take the max of a ${valueType} and a ${storedType}`,
+    );
+  }
+  return (valueKey as number) > (storedKey as number);
+}
+
+/** `$set`, then `$max`, with `updatedAt` stamped as the schema's timestamps do. Any other operator is refused. */
+function applyUpdate(row: Doc, update: Doc): Doc {
+  for (const operator of Object.keys(update)) {
+    if (operator !== '$set' && operator !== '$max') {
+      throw new Error(`fake: unsupported update ${operator}`);
+    }
+  }
+  const next: Doc = { ...row, ...((update.$set as Doc | undefined) ?? {}) };
+  for (const [key, value] of Object.entries(
+    (update.$max as Doc | undefined) ?? {},
+  )) {
+    if (isGreater(value, next[key])) next[key] = value;
+  }
+  next.updatedAt = new Date();
+  return next;
+}
+
 /**
  * A model the chat adapter can drive: `find().sort().limit().lean()`,
- * `findOne().lean()`, `create`, `deleteOne` and `updateOne`. Anything else,
- * and any option, is refused.
+ * `findOne().lean()`, `findOneAndUpdate(..., { returnDocument: 'after' }).lean()`,
+ * `countDocuments(filter, { limit })`, `create`, `deleteOne` and `updateOne`.
+ * Anything else, and any option, is refused.
  */
 function fakeModel(
   store: Doc[],
@@ -146,8 +195,11 @@ function fakeModel(
     uniqueKeys: ReadonlyArray<readonly string[]>;
     /** What the schema gives a field a create leaves out. */
     defaults?: Doc;
+    /** What the collection refuses now: set by `refusing`. */
+    refusal?: () => Refusal;
   },
 ) {
+  const refusal = () => options.refusal?.() ?? null;
   const refuse = (): never => {
     throw new Error('fake: the database is down');
   };
@@ -206,6 +258,8 @@ function fakeModel(
         updatedAt: now,
         __v: 0,
       };
+      // The validator speaks before a unique index does.
+      if (violates(row, refusal())) throw validationError();
       for (const keys of options.uniqueKeys) {
         if (clash(row, keys)) throw duplicateKeyError(keys);
       }
@@ -227,14 +281,52 @@ function fakeModel(
     updateOne: async (filter: Doc, update: Doc, ...rest: unknown[]) => {
       noOptions('updateOne', rest);
       if (options.down) refuse();
-      const operators = Object.keys(update);
-      if (operators.length !== 1 || operators[0] !== '$set') {
-        throw new Error(`fake: unsupported update ${operators.join(', ')}`);
-      }
-      const row = store.find((item) => matches(item, filter));
-      if (!row) return { matchedCount: 0, modifiedCount: 0 };
-      Object.assign(row, update.$set, { updatedAt: new Date() });
+      const index = store.findIndex((item) => matches(item, filter));
+      if (index < 0) return { matchedCount: 0, modifiedCount: 0 };
+      const next = applyUpdate(store[index], update);
+      if (violates(next, refusal())) throw validationError();
+      store[index] = next;
       return { matchedCount: 1, modifiedCount: 1 };
+    },
+    findOneAndUpdate: (filter: Doc, update: Doc, ...rest: unknown[]) => {
+      if (
+        rest.length !== 1 ||
+        JSON.stringify(rest[0]) !== JSON.stringify({ returnDocument: 'after' })
+      ) {
+        throw new Error(
+          'fake: findOneAndUpdate takes { returnDocument: "after" } and nothing else',
+        );
+      }
+      return {
+        lean: async () => {
+          if (options.down) refuse();
+          const index = store.findIndex((item) => matches(item, filter));
+          if (index < 0) return null;
+          const next = applyUpdate(store[index], update);
+          if (violates(next, refusal())) throw validationError();
+          store[index] = next;
+          return { ...next };
+        },
+      };
+    },
+    countDocuments: async (filter: Doc, ...rest: unknown[]) => {
+      const limit = (rest[0] as { limit?: unknown } | undefined)?.limit;
+      if (
+        rest.length !== 1 ||
+        Object.keys(rest[0] as object).join() !== 'limit' ||
+        typeof limit !== 'number' ||
+        !Number.isSafeInteger(limit) ||
+        limit < 1
+      ) {
+        throw new Error(
+          'fake: countDocuments takes { limit } and nothing else',
+        );
+      }
+      if (options.down) refuse();
+      return Math.min(
+        store.filter((row) => matches(row, filter)).length,
+        limit,
+      );
     },
   };
 }
@@ -253,6 +345,7 @@ function threadDoc(row: StoredThreadFixture): Doc {
         }
       : {}),
     status: row.status,
+    last_inbound_at: row.last_inbound_at ?? row.createdAt,
     ...(row.member_last_read_at !== undefined
       ? { member_last_read_at: row.member_last_read_at }
       : {}),
@@ -262,6 +355,29 @@ function threadDoc(row: StoredThreadFixture): Doc {
             row.member_last_read_id === null
               ? null
               : new Types.ObjectId(row.member_last_read_id),
+        }
+      : {}),
+    // Each of these is stored only when the fixture names it.
+    ...Object.fromEntries(
+      (
+        [
+          'staff_last_read_at',
+          'support_blocked_until',
+          'last_message_at',
+          'last_auto_ack_at',
+          'closed_at',
+          'closed_by_admin_id',
+          'resolved_via',
+          'retain_until',
+        ] as const
+      )
+        .filter((key) => row[key] !== undefined)
+        .map((key) => [key, row[key]]),
+    ),
+    ...(row.support_block !== undefined
+      ? {
+          support_block:
+            row.support_block === null ? null : { ...row.support_block },
         }
       : {}),
     createdAt: row.createdAt,
@@ -355,28 +471,49 @@ const MESSAGE_KEYS = [['channel', 'provider_message_id']] as const;
 const MESSAGE_DEFAULTS: Doc = {
   system_code: null,
   system_vars: null,
+  topic: null,
+  context: null,
+  outcome: null,
   sender_display_name: null,
   delivery_kind: null,
 };
 
 const threads: Doc[] = [];
 const messages: Doc[] = [];
+/** What each collection refuses while a test is inside `refusing`. */
+const refusals: { threads: Refusal; messages: Refusal } = {
+  threads: null,
+  messages: null,
+};
 
 describeSupportChatPortContract(
   'MongoDB adapter over an in-memory store',
   () => ({
     port: () =>
       new MongoSupportChatAdapter(
-        fakeModel(threads, { down: false, uniqueKeys: THREAD_KEYS }) as never,
+        fakeModel(threads, {
+          down: false,
+          uniqueKeys: THREAD_KEYS,
+          refusal: () => refusals.threads,
+        }) as never,
         fakeModel(messages, {
           down: false,
           uniqueKeys: MESSAGE_KEYS,
           defaults: MESSAGE_DEFAULTS,
+          refusal: () => refusals.messages,
         }) as never,
       ),
     reset: async () => {
       threads.length = 0;
       messages.length = 0;
+    },
+    refusing: async (collection, rule, run) => {
+      refusals[collection] = rule;
+      try {
+        await run();
+      } finally {
+        refusals[collection] = null;
+      }
     },
     storeThread: async (row) => {
       insertOnce(threads, threadDoc(row), THREAD_KEYS);

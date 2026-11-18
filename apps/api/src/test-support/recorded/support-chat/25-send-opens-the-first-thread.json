@@ -43,9 +43,9 @@
       {
         "op": "inserted",
         "row": {
-          "channel_user_id": "64b000000000000000000005",
-          "channel": "in_app",
           "assigned_admin_id": null,
+          "channel": "in_app",
+          "channel_user_id": "64b000000000000000000005",
           "closed_at": null,
           "closed_by_admin_id": null,
           "createdAt": {

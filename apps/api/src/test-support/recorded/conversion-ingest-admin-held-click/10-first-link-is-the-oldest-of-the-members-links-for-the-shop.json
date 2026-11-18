@@ -1,0 +1,79 @@
+{
+  "call": {
+    "method": "earliestIssuedMintAt",
+    "note": "sorted by createdAt: 1 Nov, older than the links of 3 and 5 Nov; the older links of another member, offer, merchant and source are left out",
+    "args": {
+      "userId": "0fa100000000000000000001",
+      "offerId": 10,
+      "source": "involve",
+      "merchantId": 77
+    },
+    "kind": "legacy",
+    "env": {}
+  },
+  "output": {
+    "ok": true,
+    "value": "2026-11-01T05:00:00.000Z"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            },
+            {
+              "source": "involve_xtra_click"
+            }
+          ],
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 10,
+          "merchant_id": 77
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "createdAt",
+            1
+          ]
+        ],
+        "projection": {
+          "createdAt": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

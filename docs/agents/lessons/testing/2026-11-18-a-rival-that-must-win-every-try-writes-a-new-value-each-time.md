@@ -1,0 +1,5 @@
+# A rival that must win every try writes a new value each time
+
+- Lesson: To make a retrying writer give up, the rival must change the field the retry compares on every call, not set it to one value. A rival with `every: true` that runs `$set: { updatedAt: T }` moves the row once; the second try reads `T` and its guarded write matches. Give the rival a counter (`T + n minutes`), and read the answer of the recorded step: "released" under a name that says "given up" is the cue.
+- Why: In #6466 Part 3 the first recording of "update guard on, row touched on every try" ended `released: true` after two findAndModify commands, the same as the "touched once" step beside it. Both replays were green; only the answer and the command count showed that three tries never happened. With a counter the step records three tries, the `conversion_update_raced` warning and `lifecycle_rejected` (an attach) or the answer read from the row (a release).
+- Source: #6466 Part 3 (`conversion-ingest.release.recorded.mongo.spec.ts` steps 43 and 43a, `conversion-ingest.claim-attach.recorded.mongo.spec.ts` steps 92 and 92a)
