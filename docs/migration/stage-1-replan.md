@@ -115,14 +115,14 @@ On those rates `admin/search` costs about 63 percent less per call than the pool
 ### The recipe (for a plain call)
 
 1. List the folder's calls by model (the scan's per-model rows). A model another module owns is ported here too, in this module's own adapter, with its calls unchanged (founder decision, 18 Nov 2026, #6402 question 2, option A; the rule is in [data-access-pattern.md](../../knowledge/practice/data-access-pattern.md)).
-2. For each owned model, write `<m>.port.ts`: an abstract class, plain row types, and one method per distinct call (merge calls with the same filter, sort and options). Write what each method promises in a doc comment: order, missing row, duplicate.
+2. For each model the folder calls, including one another module owns (step 1), write `<m>.port.ts`: an abstract class, plain row types, and one method per distinct call (merge calls with the same filter, sort and options). Write what each method promises in a doc comment: order, missing row, duplicate.
 3. Write `<m>.mongo.adapter.ts`: the constructor takes the model; each method sends exactly the old call, with the same chain (`.lean()`, `.select`, `.sort`, `.exec()` or none). Export the provider constant.
 4. Write the contract (`describe<M>PortContract`) and the real-MongoDB spec from the template: collection name, indexes, a failing view for the broken port.
 5. Run the contract on real MongoDB and fix the contract where the server disagrees (see below). Do not change an adapter query to make a contract pass.
 6. In the service, inject the ports instead of the models, replace each call, and drop the `toObject()` calls the port now does.
 7. Add the providers to the module that provides the service. Keep the model's `forFeature` entry, since the adapter needs it.
 8. In the existing spec, wrap each model stand-in in the real adapter (`new Mongo<M>Adapter(model as never)`). Change no expectation.
-9. Add the folder to `MODULES_BEHIND_THE_LAYER` and one named exception per foreign model.
+9. Add the folder to `MODULES_BEHIND_THE_LAYER`. A model another module owns needs no named exception: its calls are in this module's adapter (step 1).
 10. Run the folder's specs, the contract on real MongoDB, `typecheck`, `lint:ci`, then regenerate the inventories and run the recorded-response and mutant steps of [data-access-pattern](../../knowledge/practice/data-access-pattern.md).
 
 ### What was and was not mechanical
