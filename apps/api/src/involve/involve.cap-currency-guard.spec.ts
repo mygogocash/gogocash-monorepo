@@ -1,4 +1,5 @@
 import { InvolveService } from './involve.service';
+import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
 
 /**
  * #5438 (founder decision C, 4 Nov 2026) on the Involve catalogue sync, the
@@ -115,6 +116,7 @@ function setup(
     {} as never,
     {} as never,
     categoryIntegrity as never,
+    new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,

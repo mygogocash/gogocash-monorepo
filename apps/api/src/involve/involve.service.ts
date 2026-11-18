@@ -63,11 +63,6 @@ import {
   type TrackingPeriodFields,
 } from 'src/offer/tracking-period.util';
 import {
-  MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
-  MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS,
-  MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
-} from 'src/offer/manual-offer-provider-identity';
-import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
@@ -91,11 +86,7 @@ import {
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
-  AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
-  AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-  AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX,
-  AFFILIATE_MINT_RESERVATION_TTL_INDEX,
   AffiliateMintReservation,
   type AffiliateMintReservationFailureCode,
   type AffiliateMintReservationStatus,
@@ -166,10 +157,10 @@ import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gat
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
+import { InvolveStorageIndexPort } from './involve-storage-index.port';
 import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
-  MANUAL_OFFER_ACTIVATION_TTL_INDEX,
   type GototrackActivationEvent,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 
@@ -224,7 +215,6 @@ export class InvolveConversionSyncError extends Error {
 const GOGOSENSE_UPSTREAM_AUTH_FAILED = 'GOGOSENSE_UPSTREAM_AUTH_FAILED';
 const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 const AFFILIATE_SOURCE = 'involve';
-const DESTINATION_IDENTITY_INDEX = 'affiliate_destination_identity_unique_v1';
 // One mint can include authentication, a 401 refresh, and one retried provider
 // request. Keep the lease longer than that bounded sequence so a successful
 // owner still has time to durably fence the provider result.
@@ -635,6 +625,7 @@ export class InvolveService implements OnModuleInit {
     @InjectModel(InvolveShop.name)
     private readonly involveShopModel: Model<InvolveShop>,
     private readonly categoryIntegrity: CategoryIntegrityService,
+    private readonly storageIndex: InvolveStorageIndexPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
     // #3112 S1: the hide audit trail and the short-list guard's baseline.
@@ -675,15 +666,7 @@ export class InvolveService implements OnModuleInit {
     }
     this.manualProviderIdentityIndexPromise = (async () => {
       try {
-        await this.offerModel.collection.createIndex(
-          MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS,
-          {
-            name: MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
-            unique: true,
-            partialFilterExpression:
-              MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
-          },
-        );
+        await this.storageIndex.ensureManualProviderIdentityIndex();
         return true;
       } catch (error) {
         this.logger.warn(
@@ -704,18 +687,7 @@ export class InvolveService implements OnModuleInit {
     }
     this.manualActivationRetentionIndexPromise = (async () => {
       try {
-        await this.deeplinkModel.db
-          .collection(GOTOTRACK_ACTIVATION_EVENT_COLLECTION)
-          .createIndex(
-            { expires_at: 1 },
-            {
-              name: MANUAL_OFFER_ACTIVATION_TTL_INDEX,
-              expireAfterSeconds: 0,
-              partialFilterExpression: {
-                source: MANUAL_OFFER_ACTIVATION_SOURCE,
-              },
-            },
-          );
+        await this.storageIndex.ensureManualActivationRetentionIndex();
         return true;
       } catch (error) {
         this.logger.warn(
@@ -736,42 +708,15 @@ export class InvolveService implements OnModuleInit {
     }
     this.reservationRetentionIndexPromise = (async () => {
       try {
-        const collection = this.mintReservationCollection();
-        await collection.createIndex(
-          { expires_at: 1 },
-          {
-            name: AFFILIATE_MINT_RESERVATION_TTL_INDEX,
-            expireAfterSeconds: 0,
-            partialFilterExpression: {
-              status: {
-                $in: [
-                  'reserved',
-                  'committed',
-                  'pre_mint_failed',
-                  'provider_rejected',
-                ],
-              },
-            },
-          },
-        );
-        // v1/v2 use the same key with narrower partial filters. Create and
-        // confirm v3 first, then remove both predecessors; reversing the order
-        // would open a retention gap if createIndex failed on a replica.
-        for (const previousIndex of [
-          AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
-          AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
-        ]) {
-          await collection.dropIndex(previousIndex).catch((error: unknown) => {
-            const codeName =
-              typeof error === 'object' && error !== null && 'codeName' in error
-                ? (error as { codeName?: unknown }).codeName
-                : undefined;
-            if (codeName !== 'IndexNotFound') {
-              this.logger.warn(
-                'Affiliate mint reservation legacy retention index could not be removed; v3 remains active.',
-              );
-            }
-          });
+        // The port creates v3 and confirms it before it removes the two
+        // earlier versions (a failed create removes nothing), and counts each
+        // removal the store refused for a reason other than "not found".
+        const { failedLegacyDrops } =
+          await this.storageIndex.ensureMintReservationRetentionIndex();
+        for (let failed = 0; failed < failedLegacyDrops; failed++) {
+          this.logger.warn(
+            'Affiliate mint reservation legacy retention index could not be removed; v3 remains active.',
+          );
         }
         return true;
       } catch {
@@ -809,10 +754,7 @@ export class InvolveService implements OnModuleInit {
     }
     this.stuckReservationSweepIndexPromise = (async () => {
       try {
-        await this.mintReservationCollection().createIndex(
-          { status: 1, lease_expires_at: 1, ops_alerted_at: 1 },
-          { name: AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX },
-        );
+        await this.storageIndex.ensureStuckReservationSweepIndex();
         return true;
       } catch {
         console.warn(
@@ -840,52 +782,17 @@ export class InvolveService implements OnModuleInit {
 
     this.destinationIdentityIndexPromise = (async () => {
       try {
-        const duplicates = await this.deeplinkModel.aggregate([
-          {
-            $match: {
-              destination_hash: { $type: 'string' },
-              source: { $type: 'string' },
-            },
-          },
-          {
-            $group: {
-              _id: {
-                source: '$source',
-                user_id: '$user_id',
-                offer_id: '$offer_id',
-                merchant_id: '$merchant_id',
-                destination_hash: '$destination_hash',
-              },
-              count: { $sum: 1 },
-            },
-          },
-          { $match: { count: { $gt: 1 } } },
-          { $limit: 1 },
-        ]);
-        if (duplicates.length > 0) {
+        // The port runs the duplicate preflight and, only when it finds none,
+        // creates the unique index.
+        if (
+          (await this.storageIndex.ensureDestinationIdentityIndex()) ===
+          'duplicates'
+        ) {
           console.warn(
             'Affiliate destination index preflight found duplicate hashed identities; exact-target minting remains disabled.',
           );
           return false;
         }
-
-        await this.deeplinkModel.collection.createIndex(
-          {
-            source: 1,
-            user_id: 1,
-            offer_id: 1,
-            merchant_id: 1,
-            destination_hash: 1,
-          },
-          {
-            name: DESTINATION_IDENTITY_INDEX,
-            unique: true,
-            partialFilterExpression: {
-              destination_hash: { $type: 'string' },
-              source: { $type: 'string' },
-            },
-          },
-        );
         this.destinationIdentityIndexReady = true;
         return true;
       } catch {
@@ -922,35 +829,7 @@ export class InvolveService implements OnModuleInit {
 
   private async hasDestinationIdentityIndex(): Promise<boolean> {
     try {
-      const indexes = await this.deeplinkModel.collection.indexes();
-      const index = indexes.find(
-        (candidate) => candidate.name === DESTINATION_IDENTITY_INDEX,
-      );
-      const expectedKeyEntries = [
-        ['source', 1],
-        ['user_id', 1],
-        ['offer_id', 1],
-        ['merchant_id', 1],
-        ['destination_hash', 1],
-      ];
-      const actualKeyEntries = Object.entries(index?.key ?? {});
-      const exactKey =
-        actualKeyEntries.length === expectedKeyEntries.length &&
-        actualKeyEntries.every(
-          ([field, direction], position) =>
-            field === expectedKeyEntries[position][0] &&
-            direction === expectedKeyEntries[position][1],
-        );
-      const partial = index?.partialFilterExpression;
-      // No partial filter is stricter and therefore safe. If one exists, it
-      // must be our exact source/hash string predicate; an extra predicate can
-      // silently exclude a new cache row from uniqueness protection.
-      const safePartial =
-        partial === undefined ||
-        (Object.keys(partial).length === 2 &&
-          partial.source?.$type === 'string' &&
-          partial.destination_hash?.$type === 'string');
-      return Boolean(index?.unique === true && exactKey && safePartial);
+      return await this.storageIndex.hasDestinationIdentityIndex();
     } catch {
       return false;
     }

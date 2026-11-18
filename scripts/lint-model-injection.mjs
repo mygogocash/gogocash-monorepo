@@ -193,6 +193,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6401 Part 10a: the paid-to-approved sweep is on TasksPort. The rest of
   // TasksService, and the resolver script's store, are exceptions below.
   'tasks',
+  // #6767 (stage-1 codemod)
+  'admin/tracking-test-orders',
 ]);
 
 /**
@@ -236,24 +238,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Withdraw.name)',
     ticket: '#6405',
     why: "Chat context reads a member's withdrawal card. Withdraw moves behind the layer in #6405.",
-  },
-  {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '11000',
-    ticket: '#6468',
-    why: 'Member chat reads a duplicate key when an auto-reply insert repeats an earlier one (insertAutoReply). The member send reads its duplicate in the chat adapter since Part 4; Part 5 of #6468 moves this read too.',
-  },
-  {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '@InjectModel(SupportThread.name)',
-    ticket: '#6468',
-    why: 'Member chat still reads and writes SupportThread. A later part of #6468 moves the thread model behind the layer.',
-  },
-  {
-    file: 'support-inbox/support-chat.service.ts',
-    call: '@InjectModel(SupportMessage.name)',
-    ticket: '#6468',
-    why: 'Member chat still reads and writes SupportMessage. A later part of #6468 moves the message model behind the layer.',
   },
   {
     file: 'support-inbox/support-chat.service.ts',

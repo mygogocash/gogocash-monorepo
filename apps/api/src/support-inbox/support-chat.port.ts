@@ -5,26 +5,31 @@ import type {
 } from '@gogocash/contracts';
 
 /**
- * The member support chat port of the data-access layer (#6468 Part 4).
- * `SupportChatService` lists a member's messages, stores and deletes a message
- * they send, and moves their read position only through it, for the nine
- * calls of the list, send and read routes. `MongoSupportChatAdapter` is the
- * MongoDB side, and every adapter runs the shared contract in
- * `support-chat.port.contract.ts`.
+ * The member support chat port of the data-access layer (#6468 Parts 4 and 5).
+ * `SupportChatService` reads the member's thread, lists their messages, counts
+ * the unread and the day's messages, stores and deletes a message they send,
+ * sets the status of the thread, writes the auto-replies and moves their read
+ * position only through it. `MongoSupportChatAdapter` is the MongoDB side, and
+ * every adapter runs the shared contract in `support-chat.port.contract.ts`.
  *
  * A thread id, a message id and a member id cross this boundary as 24
  * character hex strings, in lower case. Times stay `Date`. A message comes
  * back as `SupportChatMessage`, which holds only the fields the member routes
  * read: no staff id or name, no provider id, no delivery state and no
- * attachment. A method that reads or writes by an id that is not 24 hex
- * characters throws, before any row is touched.
+ * attachment. A thread comes back as `SupportChatThread`: the status, the
+ * times and the owner the member routes read, and whether staff blocked the
+ * chat, never why or by whom. A method that reads or writes by a thread or
+ * message id that is not 24 hex characters throws, before any row is touched.
+ * A member id is the text of the thread's key: it is not checked here, and one
+ * that no thread holds finds nothing.
  *
- * What stays in the service: which thread is the member's (a read this Part
- * leaves where it is), the idempotency key and its fingerprint, the text
- * rules, the daily cap, the status of the thread, the auto-replies, and the
- * unread count. No method opens a transaction and no method logs. A store
- * failure throws: none of these methods answers an empty list, zero, `false`
- * or a duplicate to hide one.
+ * What stays in the service: whether a thread's owner is the member, the
+ * idempotency key and its fingerprint, the text rules, the caps and the
+ * windows (the day's cap, the 99 of the badge, the 12 hours of an ack, the
+ * 730 days of retention), which status a message gives and which
+ * auto-reply it earns. No method opens a transaction and no method logs. A
+ * store failure throws: none of these methods answers an empty list, zero,
+ * `false`, `null` or a duplicate to hide one.
  */
 
 /** The place a page of messages starts after, or ends before: a time and an id. */
@@ -102,6 +107,73 @@ export type SupportChatReadThread = {
   id: string;
   memberId: string;
 };
+
+/**
+ * A thread as the member routes read it (#6468 Part 5). A field the stored row
+ * does not have is absent here, and a field it stores as null is null. The
+ * channel and its user id, the staff's names, the close fields, the ack time,
+ * the CSAT and the retention date never cross.
+ */
+export type SupportChatThread = {
+  _id: string;
+  /** The member the thread belongs to, as stored. Whether it is the caller is the caller's to check. */
+  gogocash_user_id?: string | null;
+  status?: string | null;
+  last_message_at?: Date | null;
+  member_last_read_at?: Date | null;
+  /** The message the stored read position names, as hex; null when the position has no id. */
+  member_last_read_id?: string | null;
+  staff_last_read_at?: Date | null;
+  /** A staff mute: the member's sends are refused until this time. */
+  support_blocked_until?: Date | null;
+  /** True while staff block the chat. Why, when and by whom never cross. */
+  support_blocked: boolean;
+};
+
+/** Where a member has read to: a time and an id, or a time alone (every message at that millisecond). */
+export type SupportChatReadPosition = { at: Date; id: string | null };
+
+/**
+ * The status a member's message gives the thread it lands in:
+ * - `open_for_staff`: the thread is open, whatever it was, and a staff close
+ *   is wiped (a text or "I still need help");
+ * - `close_as_self_served`: a thread that is not closed is closed as
+ *   self-served (the member said "that answers it");
+ * - `keep_out_of_queue`: a closed thread becomes `self_serve` and loses its
+ *   close, any other thread keeps its status (a topic or a claim the member
+ *   picked).
+ */
+export type SupportChatStatusRule =
+  'open_for_staff' | 'close_as_self_served' | 'keep_out_of_queue';
+
+/** An auto-reply to store. The store mints the id and the creation time. */
+export type NewAutoReply = {
+  /** The member's thread, as 24 hex characters. */
+  threadId: string;
+  /** The idempotency key, `auto:<kind>:<the member message it answers>`. */
+  providerMessageId: string;
+  /** The English fallback shown in the staff inbox. */
+  body: string;
+  /** The system code the app renders the text from. */
+  systemCode: string;
+  systemVars: Record<string, string | number | boolean>;
+  /** A status answer names the claim or withdrawal it quotes. At most one of `context` and `topic` is set. */
+  context?: {
+    type: SupportContextType;
+    refId: string;
+    snapshot: SupportChatContextSnapshot;
+  };
+  /** The coupon help card names its topic. */
+  topic?: SupportTopic;
+};
+
+/**
+ * What storing an auto-reply answers. `duplicate` means the key was already
+ * taken: nothing was written.
+ */
+export type InsertAutoReplyResult =
+  | { outcome: 'inserted'; message: SupportChatMessage }
+  | { outcome: 'duplicate' };
 
 export abstract class SupportChatPort {
   /**
@@ -202,4 +274,121 @@ export abstract class SupportChatPort {
     thread: SupportChatReadThread,
     position: { at: Date; id: string | null },
   ): Promise<boolean>;
+
+  /**
+   * The in-app thread of member `memberId`, or `null` when there is none: the
+   * thread whose channel is `in_app` and whose channel user id is `memberId`.
+   * A thread of another channel under the same user id is not it, and neither
+   * is another member's. The thread is answered whoever its `gogocash_user_id`
+   * names; whether that is the member is the caller's to check. `memberId` is
+   * 24 hex characters. Nothing is written.
+   */
+  abstract findMemberThread(
+    memberId: string,
+  ): Promise<SupportChatThread | null>;
+
+  /**
+   * How many messages of thread `threadId` the member has not read, counting
+   * at most `limit`. A message counts when it is outbound (from staff or the
+   * system), the member may see it (its delivery state is not `pending` or
+   * `failed`) and it sorts after `readPosition` in (creation time, id) order.
+   * With no position, every such message counts. A position with an id counts
+   * a message at the same time only when its id is larger, and not the message
+   * the position names. A position with no id counts only a message created
+   * strictly after its time: it covers every message at that millisecond. The
+   * member's own messages, another thread's messages and messages the member
+   * may not see never count. `limit` is a positive whole number, and a count
+   * is never above it. Nothing is written.
+   */
+  abstract countUnreadMessages(query: {
+    threadId: string;
+    readPosition: SupportChatReadPosition | null;
+    limit: number;
+  }): Promise<number>;
+
+  /**
+   * How many inbound messages (the member's own) thread `threadId` holds that
+   * were created at or after `since`, counting at most `limit`. A message
+   * created exactly at `since` counts, and one a millisecond earlier does not.
+   * Whatever a message's kind or delivery state, it counts. Staff and system
+   * messages, and another thread's messages, never count. `limit` is a
+   * positive whole number, and a count is never above it. Nothing is written.
+   */
+  abstract countMemberMessagesSince(query: {
+    threadId: string;
+    since: Date;
+    limit: number;
+  }): Promise<number>;
+
+  /**
+   * Applies the status a member's message gives thread `threadId`, then stamps
+   * the message on it, and answers the thread as it is after the stamp, or
+   * `null` when there is no such thread (nothing is created for it).
+   *
+   * The status, by `rule` (see `SupportChatStatusRule`):
+   * - `open_for_staff`: the status becomes `open`, and `closed_at`,
+   *   `closed_by_admin_id` and `resolved_via` become null;
+   * - `close_as_self_served`: a thread whose status is not `closed` becomes
+   *   `closed`, with `closed_at` at `stamp.now`, no staff member and
+   *   `resolved_via` `self_serve`; a closed thread stays exactly as it is;
+   * - `keep_out_of_queue`: a `closed` thread becomes `self_serve` and its three
+   *   close fields become null; a thread with any other status stays as it is.
+   *
+   * The stamp: `last_inbound_at` becomes `stamp.now`, whatever it was.
+   * `last_message_at` becomes `stamp.now` and `retain_until` becomes
+   * `stamp.retainUntil`, each only when later than the stored time, so a later
+   * stored time stays and a thread with none takes the new one. Nothing else
+   * changes, and no other thread is touched.
+   *
+   * Two writes are sent, the status and then the stamp, and no transaction
+   * joins them: a store failure of the first throws and the stamp is not sent;
+   * a failure of the stamp throws. Two calls at once on one thread each apply
+   * their own two writes and leave the one thread, in a whole state of one
+   * order or the other, with `last_message_at` and `retain_until` at the later
+   * of the two.
+   */
+  abstract applyMemberMessage(
+    threadId: string,
+    rule: SupportChatStatusRule,
+    stamp: { now: Date; retainUntil: Date },
+  ): Promise<SupportChatThread | null>;
+
+  /**
+   * Claims the auto-ack slot of thread `threadId` for `now` and answers whether
+   * it was claimed: when the thread has never had an ack (none stored, or null)
+   * or its last ack is strictly earlier than `cutoff`, `last_auto_ack_at`
+   * becomes `now` and the answer is `true`. When the last ack is at `cutoff` or
+   * later, or there is no such thread, nothing is written and the answer is
+   * `false`. Of calls at once on one thread whose last ack is outside the
+   * window, one answers `true`, and the others `false`. Only that thread and
+   * only that field change.
+   */
+  abstract claimAutoAck(query: {
+    threadId: string;
+    cutoff: Date;
+    now: Date;
+  }): Promise<boolean>;
+
+  /**
+   * Stores one auto-reply in thread `threadId`: channel `in_app`, direction
+   * `outbound`, no staff sender, kind `auto_reply`, delivery kind `in_app`, with
+   * the fields of `reply` and nothing else. Answers the stored message. The key
+   * is the channel and the provider message id: when a message already holds
+   * it, nothing is written and the answer is `duplicate`. Any other failure
+   * throws unchanged, and is never taken for a duplicate, even while the key is
+   * held. The thread is not touched.
+   */
+  abstract insertAutoReply(reply: NewAutoReply): Promise<InsertAutoReplyResult>;
+
+  /**
+   * Moves thread `threadId`'s `last_message_at` forward to `at` and its
+   * `retain_until` forward to `retainUntil`, each only when later than the
+   * stored time (a thread with none takes the new one), and answers whether
+   * the thread is there. Nothing else changes, and no other thread is touched.
+   */
+  abstract extendThreadActivity(query: {
+    threadId: string;
+    at: Date;
+    retainUntil: Date;
+  }): Promise<boolean>;
 }

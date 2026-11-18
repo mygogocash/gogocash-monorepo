@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/support/chat?locale=en"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-cache",
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79c3074f8fa41c0657750f201f31dc5f\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "thread": null,
+      "topics": [
+        "missing_cashback",
+        "withdrawal",
+        "coupon",
+        "account",
+        "other"
+      ],
+      "support_hours": null,
+      "attachments_enabled": false
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "warn",
+        "support.member_thread_owner_mismatch"
+      ]
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b000000000000000000001\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

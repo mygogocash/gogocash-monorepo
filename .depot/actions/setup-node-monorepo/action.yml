@@ -1,17 +1,47 @@
 # Composite: setup Node 26 + workspace deps (monorepo root lockfile).
 # Callers MUST run actions/checkout before this action (local actions need files on disk).
+#
+# This action restores caches and never saves them, except in ci.yml
+# cache-writer (#6768). Depot Cache scopes entries by repository, not by
+# branch, so main restores whatever any run saved: before #6768 main's
+# node_modules entry was saved by a pull request run (#6685), and main's .turbo
+# by another. The save steps below run only with cache-write: "true", which
+# that one job passes on a push to main, after it scans the commit for hidden
+# code.
 name: Setup Node monorepo
-description: Checkout, setup Node 26, restore node_modules (or npm ci), restore turbo cache
+description: Setup Node 26, restore node_modules (or npm ci) and the turbo cache; only ci.yml cache-writer saves them
 
 inputs:
   node-options:
     description: Optional NODE_OPTIONS (e.g. --max-old-space-size=4096)
     required: false
     default: ""
+  cache-write:
+    description: >-
+      "true" in ci.yml cache-writer only: save node_modules and the npm store
+      after an install, and leave turbo's remote cache to that job. Every other
+      caller keeps "false": restore only, and turbo runs read-only.
+    required: false
+    default: "false"
 
 runs:
   using: composite
   steps:
+    # Depot gives every step one cache token, under TURBO_TOKEN and five other
+    # names, and also writes it into config files in $HOME. A job-level or
+    # workflow-level env does not replace it; GITHUB_ENV does (#6768 probes).
+    # This keeps turbo in every caller off the remote cache, which any job can
+    # write. It is not a boundary against code that looks for the token: that
+    # needs Depot to scope caches by branch.
+    - name: Run turbo read-only, without the turbo token
+      if: inputs.cache-write != 'true'
+      shell: bash
+      run: |
+        {
+          echo "TURBO_CACHE=local:rw,remote:r"
+          echo "TURBO_TOKEN="
+        } >> "$GITHUB_ENV"
+
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
         node-version: "26.5.1"
@@ -29,7 +59,7 @@ runs:
     # addons are ABI-locked to the runtime.
     - name: Restore node_modules
       id: nm-cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           node_modules
@@ -38,7 +68,9 @@ runs:
         # Key on the lockfile AND the admin postinstall patch scripts + manifest:
         # those patches write INTO node_modules, so a patch change without a lockfile
         # change must invalidate the cache or CI tests a stale, differently-patched tree.
-        key: nm-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
+        # The main- namespace started empty with #6768, so no entry a pull request
+        # run saved before then can match.
+        key: nm-main-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
     # Node 26.5.1 may arrive with a bootstrap npm older than the repository pin.
     # The root devEngines range admits it because setup-node itself invokes npm before
@@ -63,31 +95,55 @@ runs:
     # runs npm ci. Keyed on the lockfile; the prefix fallback keeps a warm store when
     # the lockfile moves.
     - name: Restore npm download store
+      id: npm-store
       if: steps.nm-cache.outputs.cache-hit != 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.npm
-        key: npm-store-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+        key: npm-store-main-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
         restore-keys: |
-          npm-store-${{ runner.os }}-
+          npm-store-main-${{ runner.os }}-
 
     - name: Install (root, workspace-aware)
       if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         NODE_OPTIONS: ${{ inputs.node-options }}
+        # npm ci runs lifecycle scripts, and none of them needs the turbo token,
+        # in any job. A step env replaces the token Depot injects.
+        TURBO_TOKEN: ""
         # Force devDependencies even if a runner/image injects NODE_ENV=production
         # (same class of bug as Railway Docker builds omitting typescript).
       run: npm ci --include=dev
 
-    # Persist turbo's local cache (turbo.json cacheDir=.turbo/cache) across runs
-    # and runners so unchanged build/typecheck/test tasks are cache hits. Turbo
-    # self-validates by input hash, so a broad restore-key is safe; the
-    # sha-scoped key forces a fresh save each commit.
-    - name: Turbo cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # The cache writer saves right after the install, so an entry holds what
+    # npm ci produced and nothing a later step wrote into node_modules.
+    - name: Save node_modules
+      if: inputs.cache-write == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: ${{ steps.nm-cache.outputs.cache-primary-key }}
+
+    - name: Save npm download store
+      if: inputs.cache-write == 'true' && steps.nm-cache.outputs.cache-hit != 'true' && steps.npm-store.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: ${{ steps.npm-store.outputs.cache-primary-key }}
+
+    # Turbo's local cache (turbo.json cacheDir=.turbo/cache), restored so
+    # unchanged tasks are cache hits. Turbo looks an artifact up by its input
+    # hash but trusts what the artifact holds, so only ci.yml cache-writer saves
+    # this entry, after its turbo run. The sha-scoped key gives each main commit
+    # its own entry, and the prefix finds the newest one.
+    - name: Restore turbo cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .turbo
-        key: turbo-${{ runner.os }}-${{ github.sha }}
+        key: turbo-main-${{ runner.os }}-${{ github.sha }}
         restore-keys: |
-          turbo-${{ runner.os }}-
+          turbo-main-${{ runner.os }}-

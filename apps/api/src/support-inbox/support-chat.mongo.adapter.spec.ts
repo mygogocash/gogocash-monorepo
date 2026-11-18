@@ -52,8 +52,13 @@ function stubs() {
     findOne: jest.fn(),
     create: jest.fn(),
     deleteOne: jest.fn(),
+    countDocuments: jest.fn(),
   };
-  const threads = { updateOne: jest.fn() };
+  const threads = {
+    updateOne: jest.fn(),
+    findOne: jest.fn(),
+    findOneAndUpdate: jest.fn(),
+  };
   const adapter = new MongoSupportChatAdapter(
     threads as never,
     messages as never,
@@ -559,6 +564,613 @@ describe('MongoSupportChatAdapter, call by call (#6468 Part 4)', () => {
         .mockRejectedValueOnce(down);
       await expect(
         second.adapter.advanceReadPosition(thread, { at: AT, id: null }),
+      ).rejects.toBe(down);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #6468 Part 5: the thread read, the counts, the status write, the ack claim,
+// the auto-replies and the activity bump, call by call.
+// ---------------------------------------------------------------------------
+
+const LATER = new Date('2026-11-15T06:00:00.000Z');
+const RETAIN = new Date('2028-11-14T05:00:00.000Z');
+
+/** A thread row as the driver hands it back, with fields that never cross the port. */
+const threadRow = (over: Record<string, unknown> = {}) => ({
+  _id: new Types.ObjectId(THREAD),
+  channel: 'in_app',
+  channel_user_id: MEMBER,
+  gogocash_user_id: new Types.ObjectId(MEMBER),
+  status: 'open',
+  last_message_at: AT,
+  member_last_read_at: AT,
+  member_last_read_id: new Types.ObjectId(CURSOR_ID),
+  staff_last_read_at: LATER,
+  support_blocked_until: LATER,
+  // Never crossing the port:
+  linked_how: 'app_session',
+  last_auto_ack_at: AT,
+  closed_by_admin_id: 'admin-7',
+  retain_until: RETAIN,
+  support_block: { reason: 'a private reason', by_admin_id: 'admin-9' },
+  ...over,
+});
+
+/** `findOneAndUpdate().lean()` that records `lean` and answers `row`. */
+const findAndModifyChain = (row: unknown) => ({
+  lean: jest.fn(async () => row),
+});
+
+describe('MongoSupportChatAdapter, the thread, the counts and the status, call by call (#6468 Part 5)', () => {
+  describe('findMemberThread', () => {
+    it('finds with the channel and the member in that key order, lean, with no options, and answers the plain row', async () => {
+      const { adapter, threads } = stubs();
+      const chain = findOneChain(threadRow());
+      threads.findOne.mockReturnValue(chain);
+
+      const row = await adapter.findMemberThread(MEMBER);
+
+      expect(threads.findOne).toHaveBeenCalledTimes(1);
+      const [filter, ...options] = threads.findOne.mock.calls[0];
+      expect(options).toEqual([]);
+      expect(Object.keys(filter)).toEqual(['channel', 'channel_user_id']);
+      expect(filter).toEqual({ channel: 'in_app', channel_user_id: MEMBER });
+      expect(chain.lean).toHaveBeenCalledTimes(1);
+      expect(row).toEqual({
+        _id: THREAD,
+        gogocash_user_id: MEMBER,
+        status: 'open',
+        last_message_at: AT,
+        member_last_read_at: AT,
+        member_last_read_id: CURSOR_ID,
+        staff_last_read_at: LATER,
+        support_blocked_until: LATER,
+        support_blocked: true,
+      });
+      // Why the chat is blocked, and by whom, never cross.
+      expect(JSON.stringify(row)).not.toContain('a private reason');
+      expect(JSON.stringify(row)).not.toContain('admin-9');
+    });
+
+    it('keeps an owner stored as text as that text, a null owner as null, and reads a read position id that is not an ObjectId as none', async () => {
+      const { adapter, threads } = stubs();
+      threads.findOne.mockReturnValueOnce(
+        findOneChain(
+          threadRow({
+            gogocash_user_id: MEMBER,
+            member_last_read_id: CURSOR_ID,
+          }),
+        ),
+      );
+      await expect(adapter.findMemberThread(MEMBER)).resolves.toMatchObject({
+        gogocash_user_id: MEMBER,
+        member_last_read_id: null,
+      });
+
+      threads.findOne.mockReturnValueOnce(
+        findOneChain(
+          threadRow({ gogocash_user_id: null, support_block: null }),
+        ),
+      );
+      await expect(adapter.findMemberThread(MEMBER)).resolves.toMatchObject({
+        gogocash_user_id: null,
+        support_blocked: false,
+      });
+    });
+
+    it('leaves out a field the row lacks, and answers not blocked for a row with no block', async () => {
+      const { adapter, threads } = stubs();
+      threads.findOne.mockReturnValue(
+        findOneChain({ _id: new Types.ObjectId(THREAD), status: 'closed' }),
+      );
+
+      await expect(adapter.findMemberThread(MEMBER)).resolves.toEqual({
+        _id: THREAD,
+        status: 'closed',
+        support_blocked: false,
+      });
+    });
+
+    it('answers null for no row, and lets a failure escape as the same error', async () => {
+      const { adapter, threads } = stubs();
+      threads.findOne.mockReturnValue(findOneChain(null));
+      await expect(adapter.findMemberThread(MEMBER)).resolves.toBeNull();
+
+      const down = new Error('the thread store is down');
+      threads.findOne.mockReturnValue({ lean: () => Promise.reject(down) });
+      await expect(adapter.findMemberThread(MEMBER)).rejects.toBe(down);
+    });
+  });
+
+  describe('the two counts', () => {
+    it('counts the unread with the thread, the direction and the visibility, then a keyset, in that key order, and the limit as the one option', async () => {
+      const { adapter, messages } = stubs();
+      messages.countDocuments.mockResolvedValue(4);
+
+      await expect(
+        adapter.countUnreadMessages({
+          threadId: THREAD,
+          readPosition: { at: AT, id: CURSOR_ID },
+          limit: 99,
+        }),
+      ).resolves.toBe(4);
+
+      const [filter, options, ...rest] = messages.countDocuments.mock.calls[0];
+      expect(rest).toEqual([]);
+      expect(options).toEqual({ limit: 99 });
+      expect(Object.keys(filter)).toEqual([
+        'thread_id',
+        'direction',
+        'delivery_state',
+        '$or',
+      ]);
+      expect(isObjectId(filter.thread_id, THREAD)).toBe(true);
+      expect(filter.direction).toBe('outbound');
+      expect(filter.delivery_state).toEqual({ $nin: ['pending', 'failed'] });
+      expect(filter.$or).toHaveLength(2);
+      expect(filter.$or[0]).toEqual({ createdAt: { $gt: AT } });
+      expect(Object.keys(filter.$or[1])).toEqual(['createdAt', '_id']);
+      expect(filter.$or[1].createdAt).toBe(AT);
+      expect(isObjectId(filter.$or[1]._id.$gt, CURSOR_ID)).toBe(true);
+    });
+
+    it('counts the unread after a time alone when the position has no id, and with no time test when there is no position', async () => {
+      const { adapter, messages } = stubs();
+      messages.countDocuments.mockResolvedValue(0);
+
+      await adapter.countUnreadMessages({
+        threadId: THREAD,
+        readPosition: { at: AT, id: null },
+        limit: 99,
+      });
+      await adapter.countUnreadMessages({
+        threadId: THREAD,
+        readPosition: null,
+        limit: 99,
+      });
+
+      const timeOnly = messages.countDocuments.mock.calls[0][0];
+      expect(Object.keys(timeOnly)).toEqual([
+        'thread_id',
+        'direction',
+        'delivery_state',
+        'createdAt',
+      ]);
+      expect(timeOnly.createdAt).toEqual({ $gt: AT });
+      const none = messages.countDocuments.mock.calls[1][0];
+      expect(Object.keys(none)).toEqual([
+        'thread_id',
+        'direction',
+        'delivery_state',
+      ]);
+    });
+
+    it('counts the member s own messages from a time, with the thread, the direction and the time in that key order, and the limit as the one option', async () => {
+      const { adapter, messages } = stubs();
+      messages.countDocuments.mockResolvedValue(200);
+
+      await expect(
+        adapter.countMemberMessagesSince({
+          threadId: THREAD,
+          since: AT,
+          limit: 200,
+        }),
+      ).resolves.toBe(200);
+
+      const [filter, options, ...rest] = messages.countDocuments.mock.calls[0];
+      expect(rest).toEqual([]);
+      expect(options).toEqual({ limit: 200 });
+      expect(Object.keys(filter)).toEqual([
+        'thread_id',
+        'direction',
+        'createdAt',
+      ]);
+      expect(isObjectId(filter.thread_id, THREAD)).toBe(true);
+      expect(filter.direction).toBe('inbound');
+      expect(filter.createdAt).toEqual({ $gte: AT });
+    });
+
+    it('lets a failure of either count escape as the same error', async () => {
+      const { adapter, messages } = stubs();
+      const down = new Error('the message store is down');
+      messages.countDocuments.mockRejectedValue(down);
+
+      await expect(
+        adapter.countUnreadMessages({
+          threadId: THREAD,
+          readPosition: null,
+          limit: 99,
+        }),
+      ).rejects.toBe(down);
+      await expect(
+        adapter.countMemberMessagesSince({
+          threadId: THREAD,
+          since: AT,
+          limit: 200,
+        }),
+      ).rejects.toBe(down);
+    });
+  });
+
+  describe('applyMemberMessage', () => {
+    const stamp = { now: AT, retainUntil: RETAIN };
+    const reopened = {
+      closed_at: null,
+      closed_by_admin_id: null,
+      resolved_via: null,
+    };
+    function working() {
+      const made = stubs();
+      made.threads.updateOne.mockResolvedValue({ matchedCount: 1 });
+      made.threads.findOneAndUpdate.mockReturnValue(
+        findAndModifyChain(threadRow({ status: 'open' })),
+      );
+      return made;
+    }
+
+    it('open_for_staff writes the status by id alone, with the three close fields wiped, and no option', async () => {
+      const { adapter, threads } = working();
+
+      await adapter.applyMemberMessage(THREAD, 'open_for_staff', stamp);
+
+      expect(threads.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update, ...options] = threads.updateOne.mock.calls[0];
+      expect(options).toEqual([]);
+      expect(Object.keys(filter)).toEqual(['_id']);
+      expect(isObjectId(filter._id, THREAD)).toBe(true);
+      expect(Object.keys(update)).toEqual(['$set']);
+      expect(Object.keys(update.$set)).toEqual([
+        'status',
+        'closed_at',
+        'closed_by_admin_id',
+        'resolved_via',
+      ]);
+      expect(update.$set).toEqual({ status: 'open', ...reopened });
+    });
+
+    it('close_as_self_served writes only where the status is not closed, as closed by no staff member and resolved by self-serve at the time of the message', async () => {
+      const { adapter, threads } = working();
+
+      await adapter.applyMemberMessage(THREAD, 'close_as_self_served', stamp);
+
+      const [filter, update, ...options] = threads.updateOne.mock.calls[0];
+      expect(options).toEqual([]);
+      expect(Object.keys(filter)).toEqual(['_id', 'status']);
+      expect(filter.status).toEqual({ $ne: 'closed' });
+      expect(Object.keys(update.$set)).toEqual([
+        'status',
+        'closed_at',
+        'closed_by_admin_id',
+        'resolved_via',
+      ]);
+      expect(update.$set.status).toBe('closed');
+      expect(update.$set.closed_at).toBe(AT);
+      expect(update.$set.closed_by_admin_id).toBeNull();
+      expect(update.$set.resolved_via).toBe('self_serve');
+    });
+
+    it('keep_out_of_queue writes only where the status is closed, to self_serve with the close wiped', async () => {
+      const { adapter, threads } = working();
+
+      await adapter.applyMemberMessage(THREAD, 'keep_out_of_queue', stamp);
+
+      const [filter, update, ...options] = threads.updateOne.mock.calls[0];
+      expect(options).toEqual([]);
+      expect(Object.keys(filter)).toEqual(['_id', 'status']);
+      expect(filter.status).toBe('closed');
+      expect(update.$set).toEqual({ status: 'self_serve', ...reopened });
+      expect(Object.keys(update.$set)).toEqual([
+        'status',
+        'closed_at',
+        'closed_by_admin_id',
+        'resolved_via',
+      ]);
+    });
+
+    it('stamps with one find-and-modify by id, the set and the max in that key order, asking for the document after, lean, once and after the status write', async () => {
+      const { adapter, threads } = working();
+
+      await adapter.applyMemberMessage(THREAD, 'open_for_staff', stamp);
+
+      expect(threads.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update, options, ...rest] =
+        threads.findOneAndUpdate.mock.calls[0];
+      expect(rest).toEqual([]);
+      expect(Object.keys(filter)).toEqual(['_id']);
+      expect(isObjectId(filter._id, THREAD)).toBe(true);
+      expect(Object.keys(update)).toEqual(['$set', '$max']);
+      expect(update.$set).toEqual({ last_inbound_at: AT });
+      expect(Object.keys(update.$max)).toEqual([
+        'last_message_at',
+        'retain_until',
+      ]);
+      expect(update.$max.last_message_at).toBe(AT);
+      expect(update.$max.retain_until).toBe(RETAIN);
+      expect(options).toEqual({ returnDocument: 'after' });
+      expect(threads.updateOne.mock.invocationCallOrder[0]).toBeLessThan(
+        threads.findOneAndUpdate.mock.invocationCallOrder[0],
+      );
+      expect(
+        threads.findOneAndUpdate.mock.results[0].value.lean,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers the thread after the stamp as a plain row, and null when there is none', async () => {
+      const { adapter, threads } = working();
+      await expect(
+        adapter.applyMemberMessage(THREAD, 'open_for_staff', stamp),
+      ).resolves.toMatchObject({ _id: THREAD, status: 'open' });
+
+      threads.findOneAndUpdate.mockReturnValue(findAndModifyChain(null));
+      await expect(
+        adapter.applyMemberMessage(THREAD, 'open_for_staff', stamp),
+      ).resolves.toBeNull();
+      // The status write was still sent, as it always was.
+      expect(threads.updateOne).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      'open_for_staff',
+      'close_as_self_served',
+      'keep_out_of_queue',
+    ] as const)(
+      'lets a failure of the status write of %s escape as the same error, and sends no stamp',
+      async (rule) => {
+        const { adapter, threads } = stubs();
+        const down = new Error('the thread store is down');
+        threads.updateOne.mockRejectedValue(down);
+
+        await expect(
+          adapter.applyMemberMessage(THREAD, rule, stamp),
+        ).rejects.toBe(down);
+        expect(threads.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('lets a failure of the stamp escape as the same error, after the status write was sent', async () => {
+      const { adapter, threads } = stubs();
+      const down = new Error('the thread store is down');
+      threads.updateOne.mockResolvedValue({ matchedCount: 1 });
+      threads.findOneAndUpdate.mockReturnValue({
+        lean: () => Promise.reject(down),
+      });
+
+      await expect(
+        adapter.applyMemberMessage(THREAD, 'keep_out_of_queue', stamp),
+      ).rejects.toBe(down);
+      expect(threads.updateOne).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('claimAutoAck', () => {
+    it('claims by id and a never-acked or earlier-than-the-cutoff test, in that key order, and sets the time of the ack', async () => {
+      const { adapter, threads } = stubs();
+      threads.updateOne.mockResolvedValue({ matchedCount: 1 });
+
+      await expect(
+        adapter.claimAutoAck({ threadId: THREAD, cutoff: AT, now: LATER }),
+      ).resolves.toBe(true);
+
+      expect(threads.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update, ...options] = threads.updateOne.mock.calls[0];
+      expect(options).toEqual([]);
+      expect(Object.keys(filter)).toEqual(['_id', '$or']);
+      expect(isObjectId(filter._id, THREAD)).toBe(true);
+      expect(filter.$or).toEqual([
+        { last_auto_ack_at: null },
+        { last_auto_ack_at: { $lt: AT } },
+      ]);
+      expect(update).toEqual({ $set: { last_auto_ack_at: LATER } });
+    });
+
+    it('answers whether a thread matched, and lets a failure escape as the same error', async () => {
+      const { adapter, threads } = stubs();
+      threads.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+      await expect(
+        adapter.claimAutoAck({ threadId: THREAD, cutoff: AT, now: LATER }),
+      ).resolves.toBe(false);
+
+      const down = new Error('the thread store is down');
+      threads.updateOne.mockRejectedValueOnce(down);
+      await expect(
+        adapter.claimAutoAck({ threadId: THREAD, cutoff: AT, now: LATER }),
+      ).rejects.toBe(down);
+    });
+  });
+
+  describe('insertAutoReply', () => {
+    const reply = (over: Record<string, unknown> = {}) => ({
+      threadId: THREAD,
+      providerMessageId: 'auto:ack:64b200000000000000000009',
+      body: 'Thanks, your message is with our team.',
+      systemCode: 'ack',
+      systemVars: { hours: 'open' },
+      ...over,
+    });
+    const created = (over: Record<string, unknown> = {}) => ({
+      ...storedRow(9, { direction: 'outbound', kind: 'auto_reply' }),
+      toObject() {
+        return { ...this };
+      },
+      ...over,
+    });
+
+    it('creates with the fields in the order the auto-reply always wrote them, the thread as an ObjectId, and no context or topic for an ack', async () => {
+      const { adapter, messages, threads } = stubs();
+      messages.create.mockResolvedValue(created());
+
+      const result = await adapter.insertAutoReply(reply());
+
+      expect(messages.create).toHaveBeenCalledTimes(1);
+      const [doc, ...options] = messages.create.mock.calls[0];
+      expect(options).toEqual([]);
+      expect(Object.keys(doc)).toEqual([
+        'thread_id',
+        'channel',
+        'provider_message_id',
+        'direction',
+        'body',
+        'sent_by_admin_id',
+        'kind',
+        'system_code',
+        'system_vars',
+        'delivery_kind',
+      ]);
+      expect(isObjectId(doc.thread_id, THREAD)).toBe(true);
+      expect(doc.channel).toBe('in_app');
+      expect(doc.direction).toBe('outbound');
+      expect(doc.sent_by_admin_id).toBeNull();
+      expect(doc.kind).toBe('auto_reply');
+      expect(doc.system_code).toBe('ack');
+      expect(doc.system_vars).toEqual({ hours: 'open' });
+      expect(doc.delivery_kind).toBe('in_app');
+      expect(result).toEqual({
+        outcome: 'inserted',
+        message: expect.objectContaining({ _id: '64b200000000000000000009' }),
+      });
+      // The thread is the caller's to move: this method writes none.
+      expect(threads.updateOne).not.toHaveBeenCalled();
+      expect(threads.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('puts the claim a status answer quotes after the delivery kind, with the claim id as an ObjectId, and a coupon card s topic there', async () => {
+      const { adapter, messages } = stubs();
+      messages.create.mockResolvedValue(created());
+      const snapshot = {
+        shop_name: 'Synthetic Shop',
+        source_status: 'under_review',
+        amount_minor: 100,
+        currency: 'THB',
+        occurred_at: AT,
+      };
+
+      await adapter.insertAutoReply(
+        reply({
+          context: { type: 'missing_order', refId: CURSOR_ID, snapshot },
+        }),
+      );
+      await adapter.insertAutoReply(reply({ topic: 'coupon' }));
+
+      const [withContext] = messages.create.mock.calls[0];
+      expect(Object.keys(withContext).slice(-2)).toEqual([
+        'delivery_kind',
+        'context',
+      ]);
+      expect(Object.keys(withContext.context)).toEqual([
+        'type',
+        'ref_id',
+        'snapshot',
+      ]);
+      expect(withContext.context.type).toBe('missing_order');
+      expect(isObjectId(withContext.context.ref_id, CURSOR_ID)).toBe(true);
+      expect(withContext.context.snapshot).toBe(snapshot);
+      expect(withContext).not.toHaveProperty('topic');
+      const [withTopic] = messages.create.mock.calls[1];
+      expect(Object.keys(withTopic).slice(-2)).toEqual([
+        'delivery_kind',
+        'topic',
+      ]);
+      expect(withTopic.topic).toBe('coupon');
+      expect(withTopic).not.toHaveProperty('context');
+    });
+
+    it('answers a created row that has no toObject as it is', async () => {
+      const { adapter, messages } = stubs();
+      messages.create.mockResolvedValue(storedRow(9));
+
+      await expect(adapter.insertAutoReply(reply())).resolves.toMatchObject({
+        outcome: 'inserted',
+      });
+    });
+
+    it('answers duplicate for code 11000 on the error itself, and reads no winner', async () => {
+      const { adapter, messages, threads } = stubs();
+      messages.create.mockRejectedValue(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+
+      await expect(adapter.insertAutoReply(reply())).resolves.toEqual({
+        outcome: 'duplicate',
+      });
+      expect(messages.findOne).not.toHaveBeenCalled();
+      expect(threads.updateOne).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an ordinary error', new Error('the message store refused the write')],
+      ['a write conflict', Object.assign(new Error('conflict'), { code: 112 })],
+      // The check is the one the auto-reply always made: code 11000 on the
+      // error itself, not the wider key-refusal tests the layer offers elsewhere.
+      ['code 11001', Object.assign(new Error('E11001'), { code: 11001 })],
+      [
+        'a bulk write error that lists a refusal',
+        Object.assign(new Error('bulk'), {
+          writeErrors: [{ err: { code: 11000 } }],
+        }),
+      ],
+      [
+        'a code kept as text',
+        Object.assign(new Error('text'), { code: '11000' }),
+      ],
+      ['null', null],
+      ['a string', 'E11000'],
+      ['undefined', undefined],
+    ])('throws %s as it is, never as a duplicate', async (_name, error) => {
+      const { adapter, messages } = stubs();
+      messages.create.mockRejectedValue(error);
+
+      await expect(adapter.insertAutoReply(reply())).rejects.toBe(error);
+    });
+  });
+
+  describe('extendThreadActivity', () => {
+    it('moves the two times with one max, by id alone, in that key order, and no option', async () => {
+      const { adapter, threads } = stubs();
+      threads.updateOne.mockResolvedValue({ matchedCount: 1 });
+
+      await expect(
+        adapter.extendThreadActivity({
+          threadId: THREAD,
+          at: AT,
+          retainUntil: RETAIN,
+        }),
+      ).resolves.toBe(true);
+
+      expect(threads.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update, ...options] = threads.updateOne.mock.calls[0];
+      expect(options).toEqual([]);
+      expect(Object.keys(filter)).toEqual(['_id']);
+      expect(isObjectId(filter._id, THREAD)).toBe(true);
+      expect(Object.keys(update)).toEqual(['$max']);
+      expect(Object.keys(update.$max)).toEqual([
+        'last_message_at',
+        'retain_until',
+      ]);
+      expect(update.$max.last_message_at).toBe(AT);
+      expect(update.$max.retain_until).toBe(RETAIN);
+    });
+
+    it('answers whether a thread matched, and lets a failure escape as the same error', async () => {
+      const { adapter, threads } = stubs();
+      threads.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+      await expect(
+        adapter.extendThreadActivity({
+          threadId: THREAD,
+          at: AT,
+          retainUntil: RETAIN,
+        }),
+      ).resolves.toBe(false);
+
+      const down = new Error('the thread store is down');
+      threads.updateOne.mockRejectedValueOnce(down);
+      await expect(
+        adapter.extendThreadActivity({
+          threadId: THREAD,
+          at: AT,
+          retainUntil: RETAIN,
+        }),
       ).rejects.toBe(down);
     });
   });

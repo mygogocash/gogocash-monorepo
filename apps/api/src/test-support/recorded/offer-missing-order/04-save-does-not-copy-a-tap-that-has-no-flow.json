@@ -1,0 +1,315 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/saveMissingOrder",
+    "body": {
+      "offer_id": "655884eb0000000000000000",
+      "orderId": "ORD-7204",
+      "purchaseDate": "10-11-2026",
+      "note": "Recorded claim.",
+      "amount": "1,250.50"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "298",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12a-dN/6nqKif/BKl73PxWx3PoSdaT8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af93c500102030405000001",
+      "merchantName": "Bravo Store",
+      "orderId": "ORD-7204",
+      "orderAmount": 1250.5,
+      "currency": "THB",
+      "purchaseDate": "2026-11-10T00:00:00.000Z",
+      "remarks": "Recorded claim.",
+      "status": "pending",
+      "submittedDate": "2026-11-15T05:00:00.000Z",
+      "resolvedAt": null,
+      "rejectionReasonType": null
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884eb0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "username": 1,
+          "name": 1,
+          "email": 1,
+          "mobile": 1,
+          "phone": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "^\\s*ORD-7204\\s*$",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "^\\s*ORD-7204\\s*$",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "status": {
+            "$ne": "rejected"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-7204\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-7204\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-7204\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-7204\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-7204\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "tracking_taps",
+        "filter": {
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "offer_id": 502,
+          "partner": "involve",
+          "result": "success",
+          "occurred_at": {
+            "$lt": {
+              "$date": "2026-11-11T00:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "occurred_at": 1,
+          "partner": 1,
+          "flow": 1,
+          "result": 1,
+          "user_id": 1,
+          "client_platform": 1,
+          "client_version": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "missionorders",
+        "document": {
+          "offer_id": {
+            "$oid": "655884eb0000000000000000"
+          },
+          "customer_snapshot": {
+            "name": "recorded-member",
+            "email": "recorded-member@example.com",
+            "phone": "0812345678"
+          },
+          "offer_snapshot": {
+            "source": "involve",
+            "provider_offer_id": 502,
+            "name": "Bravo Store"
+          },
+          "order_id": "ORD-7204",
+          "purchase_date": {
+            "$date": "2026-11-10T00:00:00.000Z"
+          },
+          "order_amount": 1250.5,
+          "currency": "THB",
+          "remarks": "Recorded claim.",
+          "evidence_refs": [],
+          "notes": [],
+          "assigned_to": null,
+          "resolution_note": null,
+          "rejection_reason": null,
+          "rejection_reason_type": null,
+          "resolved_at": null,
+          "schema_version": 2,
+          "dedupe_key": "sha256 of user_id, offer_id and order_id, verified",
+          "attachments": [],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "status": "pending",
+          "partner_submitted_at": null,
+          "partner_submitted_by": null,
+          "partner_submitted_by_name": null,
+          "partner_submitted_to": null,
+          "partner_record_status": null,
+          "partner_record_linked_at": null,
+          "resolved_by": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655884eb0000000000000000\"}},\"projection\":{\"source\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"655884e10000000000000000\"}},\"projection\":{\"username\":1,\"name\":1,\"email\":1,\"mobile\":1,\"phone\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"^\\\\s*ORD-7204\\\\s*$\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"^\\\\s*ORD-7204\\\\s*$\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"},\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7204\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7204\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7204\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7204\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7204\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1},\"limit\":20}",
+      "{\"find\":\"tracking_taps\",\"filter\":{\"user_id\":{\"$oid\":\"655884e10000000000000000\"},\"offer_id\":502,\"partner\":\"involve\",\"result\":\"success\",\"occurred_at\":{\"$lt\":{\"$date\":\"2026-11-11T00:00:00.000Z\"}}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"_id\":1,\"occurred_at\":1,\"partner\":1,\"flow\":1,\"result\":1,\"user_id\":1,\"client_platform\":1,\"client_version\":1},\"limit\":1,\"singleBatch\":true,\"maxTimeMS\":500}",
+      "{\"insert\":\"missionorders\",\"documents\":[{\"offer_id\":{\"$oid\":\"655884eb0000000000000000\"},\"customer_snapshot\":{\"name\":\"recorded-member\",\"email\":\"recorded-member@example.com\",\"phone\":\"0812345678\"},\"offer_snapshot\":{\"source\":\"involve\",\"provider_offer_id\":502,\"name\":\"Bravo Store\"},\"order_id\":\"ORD-7204\",\"purchase_date\":{\"$date\":\"2026-11-10T00:00:00.000Z\"},\"order_amount\":1250.5,\"currency\":\"THB\",\"remarks\":\"Recorded claim.\",\"evidence_refs\":[],\"notes\":[],\"assigned_to\":null,\"resolution_note\":null,\"rejection_reason\":null,\"rejection_reason_type\":null,\"resolved_at\":null,\"schema_version\":2,\"dedupe_key\":\"sha256 of user_id, offer_id and order_id, verified\",\"attachments\":[],\"user_id\":{\"$oid\":\"655884e10000000000000000\"},\"status\":\"pending\",\"partner_submitted_at\":null,\"partner_submitted_by\":null,\"partner_submitted_by_name\":null,\"partner_submitted_to\":null,\"partner_record_status\":null,\"partner_record_linked_at\":null,\"resolved_by\":null,\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "missionorders": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "offer_id": {
+            "$oid": "655884eb0000000000000000"
+          },
+          "customer_snapshot": {
+            "name": "recorded-member",
+            "email": "recorded-member@example.com",
+            "phone": "0812345678"
+          },
+          "offer_snapshot": {
+            "source": "involve",
+            "provider_offer_id": 502,
+            "name": "Bravo Store"
+          },
+          "order_id": "ORD-7204",
+          "purchase_date": {
+            "$date": "2026-11-10T00:00:00.000Z"
+          },
+          "order_amount": 1250.5,
+          "currency": "THB",
+          "remarks": "Recorded claim.",
+          "evidence_refs": [],
+          "notes": [],
+          "assigned_to": null,
+          "resolution_note": null,
+          "rejection_reason": null,
+          "rejection_reason_type": null,
+          "resolved_at": null,
+          "schema_version": 2,
+          "dedupe_key": "sha256 of user_id, offer_id and order_id, verified",
+          "attachments": [],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "status": "pending",
+          "partner_submitted_at": null,
+          "partner_submitted_by": null,
+          "partner_submitted_by_name": null,
+          "partner_submitted_to": null,
+          "partner_record_status": null,
+          "partner_record_linked_at": null,
+          "resolved_by": null,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}

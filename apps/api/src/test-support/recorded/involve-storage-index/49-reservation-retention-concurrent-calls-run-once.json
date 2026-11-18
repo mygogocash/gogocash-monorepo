@@ -1,0 +1,94 @@
+{
+  "call": {
+    "method": "InvolveService.ensureMintReservationRetentionIndex",
+    "case": "two concurrent calls on one service, v2 and v1 exist"
+  },
+  "output": [
+    true,
+    true
+  ],
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "command": "createIndexes",
+        "collection": "affiliate_mint_reservations",
+        "body": {
+          "createIndexes": "affiliate_mint_reservations",
+          "indexes": [
+            {
+              "name": "affiliate_mint_reservation_safe_expiry_v3",
+              "expireAfterSeconds": 0,
+              "partialFilterExpression": {
+                "status": {
+                  "$in": [
+                    "reserved",
+                    "committed",
+                    "pre_mint_failed",
+                    "provider_rejected"
+                  ]
+                }
+              },
+              "key": {
+                "expires_at": 1
+              }
+            }
+          ]
+        },
+        "bson": "3601000002637265617465496e6465786573001c000000616666696c696174655f6d696e745f7265736572766174696f6e730004696e646578657300f9000000033000f1000000026e616d65002a000000616666696c696174655f6d696e745f7265736572766174696f6e5f736166655f6578706972795f7633001065787069726541667465725365636f6e64730000000000037061727469616c46696c74657245787072657373696f6e006d0000000373746174757300600000000424696e0056000000023000090000007265736572766564000231000a000000636f6d6d697474656400023200100000007072655f6d696e745f6661696c6564000233001200000070726f76696465725f72656a656374656400000000036b6579001500000010657870697265735f6174000100000000000000"
+      },
+      {
+        "command": "dropIndexes",
+        "collection": "affiliate_mint_reservations",
+        "body": {
+          "dropIndexes": "affiliate_mint_reservations",
+          "index": "affiliate_mint_reservation_safe_expiry_v2"
+        },
+        "bson": "670000000264726f70496e6465786573001c000000616666696c696174655f6d696e745f7265736572766174696f6e730002696e646578002a000000616666696c696174655f6d696e745f7265736572766174696f6e5f736166655f6578706972795f76320000"
+      },
+      {
+        "command": "dropIndexes",
+        "collection": "affiliate_mint_reservations",
+        "body": {
+          "dropIndexes": "affiliate_mint_reservations",
+          "index": "affiliate_mint_reservation_safe_expiry_v1"
+        },
+        "bson": "670000000264726f70496e6465786573001c000000616666696c696174655f6d696e745f7265736572766174696f6e730002696e646578002a000000616666696c696174655f6d696e745f7265736572766174696f6e5f736166655f6578706972795f76310000"
+      }
+    ],
+    "indexes": {
+      "offers": [],
+      "deeplinks": [],
+      "gogosense_activation_events": [],
+      "affiliate_mint_reservations": [
+        {
+          "name": "affiliate_mint_reservation_safe_expiry_v3",
+          "key": [
+            [
+              "expires_at",
+              1
+            ]
+          ],
+          "expireAfterSeconds": 0,
+          "partialFilterExpression": {
+            "status": {
+              "$in": [
+                "reserved",
+                "committed",
+                "pre_mint_failed",
+                "provider_rejected"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "offerRows": [],
+    "deeplinkRows": [],
+    "eventRows": [],
+    "reservationRows": []
+  }
+}

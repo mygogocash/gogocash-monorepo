@@ -2532,8 +2532,6 @@ function makeFakes() {
     ),
   );
   const chat = new SupportChatService(
-    threadModel as never,
-    messageModel as never,
     userModel as never,
     inbox,
     new SupportChatContextService(

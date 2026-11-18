@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-test-orders",
+    "body": {
+      "tested_at": "2026-11-15T01:00:00.000Z",
+      "platform": "android",
+      "app_version": "1.0.13",
+      "shop_name": "   "
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-qIJIpHU2HK78843Dmy3u9Ojb+fY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Enter the app version and the shop of the test purchase.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/tracking-test-orders"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "tracking_test_orders": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

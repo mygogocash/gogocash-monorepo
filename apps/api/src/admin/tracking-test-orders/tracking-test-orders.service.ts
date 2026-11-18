@@ -3,8 +3,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
 import type {
@@ -13,15 +11,13 @@ import type {
 } from './dto/tracking-test-order.dto';
 import {
   TRACKING_TEST_ORDER_RESULTS,
-  TrackingTestOrder,
   type TrackingTestOrderPlatform,
   type TrackingTestOrderResult,
 } from './schemas/tracking-test-order.schema';
+import { TrackingTestOrdersPort } from './tracking-test-orders.port';
 
 const TRACKING_TEST_ORDERS_DEFAULT_LIMIT = 100;
 export const TRACKING_TEST_ORDERS_MAX_LIMIT = 200;
-/** Every read is bounded: a slow plan fails instead of holding the pool. */
-const READ_MAX_TIME_MS = 3_000;
 /** A test purchase is recorded on the day or later, never ahead of time. */
 const FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
 /** The log starts with the B4 decision; an older date is a typo. */
@@ -107,10 +103,7 @@ export function toTrackingTestOrderView(
  */
 @Injectable()
 export class TrackingTestOrdersService {
-  constructor(
-    @InjectModel(TrackingTestOrder.name)
-    private readonly model: Model<TrackingTestOrder>,
-  ) {}
+  constructor(private readonly trackingTestOrders: TrackingTestOrdersPort) {}
 
   async list(limitRaw?: number): Promise<TrackingTestOrderView[]> {
     const limit =
@@ -119,13 +112,9 @@ export class TrackingTestOrdersService {
       limitRaw > 0
         ? Math.min(limitRaw, TRACKING_TEST_ORDERS_MAX_LIMIT)
         : TRACKING_TEST_ORDERS_DEFAULT_LIMIT;
-    const rows = (await this.model
-      .find({})
-      .sort({ tested_at: -1, _id: -1 })
-      .limit(limit)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+    const rows = (await this.trackingTestOrders.list(
+      limit,
+    )) as unknown as Record<string, unknown>[];
     return rows.map(toTrackingTestOrderView);
   }
 
@@ -161,9 +150,9 @@ export class TrackingTestOrdersService {
     if (input.offer_id !== undefined) doc.offer_id = input.offer_id;
     doc.recorded_by_id = actor.id;
     doc.recorded_by_label = actor.label;
-    const created = await this.model.create(doc);
+    const created = await this.trackingTestOrders.record(doc);
     return toTrackingTestOrderView(
-      created.toObject() as unknown as Record<string, unknown>,
+      created as unknown as Record<string, unknown>,
     );
   }
 
@@ -183,26 +172,16 @@ export class TrackingTestOrdersService {
         message: 'Choose Waiting, Tracked or Not tracked.',
       });
     }
-    const set: Record<string, unknown> = {
+    const updated = (await this.trackingTestOrders.updateResult(id, {
       result: input.result,
-      result_updated_at: now,
-      result_updated_by_id: actor.id,
-      result_updated_by_label: actor.label,
-    };
-    const conversionId = trimmed(input.conversion_id);
-    if (conversionId) set.conversion_id = conversionId;
-    const note = trimmed(input.note);
-    if (note) set.note = note;
-    const update: Record<string, unknown> = { $set: set };
-    // A null clears the partner record link; an absent key leaves it as it is.
-    if (input.conversion_id === null) update.$unset = { conversion_id: '' };
-    const updated = (await this.model
-      .findOneAndUpdate({ _id: new Types.ObjectId(id) }, update, {
-        returnDocument: 'after',
-        runValidators: true,
-      })
-      .lean()
-      .exec()) as unknown as Record<string, unknown> | null;
+      updatedAt: now,
+      updatedById: actor.id,
+      updatedByLabel: actor.label,
+      // A null clears the partner record link; an absent key leaves it as it is.
+      conversionId:
+        input.conversion_id === null ? null : trimmed(input.conversion_id),
+      note: trimmed(input.note),
+    })) as unknown as Record<string, unknown> | null;
     if (!updated) {
       throw new NotFoundException({
         message: 'That test order was not found.',

@@ -6,6 +6,7 @@ import { ADMIN_GEO_OUT_OF_SCOPE } from 'src/admin/scope/admin-geo-scope';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 
+import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -1581,6 +1582,8 @@ describe('QuestTaskCatalogService brand ordering', () => {
         { provide: getModelToken(Quest.name), useValue: questModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        // #6403 Part 2a: the ranking reads the stand-in through the real adapter.
+        QUEST_BRAND_POPULARITY_PORT_PROVIDER,
       ],
     }).compile();
   }
