@@ -1,0 +1,5 @@
+# A contract hands in every collaborator a port method passes on
+
+- Lesson: When a port method hands caller collaborators to a shared writer (the purchase writer's referral rate and offer cap index), the store-neutral contract needs a test that passes each one in and asserts its effect on the stored rows: the pinned `referral_bonus_dispatch_percent`, and the inviter's payout at that rate on the capped cashback. Give each input an effect that differs from the store's own default (a caller rate of 12 against a stored 15, a caller cap of 100 with no offer stored), so an adapter that drops or replaces it fails. An identity check in the adapter's unit spec binds only today's adapter. This is the input side of `a-store-neutral-contract-pins-every-write-it-promises`.
+- Why: In #6787, R10 (no rate handed to the writer) and R37 (no cap index) passed the TasksPort contract on both stores because no test passed either input; only the adapter unit spec and the recordings caught them. A second adapter could have dropped the pinned rate, or failed every partner purchase's bonus closed.
+- Source: #6787

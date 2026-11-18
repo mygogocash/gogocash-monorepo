@@ -20,14 +20,19 @@ import type { TasksPort } from './tasks.port';
  * row (`findOne`), each decoy is also stored alone, so the answer does not
  * hang on the order a store returns rows in. Each branch of a disjunction (the
  * status spellings, the member's id or tag, the window or the hold, the quest
- * kinds and distribution modes) has a row that only it can match. Each write
- * is checked for the row it may change (only its own fields) and for every row
- * it must leave alone, and a write guarded by what was read is checked against
- * a second holder: a later write from a read that another write has since
- * overtaken. A store failure rejects with an error whose message is not the
- * unfinished-port sentinel, and each failure test first asks the healthy port
- * the same question, so the red run, which points the port at a stub that
- * throws the sentinel, fails on an assertion. Data is synthetic.
+ * kinds and distribution modes) has a row that only it can match, and a branch
+ * that joins two conditions (after days, and scheduled by now) has a decoy for
+ * each. Each collaborator `awardPurchasePoints` hands to the purchase writer
+ * (the ledger, the dollar rate, the inviter hook, the referral rate and the
+ * offer caps) is handed in by a test that asserts its effect.
+ * Each write is checked for the row it may change (only its own fields) and
+ * for every row it must leave alone, and a write guarded by what was read is
+ * checked against a second holder: a later write from a read that another
+ * write has since overtaken. A store failure rejects with an error whose
+ * message is not the unfinished-port sentinel, and each failure test first
+ * asks the healthy port the same question, so the red run, which points the
+ * port at a stub that throws the sentinel, fails on an assertion. Data is
+ * synthetic.
  */
 const UNBUILT_PORT_SENTINEL = 'tasks port is not built';
 
@@ -276,6 +281,26 @@ function ledger() {
       },
     },
   };
+}
+
+/**
+ * Runs `body` with the Max cap dates at the wallet's defaults, whatever the
+ * shell running this has set, and puts them back after.
+ */
+async function withDefaultMaxCapDates(
+  body: () => Promise<void>,
+): Promise<void> {
+  const names = ['MAX_CAP_ENFORCE_FROM', 'UPSIZE_MAX_CAP_ENFORCE_FROM'];
+  const saved = names.map((name) => [name, process.env[name]] as const);
+  for (const name of names) delete process.env[name];
+  try {
+    await body();
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 }
 
 /** Only `Date` is faked, at `at`: the driver's timers run as usual. */
@@ -716,6 +741,12 @@ export function describeTasksPortContract(
           purchaseRow(15, { aff_sub1: 'campaign:summer' }, ['user_id']),
         ],
         [
+          'no member id and a tag that names a member after a prefix, not at its start',
+          purchaseRow(20, { aff_sub1: `ref:user_id:${memberHex(20)}` }, [
+            'user_id',
+          ]),
+        ],
+        [
           'a null member id and no tag',
           purchaseRow(16, { user_id: null }, ['aff_sub1']),
         ],
@@ -995,6 +1026,79 @@ export function describeTasksPortContract(
           referral_bonus_dispatch_outcome: 'no_referrer',
         });
       });
+
+      it("pins the caller's referral rate on the completed purchase, and pays the inviter that rate of the friend's cashback under the caller's offer caps", () =>
+        withDefaultMaxCapDates(async () => {
+          const INVITER = hex(702);
+          // The store's own rate (15) and Max cap (500) are not the caller's.
+          await h.storeFeeRates([
+            { system: 30, max_cap: 500, referral_bonus_percent: 15 },
+          ]);
+          await h.storeMembers([
+            { _id: INVITER, username: 'inviter' },
+            openMember(31, {
+              username: 'friend',
+              referred_by: INVITER,
+              referral_bonus_eligible: true,
+            }),
+          ]);
+          // A raw payout of 200 is 140 after the 30% fee; the caller's offer
+          // cap of 100 is what the friend receives. No offer is stored.
+          await h.storeConversions([purchaseRow(31, { payout: 200 })]);
+          const rate = jest.fn(async () => 12);
+          const offerMaxCaps = new Map([
+            [
+              conversionOfferJoin({ source: 'involve', offer_id: 101 })!.key,
+              { max_cap: 100 },
+            ],
+          ]);
+          const book = ledger();
+
+          const outcome = await answered(
+            h.port().awardPurchasePoints(await scanned(31), {
+              pointService: book.pointService as never,
+              thbPerUsd: 35,
+              referralBonus: h.port().referralBonusHook({
+                rewardSettings: undefined,
+                notify: undefined,
+                onAttributed: undefined,
+              }),
+              referralBonusPercent: rate,
+              offerMaxCaps,
+            }),
+          );
+
+          const key = String(purchaseRow(31).legacy_point_payout_key);
+          expect(outcome).toEqual({ payout_key: key, amount: 250 });
+          expect([...book.credited]).toEqual([[key, 250]]);
+          expect(await h.storedConversion(hex(131))).toMatchObject({
+            add_point: true,
+            legacy_point_reconciliation_status: 'completed',
+            referral_bonus_dispatch_percent: 12,
+            referral_bonus_dispatch_status: 'settled',
+            referral_bonus_dispatch_outcome: 'paid',
+          });
+          const payouts = await h.storedReferralPayouts();
+          expect(payouts).toHaveLength(1);
+          expect(payouts[0]).toMatchObject({
+            source_conversion_id: 8031,
+            source_payout_key: key,
+            source_amount: 200,
+            source_net_cashback: 100,
+            percent: 12,
+            bonus_amount: 12,
+          });
+          expect(String(payouts[0].referrer_id)).toBe(INVITER);
+          expect(String(payouts[0].referee_id)).toBe(memberHex(31));
+          const credits = (await h.storedConversions()).filter(
+            (row) => row.offer_name === REFERRAL_BONUS_OFFER_NAME,
+          );
+          expect(credits).toHaveLength(1);
+          expect(String(credits[0].user_id)).toBe(INVITER);
+          expect(credits[0].payout).toBe(12);
+          // One rate per purchase, read before the completion.
+          expect(rate).toHaveBeenCalledTimes(1);
+        }));
 
       it('throws when the store fails', async () => {
         await h.storeMembers([openMember(31)]);
@@ -1340,6 +1444,16 @@ export function describeTasksPortContract(
         [
           'a distribution after days with no scheduled time',
           questRow(11, { reward_distribution_mode: 'after_days' }),
+        ],
+        [
+          // Differs from 'a distribution due before now' below in the mode alone.
+          'a manual distribution with a scheduled time before now',
+          questRow(12, {
+            reward_distribution_mode: 'manual',
+            reward_distribution_scheduled_at: new Date(
+              '2026-12-01T00:00:00.000Z',
+            ),
+          }),
         ],
       ];
       /** Each quest is due through one branch of a disjunction, or a bound. */
