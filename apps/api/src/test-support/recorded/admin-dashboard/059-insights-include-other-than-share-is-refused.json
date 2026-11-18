@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/insights?include=other"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-CGCjtDP3GsNlQ2FzdZEziTdS0Fg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "include must be share",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/dashboard/insights?include=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [],
+    "warnings": [],
+    "failedCalls": [],
+    "commands": []
+  }
+}

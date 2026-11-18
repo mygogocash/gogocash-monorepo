@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/numbers"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-VauIaLCdxjV8rSQvIAQ27gnyQA8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/dashboard/numbers"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [],
+    "warnings": [],
+    "failedCalls": [],
+    "commands": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notifications/read-all"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "12",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c-A+xLM/jrh40GE+bCCtc6t4HaPWY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "marked": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": []
+  }
+}

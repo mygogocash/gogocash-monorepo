@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notifications/read",
+    "body": {
+      "keys": []
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-aPilW8WI3QgbyeGyWMReXgTpOY0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "keys should not be empty",
+      "timestamp": "2026-11-15T06:10:00.000Z",
+      "path": "/admin/notifications/read"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "message": "POST /admin/notifications/read → 400: Bad Request Exception"
+      }
+    ],
+    "commands": []
+  }
+}
