@@ -3,6 +3,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { convertToUSD, convertToUSDWithSource } from 'src/utils/helper';
 import { ConversionIngestService } from './conversion-ingest.service';
+import {
+  CONVERSION_INGEST_PORT_PROVIDER,
+  MongoConversionIngestAdapter,
+} from './conversion-ingest.mongo.adapter';
 
 // #1912 — the FX quote is the only thing separating a retryable refusal from a
 // permanent one, so the ingest specs need to drive it. Everything else in
@@ -142,6 +146,7 @@ describe('ConversionIngestService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         ConversionIngestService,
+        CONVERSION_INGEST_PORT_PROVIDER,
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
@@ -218,7 +223,10 @@ describe('ConversionIngestService', () => {
       const pullService = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle as never,
         analytics as never,
@@ -249,7 +257,10 @@ describe('ConversionIngestService', () => {
       const postbackService = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle as never,
         analytics as never,
@@ -273,7 +284,10 @@ describe('ConversionIngestService', () => {
       const legacyService = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle as never,
         analytics as never,
@@ -305,7 +319,10 @@ describe('ConversionIngestService', () => {
       const postbackService = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle as never,
         analytics as never,
@@ -333,7 +350,10 @@ describe('ConversionIngestService', () => {
       const pullService = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle as never,
         analytics as never,
@@ -739,6 +759,7 @@ describe('ConversionIngestService', () => {
       const moduleRef: TestingModule = await Test.createTestingModule({
         providers: [
           ConversionIngestService,
+          CONVERSION_INGEST_PORT_PROVIDER,
           {
             provide: getModelToken(Conversion.name),
             useValue: conversionModel,
@@ -798,7 +819,10 @@ describe('ConversionIngestService', () => {
       const withLifecycle = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle as never,
         analytics as never,
@@ -920,7 +944,10 @@ describe('ConversionIngestService', () => {
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         undefined,
         undefined,
@@ -2025,7 +2052,10 @@ describe('ConversionIngestService', () => {
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         undefined,
         undefined,
@@ -2089,7 +2119,10 @@ describe('ConversionIngestService', () => {
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         undefined,
         undefined,
@@ -2124,7 +2157,10 @@ describe('ConversionIngestService', () => {
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycleStub as never,
         undefined,
@@ -2168,7 +2204,16 @@ describe('ConversionIngestService', () => {
             }),
           }),
         } as never,
-        { exists: jest.fn().mockResolvedValue({ _id: 'issued' }) } as never,
+        new MongoConversionIngestAdapter(
+          {
+            findOne: () => ({
+              select: () => ({
+                lean: () => Promise.resolve({ merchant_id: 77 }),
+              }),
+            }),
+          } as never,
+          { exists: jest.fn().mockResolvedValue({ _id: 'issued' }) } as never,
+        ),
         userModel as never,
         lifecycleStub as never,
         undefined,
@@ -2318,7 +2363,10 @@ describe('ConversionIngestService', () => {
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         undefined,
         undefined,
@@ -2942,7 +2990,10 @@ describe('ConversionIngestService', () => {
       const localService = new ConversionIngestService(
         localConversionModel as never,
         localOfferModel as never,
-        localDeeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          localOfferModel as never,
+          localDeeplinkModel as never,
+        ),
         userModel as never,
         undefined,
         localAnalytics as never,
@@ -2980,7 +3031,10 @@ describe('ConversionIngestService', () => {
         const svc = new ConversionIngestService(
           conversionModel as never,
           offerModel as never,
-          deeplinkModel as never,
+          new MongoConversionIngestAdapter(
+            offerModel as never,
+            deeplinkModel as never,
+          ),
           userModel as never,
           lifecycle as never,
           analytics as never,
@@ -3415,7 +3469,10 @@ describe('ConversionIngestService', () => {
           findOneAndUpdate: jest.fn(),
         } as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         lifecycle as never,
         analytics as never,
@@ -3722,7 +3779,7 @@ describe('ConversionIngestService', () => {
       const ingest = new ConversionIngestService(
         conversions as never,
         offers as never,
-        deeplinks as never,
+        new MongoConversionIngestAdapter(offers as never, deeplinks as never),
         users as never,
       );
       return { ingest, persisted, users };
@@ -3867,7 +3924,16 @@ describe('ConversionIngestService', () => {
             }),
           }),
         } as never,
-        { exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }) } as never,
+        new MongoConversionIngestAdapter(
+          {
+            findOne: () => ({
+              select: () => ({
+                lean: () => Promise.resolve({ merchant_id: 77 }),
+              }),
+            }),
+          } as never,
+          { exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }) } as never,
+        ),
         users as never,
         lifecycle as never,
       );

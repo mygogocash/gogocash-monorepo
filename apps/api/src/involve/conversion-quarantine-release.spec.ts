@@ -2,6 +2,7 @@ import { queryReturning } from 'src/test-support/query-returning';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /**
  * Reviewed release of an `unmatched_attribution` quarantine (#1874).
@@ -45,7 +46,10 @@ describe('releaseQuarantinedAttribution', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       { findOne: jest.fn() } as never,
-      { exists: jest.fn() } as never,
+      new MongoConversionIngestAdapter(
+        { findOne: jest.fn() } as never,
+        { exists: jest.fn() } as never,
+      ),
       { findById: jest.fn() } as never,
       withLifecycle
         ? (lifecycle as unknown as QuestConversionLifecycleService)
@@ -966,7 +970,10 @@ describe('recordQuarantineKeep', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       { findOne: jest.fn() } as never,
-      { exists: jest.fn() } as never,
+      new MongoConversionIngestAdapter(
+        { findOne: jest.fn() } as never,
+        { exists: jest.fn() } as never,
+      ),
       { findById: jest.fn() } as never,
       undefined,
     );
@@ -1045,7 +1052,10 @@ describe('recordQuarantineKeepNote', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       { findOne: jest.fn() } as never,
-      { exists: jest.fn() } as never,
+      new MongoConversionIngestAdapter(
+        { findOne: jest.fn() } as never,
+        { exists: jest.fn() } as never,
+      ),
       { findById: jest.fn() } as never,
       undefined,
     );
@@ -1215,7 +1225,10 @@ describe('Involve re-reads and a reviewed release (#3108)', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      { exists: jest.fn().mockResolvedValue(null) } as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        { exists: jest.fn().mockResolvedValue(null) } as never,
+      ),
       { findById: jest.fn(() => queryReturning(null)) } as never,
       lifecycle as never,
     );

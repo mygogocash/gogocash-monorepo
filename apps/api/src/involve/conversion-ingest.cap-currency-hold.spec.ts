@@ -11,6 +11,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { Deeplink } from './schemas/deeplink.schema';
 
@@ -150,6 +151,7 @@ describe('ConversionIngestService holds a new purchase in another currency from 
     };
     const providers: unknown[] = [
       ConversionIngestService,
+      CONVERSION_INGEST_PORT_PROVIDER,
       { provide: getModelToken(Conversion.name), useValue: conversionModel },
       {
         provide: getModelToken(Offer.name),

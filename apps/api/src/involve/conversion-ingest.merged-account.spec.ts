@@ -8,6 +8,7 @@ import { mergedConversionAttribution } from 'src/withdraw/conversion-user-id.uti
 
 import { MEMBER_CLAIM_ATTRIBUTION_SOURCE } from './claim-attach-unattributed';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /**
  * #4336 slice C, AC 7 and 16: a partner order for a click made by an account
@@ -51,7 +52,10 @@ describe('conversion ingest > orders for a merged account (#4336 slice C)', () =
     return new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );
@@ -331,7 +335,10 @@ describe('conversion ingest > a re-pull of an order the merge moved (#4336 revie
     new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );

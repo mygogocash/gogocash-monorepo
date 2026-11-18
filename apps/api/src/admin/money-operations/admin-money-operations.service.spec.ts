@@ -8,6 +8,7 @@ import {
 import { createConnection, Types } from 'mongoose';
 
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mongo.adapter';
 import {
   applyPostbackIntegrityQuarantine,
   OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON,
@@ -207,8 +208,11 @@ function realShopRule(
     (this: unknown, ...args: unknown[]) => Promise<unknown>
   >;
   const self: Record<string, unknown> = {
-    deeplinkModel: fakeModel(deeplinks),
-    offerModel: fakeModel(offers),
+    // #6466 Part 4: the ingest reads offers and links through its port.
+    store: new MongoConversionIngestAdapter(
+      fakeModel(offers) as never,
+      fakeModel(deeplinks) as never,
+    ),
     relinkedInvolveMintIdentity: (...args: unknown[]) =>
       ingest.relinkedInvolveMintIdentity.apply(self, args),
   };

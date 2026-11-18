@@ -20,6 +20,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /**
  * #2066 — duplicate vendor ids must not credit twice.
@@ -72,7 +73,10 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
     return new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,
@@ -170,7 +174,10 @@ describe('postback duplicate vendor-id credit (#2066)', () => {
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
-        deeplinkModel as never,
+        new MongoConversionIngestAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+        ),
         userModel as never,
         realLifecycle,
         undefined,
@@ -365,7 +372,10 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
     const ingest = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,
