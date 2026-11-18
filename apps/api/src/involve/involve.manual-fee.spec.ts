@@ -1,4 +1,5 @@
 import { InvolveService } from './involve.service';
+import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
 
 /**
  * #4969 (BE-26 fee) on the Involve catalogue sync, the partner resync most
@@ -92,6 +93,7 @@ function setup(
     feeRateModel as never,
     {} as never,
     categoryIntegrity as never,
+    new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
     undefined,
     undefined,
     adminActivity as never,

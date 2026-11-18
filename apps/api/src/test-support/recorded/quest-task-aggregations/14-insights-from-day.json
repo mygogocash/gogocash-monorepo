@@ -1,0 +1,136 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "getInsights",
+    "questId": "6403a2a00000000000000006",
+    "from": "2026-11-10"
+  },
+  "output": {
+    "resolved": {
+      "tasks": [
+        {
+          "taskKey": "task_alpha",
+          "taskType": "brand_purchase",
+          "clicks": 7,
+          "clickPeople": 4,
+          "clickPeopleAuthed": 2,
+          "views": 10,
+          "viewPeople": 3,
+          "clickThroughRatePct": 70
+        },
+        {
+          "taskKey": "task_beta",
+          "taskType": null,
+          "clicks": 0,
+          "clickPeople": 0,
+          "clickPeopleAuthed": 0,
+          "views": 1,
+          "viewPeople": 1,
+          "clickThroughRatePct": 0
+        },
+        {
+          "taskKey": "task_gamma",
+          "taskType": "friend_referral",
+          "clicks": 5,
+          "clickPeople": 1,
+          "clickPeopleAuthed": 1,
+          "views": 7,
+          "viewPeople": 1,
+          "clickThroughRatePct": 71.4
+        }
+      ],
+      "totals": {
+        "clicks": 12,
+        "clickPeople": 5,
+        "clickPeopleAuthed": 3,
+        "views": 18,
+        "viewPeople": 5,
+        "clickThroughRatePct": 66.7
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "quest_task_activities",
+        "pipeline": [
+          {
+            "$match": {
+              "quest_id": {
+                "$oid": "6403a2a00000000000000006"
+              },
+              "occurred_at": {
+                "$gte": {
+                  "$date": "2026-11-09T17:00:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": {
+                "task_key": "$task_key",
+                "event_type": "$event_type",
+                "actor_key": "$actor_key",
+                "actor_kind": "$actor_kind"
+              },
+              "task_type": {
+                "$first": "$task_type"
+              },
+              "occurrences": {
+                "$sum": "$occurrences"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": {
+                "task_key": "$_id.task_key",
+                "event_type": "$_id.event_type"
+              },
+              "task_type": {
+                "$first": "$task_type"
+              },
+              "totalOccurrences": {
+                "$sum": "$occurrences"
+              },
+              "people": {
+                "$sum": 1
+              },
+              "peopleAuthed": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$_id.actor_kind",
+                        "user"
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"quest_task_activities\",\"pipeline\":[{\"$match\":{\"quest_id\":{\"$oid\":\"6403a2a00000000000000006\"},\"occurred_at\":{\"$gte\":{\"$date\":\"2026-11-09T17:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"task_key\":\"$task_key\",\"event_type\":\"$event_type\",\"actor_key\":\"$actor_key\",\"actor_kind\":\"$actor_kind\"},\"task_type\":{\"$first\":\"$task_type\"},\"occurrences\":{\"$sum\":\"$occurrences\"}}},{\"$group\":{\"_id\":{\"task_key\":\"$_id.task_key\",\"event_type\":\"$_id.event_type\"},\"task_type\":{\"$first\":\"$task_type\"},\"totalOccurrences\":{\"$sum\":\"$occurrences\"},\"people\":{\"$sum\":1},\"peopleAuthed\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$_id.actor_kind\",\"user\"]},1,0]}}}}],\"cursor\":{}}",
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

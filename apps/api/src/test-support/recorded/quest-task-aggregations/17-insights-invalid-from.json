@@ -1,0 +1,37 @@
+{
+  "call": {
+    "service": "insights",
+    "method": "getInsights",
+    "questId": "6403a2a00000000000000006",
+    "from": "not-a-date"
+  },
+  "output": {
+    "rejected": {
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "The from date you provided is not valid.",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "activities": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quest_task_activities",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"quest_task_activities\",\"filter\":{},\"sort\":{\"_id\":1}}"
+    ],
+    "failingStoreExact": []
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/missing-order",
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "search": "ORD.7101"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-BtAEkRTDlfaKZpfuOt/z/B1nT4o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 0,
+      "totalPages": 0,
+      "data": []
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "ORD\\.7101",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "ORD\\.7101",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "order_id": {
+                    "$regex": "ORD\\.7101",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "orderId": {
+                    "$regex": "ORD\\.7101",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "user_id": {
+                "$oid": "655884e10000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"ORD\\\\.7101\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"ORD\\\\.7101\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}},\"skip\":0,\"limit\":10}",
+      "{\"aggregate\":\"missionorders\",\"pipeline\":[{\"$match\":{\"$or\":[{\"order_id\":{\"$regex\":\"ORD\\\\.7101\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"ORD\\\\.7101\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "missionorders": []
+  }
+}

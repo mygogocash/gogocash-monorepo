@@ -1,0 +1,5 @@
+# Build the fake in beforeEach, so a mutant on its factory is a kill and not a StrykerJS RuntimeError
+
+- Lesson: In a spec of a fake store, do not read the fake while the suite is declared (`const model = modelOf(store)` in a `describe` body). StrykerJS's body-removal mutant on the factory (`BlockStatement` `{}`, so it returns undefined) then throws while Jest collects the file, no test runs, and the report counts it as `RuntimeError` (Errors 1, no score for it), which the reading rules reject. Build the store in `beforeEach`, or read `store.model` inside the test, so the same mutant fails each test by name and counts as Killed. The Errors column must be 0.
+- Why: The first Stryker run over #6463 Part 12's `testing/fake-offer-store.spec.ts` left mutant 105:19 (`fakeOfferStore` with an empty body) as `RuntimeError`: `Cannot read properties of undefined (reading 'model')`, raised at declaration time. After the two stores moved into `beforeEach` the rerun gave 249 killed and 0 errors, and the factory mutant was killed by a named contract test.
+- Source: #6463 Part 12
