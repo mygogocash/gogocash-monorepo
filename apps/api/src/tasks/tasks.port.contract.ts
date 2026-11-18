@@ -1,4 +1,6 @@
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
+import { REFERRAL_BONUS_PARTNER_PAID_FROM } from 'src/point/referral-bonus-state';
+import { REFERRAL_REWARD_DEFAULTS } from 'src/point/referral-reward-settings';
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import { conversionOfferJoin } from 'src/withdraw/conversion-offer-identity.util';
 import {
@@ -22,9 +24,18 @@ import type { TasksPort } from './tasks.port';
  * status spellings, the member's id or tag, the window or the hold, the quest
  * kinds and distribution modes) has a row that only it can match, and a branch
  * that joins two conditions (after days, and scheduled by now) has a decoy for
- * each. Each collaborator `awardPurchasePoints` hands to the purchase writer
- * (the ledger, the dollar rate, the inviter hook, the referral rate and the
- * offer caps) is handed in by a test that asserts its effect.
+ * each. Each callback or collaborator a method takes from its caller is handed
+ * in by a test that asserts its effect, with an effect that leaving it out
+ * would not have: the warning `offerMaxCaps` gives when the store is down; the
+ * settings reader `referralBonusPercent` takes; the programme's settings
+ * `referralBonusHook` takes (a pause, a rate and a ceiling of their own, a
+ * per-friend limit, a launch line, and a bonus period with its own ceiling
+ * and its own limit) and its notice and analytics callbacks (each called
+ * once on a bonus minted approved, and neither on one minted pending); and
+ * each collaborator `awardPurchasePoints` hands to the purchase writer (the
+ * ledger, with its answer that it already credits the purchase and with its
+ * failure; the dollar rate; the inviter hook; the referral rate; and the
+ * offer caps).
  * Each write is checked for the row it may change (only its own fields) and
  * for every row it must leave alone, and a write guarded by what was read is
  * checked against a second holder: a later write from a read that another
@@ -300,6 +311,19 @@ async function withDefaultMaxCapDates(
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+  }
+}
+
+/**
+ * Runs `body` with only `Date` faked at `at` (see `fakeDateAt`), and puts the
+ * real clock back after, whatever `body` does.
+ */
+async function atDate<T>(at: Date, body: () => Promise<T>): Promise<T> {
+  fakeDateAt(at);
+  try {
+    return await body();
+  } finally {
+    jest.useRealTimers();
   }
 }
 
@@ -1100,6 +1124,88 @@ export function describeTasksPortContract(
           expect(rate).toHaveBeenCalledTimes(1);
         }));
 
+      it("skips a purchase the caller's ledger already credits under another key, and credits, completes and pays the inviter nothing", async () => {
+        await h.storeMembers([openMember(31)]);
+        await h.storeConversions([purchaseRow(31)]);
+        const before = await h.storedConversion(hex(131));
+        const book = ledger();
+        // The caller's ledger holds a credit for this purchase from the
+        // retired job, which paid it with no payout key (#3100).
+        const otherCredit = jest.fn(async () => true);
+        const bonus = jest.fn(async () => ({ status: 'no_referrer' }));
+
+        const outcome = await answered(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: {
+              ...book.pointService,
+              hasOtherPurchaseCredit: otherCredit,
+            } as never,
+            thbPerUsd: 35,
+            referralBonus: bonus,
+          }),
+        );
+
+        const key = String(purchaseRow(31).legacy_point_payout_key);
+        expect(outcome).toEqual({
+          payout_key: key,
+          amount: null,
+          skipped: 'legacy_point_exists',
+        });
+        expect(otherCredit.mock.calls).toEqual([[memberHex(31), 8031, key]]);
+        expect(book.asks).toEqual([]);
+        expect(bonus).not.toHaveBeenCalled();
+        expect(await h.storedConversion(hex(131))).toEqual(before);
+      });
+
+      it("rejects with the caller's ledger failure and leaves the purchase owed, then the next run pays it once", async () => {
+        await h.storeMembers([openMember(31)]);
+        await h.storeConversions([purchaseRow(31)]);
+        const before = await h.storedConversion(hex(131));
+        const failure = new Error('ledger unavailable');
+        const bonus = jest.fn(async () => ({ status: 'no_referrer' }));
+
+        await expect(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: {
+              hasOtherPurchaseCredit: async () => false,
+              addPointsToUser: async () => {
+                throw failure;
+              },
+            } as never,
+            thbPerUsd: 35,
+            referralBonus: bonus,
+          }),
+        ).rejects.toBe(failure);
+
+        expect(bonus).not.toHaveBeenCalled();
+        // The amount frozen before the credit is the one field written, with
+        // the row's update stamp where the store keeps one: the purchase is
+        // still ready, not completed, and owes the inviter nothing yet.
+        const unstamped = (row: Row | null): Row => {
+          const copy = { ...(row ?? {}) };
+          if (h.updateStampField) delete copy[h.updateStampField];
+          return copy;
+        };
+        expect(unstamped(await h.storedConversion(hex(131)))).toEqual({
+          ...unstamped(before),
+          legacy_point_amount: 250,
+        });
+
+        const book = ledger();
+        await answered(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: book.pointService as never,
+            thbPerUsd: 35,
+          }),
+        );
+        const key = String(purchaseRow(31).legacy_point_payout_key);
+        expect([...book.credited]).toEqual([[key, 250]]);
+        expect(await h.storedConversion(hex(131))).toMatchObject({
+          add_point: true,
+          legacy_point_reconciliation_status: 'completed',
+        });
+      });
+
       it('throws when the store fails', async () => {
         await h.storeMembers([openMember(31)]);
         await h.storeConversions([purchaseRow(31)]);
@@ -1252,6 +1358,44 @@ export function describeTasksPortContract(
         onAttributed: undefined,
       };
 
+      const DAY = 86_400_000;
+
+      /**
+       * The inviter and a referred friend, eligible at sign-up, with `friend`
+       * on the friend's row. With no settings, the store's own rate (15)
+       * pays the inviter 2.1 of the friend's 14 (a payout of 20 after the 30%
+       * fee), with no ceiling.
+       */
+      async function storeInvitedFriend(friend: Row = {}): Promise<void> {
+        await h.storeFeeRates([
+          { system: 30, max_cap: 500, referral_bonus_percent: 15 },
+        ]);
+        await h.storeMembers([
+          { _id: INVITER, username: 'inviter' },
+          {
+            _id: FRIEND,
+            username: 'friend',
+            referred_by: INVITER,
+            referral_bonus_eligible: true,
+            ...friend,
+          },
+        ]);
+      }
+
+      /** The same friend's next purchase, with its own id and payout key. */
+      const nextPurchase = () =>
+        ({
+          ...(input() as Row),
+          sourceConversionId: 8132,
+          sourcePayoutKey: 'legacy:purchase:conversion:involve:th:p-8132',
+        }) as never;
+
+      /** The inviter's cash credits in this store. */
+      const inviterCredits = async (): Promise<Row[]> =>
+        (await h.storedConversions()).filter(
+          (row) => row.offer_name === REFERRAL_BONUS_OFFER_NAME,
+        );
+
       it("pays the inviter of a referred, eligible friend over this store's members, fee rates, payouts and conversions", async () => {
         await h.storeFeeRates([
           { system: 30, max_cap: 500, referral_bonus_percent: 15 },
@@ -1315,6 +1459,246 @@ export function describeTasksPortContract(
           expect(await h.storedConversions()).toEqual([]);
         },
       );
+
+      it("holds the inviter's bonus while the caller's settings pause the programme, writing nothing, and pays it once they release the hold", async () => {
+        await storeInvitedFriend();
+        let paused = true;
+        const hook = h.port().referralBonusHook({
+          rewardSettings: async () => ({
+            ...REFERRAL_REWARD_DEFAULTS,
+            referral_bonus_paused: paused,
+          }),
+          notify: undefined,
+          onAttributed: undefined,
+        });
+
+        expect(await answered(hook(input()))).toEqual({ status: 'disabled' });
+        expect(await h.storedReferralPayouts()).toEqual([]);
+        expect(await h.storedConversions()).toEqual([]);
+
+        // The hold settles nothing: the same purchase pays once it is lifted.
+        paused = false;
+        expect(await answered(hook(input()))).toMatchObject({
+          status: 'paid',
+          bonus: 2.1,
+        });
+        expect(await h.storedReferralPayouts()).toHaveLength(1);
+        expect(await inviterCredits()).toHaveLength(1);
+      });
+
+      it("pays the inviter the caller's rate of the friend's cashback, cut to the caller's ceiling on one payout", async () => {
+        await storeInvitedFriend();
+
+        // 20% of the friend's 14 is 2.8, and the ceiling of 1 cuts it.
+        const result = (await answered(
+          h.port().referralBonusHook({
+            rewardSettings: async () => ({
+              ...REFERRAL_REWARD_DEFAULTS,
+              inviter_reward_percent: 20,
+              inviter_max_cap: 1,
+            }),
+            notify: undefined,
+            onAttributed: undefined,
+          })(input()),
+        )) as Row;
+
+        expect(result).toMatchObject({ status: 'paid', bonus: 1, percent: 20 });
+        const payouts = await h.storedReferralPayouts();
+        expect(payouts).toHaveLength(1);
+        expect(payouts[0]).toMatchObject({
+          source_amount: 20,
+          source_net_cashback: 14,
+          percent: 20,
+          bonus_amount: 1,
+          idempotency_key: result.idempotency_key,
+        });
+        const credits = await inviterCredits();
+        expect(credits).toHaveLength(1);
+        expect(String(credits[0].user_id)).toBe(INVITER);
+        expect(credits[0].payout).toBe(1);
+      });
+
+      it("answers friend_limit_reached once the friend's purchases have used the caller's limit, writing nothing more", async () => {
+        await storeInvitedFriend();
+        const hook = h.port().referralBonusHook({
+          rewardSettings: async () => ({
+            ...REFERRAL_REWARD_DEFAULTS,
+            inviter_max_conversions: 1,
+          }),
+          notify: undefined,
+          onAttributed: undefined,
+        });
+
+        expect(await answered(hook(input()))).toMatchObject({
+          status: 'paid',
+          bonus: 2.1,
+        });
+        // The friend's next purchase finds the limit of one used.
+        expect(await answered(hook(nextPurchase()))).toEqual({
+          status: 'friend_limit_reached',
+        });
+        expect(await h.storedReferralPayouts()).toHaveLength(1);
+        expect(await inviterCredits()).toHaveLength(1);
+      });
+
+      it("answers before_launch for a purchase approved before the caller's programme started, writing nothing", async () => {
+        await storeInvitedFriend();
+
+        // The purchase was approved one day before the programme started.
+        const result = await answered(
+          h.port().referralBonusHook({
+            rewardSettings: async () => ({
+              ...REFERRAL_REWARD_DEFAULTS,
+              inviter_bonus_started_at: new Date(IN_WINDOW.getTime() + DAY),
+            }),
+            notify: undefined,
+            onAttributed: undefined,
+          })(input()),
+        );
+
+        expect(result).toEqual({ status: 'before_launch' });
+        expect(await h.storedReferralPayouts()).toEqual([]);
+        expect(await h.storedConversions()).toEqual([]);
+      });
+
+      it("pays a friend who joined inside the caller's bonus period under the period's own ceiling", async () => {
+        // The friend joined, and the purchase was approved, inside the period.
+        await storeInvitedFriend({
+          createdAt: new Date(IN_WINDOW.getTime() - 10 * DAY),
+        });
+
+        const result = (await answered(
+          h.port().referralBonusHook({
+            rewardSettings: async () => ({
+              ...REFERRAL_REWARD_DEFAULTS,
+              bonus_period_starts_at: new Date(IN_WINDOW.getTime() - 30 * DAY),
+              bonus_period_ends_at: new Date(IN_WINDOW.getTime() + DAY),
+              bonus_period_max_cap: 0.5,
+            }),
+            notify: undefined,
+            onAttributed: undefined,
+          })(input()),
+        )) as Row;
+
+        expect(result).toMatchObject({
+          status: 'paid',
+          bonus: 0.5,
+          percent: 15,
+        });
+        const payouts = await h.storedReferralPayouts();
+        expect(payouts).toHaveLength(1);
+        expect(payouts[0]).toMatchObject({
+          source_net_cashback: 14,
+          percent: 15,
+          bonus_amount: 0.5,
+        });
+        const credits = await inviterCredits();
+        expect(credits).toHaveLength(1);
+        expect(credits[0].payout).toBe(0.5);
+      });
+
+      it("answers friend_limit_reached once the friend's purchases have used the caller's bonus period's own limit", async () => {
+        // The friend joined, and both purchases were approved, inside the period.
+        await storeInvitedFriend({
+          createdAt: new Date(IN_WINDOW.getTime() - 10 * DAY),
+        });
+        const hook = h.port().referralBonusHook({
+          rewardSettings: async () => ({
+            ...REFERRAL_REWARD_DEFAULTS,
+            bonus_period_starts_at: new Date(IN_WINDOW.getTime() - 30 * DAY),
+            bonus_period_ends_at: new Date(IN_WINDOW.getTime() + DAY),
+            bonus_period_max_conversions: 1,
+          }),
+          notify: undefined,
+          onAttributed: undefined,
+        });
+
+        expect(await answered(hook(input()))).toMatchObject({
+          status: 'paid',
+          bonus: 2.1,
+        });
+        // The period's limit of one is used; the everyday limit of ten is not.
+        expect(await answered(hook(nextPurchase()))).toEqual({
+          status: 'friend_limit_reached',
+        });
+        expect(await h.storedReferralPayouts()).toHaveLength(1);
+        expect(await inviterCredits()).toHaveLength(1);
+      });
+
+      it("tells the inviter, and the caller's analytics, once each of a bonus minted approved", async () => {
+        await storeInvitedFriend();
+        const notify = jest.fn(async () => undefined);
+        const onAttributed = jest.fn(async () => undefined);
+        const hook = h.port().referralBonusHook({
+          rewardSettings: undefined,
+          notify,
+          onAttributed,
+        });
+
+        // A bonus minted before the partner-paid cut-over is approved at once,
+        // and only such a bonus is announced when it is minted.
+        const result = (await atDate(
+          new Date(REFERRAL_BONUS_PARTNER_PAID_FROM.getTime() - DAY),
+          () => answered(hook(input())),
+        )) as Row;
+
+        expect(result).toMatchObject({
+          status: 'paid',
+          bonus: 2.1,
+          fresh: true,
+        });
+        const credits = await inviterCredits();
+        expect(credits).toHaveLength(1);
+        expect(credits[0].conversion_status).toBe('approved');
+        expect(notify.mock.calls).toEqual([
+          [
+            {
+              userId: INVITER,
+              amount: 2.1,
+              currency: 'THB',
+              idempotencyKey: result.idempotency_key,
+            },
+          ],
+        ]);
+        expect(onAttributed.mock.calls).toEqual([
+          [
+            {
+              referrerId: INVITER,
+              bonus: 2.1,
+              currency: 'THB',
+              idempotencyKey: result.idempotency_key,
+            },
+          ],
+        ]);
+      });
+
+      it("calls neither the caller's notice nor its analytics for a bonus minted pending", async () => {
+        await storeInvitedFriend();
+        const notify = jest.fn(async () => undefined);
+        const onAttributed = jest.fn(async () => undefined);
+        const hook = h.port().referralBonusHook({
+          rewardSettings: undefined,
+          notify,
+          onAttributed,
+        });
+
+        // On or after the partner-paid cut-over, a bonus is minted pending.
+        const result = (await atDate(
+          new Date(REFERRAL_BONUS_PARTNER_PAID_FROM.getTime() + DAY),
+          () => answered(hook(input())),
+        )) as Row;
+
+        expect(result).toMatchObject({
+          status: 'paid',
+          bonus: 2.1,
+          fresh: true,
+        });
+        const credits = await inviterCredits();
+        expect(credits).toHaveLength(1);
+        expect(credits[0].conversion_status).toBe('pending');
+        expect(notify).not.toHaveBeenCalled();
+        expect(onAttributed).not.toHaveBeenCalled();
+      });
 
       it('throws when the store fails', async () => {
         await expect(
