@@ -34,6 +34,10 @@ import {
 } from '../src/policy/policy-media-cleanup.mongo.adapter';
 import { PolicyMediaAssetRegistryService } from '../src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from '../src/policy/policy-media-cleanup.service';
+import {
+  MongoPolicyMediaWriteAdapter,
+  POLICY_MEDIA_WRITE_PORT_PROVIDER,
+} from '../src/policy/policy-media-write.mongo.adapter';
 import { PolicyMediaWriteService } from '../src/policy/policy-media-write.service';
 import {
   PolicyCategorySource,
@@ -217,6 +221,8 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
         MongoPolicyMediaCleanupAdapter,
         POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
         POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
+        MongoPolicyMediaWriteAdapter,
+        POLICY_MEDIA_WRITE_PORT_PROVIDER,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,
         PolicyMediaCleanupService,

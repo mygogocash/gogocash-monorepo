@@ -1,0 +1,19 @@
+{
+  "call": {
+    "service": "ReferralDebtReportService",
+    "method": "report",
+    "now": "2026-11-18T01:00:00.000Z"
+  },
+  "output": null,
+  "effects": {
+    "dispatches": [],
+    "logs": [
+      [
+        "Logger.prototype.warn",
+        "ReferralDebtReportService",
+        "Referral debt report failed: recorded store failure, not an Error"
+      ]
+    ],
+    "commands": []
+  }
+}

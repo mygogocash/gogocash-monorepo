@@ -1,0 +1,22 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "recoverExpiredCommandsOnSchedule",
+    "CRON_ENABLED": "false"
+  },
+  "output": {
+    "result": {
+      "ok": true
+    },
+    "media": [],
+    "owner": []
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": []
+  }
+}

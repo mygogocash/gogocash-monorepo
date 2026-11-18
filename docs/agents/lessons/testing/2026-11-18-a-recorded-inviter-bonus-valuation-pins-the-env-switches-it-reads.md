@@ -1,0 +1,5 @@
+# A recorded inviter-bonus valuation pins the three env switches its helpers read on every call
+
+- Lesson: The inviter-bonus valuation (`friendNetCashbackFrom`, `conversionConfiguredMaxCap`, `lockedCashbackOf`) reads `MAX_CAP_ENFORCE_FROM`, `UPSIZE_MAX_CAP_ENFORCE_FROM` and `CASHBACK_LOCK_ENABLED` from the environment on every call. A spec that records a debt figure unsets all three for the file and sets them per step. A seed that should be valued on its locked cashback needs `CASHBACK_LOCK_ENABLED=1` and `terms_fee_percent` or `terms_max_cap` beside `locked_cashback`, because `purchaseTermsFieldsOf` drops a lock that has no saved terms.
+- Why: A first recording of the referral debt report valued a purchase seeded with `locked_cashback: 123.45` at the live THB 1,000 cap: the lock had no saved terms and the switch was off. The step passed, but proved nothing about the lock. A machine with `CASHBACK_LOCK_ENABLED=1` in its shell would also have failed every replay. Step 79 now turns both switches on for its own call and values a locked purchase, an upsize snapshot and a live upsize window.
+- Source: #6401 (Part 11, the referral digests recorded spec)

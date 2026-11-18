@@ -10,6 +10,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { MediaFolder } from 'src/media/media-folders.config';
 import {
   CommandOwnedStoredMediaAsset,
@@ -20,6 +22,10 @@ import {
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
+import {
+  PolicyMediaWritePort,
+  type PolicyMediaWriteCommandRow,
+} from './policy-media-write.port';
 import {
   PolicyMediaWriteCommand,
   PolicyMediaWriteCommandDocument,
@@ -68,28 +74,23 @@ type Planned = {
   prepared: PreparedCommandOwnedUpload;
 };
 
-type CommandRow = {
-  request_key: string;
-  payload_hash: string;
-  owner_type: 'brand' | 'category' | 'offer';
-  owner_id: Types.ObjectId;
-  status: 'uploading' | 'committing' | 'compensating' | 'committed' | 'failed';
-  attempt_token: string;
-  compensation_token?: string;
-  lease_expires_at?: Date;
-};
-
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function expiredLeaseFilter(now: Date) {
-  return {
-    $or: [
-      { lease_expires_at: { $lte: now } },
-      { lease_expires_at: { $exists: false } },
-    ],
-  };
+/**
+ * The registry's own 409 for a media URL that another write registered, as
+ * its caller-session register answers it. Its token method leaves the
+ * duplicate to the run's caller, so the journal answers it with the same
+ * status, code and message (#6462 Part 6).
+ */
+function mediaUrlRegisteredElsewhere(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'POLICY_MEDIA_ASSET_REGISTRY_CONFLICT',
+    message:
+      'The media URL is already registered with another identity or lifecycle state.',
+  });
 }
 
 function validateIdentity(input: PolicyMediaWriteInput<unknown>) {
@@ -120,6 +121,11 @@ export function policyMediaWritePayloadHash(value: unknown) {
  * Durable pre-Put orchestrator shared by Offer/Admin category media writers.
  * It never infers an upload outcome from the thrown error: after a transaction
  * exception it rereads the command and owner from primary before compensation.
+ *
+ * The replay, stale and owned reads, the journal and both compensation claims
+ * go through `PolicyMediaWritePort` (#6462 Part 6). The upload confirm, the
+ * committing mark and the commit still use the model and the connection until
+ * #6462 Part 7 moves them.
  */
 @Injectable()
 export class PolicyMediaWriteService {
@@ -133,6 +139,8 @@ export class PolicyMediaWriteService {
     private readonly registry: PolicyMediaAssetRegistryService,
     private readonly cleanup: PolicyMediaCleanupService,
     private readonly integrityFence: PolicyIntegrityFenceService,
+    private readonly commands: PolicyMediaWritePort,
+    private readonly transactions: TransactionPort,
   ) {}
 
   async execute<T>(input: PolicyMediaWriteInput<T>): Promise<T> {
@@ -148,10 +156,7 @@ export class PolicyMediaWriteService {
       );
     }
 
-    const replay = await this.commandModel
-      .findOne({ request_key: input.requestKey })
-      .read('primary')
-      .lean();
+    const replay = await this.commands.commandFor(input.requestKey);
     if (replay) {
       // Coded (FEATURE_ERROR_CODES) so the admin error kit (#5710) reads an
       // earlier try of its own, not someone else's change, and keeps the
@@ -269,47 +274,27 @@ export class PolicyMediaWriteService {
   /** Recover a process crash after the durable journal but before owner commit. */
   async recoverExpiredCommands(limit = 25): Promise<number> {
     const now = new Date();
-    const rows = (await this.commandModel
-      .find({
-        status: { $in: ['uploading', 'committing', 'compensating'] },
-        ...expiredLeaseFilter(now),
-      })
-      .limit(Math.min(Math.max(limit, 1), 100))
-      .lean()) as unknown as CommandRow[];
+    const rows = await this.commands.expiredCommands(
+      now,
+      Math.min(Math.max(limit, 1), 100),
+    );
     let recovered = 0;
     for (const row of rows) {
       if (!row.attempt_token) continue;
       const compensationToken = randomUUID();
-      const claimed = await this.integrityFence.withIntegrityMutation(
-        (session) =>
-          this.commandModel
-            .findOneAndUpdate(
-              {
-                request_key: row.request_key,
-                payload_hash: row.payload_hash,
-                attempt_token: row.attempt_token,
-                status: row.status,
-                ...(row.status === 'compensating'
-                  ? row.compensation_token
-                    ? { compensation_token: row.compensation_token }
-                    : { compensation_token: { $exists: false } }
-                  : {}),
-                ...expiredLeaseFilter(now),
-              },
-              {
-                $set: {
-                  status: 'compensating',
-                  compensation_token: compensationToken,
-                  lease_expires_at: new Date(
-                    Date.now() + COMPENSATION_LEASE_MS,
-                  ),
-                  last_error:
-                    'Expired durable media write requires fenced compensation',
-                },
-              },
-              { returnDocument: 'after', session },
-            )
-            .lean(),
+      const claimed = await this.integrityFence.withIntegrityMutationWithTx(
+        (tx) =>
+          this.commands.claimExpired(
+            row,
+            now,
+            {
+              compensation_token: compensationToken,
+              lease_expires_at: new Date(Date.now() + COMPENSATION_LEASE_MS),
+              last_error:
+                'Expired durable media write requires fenced compensation',
+            },
+            tx,
+          ),
       );
       if (!claimed) continue;
       recovered += 1;
@@ -365,46 +350,51 @@ export class PolicyMediaWriteService {
     return planned;
   }
 
+  /**
+   * The command and its registry rows, in one transaction before the first
+   * Put. A duplicate key ends the run (`DuplicateKeyError`), and the caller
+   * keeps the answer it had before #6462 Part 6: a media URL registered to
+   * another write is the registry's 409, and a request key another try
+   * journaled first is the store's own error. `registering` tells the two
+   * apart; it is set before the registry rows and never by catching inside
+   * the run, which must not catch a database error.
+   */
   private async journalBeforePut<T>(
     input: PolicyMediaWriteInput<T>,
     attemptToken: string,
     planned: Planned[],
   ) {
-    const session = await this.connection.startSession();
+    let registering = false;
     try {
-      await session.withTransaction(async () => {
-        await this.integrityFence.fenceReady(session);
-        await this.commandModel.create(
-          [
-            {
-              request_key: input.requestKey,
-              payload_hash: input.payloadHash,
-              owner_type: input.ownerType,
-              owner_id: input.ownerId,
-              operation: input.operation,
-              status: 'uploading',
-              attempt_token: attemptToken,
-              lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-              attempts: 1,
-              planned_assets: planned.map((item) => ({
-                role: item.role,
-                folder: item.folder,
-                asset: item.prepared.asset,
-                upload_state: 'planned',
-              })),
-            },
-          ] as unknown as PolicyMediaWriteCommand[],
-          { session },
+      await this.transactions.run(async (tx) => {
+        registering = false;
+        await this.integrityFence.fenceReady(tx);
+        await this.commands.journalUploading(
+          {
+            request_key: input.requestKey,
+            payload_hash: input.payloadHash,
+            owner_type: input.ownerType,
+            owner_id: input.ownerId,
+            operation: input.operation,
+            attempt_token: attemptToken,
+            lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
+            planned_assets: planned.map((item) => ({
+              role: item.role,
+              folder: item.folder,
+              asset: item.prepared.asset,
+            })),
+          },
+          tx,
         );
+        registering = true;
         for (const item of planned) {
-          await this.registry.registerCommandOwnedInSession(
-            item.prepared.asset,
-            session,
-          );
+          await this.registry.registerCommandOwned(item.prepared.asset, tx);
         }
       });
-    } finally {
-      await session.endSession();
+    } catch (error) {
+      if (!(error instanceof DuplicateKeyError)) throw error;
+      if (registering) throw mediaUrlRegisteredElsewhere();
+      throw error.cause ?? error;
     }
   }
 
@@ -479,16 +469,13 @@ export class PolicyMediaWriteService {
     attemptToken: string,
     failure: unknown,
   ): Promise<T> {
-    let command: CommandRow | null;
+    let command: PolicyMediaWriteCommandRow | null;
     try {
-      command = (await this.commandModel
-        .findOne({
-          request_key: input.requestKey,
-          payload_hash: input.payloadHash,
-          attempt_token: attemptToken,
-        })
-        .read('primary')
-        .lean()) as CommandRow | null;
+      command = await this.commands.attemptCommand(
+        input.requestKey,
+        input.payloadHash,
+        attemptToken,
+      );
     } catch (readError) {
       throw new InternalServerErrorException(
         `Media write outcome is uncertain; cleanup was refused: ${errorMessage(readError)}`,
@@ -517,27 +504,19 @@ export class PolicyMediaWriteService {
     }
 
     const compensationToken = randomUUID();
-    const compensating = await this.integrityFence.withIntegrityMutation(
-      (session) =>
-        this.commandModel
-          .findOneAndUpdate(
-            {
-              request_key: input.requestKey,
-              payload_hash: input.payloadHash,
-              attempt_token: attemptToken,
-              status: { $in: ['uploading', 'committing'] },
-            },
-            {
-              $set: {
-                status: 'compensating',
-                compensation_token: compensationToken,
-                lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-                last_error: errorMessage(failure),
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean(),
+    const compensating = await this.integrityFence.withIntegrityMutationWithTx(
+      (tx) =>
+        this.commands.claimFailedAttempt(
+          input.requestKey,
+          input.payloadHash,
+          attemptToken,
+          {
+            compensation_token: compensationToken,
+            lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
+            last_error: errorMessage(failure),
+          },
+          tx,
+        ),
     );
     if (compensating) {
       const cleaned = await this.cleanup.compensateMediaWriteCommand(

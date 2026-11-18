@@ -1,0 +1,267 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "execute",
+    "operation": "offer-create",
+    "uploads": 0
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "owner_id": "646260000000000000000003",
+        "title": "Recorded offer"
+      }
+    },
+    "media": [],
+    "owner": [
+      {
+        "call": "commit",
+        "assets": []
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "operation": "offer-create",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "owner_type": "offer",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "planned_assets": [],
+          "request_key": "offer-update:646260000000000000000003:media-r1",
+          "response": {
+            "owner_id": "646260000000000000000003"
+          },
+          "status": "committed",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 3,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_media_write_commands",
+        "document": {
+          "request_key": "offer-update:646260000000000000000003:media-r1",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "owner_type": "offer",
+          "owner_id": {
+            "$oid": "646260000000000000000003"
+          },
+          "operation": "offer-create",
+          "status": "uploading",
+          "attempt_token": "<random uuid>",
+          "lease_expires_at": {
+            "$date": "2026-11-15T05:02:00.000Z"
+          },
+          "attempts": 1,
+          "planned_assets": [],
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "<random uuid>",
+          "status": "uploading",
+          "planned_assets": {
+            "$not": {
+              "$elemMatch": {
+                "upload_state": {
+                  "$ne": "confirmed"
+                }
+              }
+            }
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "committing",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:02:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "<random uuid>",
+          "status": "committing"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1",
+          "payload_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+          "attempt_token": "<random uuid>",
+          "status": "committing"
+        },
+        "update": {
+          "$unset": {
+            "lease_expires_at": 1,
+            "last_error": 1
+          },
+          "$set": {
+            "status": "committed",
+            "response": {
+              "owner_id": "646260000000000000000003"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}
