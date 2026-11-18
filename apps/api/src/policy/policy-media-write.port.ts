@@ -3,25 +3,27 @@ import type { MediaFolder } from 'src/media/media-folders.config';
 import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
 
 /**
- * The policy media write command's port (#6462 Part 6).
+ * The policy media write command's port (#6462 Parts 6 and 7).
  *
  * `PolicyMediaWriteService` reads a command by its request key before a new
  * write (the replay read), lists the commands whose lease ran out, reads the
  * command of one attempt after a failure (the owned read), journals a new
  * command before its first Put, and claims a command for compensation, after
- * an expired lease or after a failed attempt, through it.
- * `MongoPolicyMediaWriteAdapter` is the MongoDB side. The upload confirm, the
- * committing mark and the commit stay on the service until #6462 Part 7.
+ * an expired lease or after a failed attempt, through it (Part 6). It also
+ * confirms each uploaded object, marks the command committing, reads it
+ * again inside the commit, and marks it committed through it (Part 7).
+ * `MongoPolicyMediaWriteAdapter` is the MongoDB side.
  *
- * The journal and both claims run inside a transaction and take
- * `tx: TransactionToken`. The reads run outside one today; each takes an
- * optional `tx`, and with one it reads inside that transaction.
+ * The journal, both claims, the confirm, both marks and the committing read
+ * run inside a transaction and take `tx: TransactionToken`. The other reads
+ * run outside one today; each takes an optional `tx`, and with one it reads
+ * inside that transaction.
  *
  * Rows are plain objects. Ids are the values the caller stored, passed
- * through unchanged. A missing row is `null` or an empty list, a claim that
- * matched nothing is `false`, and any store failure throws: none of them
- * stands in for a failure. The journal's taken request key throws
- * `DuplicateKeyError` and ends the run.
+ * through unchanged. A missing row is `null` or an empty list, a claim, a
+ * confirm or a mark that matched nothing is `false`, and any store failure
+ * throws: none of them stands in for a failure. The journal's taken request
+ * key throws `DuplicateKeyError` and ends the run.
  */
 
 export type PolicyMediaWriteStatus =
@@ -90,6 +92,12 @@ export type PolicyMediaWriteCompensationClaim = {
   compensation_token: string;
   lease_expires_at: Date;
   last_error: string;
+};
+
+/** The uploaded object a confirm names: the role and key of its plan. */
+export type PolicyMediaWriteUploadedObject = {
+  role: string;
+  object_key: string;
 };
 
 /** An expired command as the recovery listed it. */
@@ -183,6 +191,63 @@ export abstract class PolicyMediaWritePort {
     payloadHash: string,
     attemptToken: string,
     claim: PolicyMediaWriteCompensationClaim,
+    tx: TransactionToken,
+  ): Promise<boolean>;
+
+  /**
+   * Confirm one uploaded object and renew the lease to `leaseExpiresAt`. It
+   * matches only the command of this request, payload and attempt while it
+   * is `uploading` and still plans the object (its role and object key) as
+   * `planned`. Every plan with that role and object key becomes `confirmed`;
+   * a plan that shares only one of them stays as it was. `false` when
+   * nothing matched.
+   */
+  abstract confirmUpload(
+    requestKey: string,
+    payloadHash: string,
+    attemptToken: string,
+    uploaded: PolicyMediaWriteUploadedObject,
+    leaseExpiresAt: Date,
+    tx: TransactionToken,
+  ): Promise<boolean>;
+
+  /**
+   * Mark the command `committing` and renew the lease to `leaseExpiresAt`.
+   * It matches only the command of this request, payload and attempt while
+   * it is `uploading` and none of its plans is anything but `confirmed` (so
+   * a command with no plan matches, and a plan with no state does not).
+   * `false` when nothing matched.
+   */
+  abstract markCommitting(
+    requestKey: string,
+    payloadHash: string,
+    attemptToken: string,
+    leaseExpiresAt: Date,
+    tx: TransactionToken,
+  ): Promise<boolean>;
+
+  /**
+   * The command of this request, payload and attempt while it is
+   * `committing`, read inside the commit's transaction. `null` when none is.
+   */
+  abstract committingCommand(
+    requestKey: string,
+    payloadHash: string,
+    attemptToken: string,
+    tx: TransactionToken,
+  ): Promise<PolicyMediaWriteCommandRow | null>;
+
+  /**
+   * Mark the command `committed`, store `{ owner_id: ownerId }` as its
+   * response, and remove its lease and last error. It matches only the
+   * command of this request, payload and attempt while it is `committing`.
+   * `false` when nothing matched.
+   */
+  abstract markCommitted(
+    requestKey: string,
+    payloadHash: string,
+    attemptToken: string,
+    ownerId: string,
     tx: TransactionToken,
   ): Promise<boolean>;
 }

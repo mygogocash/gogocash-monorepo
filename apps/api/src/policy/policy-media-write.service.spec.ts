@@ -213,14 +213,11 @@ function makeHarness(options: { commitReplyLost?: boolean } = {}) {
       async (prepared: PreparedCommandOwnedUpload) => prepared.asset,
     ),
   };
-  // #6462 Part 6: the journal registers through the registry's token method.
-  // One mock under both names keeps the assertions below until Part 7
-  // rewrites this spec.
-  const registerCommandOwned = jest.fn().mockResolvedValue({});
+  // #6462 Part 7: the service calls only the registry's token methods, each
+  // its own mock (#6797 review O-2). A call to a session method fails.
   const registry = {
-    registerCommandOwned,
-    registerCommandOwnedInSession: registerCommandOwned,
-    touchAttachInSession: jest.fn().mockResolvedValue({ tracked: true }),
+    registerCommandOwned: jest.fn().mockResolvedValue({}),
+    touchAttach: jest.fn().mockResolvedValue({ tracked: true }),
   };
   const cleanup = {
     compensateMediaWriteCommand: jest.fn().mockResolvedValue(true),
@@ -246,8 +243,6 @@ function makeHarness(options: { commitReplyLost?: boolean } = {}) {
     ),
   };
   const service = new PolicyMediaWriteService(
-    connection as never,
-    commandModel as never,
     media as never,
     registry as never,
     cleanup as never,
@@ -324,10 +319,8 @@ describe('PolicyMediaWriteService', () => {
     ).toBeLessThan(commit.mock.invocationCallOrder[0]);
     expect(harness.media.prepareCommandOwned).not.toHaveBeenCalled();
     expect(harness.media.putCommandOwned).not.toHaveBeenCalled();
-    expect(
-      harness.registry.registerCommandOwnedInSession,
-    ).not.toHaveBeenCalled();
-    expect(harness.registry.touchAttachInSession).not.toHaveBeenCalled();
+    expect(harness.registry.registerCommandOwned).not.toHaveBeenCalled();
+    expect(harness.registry.touchAttach).not.toHaveBeenCalled();
     expect(harness.command()).toMatchObject({
       status: 'committed',
       planned_assets: [],
@@ -365,8 +358,7 @@ describe('PolicyMediaWriteService', () => {
       harness.commandModel.create.mock.invocationCallOrder[0],
     ).toBeLessThan(harness.media.putCommandOwned.mock.invocationCallOrder[0]);
     expect(
-      harness.registry.registerCommandOwnedInSession.mock
-        .invocationCallOrder[0],
+      harness.registry.registerCommandOwned.mock.invocationCallOrder[0],
     ).toBeLessThan(harness.media.putCommandOwned.mock.invocationCallOrder[0]);
     expect(harness.command()).toMatchObject({
       status: 'committed',

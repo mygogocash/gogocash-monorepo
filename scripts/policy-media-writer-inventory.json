@@ -48,7 +48,11 @@
       "path": "apps/api/src/policy/policy-media-write.service.ts",
       "domains": ["Category", "Offer"],
       "classification": "durable-command-registry-fenced",
-      "evidence": ["planned_assets", "registerCommandOwned("]
+      "evidence": [
+        "planned_assets",
+        "registerCommandOwned(",
+        "putCommandOwned("
+      ]
     },
     {
       "id": "media-registry-primitive",
