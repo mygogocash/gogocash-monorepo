@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/tracking-test-orders/65a100000000000000009999/result",
+    "body": {
+      "result": "tracked"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-z93p12tanEMGT1zOCpZlNfrlviA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That test order was not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/tracking-test-orders/65a100000000000000009999/result"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "tracking_test_orders": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "tracking_test_orders",
+        "filter": {
+          "_id": {
+            "$oid": "65a100000000000000009999"
+          }
+        },
+        "update": {
+          "$set": {
+            "result": "tracked",
+            "result_updated_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "result_updated_by_id": "recorder-admin",
+            "result_updated_by_label": "recorder@gogocash.co",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/tracking-test-orders/not-an-id/result",
+    "body": {
+      "result": "tracked"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-zV6j8Zg3QyFZZHozUHr1ks8IhnY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "That test order id is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/tracking-test-orders/not-an-id/result"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "tracking_test_orders": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}
