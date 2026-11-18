@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/tracking-test-orders/65a100000000000000000001/result",
+    "body": {
+      "result": "tracked",
+      "conversion_id": "555",
+      "note": " ok now "
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "322",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"142-A90dheHBOc0zMQ8o1bJhhXZLEm0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "65a100000000000000000001",
+      "tested_at": "2026-11-10T03:00:00.000Z",
+      "platform": "android",
+      "app_version": "1.0.12 (49)",
+      "shop_name": "Synthetic Shop A",
+      "result": "tracked",
+      "conversion_id": "555",
+      "note": "ok now",
+      "recorded_by": "Seeder",
+      "result_updated_at": "2026-11-15T05:00:00.000Z",
+      "result_updated_by": "recorder@gogocash.co"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "tracking_test_order.result_updated",
+        "entity_type": "tracking_test_order",
+        "entity_id": "65a100000000000000000001",
+        "summary": "Set the test order at Synthetic Shop A to Tracked",
+        "metadata": {
+          "result": "tracked",
+          "conversion_id": "555"
+        }
+      }
+    ],
+    "tracking_test_orders": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65a100000000000000000001"
+          },
+          "tested_at": {
+            "$date": "2026-11-10T03:00:00.000Z"
+          },
+          "platform": "android",
+          "app_version": "1.0.12 (49)",
+          "shop_name": "Synthetic Shop A",
+          "result": "tracked",
+          "recorded_by_id": "admin-seed",
+          "recorded_by_label": "Seeder",
+          "createdAt": {
+            "$date": "2026-11-10T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "conversion_id": "555",
+          "note": "ok now",
+          "result_updated_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "result_updated_by_id": "recorder-admin",
+          "result_updated_by_label": "recorder@gogocash.co"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "tracking_test_orders",
+        "filter": {
+          "_id": {
+            "$oid": "65a100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "result": "tracked",
+            "result_updated_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "result_updated_by_id": "recorder-admin",
+            "result_updated_by_label": "recorder@gogocash.co",
+            "conversion_id": "555",
+            "note": "ok now",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

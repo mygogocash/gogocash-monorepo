@@ -13,6 +13,7 @@ import {
 } from './schemas/tracking-test-order.schema';
 import { TrackingTestOrdersAdminController } from './tracking-test-orders-admin.controller';
 import { TrackingTestOrdersService } from './tracking-test-orders.service';
+import { TRACKING_TEST_ORDERS_PORT_PROVIDER } from './tracking-test-orders.mongo.adapter';
 
 /**
  * #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
@@ -30,6 +31,11 @@ import { TrackingTestOrdersService } from './tracking-test-orders.service';
     ]),
   ],
   controllers: [TrackingTestOrdersAdminController],
-  providers: [TrackingTestOrdersService, AuthAdminGuard, RolesGuard],
+  providers: [
+    TrackingTestOrdersService,
+    TRACKING_TEST_ORDERS_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
 })
 export class TrackingTestOrdersModule {}
