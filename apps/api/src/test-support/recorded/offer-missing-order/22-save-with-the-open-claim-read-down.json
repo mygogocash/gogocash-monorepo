@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/saveMissingOrder",
+    "body": {
+      "offer_id": "655884ea0000000000000000",
+      "orderId": "ORD-7304",
+      "purchaseDate": "10-11-2026",
+      "note": "Recorded claim.",
+      "amount": "1,250.50"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-qB3eeX9Ou+JrXi6x+CqAvvsUkfI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/saveMissingOrder"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/saveMissingOrder -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "username": 1,
+          "name": 1,
+          "email": 1,
+          "mobile": 1,
+          "phone": 1,
+          "merged_into_user_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655884ea0000000000000000\"}},\"projection\":{\"source\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"655884e10000000000000000\"}},\"projection\":{\"username\":1,\"name\":1,\"email\":1,\"mobile\":1,\"phone\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "missionorders": []
+  }
+}

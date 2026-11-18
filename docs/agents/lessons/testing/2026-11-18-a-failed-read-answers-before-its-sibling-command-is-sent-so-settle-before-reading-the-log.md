@@ -1,0 +1,5 @@
+# A failed read answers before its sibling command is sent, so settle before reading the command log
+
+- Lesson: When two reads start together and one fails, the request answers 500 at once and the other read's command may be sent before or after the effect source reads its log. The same step recorded `['find:missionorders']` once and `['find:missionorders','find:offers']` the next time. Make the commands effect wait a short fixed time after the answer (a wrapper whose `end()` sleeps 300 ms, with `setTimeout` real as the harness leaves it) so every started command is in the log, and scrub what is not stable from the logs effect: the database name the harness makes (it holds the process id and time), and the frames of a stack, which hold this machine's paths and the service's line numbers (keep the header line only).
+- Why: #6463 Part 12. Two recording passes were thrown away: one for a racy step and one for a log that named `/Users/...` and `offer.service.ts:3416`, which no other machine or later commit could replay.
+- Source: #6463 Part 12

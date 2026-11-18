@@ -1,0 +1,327 @@
+import { Injectable, type Provider } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { type Model, Types } from 'mongoose';
+
+import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
+import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
+import { User } from 'src/user/schemas/user.schema';
+
+import {
+  CLAIM_OFFER_FIELDS,
+  MissingOrderClaimPort,
+  type ClaimListQuery,
+  type ClaimOfferRow,
+  type ClaimPage,
+  type ClaimTapLookup,
+  type ClaimTapSnapshot,
+  type ClaimWithRefsRow,
+  type MissingOrderClaimRow,
+  type NewMissingOrderClaim,
+} from './missing-order-claim.port';
+import { claimedOrderFilter } from './missing-order-tracked-order';
+import { plainRows } from './offer-plain-rows';
+import { MissionOrder } from './schemas/missing-order.schema';
+import { Offer } from './schemas/offer.schema';
+
+type Row = Record<string, unknown>;
+
+/**
+ * `MissingOrderClaimPort` on MongoDB (#6463 Part 12). Each method sends the
+ * commands `OfferService` sent before the move, and nothing else:
+ *
+ * - `findClaimOffer`: `Offer.findById(id).select(4 fields).lean()`;
+ * - `findClaimTapSnapshot`: `readClaimTapSnapshot(TrackingTap, ...)`, the same
+ *   helper over the same model, so its `findOne`, its sort, its half-second
+ *   limit and its rule that a tap log that cannot answer is no failure are
+ *   the ones it always had;
+ * - `hasOpenClaimForOrder`: `findOne(claimedOrderFilter(...)).select('_id')
+ *   .lean()`;
+ * - `createMissingOrderClaim`: `new MissionOrder({ ... }).save()`, one insert,
+ *   with no read before it. The unique `dedupe_key` can refuse it, and that
+ *   error leaves here as it came, as it always escaped the service;
+ * - `listClaims`: `find(filter).skip().limit().lean()`, no sort, then one
+ *   `find` of the offers the page names (`offer_name`) and one of the members
+ *   (`name`, `email`), started together. This is what `populate('offer_id')`
+ *   and `populate('user_id')` sent. The claim's `offer_id` and `user_id` are
+ *   `Mixed` paths (the schema declares them with the bson `ObjectId` class, not
+ *   with the schema type), so Mongoose casts nothing when a row is read and
+ *   populate met the stored values: `idsNamedBy` and `joined` follow its rules
+ *   for them (a stored `null` adds `null`, text for an id is sent as text, an
+ *   id and the same id as text are two entries, an array adds its elements, an
+ *   object adds its `_id`). The page's rows are then made
+ *   into documents, as `find()` made them, so the schema's defaults still fill
+ *   in `status`, `currency` and `remarks`, and a field the schema does not
+ *   declare is not shown, as a document never showed it;
+ * - `countClaims`: `countDocuments(filter)`.
+ *
+ * A store error is rethrown. An id is built here with `new Types.ObjectId`,
+ * before any command, so an id that is not an id throws and sends nothing.
+ * Rows leave through `plainRows`: ids are hex strings.
+ *
+ * `findClaimOffer` and `hasOpenClaimForOrder` are not `async` on purpose. The
+ * service read each of them inside a `Promise.all` beside another read, where
+ * a model that throws while its query is built stops the array before the
+ * other read starts. An `async` method would turn that throw into a rejection
+ * and let the other read start; these two throw at the call as the service's
+ * own calls did.
+ */
+@Injectable()
+export class MongoMissingOrderClaimAdapter extends MissingOrderClaimPort {
+  constructor(
+    @InjectModel(MissionOrder.name)
+    private readonly missionOrderModel: Model<MissionOrder>,
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    // #6399: the member's name and e-mail beside each claim in the list.
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    // #6398: the tap a new claim copies.
+    @InjectModel(TrackingTap.name)
+    private readonly trackingTapModel: Model<TrackingTap>,
+  ) {
+    super();
+  }
+
+  findClaimOffer(offerId: string): Promise<ClaimOfferRow | null> {
+    return this.offerModel
+      .findById(new Types.ObjectId(offerId))
+      .select(CLAIM_OFFER_FIELDS.join(' '))
+      .lean()
+      .then((row) =>
+        row === null ? null : (plainRows([row])[0] as ClaimOfferRow),
+      );
+  }
+
+  async findClaimTapSnapshot(
+    lookup: ClaimTapLookup,
+  ): Promise<ClaimTapSnapshot | undefined> {
+    const snapshot = await readClaimTapSnapshot(this.trackingTapModel, {
+      userId: new Types.ObjectId(lookup.userId),
+      partner: lookup.partner,
+      providerOfferId: lookup.providerOfferId,
+      purchaseDate: lookup.purchaseDate,
+    });
+    return snapshot === undefined
+      ? undefined
+      : (plainRows([snapshot])[0] as unknown as ClaimTapSnapshot);
+  }
+
+  hasOpenClaimForOrder(userId: string, orderNumber: string): Promise<boolean> {
+    return this.missionOrderModel
+      .findOne(
+        claimedOrderFilter(new Types.ObjectId(userId), orderNumber) as never,
+      )
+      .select('_id')
+      .lean()
+      .then((row) => row != null);
+  }
+
+  async createMissingOrderClaim(
+    claim: NewMissingOrderClaim,
+  ): Promise<MissingOrderClaimRow> {
+    const document = new this.missionOrderModel({
+      ...claim,
+      user_id: new Types.ObjectId(claim.user_id),
+      offer_id: new Types.ObjectId(claim.offer_id),
+      ...(claim.tap_id === undefined
+        ? {}
+        : { tap_id: new Types.ObjectId(claim.tap_id) }),
+    });
+    const saved = await document.save();
+    return plainRows([saved.toObject()])[0] as MissingOrderClaimRow;
+  }
+
+  async listClaims(
+    userId: string,
+    query: ClaimListQuery,
+    page: ClaimPage,
+  ): Promise<ClaimWithRefsRow[]> {
+    const claims = (await this.missionOrderModel
+      .find(claimListFilter(userId, query) as never)
+      .skip(page.skip)
+      .limit(page.limit)
+      .lean()) as unknown as Row[];
+
+    // Both lookups start before either is awaited: a failure of one does not
+    // stop the other from being sent, as the two populates ran side by side.
+    const [offers, members] = await Promise.all([
+      this.readOffers(idsNamedBy(claims, 'offer_id')),
+      this.readMembers(idsNamedBy(claims, 'user_id')),
+    ]);
+    const offerById = new Map(
+      offers.map((offer) => [String(offer._id), offer] as const),
+    );
+    const memberById = new Map(
+      members.map((member) => [String(member._id), member] as const),
+    );
+
+    // The offer and the member go where the ids were, so each key keeps its
+    // place. A claim that stores no id stays without one, and a stored null
+    // stays null.
+    const shown = claims.map((claim) => {
+      const row = this.declaredFields(
+        this.missionOrderModel.hydrate(claim).toObject() as unknown as Row,
+      );
+      return {
+        ...row,
+        ...joined('offer_id', claim.offer_id, offerById),
+        ...joined('user_id', claim.user_id, memberById),
+      };
+    });
+    return plainRows(shown) as unknown as ClaimWithRefsRow[];
+  }
+
+  async countClaims(userId: string, query: ClaimListQuery): Promise<number> {
+    return this.missionOrderModel.countDocuments(
+      claimListFilter(userId, query) as never,
+    );
+  }
+
+  /**
+   * What a document of the claim schema shows: the fields the schema declares.
+   * A stored field it does not declare, such as the legacy `created_at`, is kept
+   * in the document but never read through it, and `toObject()` would show it,
+   * so it is left out here. `__v` is the version key Mongoose adds.
+   */
+  private declaredFields(row: Row): Row {
+    return Object.fromEntries(
+      Object.entries(row).filter(
+        ([key]) =>
+          key === '__v' ||
+          this.missionOrderModel.schema.path(key) !== undefined,
+      ),
+    );
+  }
+
+  private async readOffers(ids: unknown[]): Promise<Row[]> {
+    if (ids.length === 0) return [];
+    return (await this.offerModel
+      .find({ _id: { $in: ids } } as never)
+      .select('offer_name')
+      .lean()) as unknown as Row[];
+  }
+
+  private async readMembers(ids: unknown[]): Promise<Row[]> {
+    if (ids.length === 0) return [];
+    return (await this.userModel
+      .find({ _id: { $in: ids } } as never)
+      .select('name email')
+      .lean()) as unknown as Row[];
+  }
+}
+
+/**
+ * The filter of a member's claim list, key for key as the service built it:
+ * the escaped search on the order id and on its legacy field, then the status
+ * and the purchase dates when given, and the member last.
+ */
+function claimListFilter(userId: string, query: ClaimListQuery) {
+  const safeSearch = escapeRegexLiteral(query.search);
+  const purchaseDateRange = {
+    ...(query.purchasedFrom ? { $gte: query.purchasedFrom } : {}),
+    ...(query.purchasedTo ? { $lte: query.purchasedTo } : {}),
+  };
+  return {
+    $or: [
+      { order_id: { $regex: safeSearch, $options: 'i' } },
+      { orderId: { $regex: safeSearch, $options: 'i' } },
+    ],
+    ...(query.status ? { status: query.status } : {}),
+    ...(Object.keys(purchaseDateRange).length
+      ? { purchase_date: purchaseDateRange }
+      : {}),
+    user_id: new Types.ObjectId(userId),
+  };
+}
+
+/**
+ * The ids a page of claims names in `field`, as `populate` collected them (the
+ * claim's `offer_id` and `user_id` are `Mixed` paths, so nothing is cast when a
+ * row is read and populate meets the value as it is stored):
+ * - a key that is missing adds nothing, a stored `null` adds `null`;
+ * - an object that holds an `_id` adds that `_id`;
+ * - an array adds each of its elements, nested arrays included, and an empty
+ *   array adds nothing;
+ * - the list is made unique the way Mongoose makes it: text, numbers and `null`
+ *   by value (so an id and the same id as text stay apart), ids by their hex,
+ *   and every other value, objects included, each time it appears.
+ * Mongoose casts the text to an id when it sends the query. When every value is
+ * `null`, nothing is read.
+ */
+function idsNamedBy(rows: readonly Row[], field: string): unknown[] {
+  const seenValues = new Set<unknown>();
+  const seenIds = new Set<string>();
+  const ids: unknown[] = [];
+  for (const id of rows.flatMap((row) => populatedIds(row[field]))) {
+    if (typeof id === 'number' || typeof id === 'string' || id == null) {
+      if (seenValues.has(id)) continue;
+      seenValues.add(id);
+    } else if (isObjectId(id)) {
+      if (seenIds.has(id.toHexString())) continue;
+      seenIds.add(id.toHexString());
+    }
+    ids.push(id);
+  }
+  return ids.every((id) => id === null) ? [] : ids;
+}
+
+/** What one stored value names: see `idsNamedBy`. */
+function populatedIds(stored: unknown): unknown[] {
+  if (stored === undefined) return [];
+  const named = holdsId(stored) ? stored._id : stored;
+  return Array.isArray(named) ? deepFlatten(named) : [named];
+}
+
+function deepFlatten(list: readonly unknown[]): unknown[] {
+  return list.flatMap((item) =>
+    Array.isArray(item) ? deepFlatten(item) : item === undefined ? [] : [item],
+  );
+}
+
+/** An object other than an id that holds an `_id`, such as `{ _id: <id> }`. */
+function holdsId(value: unknown): value is { _id: unknown } {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    !isObjectId(value) &&
+    (value as { _id?: unknown })._id != null
+  );
+}
+
+function isObjectId(value: unknown): value is { toHexString(): string } {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { _bsontype?: unknown })._bsontype === 'ObjectId'
+  );
+}
+
+/**
+ * `{ [field]: what the claim names }`: the stored value is replaced by the
+ * document of the id it names, or by `null` when that id is not stored; a claim
+ * that stores no key keeps none, and an empty array stays as it is. A stored
+ * array names its FIRST element, as populate joined it.
+ */
+function joined(
+  field: 'offer_id' | 'user_id',
+  stored: unknown,
+  byId: ReadonlyMap<string, Row>,
+): Row {
+  if (stored === undefined) return {};
+  const named = holdsId(stored) ? stored._id : stored;
+  if (Array.isArray(named)) {
+    if (named.length === 0) return {};
+    return { [field]: documentOf(named[0], byId) };
+  }
+  return { [field]: documentOf(named, byId) };
+}
+
+function documentOf(id: unknown, byId: ReadonlyMap<string, Row>) {
+  return id === null ? null : (byId.get(String(id)) ?? null);
+}
+
+/** The claims port, on MongoDB, for OfferModule's providers. */
+export const MISSING_ORDER_CLAIM_PORT_PROVIDER: Provider = {
+  provide: MissingOrderClaimPort,
+  useClass: MongoMissingOrderClaimAdapter,
+};

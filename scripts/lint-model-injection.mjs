@@ -193,6 +193,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6401 Parts 10a and 10b: TasksService reads and writes only through
   // TasksPort. The resolver script's store keeps its exceptions below.
   'tasks',
+  // #6767 (stage-1 codemod)
+  'admin/tracking-test-orders',
 ]);
 
 /**

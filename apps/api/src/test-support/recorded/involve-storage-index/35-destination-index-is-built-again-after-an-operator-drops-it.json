@@ -1,0 +1,220 @@
+{
+  "call": {
+    "method": "InvolveService.ensureDestinationIdentityIndex",
+    "case": "a call, the index dropped outside the service, a second call"
+  },
+  "output": [
+    true,
+    true
+  ],
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "command": "aggregate",
+        "collection": "deeplinks",
+        "body": {
+          "aggregate": "deeplinks",
+          "pipeline": [
+            {
+              "$match": {
+                "destination_hash": {
+                  "$type": "string"
+                },
+                "source": {
+                  "$type": "string"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "source": "$source",
+                  "user_id": "$user_id",
+                  "offer_id": "$offer_id",
+                  "merchant_id": "$merchant_id",
+                  "destination_hash": "$destination_hash"
+                },
+                "count": {
+                  "$sum": 1
+                }
+              }
+            },
+            {
+              "$match": {
+                "count": {
+                  "$gt": 1
+                }
+              }
+            },
+            {
+              "$limit": 1
+            }
+          ],
+          "cursor": {}
+        },
+        "bson": "9201000002616767726567617465000a000000646565706c696e6b730004706970656c696e65005d0100000330005a00000003246d61746368004d0000000364657374696e6174696f6e5f6861736800170000000224747970650007000000737472696e67000003736f7572636500170000000224747970650007000000737472696e6700000000033100ba000000032467726f757000ad000000035f6964008d00000002736f75726365000800000024736f757263650002757365725f6964000900000024757365725f696400026f666665725f6964000a000000246f666665725f696400026d65726368616e745f6964000d000000246d65726368616e745f6964000264657374696e6174696f6e5f6861736800120000002464657374696e6174696f6e5f68617368000003636f756e74000f000000102473756d00010000000000000332002700000003246d61746368001a00000003636f756e74000e0000001024677400010000000000000333001100000010246c696d69740001000000000003637572736f7200050000000000"
+      },
+      {
+        "command": "createIndexes",
+        "collection": "deeplinks",
+        "body": {
+          "createIndexes": "deeplinks",
+          "indexes": [
+            {
+              "name": "affiliate_destination_identity_unique_v1",
+              "unique": true,
+              "partialFilterExpression": {
+                "destination_hash": {
+                  "$type": "string"
+                },
+                "source": {
+                  "$type": "string"
+                }
+              },
+              "key": {
+                "source": 1,
+                "user_id": 1,
+                "offer_id": 1,
+                "merchant_id": 1,
+                "destination_hash": 1
+              }
+            }
+          ]
+        },
+        "bson": "3201000002637265617465496e6465786573000a000000646565706c696e6b730004696e64657865730007010000033000ff000000026e616d650029000000616666696c696174655f64657374696e6174696f6e5f6964656e746974795f756e697175655f76310008756e697175650001037061727469616c46696c74657245787072657373696f6e004d0000000364657374696e6174696f6e5f6861736800170000000224747970650007000000737472696e67000003736f7572636500170000000224747970650007000000737472696e67000000036b6579005300000010736f75726365000100000010757365725f69640001000000106f666665725f69640001000000106d65726368616e745f696400010000001064657374696e6174696f6e5f68617368000100000000000000"
+      },
+      {
+        "command": "listIndexes",
+        "collection": "deeplinks",
+        "body": {
+          "listIndexes": "deeplinks",
+          "cursor": {}
+        },
+        "bson": "2d000000026c697374496e6465786573000a000000646565706c696e6b730003637572736f7200050000000000"
+      },
+      {
+        "command": "aggregate",
+        "collection": "deeplinks",
+        "body": {
+          "aggregate": "deeplinks",
+          "pipeline": [
+            {
+              "$match": {
+                "destination_hash": {
+                  "$type": "string"
+                },
+                "source": {
+                  "$type": "string"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "source": "$source",
+                  "user_id": "$user_id",
+                  "offer_id": "$offer_id",
+                  "merchant_id": "$merchant_id",
+                  "destination_hash": "$destination_hash"
+                },
+                "count": {
+                  "$sum": 1
+                }
+              }
+            },
+            {
+              "$match": {
+                "count": {
+                  "$gt": 1
+                }
+              }
+            },
+            {
+              "$limit": 1
+            }
+          ],
+          "cursor": {}
+        },
+        "bson": "9201000002616767726567617465000a000000646565706c696e6b730004706970656c696e65005d0100000330005a00000003246d61746368004d0000000364657374696e6174696f6e5f6861736800170000000224747970650007000000737472696e67000003736f7572636500170000000224747970650007000000737472696e6700000000033100ba000000032467726f757000ad000000035f6964008d00000002736f75726365000800000024736f757263650002757365725f6964000900000024757365725f696400026f666665725f6964000a000000246f666665725f696400026d65726368616e745f6964000d000000246d65726368616e745f6964000264657374696e6174696f6e5f6861736800120000002464657374696e6174696f6e5f68617368000003636f756e74000f000000102473756d00010000000000000332002700000003246d61746368001a00000003636f756e74000e0000001024677400010000000000000333001100000010246c696d69740001000000000003637572736f7200050000000000"
+      },
+      {
+        "command": "createIndexes",
+        "collection": "deeplinks",
+        "body": {
+          "createIndexes": "deeplinks",
+          "indexes": [
+            {
+              "name": "affiliate_destination_identity_unique_v1",
+              "unique": true,
+              "partialFilterExpression": {
+                "destination_hash": {
+                  "$type": "string"
+                },
+                "source": {
+                  "$type": "string"
+                }
+              },
+              "key": {
+                "source": 1,
+                "user_id": 1,
+                "offer_id": 1,
+                "merchant_id": 1,
+                "destination_hash": 1
+              }
+            }
+          ]
+        },
+        "bson": "3201000002637265617465496e6465786573000a000000646565706c696e6b730004696e64657865730007010000033000ff000000026e616d650029000000616666696c696174655f64657374696e6174696f6e5f6964656e746974795f756e697175655f76310008756e697175650001037061727469616c46696c74657245787072657373696f6e004d0000000364657374696e6174696f6e5f6861736800170000000224747970650007000000737472696e67000003736f7572636500170000000224747970650007000000737472696e67000000036b6579005300000010736f75726365000100000010757365725f69640001000000106f666665725f69640001000000106d65726368616e745f696400010000001064657374696e6174696f6e5f68617368000100000000000000"
+      }
+    ],
+    "indexes": {
+      "offers": [],
+      "deeplinks": [
+        {
+          "name": "affiliate_destination_identity_unique_v1",
+          "key": [
+            [
+              "source",
+              1
+            ],
+            [
+              "user_id",
+              1
+            ],
+            [
+              "offer_id",
+              1
+            ],
+            [
+              "merchant_id",
+              1
+            ],
+            [
+              "destination_hash",
+              1
+            ]
+          ],
+          "unique": true,
+          "partialFilterExpression": {
+            "destination_hash": {
+              "$type": "string"
+            },
+            "source": {
+              "$type": "string"
+            }
+          }
+        }
+      ],
+      "gogosense_activation_events": [],
+      "affiliate_mint_reservations": []
+    },
+    "offerRows": [],
+    "deeplinkRows": [],
+    "eventRows": [],
+    "reservationRows": []
+  }
+}
