@@ -2065,8 +2065,6 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
     messageModel as never,
   );
   const chat = new SupportChatService(
-    threadModel as never,
-    messageModel as never,
     userModel as never,
     inbox,
     contexts,

@@ -1,0 +1,189 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/saveMissingOrder",
+    "body": {
+      "offer_id": "655884ea0000000000000000",
+      "orderId": "ORD-7002",
+      "purchaseDate": "10-11-2026",
+      "note": "Recorded claim.",
+      "amount": "1,250.50"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "278",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"116-jY5l/m2FgFIECUbK1BdMW6MSbzs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "We already tracked this order. It is waiting for the shop's confirmation, so you do not need to file a claim.",
+      "code": "MISSING_ORDER_ALREADY_TRACKED",
+      "tracked_status": "pending",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/saveMissingOrder"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          {
+            "event": "missing_order_claim_blocked",
+            "code": "MISSING_ORDER_ALREADY_TRACKED",
+            "tracked_status": "pending",
+            "strategy": "adv_sub2",
+            "offer_source": "involve"
+          }
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/saveMissingOrder -> 409: We already tracked this order. It is waiting for the shop's confirmation, so you do not need to file a claim.",
+          "ConflictException: We already tracked this order. It is waiting for the shop's confirmation, so you do not need to file a claim."
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "655884ea0000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "username": 1,
+          "name": 1,
+          "email": 1,
+          "mobile": 1,
+          "phone": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "^\\s*ORD-7002\\s*$",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "^\\s*ORD-7002\\s*$",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "status": {
+            "$ne": "rejected"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-7002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-7002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-7002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-7002\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-7002\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655884ea0000000000000000\"}},\"projection\":{\"source\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"655884e10000000000000000\"}},\"projection\":{\"username\":1,\"name\":1,\"email\":1,\"mobile\":1,\"phone\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"^\\\\s*ORD-7002\\\\s*$\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"^\\\\s*ORD-7002\\\\s*$\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"},\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7002\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7002\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7002\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7002\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-7002\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1},\"limit\":20}"
+    ],
+    "missionorders": []
+  }
+}

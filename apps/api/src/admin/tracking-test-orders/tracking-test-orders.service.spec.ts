@@ -6,6 +6,7 @@ import {
   TrackingTestOrdersService,
   toTrackingTestOrderView,
 } from './tracking-test-orders.service';
+import { MongoTrackingTestOrdersAdapter } from './tracking-test-orders.mongo.adapter';
 
 const ACTOR = { id: 'admin-1', label: 'ops' };
 const NOW = new Date('2026-10-29T03:00:00.000Z');
@@ -29,7 +30,9 @@ function harness(rows: Record<string, unknown>[] = []) {
   return {
     calls,
     model,
-    service: new TrackingTestOrdersService(model as never),
+    service: new TrackingTestOrdersService(
+      new MongoTrackingTestOrdersAdapter(model as never),
+    ),
   };
 }
 

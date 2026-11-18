@@ -1,0 +1,72 @@
+{
+  "call": {
+    "method": "issuedMintIds",
+    "note": "source optimise: the member's optimise link, not an Involve link of the same shop nor another member's optimise link",
+    "args": {
+      "userId": "0fa100000000000000000001",
+      "offerId": 5201,
+      "source": "optimise",
+      "merchantId": 5200
+    },
+    "kind": "legacy",
+    "env": {}
+  },
+  "output": {
+    "ok": true,
+    "value": [
+      "0fd200000000000000000003"
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "offer_id": 5201,
+                  "merchant_id": 5200
+                }
+              ]
+            }
+          ],
+          "source": "optimise",
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

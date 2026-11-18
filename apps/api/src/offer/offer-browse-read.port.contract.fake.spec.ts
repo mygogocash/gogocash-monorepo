@@ -361,6 +361,51 @@ describe('MongoOfferBrowseReadAdapter on the fake store (CI)', () => {
       }
     });
 
+    // The shared contract expects "some error" from the broken store, because
+    // MongoDB's own failure has another message. On the fake that also admits
+    // a TypeError from a chain method the broken store lacks, so the store's
+    // own error is pinned here, for every read of the port (#6463 Part 12).
+    it('fails every read with the store error, never a TypeError from a method the broken store lacks', async () => {
+      const broken = new MongoOfferBrowseReadAdapter(
+        brokenOfferStore() as never,
+      );
+      const admin: OfferBrowseQuery = {
+        ...NO_RULES,
+        scope: { kind: 'admin' },
+      };
+      const page = { skip: 0, limit: 5, excludeIds: [] };
+      const reads: Record<string, () => Promise<unknown>> = {
+        findMarketDedupeCandidates: () =>
+          broken.findMarketDedupeCandidates(NO_RULES),
+        findPage: () => broken.findPage(NO_RULES, page),
+        findPageForAdmin: () => broken.findPage(admin, page),
+        countMatching: () => broken.countMatching(NO_RULES, []),
+        findLiveOfferIds: () => broken.findLiveOfferIds([first]),
+        findPublicDetail: () => broken.findPublicDetail(first),
+        findAdminDetail: () => broken.findAdminDetail(first),
+      };
+
+      const ends: Record<string, string> = {};
+      for (const [name, read] of Object.entries(reads)) {
+        ends[name] = await read().then(
+          () => 'answered',
+          (error: unknown) =>
+            error instanceof Error
+              ? `${error.name}: ${error.message}`
+              : String(error),
+        );
+      }
+
+      expect(ends).toEqual(
+        Object.fromEntries(
+          Object.keys(reads).map((name) => [
+            name,
+            'Error: database unavailable',
+          ]),
+        ),
+      );
+    });
+
     it('hands a row that is already a plain object through unchanged, as a stand-in model answers', async () => {
       const plain = { _id: 'offer-1', offer_name: 'Plain' };
       const query: Record<string, unknown> = {};

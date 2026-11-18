@@ -1,0 +1,5 @@
+# Size a test RAM disk above MongoDB's 500 MiB floor
+
+- Lesson: Give mongod 8.3.7 an in-memory data folder of its free-space floor plus its data: `npm run test:mongo` asks for 1 GiB for named specs and 2 GiB for the whole family, because mongod refuses to build an index while under 500 MiB (524288000 bytes) is free ("OutOfDiskSpace: available disk space of N bytes is less than required minimum of 524288000"), a fresh replica set holds 213 MiB, and the specs leave their databases behind, so use grows about 0.66 MiB per spec file (the 277 files peaked at 395 MiB). On macOS a `ram://` disk takes its whole size from memory when `hdiutil attach` runs, and hdiutil prints its deprecation warning on stderr, so read the device from stdout only, and let `hdiutil info -plist` confirm it is the `ram://<sectors>` disk before `diskutil erasevolume` touches it.
+- Why: On 18 Nov 2026 all 60 of 60 collection-and-index builds failed on a 512 MiB and on a 640 MiB RAM disk and the recorded boots never finished; 768 MiB passed with 1.6 MB to spare, and 1 GiB left 133 MB above the floor for the full run, about 470 spec files of room.
+- Source: #6769 item 8, #6785

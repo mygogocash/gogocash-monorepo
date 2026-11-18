@@ -1,0 +1,126 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/tracking-test-orders",
+    "body": {
+      "tested_at": "2026-11-14T09:15:00.000Z",
+      "platform": "ios",
+      "app_version": "1.0.13 (52)",
+      "device": " Synthetic Pixel 9 ",
+      "shop_name": " Synthetic Lazada ",
+      "offer_id": 7,
+      "order_number": " 241114XYZ ",
+      "result": "waiting",
+      "conversion_id": "9876543210",
+      "note": " first try "
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "321",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"141-la48WsJfz4QgtcWpR7QTGq7P8L4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af93c500607060701000001",
+      "tested_at": "2026-11-14T09:15:00.000Z",
+      "platform": "ios",
+      "app_version": "1.0.13 (52)",
+      "device": "Synthetic Pixel 9",
+      "shop_name": "Synthetic Lazada",
+      "offer_id": 7,
+      "order_number": "241114XYZ",
+      "result": "waiting",
+      "conversion_id": "9876543210",
+      "note": "first try",
+      "recorded_by": "recorder@gogocash.co"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "tracking_test_order.recorded",
+        "entity_type": "tracking_test_order",
+        "entity_id": "6af93c500607060701000001",
+        "summary": "Recorded an iPhone test order at Synthetic Lazada",
+        "metadata": {
+          "platform": "ios",
+          "app_version": "1.0.13 (52)",
+          "result": "waiting"
+        }
+      }
+    ],
+    "tracking_test_orders": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500607060701000001"
+          },
+          "tested_at": {
+            "$date": "2026-11-14T09:15:00.000Z"
+          },
+          "platform": "ios",
+          "app_version": "1.0.13 (52)",
+          "device": "Synthetic Pixel 9",
+          "shop_name": "Synthetic Lazada",
+          "offer_id": 7,
+          "order_number": "241114XYZ",
+          "result": "waiting",
+          "conversion_id": "9876543210",
+          "note": "first try",
+          "recorded_by_id": "recorder-admin",
+          "recorded_by_label": "recorder@gogocash.co",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "tracking_test_orders",
+        "document": {
+          "tested_at": {
+            "$date": "2026-11-14T09:15:00.000Z"
+          },
+          "platform": "ios",
+          "app_version": "1.0.13 (52)",
+          "device": "Synthetic Pixel 9",
+          "shop_name": "Synthetic Lazada",
+          "offer_id": 7,
+          "order_number": "241114XYZ",
+          "result": "waiting",
+          "conversion_id": "9876543210",
+          "note": "first try",
+          "recorded_by_id": "recorder-admin",
+          "recorded_by_label": "recorder@gogocash.co",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

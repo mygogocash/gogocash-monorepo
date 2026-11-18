@@ -1,0 +1,84 @@
+{
+  "call": {
+    "method": "previewClaimAttach",
+    "note": "an AccessTrade order holds the id and no Involve order does: the read asks for involve or none (direct seed)",
+    "conversion_id": "7001",
+    "user_id": "0fa100000000000000000002",
+    "kind": "legacy",
+    "env": {}
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "attachable": false,
+      "conversion_id": "7001",
+      "reason": "not_found"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "verifyStateHash": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "_id": "fixed:0fe100000000000000000001",
+          "conversion_id": 7001,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-15T05:00:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unattributed_manual_link",
+          "flagged": true,
+          "merchant_id": 5101,
+          "offer_id": 5101,
+          "payout": 12,
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "raw": {
+            "original_conversion_status": "pending"
+          },
+          "sale_amount": 400,
+          "source": "accesstrade",
+          "updatedAt": "2026-11-15T05:00:00.000Z"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

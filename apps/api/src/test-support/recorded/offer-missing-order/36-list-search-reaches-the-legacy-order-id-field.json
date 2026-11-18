@@ -1,0 +1,152 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/missing-order",
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "search": "LEGACY"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "303",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12f-za6+KpUQ5QwnFZG8VqBRUQK7aOM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "page": 1,
+      "limit": 10,
+      "total": 1,
+      "totalPages": 1,
+      "data": [
+        {
+          "id": "655886110000000000000000",
+          "merchantName": "",
+          "orderId": "LEGACY-7105",
+          "orderAmount": 99,
+          "currency": "THB",
+          "purchaseDate": "2026-11-03T00:00:00.000Z",
+          "remarks": "",
+          "status": "pending",
+          "submittedDate": "",
+          "resolvedAt": null,
+          "rejectionReasonType": null
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "LEGACY",
+                "$options": "i"
+              }
+            },
+            {
+              "orderId": {
+                "$regex": "LEGACY",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 10,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655884ea0000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "655884e10000000000000000"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "email": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "order_id": {
+                    "$regex": "LEGACY",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "orderId": {
+                    "$regex": "LEGACY",
+                    "$options": "i"
+                  }
+                }
+              ],
+              "user_id": {
+                "$oid": "655884e10000000000000000"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"LEGACY\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"LEGACY\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}},\"skip\":0,\"limit\":10}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655884ea0000000000000000\"}]}},\"projection\":{\"offer_name\":1}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"655884e10000000000000000\"}]}},\"projection\":{\"name\":1,\"email\":1}}",
+      "{\"aggregate\":\"missionorders\",\"pipeline\":[{\"$match\":{\"$or\":[{\"order_id\":{\"$regex\":\"LEGACY\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"LEGACY\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"655884e10000000000000000\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "missionorders": []
+  }
+}

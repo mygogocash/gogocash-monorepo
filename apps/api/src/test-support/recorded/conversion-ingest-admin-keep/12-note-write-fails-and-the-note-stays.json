@@ -1,0 +1,136 @@
+{
+  "call": {
+    "method": "recordQuarantineKeepNote",
+    "note": "the update rejects (injected) before the driver, inside the session: no command is sent, the error reaches the caller, the note stays, no audit row",
+    "conversion_id": "7001",
+    "change": {
+      "by": "Synthetic Editor",
+      "note": "kept, the partner answered",
+      "session": "transaction",
+      "audit": "appends"
+    },
+    "kind": "legacy",
+    "env": {},
+    "injected": "the note write (updateOne on conversions) rejects"
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "adminActivity": [],
+      "analytics": [],
+      "assertReady": [],
+      "durableJournalRequired": [],
+      "enabledForIngestion": [],
+      "fx": [],
+      "notifications": [],
+      "partnerNotices": [],
+      "provisionalScore": [],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "sponsorAttribution": [],
+      "trackingTaps": []
+    },
+    "commands": [],
+    "rows": {
+      "conversions": [
+        {
+          "__v": 0,
+          "_id": "generated-id-1",
+          "aff_sub1": "user_id:0fa100000000000000000003",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 6999,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-17T05:12:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unmatched_attribution",
+          "flag_source": "system",
+          "flagged": true,
+          "hold_keep": {
+            "at": "2026-11-17T05:12:00.000Z",
+            "by": "Synthetic Keeper",
+            "note": "kept for review"
+          },
+          "lifecycle_transition_version": 0,
+          "market": "TH",
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "order_number_keys": [],
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "6999",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "hold_kept_at": "2026-11-17T05:12:00.000Z",
+            "hold_kept_by": "Synthetic Keeper",
+            "hold_kept_note": "kept for review",
+            "original_conversion_status": "pending"
+          },
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_member_rate": 2.5,
+          "terms_snapshot_at": "2026-11-17T05:12:00.000Z",
+          "updatedAt": "2026-11-17T05:12:00.000Z",
+          "user_id": "fixed:0fa100000000000000000003"
+        },
+        {
+          "__v": 0,
+          "_id": "generated-id-2",
+          "aff_sub1": "user_id:0fa100000000000000000002",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 7001,
+          "conversion_status": "quarantined",
+          "createdAt": "2026-11-17T05:12:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flag_reason": "unmatched_attribution",
+          "flag_source": "system",
+          "flagged": true,
+          "hold_keep": {
+            "at": "2026-11-17T05:12:00.000Z",
+            "by": "Synthetic Keeper",
+            "note": "kept for review"
+          },
+          "lifecycle_transition_version": 0,
+          "market": "TH",
+          "merchant_id": 77,
+          "offer_id": 10,
+          "offer_name": "Synthetic Shop",
+          "order_number_keys": [],
+          "payout": 37.55,
+          "provider_account": "default",
+          "provider_conversion_id": "7001",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "hold_kept_at": "2026-11-17T05:12:00.000Z",
+            "hold_kept_by": "Synthetic Keeper",
+            "hold_kept_note": "kept for review",
+            "original_conversion_status": "pending"
+          },
+          "sale_amount": 1250.5,
+          "source": "involve",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 500,
+          "terms_member_rate": 2.5,
+          "terms_snapshot_at": "2026-11-17T05:12:00.000Z",
+          "updatedAt": "2026-11-17T05:12:00.000Z",
+          "user_id": "fixed:0fa100000000000000000002"
+        }
+      ],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}
