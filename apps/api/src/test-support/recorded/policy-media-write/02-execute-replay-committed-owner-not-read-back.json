@@ -1,0 +1,44 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "execute",
+    "replay": "committed, owner read answers nothing"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "code": "REQUEST_ALREADY_SAVED",
+        "message": "This media write was already saved, but its record could not be read back. Reload to see it."
+      }
+    },
+    "media": [],
+    "owner": [
+      {
+        "call": "readCommittedOwner"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

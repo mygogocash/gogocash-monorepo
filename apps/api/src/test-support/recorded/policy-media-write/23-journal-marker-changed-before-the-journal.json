@@ -1,0 +1,94 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "execute",
+    "hook": "the marker leaves ready during prepare"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ServiceUnavailableException",
+      "status": 503,
+      "response": {
+        "statusCode": 503,
+        "code": "POLICY_CATEGORY_INTEGRITY_NOT_READY",
+        "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+        "reason": "Migration marker changed during the mutation"
+      }
+    },
+    "media": [
+      {
+        "call": "prepareCommandOwned",
+        "file": "logo.png",
+        "folder": "brands",
+        "ownerKey": "offer-update:646260000000000000000003:media-r1:logo",
+        "attemptToken": "<random uuid>"
+      }
+    ],
+    "owner": []
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646260000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "applying",
+          "migration_version": 2,
+          "write_epoch": 0,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-update:646260000000000000000003:media-r1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

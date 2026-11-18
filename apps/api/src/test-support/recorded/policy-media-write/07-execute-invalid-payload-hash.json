@@ -1,0 +1,29 @@
+{
+  "call": {
+    "service": "PolicyMediaWriteService",
+    "method": "execute",
+    "payloadHash": "not hex"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "message": "Invalid media write payload hash",
+        "error": "Conflict",
+        "statusCode": 409
+      }
+    },
+    "media": [],
+    "owner": []
+  },
+  "effects": {
+    "logs": [],
+    "mediaWriteCommands": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": []
+  }
+}

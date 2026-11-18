@@ -9,7 +9,7 @@
     "opening": 55,
     "wrapper": 45,
     "wrapper-caller": 92,
-    "unresolved": 54
+    "unresolved": 56
   },
   "wrappers": [
     {
@@ -2757,28 +2757,29 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.recoverExpiredCommands",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.commands.claimExpired"
+      ],
+      "unresolved": true
     },
     {
       "kind": "opening",
       "file": "policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.journalBeforePut",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "commandModel"
       ],
       "collections": [],
       "sessionPassedTo": [
+        "PolicyMediaWritePort.journalUploading",
         "this.integrityFence.fenceReady",
-        "this.registry.registerCommandOwnedInSession"
+        "this.registry.registerCommandOwned"
       ],
       "unresolved": false
     },
@@ -2803,14 +2804,14 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.resolveFailure",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.commands.claimFailedAttempt"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
