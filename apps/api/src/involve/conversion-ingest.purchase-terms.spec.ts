@@ -6,6 +6,7 @@ import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
 import { Deeplink } from './schemas/deeplink.schema';
 
 /*
@@ -39,6 +40,7 @@ describe('ConversionIngestService purchase-time terms (#3106)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         ConversionIngestService,
+        CONVERSION_INGEST_PORT_PROVIDER,
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         {
           provide: getModelToken(Offer.name),

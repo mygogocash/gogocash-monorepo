@@ -2,6 +2,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 import { RejectionReasonService } from './rejection-reason.service';
 
 /**
@@ -45,7 +46,10 @@ describe('conversion ingest > rejection reason type (#3131)', () => {
     return new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,

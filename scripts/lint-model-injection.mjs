@@ -196,6 +196,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'tasks',
   // #6767 (stage-1 codemod)
   'admin/tracking-test-orders',
+  // #6466 Part 4: one file. The ingest's catalogue and mint-evidence reads
+  // (Offer and Deeplink) are behind ConversionIngestPort; the injections the
+  // later Parts move are exceptions below.
+  'involve/conversion-ingest.service.ts',
 ]);
 
 /**
@@ -398,6 +402,49 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(User.name)',
     ticket: '#6399',
     why: 'The reach summary aggregates User by market until the user module moves (#6399).',
+  },
+  // #6466 Part 4. The Parts named are those of the #6466 Plan (comment 6936836884).
+  {
+    file: 'involve/conversion-ingest.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6466',
+    why: 'The ingest reads and writes conversions: the stored-state reads move in Part 5, the partner-state stamps in Part 6, the helper-wrapped writes and the legacy whole-row upsert in Part 9, keep and keep-note under a session in Part 10, and the fence and transaction cluster in Part 11.',
+  },
+  {
+    file: 'involve/conversion-ingest.service.ts',
+    call: '@InjectModel(Offer.name)',
+    ticket: '#6466',
+    why: "The ingest's own catalogue reads are behind ConversionIngestPort. It still hands the Offer model to three founder-locked withdraw/ helpers: applyPartnerReversal, the wallet take-back line of Part 9 (Part 11 with a session), and stampPurchaseTermsSnapshot and stampUpsizeMaxCapSnapshot, for which the Plan names no Part.",
+  },
+  {
+    file: 'involve/conversion-ingest.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6466',
+    why: 'The member reads move in Part 8, onto UserReadPort (#6399). The service also hands the model to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
+  },
+  {
+    file: 'involve/conversion-ingest.service.ts',
+    call: '@InjectModel(GototrackActivationEvent.name)',
+    ticket: '#6466',
+    why: 'The activation reads move in Part 7.',
+  },
+  {
+    file: 'involve/conversion-ingest.service.ts',
+    call: '@InjectModel(FeeRate.name)',
+    ticket: '#6466',
+    why: 'The service only hands the Fee Structure to helpers: applyPartnerReversal, which moves in Part 9 (Part 11 with a session), and stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+  },
+  {
+    file: 'involve/conversion-ingest.service.ts',
+    call: '@InjectModel(WalletAdjustment.name)',
+    ticket: '#6466',
+    why: 'The compensation read moves in Part 7. The service also hands the model to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
+  },
+  {
+    file: 'involve/conversion-ingest.service.ts',
+    call: '@InjectModel(BrandTermsVersion.name)',
+    ticket: '#6466',
+    why: 'The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.',
   },
 ]);
 

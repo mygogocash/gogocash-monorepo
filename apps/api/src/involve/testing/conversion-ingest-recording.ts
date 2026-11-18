@@ -41,6 +41,7 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { ConversionIngestService } from '../conversion-ingest.service';
+import { MongoConversionIngestAdapter } from '../conversion-ingest.mongo.adapter';
 import { FlaggedProgrammeHoldService } from '../flagged-programme-hold.service';
 import { Deeplink, DeeplinkSchema } from '../schemas/deeplink.schema';
 
@@ -999,7 +1000,10 @@ export function useIngestRig(options: IngestRigOptions) {
       new ConversionIngestService(
         models.conversions as never,
         models.offers as never,
-        models.deeplinks as never,
+        new MongoConversionIngestAdapter(
+          models.offers as never,
+          models.deeplinks as never,
+        ),
         models.users as never,
         (kind === 'bare' ? undefined : lifecycle(kind === 'v2')) as never,
         { capture: record('analytics') } as never,

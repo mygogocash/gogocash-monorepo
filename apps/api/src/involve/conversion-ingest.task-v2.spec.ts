@@ -3,6 +3,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 describe('ConversionIngestService task-v2 adapter', () => {
   // SEC-9 postback-trust lookups: no stored row; a legacy mint (no createdAt).
@@ -43,7 +44,10 @@ describe('ConversionIngestService task-v2 adapter', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );
@@ -66,7 +70,10 @@ describe('ConversionIngestService task-v2 adapter', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );
@@ -96,7 +103,10 @@ describe('ConversionIngestService task-v2 adapter', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,

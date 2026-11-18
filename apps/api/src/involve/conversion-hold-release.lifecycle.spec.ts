@@ -5,6 +5,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { isConfirmedConversion } from 'src/common/confirmed-conversion';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /**
  * A reviewed release of a held conversion, then the partner's own writes,
@@ -253,7 +254,7 @@ function build(
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
-    deeplinks as never,
+    new MongoConversionIngestAdapter(offerModel as never, deeplinks as never),
     { findById: findMember } as never,
     lifecycle,
   );
