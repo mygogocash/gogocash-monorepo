@@ -1,0 +1,695 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/save-points"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "conversions": [
+      {
+        "op": "inserted",
+        "row": {
+          "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101",
+          "adv_sub1": "referral_bonus:source_conversion:9101",
+          "aff_sub1": "user_id:657004000000000000000001",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": -145325569438411,
+          "conversion_status": "pending",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "currency": "THB",
+          "datetime_conversion": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "flagged": false,
+          "lifecycle_transition_version": 0,
+          "merchant_id": 0,
+          "offer_id": 0,
+          "offer_name": "referral_bonus_conversion",
+          "payout": 1,
+          "provider_account": "default",
+          "provider_conversion_id": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101",
+          "quest_synthetic_reward": false,
+          "referral_bonus_source_conversion_id": 9101,
+          "sale_amount": 0,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "657004000000000000000001"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "657005000000000000000001"
+          },
+          "conversion_id": 9101,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "prov-9101",
+          "offer_id": 101,
+          "merchant_id": 501,
+          "offer_name": "Shop Alpha",
+          "user_id": {
+            "$oid": "657004000000000000000002"
+          },
+          "aff_sub1": "user_id:657004000000000000000002",
+          "conversion_status": "approved",
+          "currency": "THB",
+          "sale_amount": 300,
+          "payout": 40,
+          "datetime_conversion": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "legacy_point_reconciliation_status": "completed",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-9101",
+          "legacy_point_amount": 300,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "add_point": true,
+          "legacy_point_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "referral_bonus_dispatch_attempts": 0,
+          "referral_bonus_dispatch_percent": 12,
+          "referral_bonus_dispatch_status": "settled",
+          "referral_bonus_dispatch_outcome": "paid",
+          "referral_bonus_dispatch_settled_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralpayouts": [
+      {
+        "op": "inserted",
+        "row": {
+          "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101",
+          "bonus_amount": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "percent": 12,
+          "referee_id": {
+            "$oid": "657004000000000000000002"
+          },
+          "referrer_id": {
+            "$oid": "657004000000000000000001"
+          },
+          "source_amount": 40,
+          "source_conversion_id": 9101,
+          "source_net_cashback": 28,
+          "source_payout_key": "legacy:purchase:conversion:involve:default:prov-9101",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "referralprogrammes": [],
+    "PointService.addPointsToUser": [
+      [
+        "657004000000000000000002",
+        300,
+        9101,
+        null,
+        "legacy:purchase:conversion:involve:default:prov-9101"
+      ]
+    ],
+    "delegates": [],
+    "warnings": [],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "datetime_conversion": {
+                    "$gte": {
+                      "$date": "2026-11-05T05:00:00.000Z"
+                    },
+                    "$lt": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "purchase_points_held_at": {
+                    "$exists": true
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "user_id": {
+                "$exists": true,
+                "$ne": null
+              }
+            },
+            {
+              "aff_sub1": {
+                "$regex": "^user_id:"
+              }
+            }
+          ],
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": {
+            "$ne": true
+          },
+          "payout": {
+            "$gt": 0
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": {
+            "$type": "string",
+            "$gt": ""
+          },
+          "quest_synthetic_reward": {
+            "$ne": true
+          },
+          "offer_name": {
+            "$nin": [
+              "reward_conversion_quest",
+              "referral_bonus_conversion"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              101
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "source": 1,
+          "max_cap": 1,
+          "upsize_max_cap": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "657004000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "wallet_frozen": 1,
+          "anonymized_at": 1,
+          "deletion_scheduled_for": 1,
+          "disabled": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "657005000000000000000001"
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-9101",
+          "legacy_point_amount": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "legacy_point_amount": 300,
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "657005000000000000000001"
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": "legacy:purchase:conversion:involve:default:prov-9101",
+          "legacy_point_amount": 300
+        },
+        "update": {
+          "$set": {
+            "add_point": true,
+            "legacy_point_reconciliation_status": "completed",
+            "legacy_point_completed_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "referral_bonus_dispatch_status": "pending",
+            "referral_bonus_dispatch_attempts": 0,
+            "referral_bonus_dispatch_percent": 12,
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "657004000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referred_by": 1,
+          "createdAt": 1,
+          "referral_bonus_eligible": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "657004000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "merged_into_user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "referralpayouts",
+        "pipeline": [
+          {
+            "$match": {
+              "referee_id": {
+                "$oid": "657004000000000000000002"
+              },
+              "source_conversion_id": {
+                "$ne": 9101
+              },
+              "voided_at": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "conversion_id": -145325569438411,
+            "provider_conversion_id": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101",
+            "referral_bonus_payout_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101",
+            "offer_id": 0,
+            "offer_name": "referral_bonus_conversion",
+            "merchant_id": 0,
+            "user_id": {
+              "$oid": "657004000000000000000001"
+            },
+            "aff_sub1": "user_id:657004000000000000000001",
+            "conversion_status": "pending",
+            "datetime_conversion": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "payout": 1,
+            "sale_amount": 0,
+            "base_payout": 0,
+            "bonus_payout": 0,
+            "source": "involve",
+            "adv_sub1": "referral_bonus:source_conversion:9101",
+            "referral_bonus_source_conversion_id": 9101,
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "provider_account": "default",
+            "flagged": false,
+            "lifecycle_transition_version": 0,
+            "quest_synthetic_reward": false
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "referralpayouts",
+        "filter": {
+          "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "referrer_id": {
+              "$oid": "657004000000000000000001"
+            },
+            "referee_id": {
+              "$oid": "657004000000000000000002"
+            },
+            "source_conversion_id": 9101,
+            "source_payout_key": "legacy:purchase:conversion:involve:default:prov-9101",
+            "source_amount": 40,
+            "source_net_cashback": 28,
+            "percent": 12,
+            "bonus_amount": 1,
+            "idempotency_key": "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:prov-9101",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "657005000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "referral_bonus_dispatch_status": "settled",
+            "referral_bonus_dispatch_outcome": "paid",
+            "referral_bonus_dispatch_settled_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$lt": 8
+                  }
+                },
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "657005000000000000000001"
+              }
+            ]
+          },
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": true,
+          "legacy_point_reconciliation_status": "completed",
+          "referral_bonus_dispatch_status": {
+            "$in": [
+              "pending",
+              "failed"
+            ]
+          }
+        },
+        "limit": 200,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralpayouts",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

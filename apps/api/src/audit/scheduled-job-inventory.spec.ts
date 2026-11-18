@@ -61,9 +61,9 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
   },
   'point/tasksService.ts#scheduledHandleCron': {
     what: 'Credits purchase points and the inviter cash bonus, then settles and claws back referral bonuses.',
-    gate: 'CRON_ENABLED; PURCHASE_PAYOUT_REPAIR (unset is off; apply stamps purchases payable); REFERRAL_BONUS_SETTLE_ENABLED; REFERRAL_BONUS_CLAWBACK_ENABLED; the admin hold referral_bonus_paused',
+    gate: 'CRON_ENABLED; PURCHASE_PAYOUT_REPAIR (unset is off; apply stamps purchases payable); REFERRAL_BONUS_SETTLE_ENABLED; REFERRAL_BONUS_CLAWBACK_ENABLED; the admin hold referral_bonus_paused; DAILY_POINTS_FENCE_ENABLED=1 adds the daily points lease',
     tx: 'no: the points credit, the completion stamp, the bonus upsert and each settle and clawback step are separate writes',
-    stop: 'unique key + conditional update: points uniq_point_idempotency_key; conversions uniq_referral_bonus_payout {referral_bonus_payout_key}; referralpayouts uniq_referral_payout_idempotency_key; completion fence {legacy_point_reconciliation_status: ready}; settle {_id, conversion_status: pending}; clawback walletadjustments key referral-bonus-reversal:{bonus _id}:{n}:take_back or restore (uniq_wallet_adjustment_user_command), marker compare-and-sets {referral_bonus_reversal_open_at, referral_bonus_reversal_count} on the bonus conversion, slot release referralpayouts {idempotency_key, voided_at: null}',
+    stop: 'unique key + conditional update + lease: points uniq_point_idempotency_key; conversions uniq_referral_bonus_payout {referral_bonus_payout_key}; referralpayouts uniq_referral_payout_idempotency_key; completion fence {legacy_point_reconciliation_status: ready}; settle {_id, conversion_status: pending}; clawback walletadjustments key referral-bonus-reversal:{bonus _id}:{n}:take_back or restore (uniq_wallet_adjustment_user_command), marker compare-and-sets {referral_bonus_reversal_open_at, referral_bonus_reversal_count} on the bonus conversion, slot release referralpayouts {idempotency_key, voided_at: null}. The lease only with DAILY_POINTS_FENCE_ENABLED=1 (#6403): quest_provisional_score_leases {lease_key point:daily-points:v1, owner_token}, 60 s on the database clock, renewed every 15 s, taken by this run and by GET /point/save-points and GET /tasks/update-points/:id alike, so one daily points run goes at a time across the API and the worker: a route that meets it answers 409, this cron waits for it (every 15 s, up to 30 minutes, then failed), and a lost renewal stops the run before its next row and before the settle and clawback steps. It fences runs, not single writes: a run stalled past 60 s finishes the row in flight. With the switch unset, two runs at once write over each other, as before',
   },
   'withdraw/tasksService.ts#handleCron': {
     what: 'Writes the amount and status of cashback conversions pulled from Involve (last 30 days). The same ingest can also write the take-back debit and restore credit lines to walletadjustments, and lock the cashback of a Confirmed order (locked_cashback).',
@@ -631,6 +631,39 @@ describe('scheduled job inventory (#6358)', () => {
         service,
       ),
       /if \(error instanceof WriteFenceLostError\) throw error;/.test(service),
+    ]).toEqual([true, true, true]);
+  });
+
+  it('the daily points run names its lease, only with DAILY_POINTS_FENCE_ENABLED=1, and the code says the same (#6403)', () => {
+    const { gate, stop } = MONEY['point/tasksService.ts#scheduledHandleCron'];
+    expect([
+      /DAILY_POINTS_FENCE_ENABLED=1 adds the daily points lease/.test(gate),
+      stop.startsWith('unique key + conditional update + lease: '),
+      /The lease only with DAILY_POINTS_FENCE_ENABLED=1 \(#6403\): quest_provisional_score_leases \{lease_key point:daily-points:v1, owner_token\}/.test(
+        stop,
+      ),
+      saysNothing(stop),
+    ]).toEqual([true, true, true, false]);
+    // The cron method passes the waiting caller, and the run takes the lease
+    // through the fence, whose key is the one the row names.
+    const service = readFileSync(
+      path.join(API_SRC, 'point/tasksService.ts'),
+      'utf8',
+    );
+    const fence = readFileSync(
+      path.join(API_SRC, 'point/daily-points-run-fence.ts'),
+      'utf8',
+    );
+    expect([
+      /this\.flowHealth\.record\('daily_points', \(\) => this\.handleCron\('cron'\)\)/.test(
+        service,
+      ),
+      /async handleCron\(caller: DailyPointsCaller = 'manual'\) \{\s*return runDailyPointsFenced\(/.test(
+        service,
+      ),
+      /export const DAILY_POINTS_LEASE_KEY = 'point:daily-points:v1';/.test(
+        fence,
+      ),
     ]).toEqual([true, true, true]);
   });
 

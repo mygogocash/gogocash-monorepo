@@ -1,4 +1,4 @@
-import { ForbiddenException, Logger } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -26,6 +26,8 @@ import { legacySpecialPointKey } from './legacy-reward-identity';
 import { User } from 'src/user/schemas/user.schema';
 import { MEMBER_CREDIT_STATE_PROJECTION } from 'src/admin/wallets/frozen-wallet-refusal';
 import { captureEveryLog } from 'src/test-support/capture-every-log';
+import { Lease } from 'src/data-access/lease.port';
+import { DailyPointsLeaseLostError } from 'src/point/daily-points-run-fence';
 
 jest.mock('src/utils/helper', () => ({
   rateCurrencyUSD: jest.fn().mockResolvedValue({ THB: 35 }),
@@ -2315,5 +2317,177 @@ describe('TasksService on the tasks port (#6401 Part 10b)', () => {
         );
       },
     );
+  });
+});
+
+/**
+ * #6403: GET /tasks/update-points takes the daily points lease, the same one
+ * as the point run (src/point/daily-points-run-fence.ts). A stand-in lease
+ * store here; the real one and both trees are in
+ * src/point/tasksService.overlap.mongo.spec.ts.
+ */
+describe('awardApprovedConversionPoints under the daily points lease (#6403)', () => {
+  const SWITCH = 'DAILY_POINTS_FENCE_ENABLED';
+  const savedSwitch = process.env[SWITCH];
+  const NOW = new Date('2026-12-15T05:00:00.000Z');
+  let consoleWarn: jest.SpyInstance;
+
+  beforeEach(() => {
+    consoleWarn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    consoleWarn.mockRestore();
+    if (savedSwitch === undefined) delete process.env[SWITCH];
+    else process.env[SWITCH] = savedSwitch;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  function build(leases?: unknown) {
+    const port = {
+      purchasesDueForPoints: jest.fn().mockResolvedValue([]),
+      offerMaxCaps: jest.fn().mockResolvedValue(new Map()),
+      referralBonusHook: jest.fn().mockReturnValue(jest.fn()),
+      referralBonusPercent: jest.fn().mockReturnValue(jest.fn()),
+      awardPurchasePoints: jest
+        .fn()
+        .mockResolvedValue({ payout_key: 'k', amount: 1 }),
+    };
+    const lease = new Lease('point:daily-points:v1', 'token-1', 60_000);
+    const store = {
+      acquire: jest.fn(async (): Promise<Lease | null> => lease),
+      renew: jest.fn(async (): Promise<boolean> => true),
+      release: jest.fn(async (): Promise<boolean> => true),
+    };
+    const service = new TasksService(
+      {} as never,
+      {} as never,
+      {} as never,
+      { dispatch: jest.fn() } as never,
+      { capture: jest.fn() } as never,
+      port as never,
+      {} as never,
+      undefined,
+      (leases === undefined ? store : leases) as never,
+    );
+    return { service, port, store, lease };
+  }
+
+  it('with the switch unset, awards as before and never calls the lease store', async () => {
+    delete process.env[SWITCH];
+    const { service, port, store } = build();
+    port.purchasesDueForPoints.mockResolvedValue([{ _id: 'p-1' }]);
+
+    await expect(service.awardApprovedConversionPoints(NOW)).resolves.toEqual({
+      scanned: 1,
+      held: 0,
+    });
+
+    expect([
+      store.acquire.mock.calls.length,
+      store.renew.mock.calls.length,
+      store.release.mock.calls.length,
+    ]).toEqual([0, 0, 0]);
+  });
+
+  it('with the switch on, takes the lease for 60 s, awards, and releases it', async () => {
+    process.env[SWITCH] = '1';
+    const { service, port, store, lease } = build();
+    port.purchasesDueForPoints.mockResolvedValue([{ _id: 'p-1' }]);
+
+    await expect(service.awardApprovedConversionPoints(NOW)).resolves.toEqual({
+      scanned: 1,
+      held: 0,
+    });
+
+    expect(store.acquire.mock.calls).toEqual([
+      ['point:daily-points:v1', 60_000],
+    ]);
+    expect(port.awardPurchasePoints).toHaveBeenCalledTimes(1);
+    expect(store.release.mock.calls).toEqual([[lease]]);
+  });
+
+  it('with the switch on, answers 409 while another run holds the lease, and reads nothing', async () => {
+    process.env[SWITCH] = '1';
+    const { service, port, store } = build();
+    store.acquire.mockResolvedValue(null);
+
+    const refusal = await service
+      .awardApprovedConversionPoints(NOW)
+      .catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect([
+      (refusal as ConflictException).getStatus(),
+      (refusal as ConflictException).getResponse(),
+    ]).toEqual([
+      409,
+      {
+        code: 'DAILY_POINTS_RUN_IN_PROGRESS',
+        message:
+          'A daily points run is already in progress. Nothing was run. Try again when it has finished.',
+      },
+    ]);
+    expect(port.purchasesDueForPoints).not.toHaveBeenCalled();
+  });
+
+  it('with the switch on and no lease store wired, refuses with a logged error and reads nothing', async () => {
+    process.env[SWITCH] = '1';
+    const errored = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { service, port } = build(null);
+
+    await expect(service.awardApprovedConversionPoints(NOW)).rejects.toThrow(
+      'Daily points run refused: DAILY_POINTS_FENCE_ENABLED=1 but no lease store is wired, so the run would not be fenced.',
+    );
+
+    expect(port.purchasesDueForPoints).not.toHaveBeenCalled();
+    expect(errored).toHaveBeenCalledTimes(1);
+  });
+
+  it('with the switch on, releases the lease when the award throws', async () => {
+    process.env[SWITCH] = '1';
+    const { service, port, store, lease } = build();
+    const storeDown = new Error('store down');
+    port.purchasesDueForPoints.mockRejectedValue(storeDown);
+
+    await expect(service.awardApprovedConversionPoints(NOW)).rejects.toBe(
+      storeDown,
+    );
+
+    expect(store.release.mock.calls).toEqual([[lease]]);
+  });
+
+  it('with the switch on, a refused renewal stops the award before its next purchase', async () => {
+    process.env[SWITCH] = '1';
+    jest.useFakeTimers();
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service, port, store } = build();
+    store.renew.mockResolvedValue(false);
+    port.purchasesDueForPoints.mockResolvedValue([
+      { _id: 'p-1' },
+      { _id: 'p-2' },
+    ]);
+    let resume: () => void = () => undefined;
+    port.awardPurchasePoints.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resume = () => done({ payout_key: 'k', amount: 1 });
+        }),
+    );
+
+    const outcome = service
+      .awardApprovedConversionPoints(NOW)
+      .catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    resume();
+
+    expect(await outcome).toBeInstanceOf(DailyPointsLeaseLostError);
+    expect(port.awardPurchasePoints.mock.calls.map(([row]) => row)).toEqual([
+      { _id: 'p-1' },
+    ]);
   });
 });

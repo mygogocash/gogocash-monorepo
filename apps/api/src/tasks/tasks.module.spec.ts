@@ -1,5 +1,12 @@
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  PARAMTYPES_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
+import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
+import { LeasePort } from 'src/data-access/lease.port';
+import { QuestProvisionalScoreLease } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
@@ -78,5 +85,32 @@ describe('TasksModule', () => {
         getModelToken(ReferralPayout.name),
       ]),
     );
+  });
+
+  // #6403: GET /tasks/update-points takes the daily points lease. TasksService
+  // injects the port @Optional() and last, so a dropped provider or model would
+  // leave it undefined, and with DAILY_POINTS_FENCE_ENABLED=1 the route would
+  // then refuse every run. These fail first.
+  it('provides the lease port and registers its model for the daily points fence', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, TasksModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(LEASE_PORT_PROVIDER);
+    expect(collectDynamicProviderTokens(TasksModule)).toContain(
+      getModelToken(QuestProvisionalScoreLease.name),
+    );
+  });
+
+  it('injects the lease port into TasksService as its last, optional argument', () => {
+    const params = (Reflect.getMetadata(PARAMTYPES_METADATA, TasksService) ??
+      []) as unknown[];
+    const optional = (Reflect.getMetadata(
+      OPTIONAL_DEPS_METADATA,
+      TasksService,
+    ) ?? []) as number[];
+    expect([
+      params[params.length - 1],
+      optional.includes(params.length - 1),
+    ]).toEqual([LeasePort, true]);
   });
 });

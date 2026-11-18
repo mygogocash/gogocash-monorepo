@@ -1,10 +1,15 @@
 import {
   MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+  PARAMTYPES_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
+import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
+import { LeasePort } from 'src/data-access/lease.port';
+import { QuestProvisionalScoreLease } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { PointModule } from './point.module';
@@ -52,6 +57,38 @@ describe('PointModule wiring', () => {
       (entry?.providers ?? []).map((provider) => provider?.provide),
     );
     expect(tokens).toContain(getModelToken(WalletAdjustment.name));
+  });
+
+  /**
+   * #6403: the daily points fence. TasksService takes the lease port
+   * @Optional() and last, so a dropped provider or model would only leave the
+   * port undefined: with DAILY_POINTS_FENCE_ENABLED=1 every run is then
+   * refused. These fail first.
+   */
+  it('provides the lease port and registers its model for the daily points fence', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PointModule) as
+        unknown[] | undefined) ?? [];
+    const tokens = (
+      importedModules() as Array<{ providers?: Array<{ provide?: unknown }> }>
+    ).flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(providers).toContain(LEASE_PORT_PROVIDER);
+    expect(tokens).toContain(getModelToken(QuestProvisionalScoreLease.name));
+  });
+
+  it('injects the lease port into TasksService as its last, optional argument', () => {
+    const params = (Reflect.getMetadata(PARAMTYPES_METADATA, TasksService) ??
+      []) as unknown[];
+    const optional = (Reflect.getMetadata(
+      OPTIONAL_DEPS_METADATA,
+      TasksService,
+    ) ?? []) as number[];
+    expect([
+      params[params.length - 1],
+      optional.includes(params.length - 1),
+    ]).toEqual([LeasePort, true]);
   });
 
   it('injects the WalletAdjustment model into TasksService', () => {

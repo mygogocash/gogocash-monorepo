@@ -29,6 +29,12 @@ import {
 } from 'src/quest-task-engine/conversion-provider-identity';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 import { assertInvolveReconciliationEnabled } from 'src/admin/involve-reconciliation-gate';
+import { LeasePort } from 'src/data-access/lease.port';
+import {
+  DAILY_POINTS_FENCE_TIMING,
+  runDailyPointsFenced,
+  type DailyPointsRun,
+} from 'src/point/daily-points-run-fence';
 import { TasksPort } from './tasks.port';
 
 @Injectable()
@@ -58,7 +64,18 @@ export class TasksService {
      */
     @Optional()
     private readonly referralProgramme?: ReferralProgrammeService,
+    /*
+     * #6403: the daily points run's lease (src/point/daily-points-run-fence.ts),
+     * which the purchase points route takes too. @Optional() and LAST, but
+     * never silent: with DAILY_POINTS_FENCE_ENABLED=1 and no lease store, the
+     * route is refused with a logged error. tasks.module.spec.ts pins it.
+     */
+    @Optional()
+    private readonly leases?: LeasePort,
   ) {}
+
+  /** The fence's lease life and renewal; a spec shortens it. */
+  private readonly dailyPointsFenceTiming = DAILY_POINTS_FENCE_TIMING;
 
   /**
    * The admin Referral programme settings reader, or undefined when this
@@ -211,7 +228,29 @@ export class TasksService {
     };
   }
 
+  /**
+   * `GET /tasks/update-points/:id`. #6403: one daily points run at a time,
+   * under the same lease as the point run (`point:daily-points:v1`). With
+   * DAILY_POINTS_FENCE_ENABLED=1 the route answers 409 while another run
+   * holds it; with the switch off it runs exactly as before.
+   */
   async awardApprovedConversionPoints(now = new Date(), windowDays = 30) {
+    return runDailyPointsFenced(
+      {
+        leases: this.leases,
+        logger: this.logger,
+        timing: this.dailyPointsFenceTiming,
+      },
+      'manual',
+      (run) => this.awardDuePurchasePoints(now, windowDays, run),
+    );
+  }
+
+  private async awardDuePurchasePoints(
+    now: Date,
+    windowDays: number,
+    run: DailyPointsRun,
+  ) {
     const from = new Date(now);
     from.setDate(from.getDate() - windowDays);
     // Every stored spelling of approved, unpaid and reconciled, bought in the
@@ -228,6 +267,8 @@ export class TasksService {
     );
     let held = 0;
     for (const conversion of conversions) {
+      // #6403: a lost lease stops the run before its next row.
+      run.stopIfLeaseLost();
       const result = await this.store.awardPurchasePoints(conversion, {
         pointService: this.pointService,
         thbPerUsd: rate['THB'],

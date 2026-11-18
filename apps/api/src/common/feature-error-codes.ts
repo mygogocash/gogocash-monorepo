@@ -41,6 +41,11 @@ export const FEATURE_ERROR_CODES = [
   // Held pages still match the words (refreshModel.ts).
   'OPERATION_IN_PROGRESS',
   'OPERATION_FAILED_EARLIER',
+  // A manual daily points run (GET /point/save-points, GET
+  // /tasks/update-points/:id) that meets another run in progress (#6403,
+  // src/point/daily-points-run-fence.ts, behind DAILY_POINTS_FENCE_ENABLED):
+  // 409, nothing was run. The caller tries again once that run has finished.
+  'DAILY_POINTS_RUN_IN_PROGRESS',
   // Policy category retire and delete content (apps/admin/src/components/policy/PolicyTable.tsx).
   'POLICY_CATEGORY_REVISION_CONFLICT',
   // Quest referral task rules (apps/admin/src/components/quest/QuestTable.tsx).

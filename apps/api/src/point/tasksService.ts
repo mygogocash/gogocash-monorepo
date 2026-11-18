@@ -55,6 +55,7 @@ import {
   referralBonusClawbackMode,
 } from './referral-bonus-clawback';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { LeasePort } from 'src/data-access/lease.port';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -62,6 +63,13 @@ import {
   buildReferralBonusClawbackNotifyHook,
   buildReferralBonusNotifyHook,
 } from 'src/notification/reward-notify.hooks';
+import {
+  DAILY_POINTS_FENCE_TIMING,
+  DailyPointsLeaseLostError,
+  runDailyPointsFenced,
+  type DailyPointsCaller,
+  type DailyPointsRun,
+} from './daily-points-run-fence';
 
 @Injectable()
 export class TasksService {
@@ -109,7 +117,19 @@ export class TasksService {
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
+    /*
+     * #6403: the lease that lets one daily points run go at a time
+     * (daily-points-run-fence.ts). @Optional() and LAST like the three above,
+     * but never silent: with DAILY_POINTS_FENCE_ENABLED=1 and no lease store,
+     * the run is refused with a logged error rather than run unfenced.
+     * point.module.spec.ts pins the registration and the injection.
+     */
+    @Optional()
+    private readonly leases?: LeasePort,
   ) {}
+
+  /** The fence's lease life, renewal and the cron's wait; a spec shortens it. */
+  private readonly dailyPointsFenceTiming = DAILY_POINTS_FENCE_TIMING;
 
   /** One offers read per batch — never one per purchase. */
   private offerMaxCapsFor(rows: readonly ConversionCapIdentity[]) {
@@ -126,9 +146,11 @@ export class TasksService {
     // Only the SCHEDULED entry point is recorded. `handleCron` is also invoked
     // by hand via GET /point/save-points, and a manual re-run must not be able
     // to paint the nightly flow green.
+    // #6403: 'cron' waits for a run already in progress, where a manual call
+    // answers 409 (daily-points-run-fence.ts).
     await (this.flowHealth
-      ? this.flowHealth.record('daily_points', () => this.handleCron())
-      : this.handleCron());
+      ? this.flowHealth.record('daily_points', () => this.handleCron('cron'))
+      : this.handleCron('cron'));
   }
 
   /**
@@ -146,6 +168,7 @@ export class TasksService {
   private async repairPurchasePayoutEligibility(
     now: Date,
     mode: Exclude<PurchasePayoutRepairMode, 'off'>,
+    run: DailyPointsRun,
   ): Promise<number> {
     const refused: Record<string, number> = {};
     let stamped = 0;
@@ -170,6 +193,8 @@ export class TasksService {
         .lean();
 
       for (const candidate of candidates) {
+        // #6403: outside the row's catch, so a lost lease stops the run here.
+        run.stopIfLeaseLost();
         const row = candidate as unknown as Record<string, unknown>;
         try {
           /*
@@ -245,6 +270,8 @@ export class TasksService {
         );
       }
     } catch (error) {
+      // #6403: a lost lease stops the whole run, not just the repair.
+      if (error instanceof DailyPointsLeaseLostError) throw error;
       // Loud, unlike the bonus hook below it. A repair that cannot run must not
       // look like a repair that found nothing.
       this.logger.error(
@@ -261,7 +288,24 @@ export class TasksService {
 
   // Also invoked manually via GET /point/save-points (superadmin) — keep the
   // CRON_ENABLED gate on the scheduled wrapper only.
-  async handleCron() {
+  //
+  // #6403: one daily points run at a time (daily-points-run-fence.ts). With
+  // DAILY_POINTS_FENCE_ENABLED=1 the run holds the lease point:daily-points:v1:
+  // a manual call that meets another run answers 409, and the scheduled call
+  // ('cron') waits for it. With the switch off the run is exactly as before.
+  async handleCron(caller: DailyPointsCaller = 'manual') {
+    return runDailyPointsFenced(
+      {
+        leases: this.leases,
+        logger: this.logger,
+        timing: this.dailyPointsFenceTiming,
+      },
+      caller,
+      (run) => this.runDailyPoints(run),
+    );
+  }
+
+  private async runDailyPoints(run: DailyPointsRun) {
     // Conversion points are awarded from conversions already ingested into the
     // local store (the network pull lives in withdraw/cronjob/job.service.ts).
     const now = new Date();
@@ -292,6 +336,7 @@ export class TasksService {
       repairErrors = await this.repairPurchasePayoutEligibility(
         now,
         repairMode,
+        run,
       );
     }
 
@@ -385,6 +430,8 @@ export class TasksService {
       skipped: {} as Record<string, number>,
     };
     for (const conversion of filterApproved) {
+      // #6403: outside the row's catch, so a lost lease stops the run here.
+      run.stopIfLeaseLost();
       triedThisPass.add(String((conversion as { _id?: unknown })._id));
       try {
         const result = await awardReconciledPurchaseConversion(conversion, {
@@ -441,7 +488,14 @@ export class TasksService {
       `Purchase payout award: paid=${tally.paid} points=${tally.points} skipped=${skippedDetail || 'none'} failed=${tally.failed}`,
     );
 
-    await this.sweepUnsettledReferralBonuses(now, referralBonus, triedThisPass);
+    await this.sweepUnsettledReferralBonuses(
+      now,
+      referralBonus,
+      triedThisPass,
+      run,
+    );
+    // #6403: no settle step after a lost lease.
+    run.stopIfLeaseLost();
     /*
      * #3484 S2a: the settle step, right after the sweep. It is off unless the
      * stack owns the crons and REFERRAL_BONUS_SETTLE_ENABLED is set (see
@@ -478,6 +532,8 @@ export class TasksService {
         `Referral bonus settle (${settleMode}): scanned=${settle.scanned} promoted=${settle.promoted} voided=${settle.voided} waiting=${settle.waiting} unmatched=${settle.unmatched} lost=${settle.lost} repaired=${settle.repaired} failed=${settle.failed} capped=${settle.capped} would_promote=${settle.wouldPromote} would_void=${settle.wouldVoid}`,
       );
     }
+    // #6403: no clawback step after a lost lease.
+    run.stopIfLeaseLost();
     /*
      * 18B (#4812): the referral bonus clawback, right after the settle step
      * (referral-bonus-clawback.ts). Only REFERRAL_BONUS_CLAWBACK_ENABLED=1
@@ -602,6 +658,7 @@ export class TasksService {
     now: Date,
     referralBonus: ReturnType<typeof buildReferralBonusHook>,
     triedThisPass: ReadonlySet<string>,
+    run: DailyPointsRun,
   ): Promise<void> {
     const owed = await this.conversionModel
       .find(unsettledBonusFilter(now, triedThisPass), null, {
@@ -612,6 +669,8 @@ export class TasksService {
     const offerMaxCaps = await this.offerMaxCapsFor(owed);
 
     for (const row of owed) {
+      // #6403: outside the row's catches, so a lost lease stops the run here.
+      run.stopIfLeaseLost();
       /*
        * Never retry in the same pass something the loop above just tried. The
        * query excludes these too; this is the half of that guarantee which does

@@ -73,6 +73,11 @@ import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.m
 import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
+import {
+  QuestProvisionalScoreLease,
+  QuestProvisionalScoreLeaseSchema,
+} from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
+import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
 // #1060 Phase 8 — the preflight service consults PartnerRegistryService to
 // resolve settlement_hold_hours per (partner_key, action_key) so publish is
 // blocked when the draft's reward_distribution_delay_days can't cover the
@@ -127,6 +132,12 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
         schema: QuestMediaWriteCommandSchema,
       },
       { name: QuestMediaCleanup.name, schema: QuestMediaCleanupSchema },
+      // #6403: the daily points run's lease, on the shared lease collection.
+      // TasksService injects the port @Optional(), so point.module.spec pins it.
+      {
+        name: QuestProvisionalScoreLease.name,
+        schema: QuestProvisionalScoreLeaseSchema,
+      },
     ]),
   ],
   controllers: [PointController, QuestTaskInsightsController],
@@ -151,6 +162,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // quest-task-aggregations.wiring.spec pins that it is listed here.
     QUEST_BRAND_POPULARITY_PORT_PROVIDER,
     QUEST_TASK_ACTIVITY_PORT_PROVIDER,
+    // #6403: one daily points run at a time (daily-points-run-fence.ts).
+    // Injected @Optional() into TasksService; point.module.spec pins it.
+    LEASE_PORT_PROVIDER,
     // The referral card's words, editable by a superadmin. Registered here
     // rather than in AdminModule because it reads the same referral rules the
     // payout engine does, and those live in this module.

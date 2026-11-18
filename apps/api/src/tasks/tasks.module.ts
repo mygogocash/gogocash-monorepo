@@ -89,6 +89,11 @@ import {
   LegacyRewardResolutionCommandSchema,
 } from './schemas/legacy-reward-resolution-command.schema';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
+import {
+  QuestProvisionalScoreLease,
+  QuestProvisionalScoreLeaseSchema,
+} from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
+import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
 import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
 
 @Module({
@@ -169,6 +174,11 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
         name: LegacyRewardResolutionCommand.name,
         schema: LegacyRewardResolutionCommandSchema,
       },
+      // #6403: the daily points run's lease, which update-points takes too.
+      {
+        name: QuestProvisionalScoreLease.name,
+        schema: QuestProvisionalScoreLeaseSchema,
+      },
     ]),
   ],
   controllers: [TasksController],
@@ -176,6 +186,9 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
     TasksService,
     // #6401 Parts 10a and 10b: TasksService reads and writes only through it.
     TASKS_PORT_PROVIDER,
+    // #6403: the daily points lease, injected @Optional() into TasksService;
+    // tasks.module.spec pins it.
+    LEASE_PORT_PROVIDER,
     GoogleDriveService,
     JobService,
     WithdrawService,

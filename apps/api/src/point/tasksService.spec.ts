@@ -1,4 +1,6 @@
-import { Logger } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
+import { Lease } from 'src/data-access/lease.port';
+import { DailyPointsLeaseLostError } from './daily-points-run-fence';
 import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
 import { TasksService } from './tasksService';
 
@@ -2666,5 +2668,439 @@ describe('the referral bonus clawback step (#4812)', () => {
         },
       ],
     ]);
+  });
+});
+
+/**
+ * #6403: one daily points run at a time (daily-points-run-fence.ts), on the
+ * point TasksService with a stand-in lease store. The real store, both trees
+ * and the race are in tasksService.overlap.mongo.spec.ts; these run in CI.
+ */
+describe('one daily points run at a time (#6403)', () => {
+  const SWITCH = 'DAILY_POINTS_FENCE_ENABLED';
+  const PINNED = [
+    SWITCH,
+    'CRON_ENABLED',
+    'PURCHASE_PAYOUT_REPAIR',
+    'REFERRAL_BONUS_SETTLE_ENABLED',
+    'REFERRAL_BONUS_CLAWBACK_ENABLED',
+  ];
+  const saved = new Map(PINNED.map((key) => [key, process.env[key]]));
+
+  beforeEach(() => {
+    for (const key of PINNED) delete process.env[key];
+  });
+  afterEach(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    jest.useRealTimers();
+  });
+
+  /** A query that answers `rows` however it is chained. */
+  const query = (rows: unknown) => {
+    const chain: Record<string, unknown> = {
+      lean: () =>
+        rows instanceof Promise ? rows : Promise.resolve(rows ?? []),
+    };
+    for (const step of ['sort', 'limit', 'select', 'skip', 'hint']) {
+      chain[step] = () => chain;
+    }
+    return chain;
+  };
+
+  /** A completed purchase whose inviter bonus the sweep still owes. */
+  const owedPurchase = {
+    _id: 'owed-1',
+    conversion_id: 811,
+    source: 'involve',
+    user_id: '507f1f77bcf86cd799439011',
+    payout: 100,
+    currency: 'THB',
+    add_point: true,
+    legacy_point_reconciliation_status: 'completed',
+    legacy_point_payout_key: 'legacy:purchase:conversion:involve:default:811',
+    referral_bonus_dispatch_status: 'pending',
+    referral_bonus_dispatch_attempts: 2,
+  };
+
+  /** A purchase the writer pays, as in the first describe of this file. */
+  const readyPurchase = (id: string, conversionId: number) => ({
+    _id: id,
+    conversion_id: conversionId,
+    source: 'involve',
+    user_id: { toString: () => '507f1f77bcf86cd799439011' },
+    sale_amount: 250.9,
+    payout: 100,
+    currency: 'THB',
+    legacy_point_reconciliation_status: 'ready',
+    legacy_point_reconciliation_version: 1,
+    legacy_point_payout_key: `legacy:purchase:conversion:involve:default:${conversionId}`,
+    legacy_point_amount: 250,
+  });
+
+  function stubLeases() {
+    const lease = new Lease('point:daily-points:v1', 'token-1', 60_000);
+    return {
+      lease,
+      leases: {
+        acquire: jest.fn(async (): Promise<Lease | null> => lease),
+        renew: jest.fn(async (): Promise<boolean> => true),
+        release: jest.fn(async (): Promise<boolean> => true),
+      },
+    };
+  }
+
+  function build(
+    options: {
+      leases?: unknown;
+      flowHealth?: unknown;
+      purchases?: Record<string, unknown>[];
+      walletAdjustmentModel?: unknown;
+    } = {},
+  ) {
+    const pointService = {
+      addPointsToUser: jest.fn().mockResolvedValue({}),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
+    const conversionModel = {
+      find: jest.fn((filter: Record<string, unknown>) => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            filter?.legacy_point_reconciliation_status === 'ready'
+              ? (options.purchases ?? [])
+              : [],
+          ),
+      })),
+      findOne: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+    };
+    const userModel = {
+      findById: jest.fn().mockReturnValue({ lean: jest.fn() }),
+    };
+    const service = new TasksService(
+      pointService as never,
+      conversionModel as never,
+      { findOne: jest.fn() } as never,
+      userModel as never,
+      { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      { updateOne: jest.fn(), countDocuments: jest.fn() } as never,
+      { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
+      options.flowHealth as never,
+      undefined,
+      noCappedShops() as never,
+      options.walletAdjustmentModel as never,
+      options.leases as never,
+    );
+    return { service, pointService, conversionModel, userModel };
+  }
+
+  it('with the switch unset, runs as before and never calls the lease store', async () => {
+    delete process.env[SWITCH];
+    silenceLogger('log');
+    const { leases } = stubLeases();
+    const { service, conversionModel } = build({ leases });
+
+    await service.handleCron();
+
+    expect(conversionModel.find).toHaveBeenCalled();
+    expect([
+      leases.acquire.mock.calls.length,
+      leases.renew.mock.calls.length,
+      leases.release.mock.calls.length,
+    ]).toEqual([0, 0, 0]);
+  });
+
+  it('with the switch on and no lease store wired, refuses the run with a logged error and reads nothing', async () => {
+    process.env[SWITCH] = '1';
+    const errored = silenceLogger('error');
+    const { service, conversionModel } = build();
+
+    await expect(service.handleCron()).rejects.toThrow(
+      'Daily points run refused: DAILY_POINTS_FENCE_ENABLED=1 but no lease store is wired, so the run would not be fenced.',
+    );
+
+    expect(conversionModel.find).not.toHaveBeenCalled();
+    expect(errored.mock.calls).toEqual([
+      [
+        'Daily points run refused: DAILY_POINTS_FENCE_ENABLED=1 but no lease store is wired, so the run would not be fenced.',
+      ],
+    ]);
+  });
+
+  it('with the switch on, answers a manual run that meets another one with 409 and reads nothing', async () => {
+    process.env[SWITCH] = '1';
+    const { leases } = stubLeases();
+    leases.acquire.mockResolvedValue(null);
+    const { service, conversionModel } = build({ leases });
+
+    const refusal = await service.handleCron().catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toEqual({
+      code: 'DAILY_POINTS_RUN_IN_PROGRESS',
+      message:
+        'A daily points run is already in progress. Nothing was run. Try again when it has finished.',
+    });
+    expect(leases.acquire.mock.calls).toEqual([
+      ['point:daily-points:v1', 60_000],
+    ]);
+    expect(conversionModel.find).not.toHaveBeenCalled();
+  });
+
+  it('with the switch on, releases the lease when the run throws, and throws the error of the run', async () => {
+    process.env[SWITCH] = '1';
+    const { lease, leases } = stubLeases();
+    const { service, conversionModel } = build({ leases });
+    const storeDown = new Error('store down');
+    conversionModel.find.mockReturnValue({
+      lean: jest.fn().mockRejectedValue(storeDown),
+    });
+
+    await expect(service.handleCron()).rejects.toBe(storeDown);
+
+    expect(leases.release.mock.calls).toEqual([[lease]]);
+  });
+
+  it('with the switch on, the scheduled run waits for a run in progress instead of refusing, and records the night', async () => {
+    process.env[SWITCH] = '1';
+    delete process.env.CRON_ENABLED;
+    jest.useFakeTimers();
+    silenceLogger('log');
+    const warned = silenceLogger('warn');
+    const { lease, leases } = stubLeases();
+    leases.acquire.mockResolvedValueOnce(null).mockResolvedValueOnce(lease);
+    const flowHealth = {
+      record: jest.fn((_flow: string, work: () => Promise<unknown>) => work()),
+    };
+    const { service, conversionModel } = build({ leases, flowHealth });
+
+    const night = service.scheduledHandleCron();
+    await jest.advanceTimersByTimeAsync(15_000);
+    await night;
+
+    expect(flowHealth.record.mock.calls.map(([flow]) => flow)).toEqual([
+      'daily_points',
+    ]);
+    expect(leases.acquire).toHaveBeenCalledTimes(2);
+    expect(conversionModel.find).toHaveBeenCalled();
+    expect(
+      warned.mock.calls.filter(([line]) =>
+        String(line).startsWith('Daily points'),
+      ),
+    ).toEqual([
+      [
+        'Daily points cron: another run holds the lease (point:daily-points:v1). Trying again every 15 s for up to 30 min.',
+      ],
+    ]);
+  });
+
+  it('with the switch on, a refused renewal stops the run before its next purchase, outside the catch of each purchase', async () => {
+    process.env[SWITCH] = '1';
+    jest.useFakeTimers();
+    silenceLogger('log');
+    silenceLogger('warn');
+    silenceLogger('error');
+    const { leases } = stubLeases();
+    leases.renew.mockResolvedValue(false);
+    const { service, pointService } = build({
+      leases,
+      purchases: [readyPurchase('first', 801), readyPurchase('second', 802)],
+    });
+    let releaseFirst: () => void = () => undefined;
+    pointService.addPointsToUser.mockImplementationOnce(
+      () =>
+        new Promise((resume) => {
+          releaseFirst = () => resume({});
+        }),
+    );
+
+    const outcome = service.handleCron().catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    releaseFirst();
+
+    expect(await outcome).toBeInstanceOf(DailyPointsLeaseLostError);
+    expect(
+      pointService.addPointsToUser.mock.calls.map((call) => call[2]),
+    ).toEqual([801]);
+  });
+
+  it('with the switch on, a refused renewal in the payout repair stops the run before its next candidate, and the repair is not logged as failed', async () => {
+    process.env[SWITCH] = '1';
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    jest.useFakeTimers();
+    silenceLogger('log');
+    silenceLogger('warn');
+    const errored = silenceLogger('error');
+    const { leases } = stubLeases();
+    leases.renew.mockResolvedValue(false);
+    const { service, pointService, conversionModel } = build({ leases });
+    const candidate = (id: string, conversionId: number) => ({
+      _id: id,
+      conversion_id: conversionId,
+      source: 'involve',
+      provider_account: 'default',
+      user_id: '507f1f77bcf86cd799439011',
+      sale_amount: 250,
+      payout: 1000,
+    });
+    conversionModel.find.mockReturnValueOnce(
+      query([candidate('c1', 991), candidate('c2', 992)]) as never,
+    );
+    let resume: () => void = () => undefined;
+    pointService.hasOtherPurchaseCredit.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resume = () => done(false);
+        }),
+    );
+
+    const outcome = service.handleCron().catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    resume();
+
+    expect(await outcome).toBeInstanceOf(DailyPointsLeaseLostError);
+    // The second candidate was never planned, and the award never scanned.
+    expect(pointService.hasOtherPurchaseCredit).toHaveBeenCalledTimes(1);
+    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+    expect(
+      errored.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.includes('repair')),
+    ).toEqual([]);
+  });
+
+  it('with the switch on, a renewal refused during the sweep stops it before its next owed bonus', async () => {
+    process.env[SWITCH] = '1';
+    jest.useFakeTimers();
+    silenceLogger('log');
+    silenceLogger('warn');
+    silenceLogger('error');
+    const { leases } = stubLeases();
+    leases.renew.mockResolvedValue(false);
+    const { service, conversionModel, userModel } = build({ leases });
+    const second = { ...owedPurchase, _id: 'owed-2', conversion_id: 812 };
+    conversionModel.find.mockImplementation(
+      (filter: Record<string, unknown>) =>
+        query(
+          filter?.referral_bonus_dispatch_status ? [owedPurchase, second] : [],
+        ) as never,
+    );
+    let resume: () => void = () => undefined;
+    userModel.findById.mockReturnValueOnce({
+      lean: () =>
+        new Promise((done) => {
+          resume = () => done(null);
+        }),
+    });
+
+    const outcome = service.handleCron().catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    resume();
+
+    expect(await outcome).toBeInstanceOf(DailyPointsLeaseLostError);
+    // The first owed bonus was written; the second was never attempted.
+    expect(userModel.findById).toHaveBeenCalledTimes(1);
+    expect(
+      conversionModel.updateOne.mock.calls.map(([filter]) => filter),
+    ).toEqual([{ _id: 'owed-1' }]);
+  });
+
+  it('with the switch on, a renewal refused during the sweep stops the run before the settle step', async () => {
+    process.env[SWITCH] = '1';
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+    jest.useFakeTimers();
+    silenceLogger('log');
+    silenceLogger('warn');
+    silenceLogger('error');
+    const { leases } = stubLeases();
+    leases.renew.mockResolvedValue(false);
+    const { service, conversionModel, userModel } = build({ leases });
+    conversionModel.find.mockImplementation(
+      (filter: Record<string, unknown>) =>
+        query(
+          filter?.referral_bonus_dispatch_status ? [owedPurchase] : [],
+        ) as never,
+    );
+    let resume: () => void = () => undefined;
+    userModel.findById.mockReturnValueOnce({
+      lean: () =>
+        new Promise((done) => {
+          resume = () => done(null);
+        }),
+    });
+
+    const outcome = service.handleCron().catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    resume();
+
+    expect(await outcome).toBeInstanceOf(DailyPointsLeaseLostError);
+    // The sweep wrote its row; the settle step's first read never came.
+    expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(
+      conversionModel.find.mock.calls.filter(
+        ([filter]) => 'referral_bonus_slot_freed_at' in (filter as object),
+      ),
+    ).toEqual([]);
+  });
+
+  it('with the switch on, a renewal refused during the settle step stops the run before the clawback', async () => {
+    process.env[SWITCH] = '1';
+    process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+    jest.useFakeTimers();
+    const logged = silenceLogger('log');
+    silenceLogger('warn');
+    silenceLogger('error');
+    const { leases } = stubLeases();
+    leases.renew.mockResolvedValue(false);
+    const touched: string[] = [];
+    const walletAdjustmentModel = new Proxy(
+      {},
+      {
+        get: (_target, key) => {
+          touched.push(String(key));
+          return () => {
+            throw new Error('The clawback ran.');
+          };
+        },
+      },
+    );
+    const { service, conversionModel } = build({
+      leases,
+      walletAdjustmentModel,
+    });
+    let resume: () => void = () => undefined;
+    conversionModel.find.mockImplementation(
+      (filter: Record<string, unknown>) =>
+        query(
+          'referral_bonus_slot_freed_at' in filter
+            ? new Promise((done) => {
+                resume = () => done([]);
+              })
+            : [],
+        ) as never,
+    );
+
+    const outcome = service.handleCron().catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(15_000);
+    resume();
+
+    expect(await outcome).toBeInstanceOf(DailyPointsLeaseLostError);
+    // The settle step ran to its end; the clawback never started.
+    expect(
+      logged.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('Referral bonus')),
+    ).toEqual([
+      expect.stringMatching(/^Referral bonus settle \(apply\): scanned=0 /),
+    ]);
+    expect(touched).toEqual([]);
   });
 });
