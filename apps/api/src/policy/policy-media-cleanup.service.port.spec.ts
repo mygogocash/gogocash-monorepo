@@ -77,6 +77,8 @@ function makeHarness() {
     mediaWriteCommandOwns: jest.fn(async () => false),
     quarantine: jest.fn(async () => true),
     release: jest.fn(async () => true),
+    // #6462 Part 5: a row no longer pending at the claim is left alone.
+    stillPending: jest.fn(async () => false),
   };
   const callerSessions = {
     journalOnceInSession: jest.fn(async (entry: Record<string, unknown>) => ({
@@ -93,11 +95,8 @@ function makeHarness() {
       async (fn: (token: TransactionToken) => Promise<unknown>) => fn(tx),
     ),
   };
-  const registry = { beginDeleteInSession: jest.fn() };
+  const registry = { beginDelete: jest.fn(), beginDeleteInSession: jest.fn() };
   const service = new PolicyMediaCleanupService(
-    {} as never,
-    {} as never,
-    {} as never,
     { deleteCommandOwnedStrict: jest.fn() } as never,
     registry as never,
     integrityFence as never,
@@ -253,10 +252,16 @@ describe('PolicyMediaCleanupService on its port (#6462 Part 4)', () => {
     const h = makeHarness();
     h.port.pendingForRequest.mockResolvedValueOnce([pendingRow()]);
     h.port.lifecycleCommandOwns.mockResolvedValueOnce(true);
-    h.integrityFence.withIntegrityMutation.mockResolvedValueOnce(undefined);
     await h.service.processRequest('cleanup-request-p');
     expect(h.port.mediaWriteCommandOwns).not.toHaveBeenCalled();
     expect(h.port.release).not.toHaveBeenCalled();
+    // The claim's run went through the token mutation, not the session bridge.
+    expect(h.port.stillPending).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: pendingRow()._id }),
+      tx,
+    );
+    expect(h.integrityFence.withIntegrityMutation).not.toHaveBeenCalled();
+    expect(h.registry.beginDeleteInSession).not.toHaveBeenCalled();
   });
 
   it('quarantines a legacy row through the port inside the token mutation', async () => {

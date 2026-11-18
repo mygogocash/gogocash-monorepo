@@ -1,0 +1,123 @@
+{
+  "call": {
+    "service": "PolicyMediaCleanupService",
+    "method": "compensateMediaWriteCommand",
+    "planned_asset": "invalid sha256"
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "Error",
+      "message": "Refusing to journal invalid command-owned media"
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "cleanups": [],
+    "states": [],
+    "registry": [],
+    "lifecycleCommands": [],
+    "mediaWriteCommands": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "offer-write-w",
+          "status": "compensating",
+          "compensation_token": "compensation-w"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "offer-write-w"
+          },
+          "payload_hash": {
+            "$eq": "3333333333333333333333333333333333333333333333333333333333333333"
+          },
+          "attempt_token": {
+            "$eq": "attempt-w"
+          },
+          "reason": {
+            "$eq": "precommit-failure"
+          },
+          "asset.object_key": {
+            "$eq": "brand-banners/offer-write-w/attempt-w/1111111111111111111111111111111111111111111111111111111111111111.png"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "offer",
+            "owner_id": {
+              "$oid": "646240000000000000000003"
+            },
+            "request_key": "offer-write-w",
+            "payload_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+            "attempt_token": "attempt-w",
+            "reason": "precommit-failure",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "offer-write-w",
+              "owner_attempt_token": "attempt-w",
+              "url": "https://media.example/brand-banners/w.png",
+              "bucket": "media",
+              "object_key": "brand-banners/offer-write-w/attempt-w/1111111111111111111111111111111111111111111111111111111111111111.png",
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "original_name": "w.png",
+              "content_type": "image/png"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

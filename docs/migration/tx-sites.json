@@ -9,7 +9,7 @@
     "opening": 55,
     "wrapper": 45,
     "wrapper-caller": 92,
-    "unresolved": 47
+    "unresolved": 54
   },
   "wrappers": [
     {
@@ -2593,57 +2593,55 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.compensateMediaWriteCommand",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "writeCommandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "this.cleanups.compensatingMediaWrite",
         "this.journalCommandOwnedAssets"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.compensateMediaWriteCommand",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 2,
-      "models": [
-        "writeCommandModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper-caller",
-      "file": "policy/policy-media-cleanup.service.ts",
-      "enclosing": "PolicyMediaCleanupService.compensateLifecycleCommand",
-      "via": "withIntegrityMutation",
-      "ordinal": 1,
-      "models": [
-        "lifecycleCommandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.journalCommandOwnedAssets"
+        "this.cleanups.failMediaWrite"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.compensateLifecycleCommand",
-      "via": "withIntegrityMutation",
-      "ordinal": 2,
-      "models": [
-        "lifecycleCommandModel"
-      ],
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.cleanups.compensatingLifecycle",
+        "this.journalCommandOwnedAssets"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-cleanup.service.ts",
+      "enclosing": "PolicyMediaCleanupService.compensateLifecycleCommand",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.cleanups.failLifecycle"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -2675,46 +2673,46 @@
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.tryCleanup",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "cleanupModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.registry.beginDeleteInSession"
+        "this.cleanups.claimWorker",
+        "this.cleanups.holdUntracked",
+        "this.cleanups.noteReferenced",
+        "this.cleanups.stillPending",
+        "this.registry.beginDelete"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.tryCleanup",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 2,
-      "models": [
-        "cleanupModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "this.cleanups.completeDeleted",
         "this.registry.finalizeDeleted"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-media-cleanup.service.ts",
       "enclosing": "PolicyMediaCleanupService.tryCleanup",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 3,
-      "models": [
-        "cleanupModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "this.cleanups.releaseWorker",
         "this.registry.failDelete"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper",

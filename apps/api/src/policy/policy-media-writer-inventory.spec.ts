@@ -78,12 +78,15 @@ function productionAggregateCandidates(): string[] {
     .filter((file) => {
       const value = fs.readFileSync(file, 'utf8');
       return (
-        /\b(?:logo_asset|banner_asset|logo_desktop|logo_mobile|logo_circle|banner_mobile|image_asset|touchAttachInSession|registerCommandOwnedInSession|beginDeleteInSession|deleteCommandOwnedStrict)\b/.test(
+        (/\b(?:logo_asset|banner_asset|logo_desktop|logo_mobile|logo_circle|banner_mobile|image_asset|touchAttachInSession|registerCommandOwnedInSession|beginDeleteInSession|deleteCommandOwnedStrict|claimWorker)\b/.test(
           value,
         ) &&
-        /\b(?:create|updateOne|updateMany|findOneAndUpdate|findByIdAndUpdate|bulkWrite)\s*\(/.test(
-          value,
-        )
+          /\b(?:create|updateOne|updateMany|findOneAndUpdate|findByIdAndUpdate|bulkWrite)\s*\(/.test(
+            value,
+          )) ||
+        // The physical cleanup writes only through its ports (#6462 Part 5),
+        // so its strict delete call is what marks it.
+        /\bdeleteCommandOwnedStrict\s*\(/.test(value)
       );
     })
     .map(relative)
