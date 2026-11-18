@@ -1,0 +1,123 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/tracking-test-orders/65a100000000000000000002/result",
+    "body": {
+      "result": "not_tracked",
+      "conversion_id": null
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "374",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"176-9x8lABHLCCjmxCvhuCLw7FPxiwA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "65a100000000000000000002",
+      "tested_at": "2026-11-12T03:00:00.000Z",
+      "platform": "ios",
+      "app_version": "1.0.13",
+      "device": "Synthetic Phone 15",
+      "shop_name": "Synthetic Shop B",
+      "offer_id": 42,
+      "order_number": "ORD-0002",
+      "result": "not_tracked",
+      "note": "seen in the app",
+      "recorded_by": "Seeder",
+      "result_updated_at": "2026-11-15T05:00:00.000Z",
+      "result_updated_by": "recorder@gogocash.co"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@gogocash.co",
+        "action": "tracking_test_order.result_updated",
+        "entity_type": "tracking_test_order",
+        "entity_id": "65a100000000000000000002",
+        "summary": "Set the test order at Synthetic Shop B to Not tracked",
+        "metadata": {
+          "result": "not_tracked",
+          "conversion_id": null
+        }
+      }
+    ],
+    "tracking_test_orders": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65a100000000000000000002"
+          },
+          "tested_at": {
+            "$date": "2026-11-12T03:00:00.000Z"
+          },
+          "platform": "ios",
+          "app_version": "1.0.13",
+          "device": "Synthetic Phone 15",
+          "shop_name": "Synthetic Shop B",
+          "offer_id": 42,
+          "order_number": "ORD-0002",
+          "result": "not_tracked",
+          "note": "seen in the app",
+          "recorded_by_id": "admin-seed",
+          "recorded_by_label": "Seeder",
+          "result_updated_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "result_updated_by_id": "recorder-admin",
+          "result_updated_by_label": "recorder@gogocash.co",
+          "createdAt": {
+            "$date": "2026-11-10T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "tracking_test_orders",
+        "filter": {
+          "_id": {
+            "$oid": "65a100000000000000000002"
+          }
+        },
+        "update": {
+          "$unset": {
+            "conversion_id": ""
+          },
+          "$set": {
+            "result": "not_tracked",
+            "result_updated_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "result_updated_by_id": "recorder-admin",
+            "result_updated_by_label": "recorder@gogocash.co",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

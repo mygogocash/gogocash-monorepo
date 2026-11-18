@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/tracking-test-orders/65a100000000000000000001/result",
+    "body": {
+      "result": "not_tracked"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-tZH10tp/rLURp8kDdW+qyNXEg40\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/tracking-test-orders/65a100000000000000000001/result"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "tracking_test_orders": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

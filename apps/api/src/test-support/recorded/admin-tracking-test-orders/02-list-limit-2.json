@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-test-orders?limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "587",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"24b-ZbTGc4Ficche8VFWde6YJNFPQ9c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "65a100000000000000000003",
+          "tested_at": "2026-11-12T03:00:00.000Z",
+          "platform": "android",
+          "app_version": "1.0.13",
+          "shop_name": "Synthetic Shop C",
+          "result": "not_tracked",
+          "recorded_by": "Seeder"
+        },
+        {
+          "id": "65a100000000000000000002",
+          "tested_at": "2026-11-12T03:00:00.000Z",
+          "platform": "ios",
+          "app_version": "1.0.13",
+          "device": "Synthetic Phone 15",
+          "shop_name": "Synthetic Shop B",
+          "offer_id": 42,
+          "order_number": "ORD-0002",
+          "result": "tracked",
+          "conversion_id": "123456",
+          "note": "seen in the app",
+          "recorded_by": "Seeder",
+          "result_updated_at": "2026-11-13T03:00:00.000Z",
+          "result_updated_by": "Seeder"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "tracking_test_orders": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": 2,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "tracking_test_orders",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

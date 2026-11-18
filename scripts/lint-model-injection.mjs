@@ -193,6 +193,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6401 Part 10a: the paid-to-approved sweep is on TasksPort. The rest of
   // TasksService, and the resolver script's store, are exceptions below.
   'tasks',
+  // #6767 (stage-1 codemod)
+  'admin/tracking-test-orders',
 ]);
 
 /**
