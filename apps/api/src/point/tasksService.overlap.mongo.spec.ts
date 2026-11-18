@@ -197,6 +197,10 @@ type TreeState = {
   /** Called after each take and each renewal is recorded. */
   afterTake: Array<() => void>;
   afterRenew: Array<() => void>;
+  /** While set, this tree's renewals wait here before they reach the store. */
+  renewalsPaused?: Promise<void>;
+  /** This tree's renewals that have been sent and not yet answered. */
+  renewalsInFlight: Set<Promise<boolean>>;
 };
 
 type Tree = TreeState & {
@@ -474,6 +478,7 @@ async function bootTree(uri: string, name: TreeName): Promise<Tree> {
     onAnswered: [],
     afterTake: [],
     afterRenew: [],
+    renewalsInFlight: new Set(),
   };
   const superadmin = {
     canActivate: (context: ExecutionContext) => {
@@ -558,10 +563,17 @@ async function bootTree(uri: string, name: TreeName): Promise<Tree> {
   const renew = leases.renew.bind(leases);
   leases.renew = async (lease, ttlMs) => {
     await injectedDelay();
-    const renewed = await renew(lease, ttlMs);
-    state.renewals.push(renewed);
-    for (const listener of state.afterRenew.slice()) listener();
-    return renewed;
+    while (state.renewalsPaused) await state.renewalsPaused;
+    const renewing = renew(lease, ttlMs);
+    state.renewalsInFlight.add(renewing);
+    try {
+      const renewed = await renewing;
+      state.renewals.push(renewed);
+      for (const listener of state.afterRenew.slice()) listener();
+      return renewed;
+    } finally {
+      state.renewalsInFlight.delete(renewing);
+    }
   };
 
   const points = app.get(TasksService);
@@ -572,6 +584,21 @@ async function bootTree(uri: string, name: TreeName): Promise<Tree> {
     Object.assign(route as object, { dailyPointsFenceTiming: SHORT_TIMING });
   }
   return Object.assign(state, { app, connection, points, route, leases });
+}
+
+/**
+ * Holds `tree`'s renewals back from the store, as a stalled holder's are, and
+ * resolves once every renewal already sent has its answer. Returns the call
+ * that lets them through again.
+ */
+async function pauseRenewals(tree: Tree): Promise<() => void> {
+  const resumed = deferred();
+  tree.renewalsPaused = resumed.promise;
+  await Promise.allSettled(tree.renewalsInFlight);
+  return () => {
+    tree.renewalsPaused = undefined;
+    resumed.resolve();
+  };
 }
 
 /** Resolves when `tree`'s driver has answered a command matching `match`. */
@@ -1146,19 +1173,38 @@ describeLocalMongo(
           if (api.renewals.includes(false)) renewLost.resolve();
         });
         let rival: Lease | null = null;
+        let holdFailure: unknown;
         api.arm = {
           after: isAwardScan,
           hold: async () => {
-            // Another process takes the lease while the first row is held:
-            // the record expires, and the rival's take wins it.
-            await worker.connection
-              .collection(LEASES)
-              .updateOne(
-                { lease_key: LEASE_KEY },
-                { $set: { expires_at: new Date(0) } },
-              );
-            rival = await worker.leases.acquire(LEASE_KEY, 60_000);
-            await within(renewLost.promise, "the API's renewal was refused");
+            try {
+              // Another process takes the lease while the first row is held:
+              // the record expires, and the rival's take wins it. A lease
+              // expires only once its holder's renewals stop reaching the
+              // store, so the API's are paused across the two steps. `renew`
+              // matches the key and the token only: one that landed between
+              // them would extend the lease again, and the take would answer
+              // null.
+              const resume = await pauseRenewals(api);
+              try {
+                await worker.connection
+                  .collection(LEASES)
+                  .updateOne(
+                    { lease_key: LEASE_KEY },
+                    { $set: { expires_at: new Date(0) } },
+                  );
+                rival = await worker.leases.acquire(LEASE_KEY, 60_000);
+              } finally {
+                // The next renewal meets the rival's token and is refused.
+                resume();
+              }
+              await within(renewLost.promise, "the API's renewal was refused");
+            } catch (error) {
+              // The purchase writer swallows a failed rate read, so a hold
+              // that failed would otherwise show only as a run that resolved.
+              holdFailure = error;
+              throw error;
+            }
           },
         };
 
@@ -1167,6 +1213,7 @@ describeLocalMongo(
           (error: Error) => error.message,
         );
 
+        expect(holdFailure).toBeUndefined();
         expect(outcome).toBe(
           'The daily points run lost its lease (point:daily-points:v1) and stopped before its next step.',
         );
