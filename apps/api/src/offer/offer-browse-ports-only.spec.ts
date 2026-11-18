@@ -376,6 +376,31 @@ describe('the search ranking over the port rows (#6463 Part 10)', () => {
     expect(idsOf(byCategories.data)).toEqual([id(1), id(2), id(4)]);
   });
 
+  // #6463 Part 12 (StrykerJS, offer.service.ts 1212:12): only recorded step 17
+  // read the shown name, and it needs MongoDB. Here the term sits in the shown
+  // name of offer 2 alone: its provider name and its categories are clean.
+  it('drops an offer whose blacklisted term sits only in the name the member sees, and keeps the rows without it', async () => {
+    const rows = [
+      shop(1, {
+        offer_name: 'Sneaker World',
+        offer_name_display: 'Sneaker World',
+      }),
+      shop(2, {
+        offer_name: 'Urban Sneaker Store',
+        offer_name_display: 'Replica Urban Sneakers',
+      }),
+      shop(3, { offer_name: 'Sneaker Hub', offer_name_display: 'Sneaker Hub' }),
+    ];
+
+    const result = await rank(
+      { blacklist: [{ term: 'REPLICA' }] },
+      'sneaker',
+      rows,
+    );
+
+    expect(idsOf(result.data)).toEqual([id(1), id(3)]);
+  });
+
   it('reads no rule model for a query that is only spaces', async () => {
     const p = ports({
       findPage: jest.fn().mockResolvedValue(sneakers()),
