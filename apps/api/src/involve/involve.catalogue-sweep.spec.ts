@@ -8,6 +8,8 @@ import {
 } from './brand-mint-circuit';
 import { InvolveService } from './involve.service';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
+import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
 /**
  * #3112 S1: the Involve catalogue sync's missing-from-feed sweep, behind the
@@ -90,6 +92,8 @@ function setup(input: {
     {} as never,
     categoryIntegrity as never,
     new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
+    new MongoInvolveReadAdapter(offerModel as never, {} as never, {} as never),
+    new MongoUserReadAdapter({} as never),
     opsAlerts as never,
     undefined,
     adminActivity as never,

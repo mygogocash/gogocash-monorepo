@@ -1,0 +1,23 @@
+{
+  "call": "getCategoryList",
+  "output": [],
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "categories": 1
+        }
+      }
+    ],
+    "offerRows": []
+  }
+}

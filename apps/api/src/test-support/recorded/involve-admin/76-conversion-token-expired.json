@@ -130,7 +130,9 @@
         },
         "limit": 1,
         "sort": null,
-        "projection": null
+        "projection": {
+          "_id": 1
+        }
       },
       {
         "op": "find",
@@ -142,7 +144,9 @@
         },
         "limit": 1,
         "sort": null,
-        "projection": null
+        "projection": {
+          "_id": 1
+        }
       }
     ],
     "rows": {}
