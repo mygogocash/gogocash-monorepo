@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000003/link",
+    "body": {
+      "userId": "64f000000000000000000006"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "204",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cc-3Q8MyynYpf9wj5PBXlUF86QmTx8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This thread is already linked to a member.",
+      "code": "THREAD_ALREADY_LINKED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000003/link"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000003/link → 409: This thread is already linked to a member."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000006\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000003\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

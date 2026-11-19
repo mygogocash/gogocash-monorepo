@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/customer-inbox/64f100000000000000000002/block"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "249",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f9-V22e3MIsCVRseF99lEXyQOCoSu8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Only in-app chats can be blocked. LINE and Messenger messages always reach the inbox.",
+      "code": "THREAD_BLOCK_FORBIDDEN",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000002/block"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "DELETE /admin/customer-inbox/64f100000000000000000002/block → 409: Only in-app chats can be blocked. LINE and Messenger messages always reach the inbox."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

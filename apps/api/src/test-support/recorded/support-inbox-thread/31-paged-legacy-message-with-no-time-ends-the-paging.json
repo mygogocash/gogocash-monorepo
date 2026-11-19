@@ -1,0 +1,130 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/64f100000000000000000009?paged=1&limit=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1445",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5a5-JWS3AXipXdIGs1uCsg/P9YRhGtA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "thread": {
+        "id": "64f100000000000000000009",
+        "channel": "messenger",
+        "channelUserId": "made-up-psid-nine",
+        "gogocashUserId": null,
+        "linked": false,
+        "linkedHow": null,
+        "status": "open",
+        "lastInboundAt": "2026-11-14T17:20:00.000Z",
+        "messagingWindowEndsAt": null,
+        "lastMessageAt": "2026-11-14T17:20:00.000Z",
+        "memberLastReadAt": null,
+        "staffLastReadAt": null,
+        "closedAt": null,
+        "resolvedVia": null,
+        "csat": null,
+        "supportBlockedUntil": null,
+        "memberName": {
+          "displayName": null,
+          "source": null
+        },
+        "lastMessage": {
+          "direction": "inbound",
+          "kind": "text",
+          "preview": "made up legacy words with a time",
+          "hasPhotos": false,
+          "at": "2026-11-14T17:20:00.000Z"
+        },
+        "topic": null,
+        "unread": true,
+        "following": false,
+        "alertsMuted": false,
+        "block": null
+      },
+      "messages": [
+        {
+          "id": "64f200000000000000000387",
+          "direction": "inbound",
+          "body": "made up second legacy words with no time",
+          "sentByAdminId": null,
+          "kind": "text",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        },
+        {
+          "id": "64f200000000000000000386",
+          "direction": "inbound",
+          "body": "made up legacy words with a time",
+          "createdAt": "2026-11-14T17:20:00.000Z",
+          "sentByAdminId": null,
+          "kind": "text",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        }
+      ],
+      "snapshot": {
+        "linked": false,
+        "country": null,
+        "lastConversion": null,
+        "openMissingOrders": 0
+      },
+      "next_before": null
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-31",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_viewed",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000009",
+          "summary": "Viewed a customer inbox thread",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000009\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64f100000000000000000009\"}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"limit\":3}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000009\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}"
+    ]
+  }
+}

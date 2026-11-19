@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/64f10000000000000000000a?paged=1&limit=lots"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "221",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"dd-bb+zuFi8W9e1Q36YQIDYut1+XwE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must be an integer from 1 to 50.",
+      "code": "INVALID_LIMIT",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f10000000000000000000a?paged=[redacted]&limit=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox/64f10000000000000000000a?paged=[redacted]&limit=[redacted] → 400: limit must be an integer from 1 to 50."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

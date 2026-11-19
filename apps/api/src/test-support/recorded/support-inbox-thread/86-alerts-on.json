@@ -1,0 +1,112 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000006/alerts",
+    "body": {
+      "muted": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "31",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f-NNc8Lvmzzhzsv+dCGgyG4OVYClE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "alertsMuted": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-86",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_alerts_unmuted",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000006",
+          "summary": "Turned on a customer inbox chat's alerts",
+          "metadata": {
+            "subject_ids": [
+              "64f000000000000000000005"
+            ]
+          }
+        }
+      }
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f100000000000000000006"
+          },
+          "gogocash_user_id": {
+            "$oid": "64f000000000000000000005"
+          },
+          "linked_how": "app_session",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": {
+            "$date": "2026-11-15T04:55:00.000Z"
+          },
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "support_block": {
+            "reason": "made up reason for the first block",
+            "at": {
+              "$date": "2026-11-15T04:00:00.000Z"
+            },
+            "by_admin_id": "made-up-blocking-admin",
+            "by_label": "made-up-blocker@example.invalid"
+          },
+          "staff_marked_unread": true,
+          "staff_following": true,
+          "staff_alerts_muted": false,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64f000000000000000000005",
+          "status": "awaiting_draft",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"},\"staff_alerts_muted\":true},\"u\":{\"$set\":{\"staff_alerts_muted\":false,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

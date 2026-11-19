@@ -1,0 +1,17 @@
+{
+  "call": {
+    "method": "getOrCreateMemberThread",
+    "member": "64b5000000000000000000a1"
+  },
+  "output": {
+    "throws": {
+      "name": "Error",
+      "message": "made-up failure: the chat read is down"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "commands": []
+  }
+}

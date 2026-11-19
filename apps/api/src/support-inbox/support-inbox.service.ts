@@ -80,6 +80,10 @@ import {
   type SupportInboxThreadFilter,
 } from './support-inbox-list.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
+import {
+  SupportInboxThreadPort,
+  type SupportInboxMemberThread,
+} from './support-inbox-thread.port';
 import { readSupportHours } from './support-hours';
 import {
   isLineAutoAckDue,
@@ -93,11 +97,7 @@ import {
   SupportLineAutoAckPort,
   type LineAckThread,
 } from './support-line-auto-ack.port';
-import {
-  decodeSupportCursor,
-  encodeSupportCursor,
-  olderThanCursor,
-} from './support-paging';
+import { decodeSupportCursor, encodeSupportCursor } from './support-paging';
 import {
   messengerWindowEndsAt,
   replyLineText,
@@ -146,10 +146,6 @@ function clipBody(value: string): string {
 function supportRetainUntil(lastActivityAt: Date): Date {
   return new Date(lastActivityAt.getTime() + SUPPORT_RETENTION_MS);
 }
-
-/** Legacy thread view: only delivered rows, exactly as before claim-first sends. */
-const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
-const DELIVERED_ONLY = { delivery_state: { $nin: UNDELIVERED_STATES } };
 
 /** S14 staff mute: the longest a member's in-app sends can be paused (T7). */
 const SUPPORT_MUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
@@ -401,8 +397,12 @@ const NO_THREAD_LATEST: ThreadLatest = {
   inboundAt: null,
 };
 
+/**
+ * A message the staff view reads: a row of the thread port (#6468 Part 8),
+ * whose ids are hex.
+ */
 type MessageRow = {
-  _id: Types.ObjectId;
+  _id: Types.ObjectId | string;
   direction: string;
   body: string;
   createdAt?: Date;
@@ -501,6 +501,11 @@ export class SupportInboxService {
     // and its search, each chat's newest messages and member's username) go
     // through it. Not optional, for the same reason.
     private readonly list: SupportInboxListPort,
+    // #6468 Part 8: a chat's message reads, the member reads of the market
+    // scope and of a link, the chat's link, close, closing line, read time,
+    // team flags, block and mute, and the member's own chat go through it.
+    // Not optional, for the same reason.
+    private readonly threadPort: SupportInboxThreadPort,
     // S10: text-free wake push after a staff reply on an in_app thread.
     // Optional so specs and callers that never reply in-app need not wire it.
     @Optional()
@@ -990,16 +995,15 @@ export class SupportInboxService {
    */
   async getThread(threadId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const thread = await this.requireThreadInScope(threadId, access);
-    const messages = await this.messages
-      .find({ thread_id: thread._id, ...DELIVERED_ONLY })
-      .sort({ createdAt: 1 })
-      .lean();
+    const messages = await this.threadPort.listDeliveredMessages(
+      String(thread._id),
+    );
     const [serialized] = await this.serializeThreads([
       thread as unknown as ThreadRow,
     ]);
     return {
       thread: serialized,
-      messages: messages.map((row) => this.serializeMessage(row as MessageRow)),
+      messages: messages.map((row) => this.serializeMessage(row)),
       snapshot: await this.snapshotForThread(thread),
     };
   }
@@ -1016,18 +1020,16 @@ export class SupportInboxService {
   ) {
     const thread = await this.requireThreadInScope(threadId, access);
     const limit = query.limit ?? SUPPORT_CHAT_PAGE_DEFAULT;
-    const filter: Record<string, unknown> = { thread_id: thread._id };
-    if (query.before) {
-      Object.assign(
-        filter,
-        olderThanCursor('createdAt', decodeSupportCursor(query.before)),
-      );
-    }
-    const rows = (await this.messages
-      .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(limit + 1)
-      .lean()) as MessageRow[];
+    // A bad cursor is a 400 after the chat read and before the page read.
+    const cursor = query.before ? decodeSupportCursor(query.before) : null;
+    // One more than the page, so an older page shows.
+    const rows = await this.threadPort.listMessagePage({
+      threadId: String(thread._id),
+      before: cursor
+        ? { at: cursor.at, id: cursor.id.toHexString() }
+        : undefined,
+      limit: limit + 1,
+    });
     const page = rows.slice(0, limit).reverse();
     const oldest = page[0];
     const next_before =
@@ -1055,23 +1057,19 @@ export class SupportInboxService {
     if (!Types.ObjectId.isValid(userId)) {
       throw new BadRequestException('userId is invalid.');
     }
-    const user = await this.users.findById(userId).select({ _id: 1 }).lean();
-    if (!user) {
+    const memberId = await this.threadPort.findMemberId(userId);
+    if (!memberId) {
       throw new NotFoundException('User not found.');
     }
     const thread = await this.requireThread(threadId);
     if (thread.channel === 'in_app') throw threadLinkForbidden();
     if (thread.gogocash_user_id) throw threadAlreadyLinked();
 
-    const result = await this.threads.updateOne(
-      {
-        _id: thread._id,
-        channel: { $ne: 'in_app' },
-        gogocash_user_id: null,
-      },
-      { $set: { gogocash_user_id: user._id, linked_how: 'admin' } },
-    );
-    if (!result.matchedCount) throw threadAlreadyLinked();
+    const linked = await this.threadPort.linkMember({
+      threadId: String(thread._id),
+      memberId,
+    });
+    if (!linked) throw threadAlreadyLinked();
     return this.getThread(threadId);
   }
 
@@ -1224,36 +1222,21 @@ export class SupportInboxService {
   async getOrCreateMemberThread(
     userId: string,
     now: Date,
-  ): Promise<SupportThreadDocument> {
+  ): Promise<SupportInboxMemberThread> {
     if (!EXACT_OBJECT_ID_HEX.test(userId)) {
       throw new NotFoundException('Support thread not found.');
     }
     await this.requireSupportStorageReady();
-    const key = { channel: 'in_app' as const, channel_user_id: userId };
-    let thread: SupportThreadDocument | null;
-    try {
-      thread = await this.threads.findOneAndUpdate(
-        key,
-        {
-          $setOnInsert: {
-            ...key,
-            gogocash_user_id: new Types.ObjectId(userId),
-            linked_how: 'app_session',
-            status: 'self_serve',
-            last_inbound_at: now,
-            messaging_window_ends_at: null,
-            last_message_at: now,
-          },
-          $max: { retain_until: supportRetainUntil(now) },
-        },
-        { upsert: true, returnDocument: 'after' },
-      );
-    } catch (error) {
-      // Lost a concurrent first-message race: the winner's thread exists.
-      if (!isDuplicateKey(error)) throw error;
-      thread = await this.threads.findOne(key);
+    let thread = await this.threadPort.openMemberThread({
+      memberId: userId,
+      now,
+      retainUntil: supportRetainUntil(now),
+    });
+    // Lost a concurrent first-message race: the winner's thread exists.
+    if (thread === 'duplicate') {
+      thread = await this.threadPort.findMemberThread(userId);
     }
-    if (!thread || String(thread.gogocash_user_id ?? '') !== userId) {
+    if (!thread || (thread.gogocash_user_id ?? '') !== userId) {
       throw new NotFoundException('Support thread not found.');
     }
     return thread;
@@ -1278,50 +1261,36 @@ export class SupportInboxService {
       return { ok: true, alreadyClosed: true, closedAt: thread.closed_at };
     }
     const inApp = thread.channel === 'in_app';
-    const updated = await this.threads.findOneAndUpdate(
-      { _id: thread._id, status: { $ne: 'closed' } },
-      {
-        $set: {
-          status: 'closed',
-          closed_at: now,
-          closed_by_admin_id: actorId,
-          resolved_via: 'staff',
-        },
-        $max: {
-          retain_until: supportRetainUntil(now),
-          ...(inApp ? { last_message_at: now } : {}),
-        },
-      },
-      { returnDocument: 'after' },
-    );
-    if (!updated) {
+    const closed = await this.threadPort.closeThread({
+      threadId: String(thread._id),
+      actorId,
+      now,
+      retainUntil: supportRetainUntil(now),
+      stampLastMessage: inApp,
+    });
+    if (!closed) {
       const current = await this.requireThread(threadId);
       return { ok: true, alreadyClosed: true, closedAt: current.closed_at };
     }
     if (inApp) {
       const line = buildClosedLine('staff');
+      // A line stored already (a replay in the same millisecond) answers
+      // `duplicate` and is not logged; any other failure is logged and the
+      // closure still stands.
       try {
-        await this.messages.create({
-          thread_id: thread._id,
-          channel: 'in_app',
-          provider_message_id: `sys:closed:${String(thread._id)}:${now.getTime()}`,
-          direction: 'outbound',
+        await this.threadPort.insertClosedLine({
+          threadId: String(thread._id),
+          providerMessageId: `sys:closed:${String(thread._id)}:${now.getTime()}`,
           body: line.body,
-          // Not a staff reply: it must not count as one or end a wait.
-          sent_by_admin_id: null,
-          kind: 'system',
-          system_code: line.system_code,
-          system_vars: line.system_vars,
-          delivery_kind: 'in_app',
+          systemCode: line.system_code,
+          systemVars: line.system_vars,
         });
       } catch (error) {
-        if (!isDuplicateKey(error)) {
-          this.logger.error(
-            `support.close_line_write_failed code=${
-              (error as { code?: unknown })?.code ?? 'unknown'
-            }`,
-          );
-        }
+        this.logger.error(
+          `support.close_line_write_failed code=${
+            (error as { code?: unknown })?.code ?? 'unknown'
+          }`,
+        );
       }
     }
     this.logger.log(`support.thread_closed channel=${thread.channel}`);
@@ -1338,14 +1307,11 @@ export class SupportInboxService {
     options?: { now?: Date },
   ): Promise<void> {
     const thread = await this.requireThread(threadId);
-    await this.threads.updateOne(
-      { _id: thread._id },
-      {
-        $max: { staff_last_read_at: options?.now ?? new Date() },
-        // #4273: opening the chat clears "Mark as unread".
-        $set: { staff_marked_unread: false },
-      },
-    );
+    // #4273: opening the chat also clears "Mark as unread".
+    await this.threadPort.markStaffRead({
+      threadId: String(thread._id),
+      at: options?.now ?? new Date(),
+    });
   }
 
   /**
@@ -1391,20 +1357,20 @@ export class SupportInboxService {
   ): Promise<SupportBlockResult> {
     const thread = await this.requireThread(threadId);
     if (thread.channel !== 'in_app') throw threadBlockForbidden();
-    const block: SupportThreadBlock = {
+    const block = {
       reason,
       at: options?.now ?? new Date(),
-      by_admin_id: actor.id,
-      by_label: actor.label,
+      byAdminId: actor.id,
+      byLabel: actor.label,
     };
-    const result = await this.threads.updateOne(
-      { _id: thread._id, channel: 'in_app' },
-      { $set: { support_block: block } },
-    );
-    if (!result.matchedCount) throw threadNotFound();
+    const blocked = await this.threadPort.setBlock({
+      threadId: String(thread._id),
+      block,
+    });
+    if (!blocked) throw threadNotFound();
     this.logger.log('support.thread_blocked channel=in_app');
     return {
-      block: { reason: block.reason, at: block.at, byLabel: block.by_label },
+      block: { reason: block.reason, at: block.at, byLabel: block.byLabel },
       gogocashUserId: memberIdOf(thread),
     };
   }
@@ -1413,11 +1379,8 @@ export class SupportInboxService {
   async unblockThread(threadId: string): Promise<SupportThreadFlagResult> {
     const thread = await this.requireThread(threadId);
     if (thread.channel !== 'in_app') throw threadBlockForbidden();
-    const result = await this.threads.updateOne(
-      { _id: thread._id, support_block: { $ne: null } },
-      { $set: { support_block: null } },
-    );
-    const changed = await this.matchedOrGone(thread._id, result.matchedCount);
+    const lifted = await this.threadPort.clearBlock(String(thread._id));
+    const changed = await this.matchedOrGone(String(thread._id), lifted);
     if (changed) this.logger.log('support.thread_unblocked channel=in_app');
     return { changed, gogocashUserId: memberIdOf(thread) };
   }
@@ -1432,12 +1395,13 @@ export class SupportInboxService {
     value: boolean,
   ): Promise<SupportThreadFlagResult> {
     const thread = await this.requireThread(threadId);
-    const result = await this.threads.updateOne(
-      { _id: thread._id, [field]: value ? { $ne: true } : true },
-      { $set: { [field]: value } },
-    );
+    const set = await this.threadPort.setTeamFlag({
+      threadId: String(thread._id),
+      flag: field,
+      value,
+    });
     return {
-      changed: await this.matchedOrGone(thread._id, result.matchedCount),
+      changed: await this.matchedOrGone(String(thread._id), set),
       gogocashUserId: memberIdOf(thread),
     };
   }
@@ -1448,15 +1412,11 @@ export class SupportInboxService {
    * never a 200 for a write that stored nothing).
    */
   private async matchedOrGone(
-    threadId: Types.ObjectId,
-    matchedCount: number,
+    threadId: string,
+    matched: boolean,
   ): Promise<boolean> {
-    if (matchedCount > 0) return true;
-    const still = await this.threads.countDocuments(
-      { _id: threadId },
-      { limit: 1 },
-    );
-    if (!still) throw threadNotFound();
+    if (matched) return true;
+    if (!(await this.threadPort.threadExists(threadId))) throw threadNotFound();
     return false;
   }
 
@@ -1504,10 +1464,7 @@ export class SupportInboxService {
       until === null
         ? wasActive
         : !(wasActive && current.getTime() === until.getTime());
-    await this.threads.updateOne(
-      { _id: thread._id },
-      { $set: { support_blocked_until: until } },
-    );
+    await this.threadPort.setMuteUntil({ threadId: String(thread._id), until });
     if (changed) {
       this.logger.log(
         `support.thread_${until ? 'muted' : 'unmuted'} channel=in_app`,
@@ -1706,11 +1663,13 @@ export class SupportInboxService {
     if (isHqCountrySet(access.countrySet)) return thread;
     const userScope = marketScopeFilter(access.countrySet);
     if (!userScope || !thread.gogocash_user_id) throw threadNotFound();
-    const member = await this.users
-      .findOne({ _id: thread.gogocash_user_id, ...userScope })
-      .select({ _id: 1 })
-      .lean();
-    if (!member) throw threadNotFound();
+    // The link as text: an id is cast back to it on MongoDB, and a legacy
+    // link stored as text is read as text, as before (#6468 Part 8).
+    const inScope = await this.threadPort.isMemberInMarkets({
+      memberId: String(thread.gogocash_user_id),
+      countrySet: access.countrySet,
+    });
+    if (!inScope) throw threadNotFound();
     return thread;
   }
 

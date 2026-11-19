@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000002/mute",
+    "body": {
+      "until": "2026-11-16T05:00:00.000Z"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "251",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fb-JlChobNpUDtNt2VLTU8PF6i7Q1k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Only in-app threads can be muted; LINE and Messenger messages cannot be paused from here.",
+      "code": "THREAD_MUTE_FORBIDDEN",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000002/mute"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000002/mute → 409: Only in-app threads can be muted; LINE and Messenger messages cannot be paused from here."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

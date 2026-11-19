@@ -143,6 +143,7 @@ function serviceOn(list: unknown): SupportInboxService {
     refusingModel('missingOrders') as never,
     refusingModel('lineAck') as never,
     list as never,
+    refusingModel('threadPort') as never,
   );
 }
 

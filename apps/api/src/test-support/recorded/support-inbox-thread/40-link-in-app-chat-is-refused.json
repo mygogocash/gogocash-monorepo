@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000001/link",
+    "body": {
+      "userId": "64f000000000000000000006"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "218",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da-bEfm6yzaj1Hn1aYaTtYJRVnDo1U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "In-app threads are already tied to the signed-in member.",
+      "code": "THREAD_LINK_FORBIDDEN",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000001/link"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000001/link → 409: In-app threads are already tied to the signed-in member."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000006\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

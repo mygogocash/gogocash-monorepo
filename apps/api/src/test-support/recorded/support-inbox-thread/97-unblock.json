@@ -1,0 +1,107 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/customer-inbox/64f100000000000000000006/block"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "24",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"18-ViN3jGdSj4BSFHCFtmQvFjU5ABE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "block": null
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.thread_unblocked channel=in_app"
+      ]
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-97",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_unblocked",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000006",
+          "summary": "Unblocked a member's in-app support messages",
+          "metadata": {
+            "subject_ids": [
+              "64f000000000000000000005"
+            ]
+          }
+        }
+      }
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f100000000000000000006"
+          },
+          "gogocash_user_id": {
+            "$oid": "64f000000000000000000005"
+          },
+          "linked_how": "app_session",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": {
+            "$date": "2026-11-15T04:55:00.000Z"
+          },
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "support_block": null,
+          "staff_marked_unread": true,
+          "staff_following": true,
+          "staff_alerts_muted": true,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64f000000000000000000005",
+          "status": "awaiting_draft",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"},\"support_block\":{\"$ne\":null}},\"u\":{\"$set\":{\"support_block\":null,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

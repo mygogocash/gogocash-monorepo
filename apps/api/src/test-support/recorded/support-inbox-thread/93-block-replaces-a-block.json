@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000006/block",
+    "body": {
+      "reason": "made up second reason"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-Y6AcHLEYcLnb1IcsXqEHWRD0etg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "block": {
+        "reason": "made up second reason",
+        "at": "2026-11-15T05:00:00.000Z",
+        "byLabel": "recorder@gogocash.co"
+      }
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.thread_blocked channel=in_app"
+      ]
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-93",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_blocked",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000006",
+          "summary": "Blocked a member's in-app support messages",
+          "metadata": {
+            "reason_length": 21,
+            "subject_ids": [
+              "64f000000000000000000005"
+            ]
+          }
+        }
+      }
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f100000000000000000006"
+          },
+          "gogocash_user_id": {
+            "$oid": "64f000000000000000000005"
+          },
+          "linked_how": "app_session",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": {
+            "$date": "2026-11-15T04:55:00.000Z"
+          },
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": {
+            "$date": "2026-11-17T05:00:00.000Z"
+          },
+          "support_block": {
+            "reason": "made up second reason",
+            "at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "by_admin_id": "recorder-admin-93",
+            "by_label": "recorder@gogocash.co"
+          },
+          "staff_marked_unread": true,
+          "staff_following": true,
+          "staff_alerts_muted": true,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64f000000000000000000005",
+          "status": "awaiting_draft",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"},\"channel\":\"in_app\"},\"u\":{\"$set\":{\"support_block\":{\"$__parent\":{\"$undefined\":true},\"$__\":{\"activePaths\":{\"paths\":{\"by_label\":\"modify\",\"by_admin_id\":\"modify\",\"at\":\"modify\",\"reason\":\"modify\"},\"states\":{\"require\":{},\"modify\":{\"reason\":true,\"at\":true,\"by_admin_id\":true,\"by_label\":true}}}},\"_doc\":{\"reason\":\"made up second reason\",\"at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"by_admin_id\":\"recorder-admin-93\",\"by_label\":\"recorder@gogocash.co\"}},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}
