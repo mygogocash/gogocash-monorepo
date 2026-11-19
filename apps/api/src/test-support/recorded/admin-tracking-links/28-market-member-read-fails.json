@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-7Y0zFbvOfo54BXaCfbcC1mpWe+k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:28:00.000Z",
+      "path": "/admin/tracking-links"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}

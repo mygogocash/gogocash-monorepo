@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders?status=lost"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "202",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ca-L8BJSBZ2f8fjfcdDiRHp4B6GOjA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "status must be pending, under_review, approved or rejected, or a comma list of them",
+      "timestamp": "2026-11-15T05:16:00.000Z",
+      "path": "/admin/missing-orders?status=[redacted]"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/missing-orders?status=[redacted] U+2192 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

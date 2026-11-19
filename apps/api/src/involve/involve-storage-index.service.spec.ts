@@ -60,6 +60,7 @@ function build(port: Stub): InvolveService {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     ),
     new MongoUserReadAdapter({} as never),
   );

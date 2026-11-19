@@ -1,0 +1,304 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import/preview",
+    "body": {
+      "country": "TH"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "4233",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1089-afm30X9zPPzEvI5rxt8MzikMKyU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "country": "TH",
+      "counts": {
+        "create": 3,
+        "update": 1,
+        "skip": 21
+      },
+      "skipped_by_reason": {
+        "unchanged": 1,
+        "admin_edited": 1,
+        "xtra_expired": 1,
+        "invalid_link": 7,
+        "no_programme": 1,
+        "programme_not_live": 3,
+        "programme_does_not_cover": 1,
+        "invalid_rate": 2,
+        "invalid_xtra_dates": 1,
+        "admin_added": 1,
+        "duplicate_shop": 2
+      },
+      "create": [
+        {
+          "involve_shop_id": 8001,
+          "shop_name": "Synthetic Feed 8001",
+          "shop_url": "https://shopee.co.th/synthetic-feed-8001",
+          "cashback_rate": 1.5,
+          "xtra_valid_until": "2026-12-31T00:00:00.000Z"
+        },
+        {
+          "involve_shop_id": 8002,
+          "shop_name": "Synthetic Feed 8002",
+          "shop_url": "https://shopee.co.th/synthetic-feed-8002",
+          "cashback_rate": 2,
+          "xtra_valid_until": null
+        },
+        {
+          "involve_shop_id": 8022,
+          "shop_name": "Synthetic Feed 8022",
+          "shop_url": "https://shopee.co.th/synthetic-feed-dup",
+          "cashback_rate": 1.5,
+          "xtra_valid_until": null
+        }
+      ],
+      "update": [
+        {
+          "id": "66a420000000000000000008",
+          "involve_shop_id": 7001,
+          "shop_name": "Synthetic Xtra One Renamed",
+          "fields": [
+            "shop_name",
+            "cashback_rate",
+            "logo_url",
+            "xtra_valid_from",
+            "xtra_valid_until"
+          ]
+        }
+      ],
+      "skip": [
+        {
+          "involve_shop_id": 7002,
+          "shop_name": "Synthetic Xtra Two",
+          "reason": "unchanged",
+          "detail": "Already up to date."
+        },
+        {
+          "involve_shop_id": 7003,
+          "shop_name": "Synthetic Xtra Three",
+          "reason": "admin_edited",
+          "detail": "An admin edited this shop after it was imported."
+        },
+        {
+          "involve_shop_id": 8006,
+          "shop_name": "Synthetic Feed 8006",
+          "reason": "xtra_expired",
+          "detail": "The Xtra rate ended on 2026-11-01."
+        },
+        {
+          "involve_shop_id": 8007,
+          "shop_name": "Synthetic Feed 8007",
+          "reason": "invalid_link",
+          "detail": "Paste the full link to the shop, e.g. https://shopee.co.th/…"
+        },
+        {
+          "involve_shop_id": 8008,
+          "shop_name": "Synthetic Feed 8008",
+          "reason": "invalid_link",
+          "detail": "Paste the full link to the shop, e.g. https://shopee.co.th/…"
+        },
+        {
+          "involve_shop_id": 8009,
+          "shop_name": "Synthetic Feed 8009",
+          "reason": "invalid_link",
+          "detail": "The shop link must start with https://"
+        },
+        {
+          "involve_shop_id": 8010,
+          "shop_name": "Synthetic Feed 8010",
+          "reason": "invalid_link",
+          "detail": "A Shopee TH shop link must be on shopee.co.th. Use the shop's page on shopee.co.th, not a short or share link."
+        },
+        {
+          "involve_shop_id": 8011,
+          "shop_name": "Synthetic Feed 8011",
+          "reason": "invalid_link",
+          "detail": "This is a product page. Use the shop's own page on shopee.co.th; product links are not supported yet."
+        },
+        {
+          "involve_shop_id": 8012,
+          "shop_name": "Synthetic Feed 8012",
+          "reason": "invalid_link",
+          "detail": "Use the shop's own page on shopee.co.th, e.g. https://shopee.co.th/shopname"
+        },
+        {
+          "involve_shop_id": 8013,
+          "shop_name": "Synthetic Feed 8013",
+          "reason": "no_programme",
+          "detail": "The Xtra sync found no programme for this shop."
+        },
+        {
+          "involve_shop_id": 8014,
+          "shop_name": "Synthetic Feed 8014",
+          "reason": "programme_not_live",
+          "detail": "The partner does not allow cashback on this programme."
+        },
+        {
+          "involve_shop_id": 8015,
+          "shop_name": "Synthetic Feed 8015",
+          "reason": "programme_not_live",
+          "detail": "The programme is inactive."
+        },
+        {
+          "involve_shop_id": 8016,
+          "shop_name": "Synthetic Feed 8016",
+          "reason": "programme_not_live",
+          "detail": "The programme is pending review."
+        },
+        {
+          "involve_shop_id": 8017,
+          "shop_name": "Synthetic Feed 8017",
+          "reason": "programme_does_not_cover",
+          "detail": "Synthetic Shopee SG does not cover TH. Pick a programme for TH."
+        },
+        {
+          "involve_shop_id": 8018,
+          "shop_name": "Synthetic Feed 8018",
+          "reason": "invalid_rate",
+          "detail": "The Xtra rate is not between 0% and 100%."
+        },
+        {
+          "involve_shop_id": 8019,
+          "shop_name": "Synthetic Feed 8019",
+          "reason": "invalid_rate",
+          "detail": "The Xtra rate is not between 0% and 100%."
+        },
+        {
+          "involve_shop_id": 8020,
+          "shop_name": "Synthetic Feed 8020",
+          "reason": "invalid_xtra_dates",
+          "detail": "The Xtra end date must be on or after the start date."
+        },
+        {
+          "involve_shop_id": 8021,
+          "shop_name": "Synthetic Feed 8021",
+          "reason": "admin_added",
+          "detail": "An admin already added this shop by hand."
+        },
+        {
+          "involve_shop_id": 8023,
+          "shop_name": "Synthetic Feed 8023",
+          "reason": "duplicate_shop",
+          "detail": "Another imported shop already uses this shop link."
+        },
+        {
+          "involve_shop_id": 8024,
+          "shop_name": "Synthetic Feed 8024",
+          "reason": "duplicate_shop",
+          "detail": "Another imported shop already uses this shop link."
+        },
+        {
+          "involve_shop_id": 8025,
+          "shop_name": "Synthetic Feed 8025",
+          "reason": "invalid_link",
+          "detail": "Paste the full link to the shop, e.g. https://shopee.co.th/…"
+        }
+      ],
+      "truncated": false,
+      "plan_hash": "e3c137434c99fd5914a88b329a2d91e12babfe1749f7441c9d2d9d79896bb6d8"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "active": true,
+          "country": {
+            "$regex": "^(th|thailand)$",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "cashbackRate": 1,
+          "periodStart": 1,
+          "periodEnd": 1,
+          "offerId": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "marketplace": "shopee",
+          "country": "TH"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "involve_shop_id": 1,
+          "shop_key": 1,
+          "shop_name": 1,
+          "shop_url": 1,
+          "offer_id": 1,
+          "cashback_rate": 1,
+          "logo_url": 1,
+          "xtra_valid_from": 1,
+          "xtra_valid_until": 1,
+          "admin_edited_at": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000001"
+              },
+              {
+                "$oid": "66a410000000000000000005"
+              },
+              {
+                "$oid": "66a410000000000000000007"
+              },
+              {
+                "$oid": "66a410000000000000000008"
+              },
+              {
+                "$oid": "66a410000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

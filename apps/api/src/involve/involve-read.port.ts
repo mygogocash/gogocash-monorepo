@@ -1,9 +1,12 @@
+import type { OfferCashbackAllowedPort } from '../offer/offer-cashback-allowed.port';
+
 /**
- * The reads of the Involve module that only look (#6465 Parts 4 and 5a): the
- * offer category list, the duplicate-offer check, the fee rate, a member's
- * conversion list, and the reads the click preflight makes before a link is
- * minted or a click is recorded. Nothing here writes, opens a transaction,
- * takes a lock or touches a balance.
+ * The reads of the Involve module that only look (#6465 Parts 4, 5a and 5b):
+ * the offer category list, the duplicate-offer check, the fee rate, a
+ * member's conversion list, the reads the click preflight makes before a link
+ * is minted or a click is recorded, a member's cached tracking links, and the
+ * reader the shared cashback guard reads through. Nothing here writes, opens
+ * a transaction, takes a lock or touches a balance.
  *
  * Each method sends the command `InvolveService` sent before the move and
  * returns only what the service reads. A store failure throws the store's
@@ -137,6 +140,43 @@ export type MintOfferRow = {
   provider_merchant_id?: number;
   consecutive_mint_failures?: number;
   mint_circuit_last_failure_at?: Date | null;
+};
+
+/**
+ * A row of a member's tracking-link cache (#6465 Part 5b), as the service
+ * read it: the stored row whole, read as a document, so the schema's
+ * defaults fill what the row lacks (`source` is `'involve'`, `click_date` is
+ * `[]`) and every stored field is kept, declared by the schema or not, in the
+ * order a caller serialises it. The `create-affiliate` answer can be this
+ * row, so no field is left out. `_id` and `user_id` are hex; dates stay
+ * dates. The fields the service types are typed here.
+ */
+export type CachedDestinationRow = {
+  _id: string;
+  source?: string;
+  deeplink?: string;
+  destination_hash?: string;
+  destination_url?: string;
+} & Record<string, unknown>;
+
+/** What a member's link for one exact destination is looked up with. */
+export type ExactDestinationRead = {
+  /** The network that minted the link. */
+  source: string;
+  /** The member's id, as hex. */
+  userId: string;
+  offerId: number;
+  merchantId: number;
+  /** The SHA-256 of the canonical destination (the general sentinel for none). */
+  destinationHash: string;
+};
+
+/** What a member's hashless legacy general link is looked up with. */
+export type LegacyGeneralDestinationRead = {
+  /** The member's id, as hex. */
+  userId: string;
+  offerId: number;
+  merchantId: number;
 };
 
 export abstract class InvolveReadPort {
@@ -273,4 +313,43 @@ export abstract class InvolveReadPort {
    * mint refuses to run on. Throws the store's error.
    */
   abstract involveOfferRowExists(offerId: number): Promise<boolean>;
+
+  /**
+   * The member's cached link for one exact destination (#6465 Part 5b).
+   * Sends `findOne` on the links with `source`, `user_id` (as an
+   * `ObjectId`), `offer_id`, `merchant_id` and `destination_hash`, in this
+   * key order, with no projection, and reads a document (see
+   * `CachedDestinationRow`). The unique destination index allows one such
+   * row. `null` when no row matches. A `read.userId` that is not an ObjectId
+   * throws before a command is sent, and so does a store failure.
+   */
+  abstract findExactDestination(
+    read: ExactDestinationRead,
+  ): Promise<CachedDestinationRow | null>;
+
+  /**
+   * The member's hashless legacy general link (#1555): a row minted before
+   * destinations were hashed, for no destination. Sends `findOne` on the
+   * links with `user_id` (as an `ObjectId`), `offer_id`, `merchant_id`,
+   * `destination_hash` absent, and an `$and` of two `$or`s, in this key
+   * order: `source` `'involve'` or absent, and `destination_url` `''` or
+   * absent. No projection; it reads a document (see `CachedDestinationRow`),
+   * so a row with no `source` answers `'involve'`. A row of another network,
+   * the Xtra click rows among them, and a row whose `source` or
+   * `destination_url` is stored as null are not legacy general rows. `null`
+   * when no row matches. A `read.userId` that is not an ObjectId throws
+   * before a command is sent, and so does a store failure.
+   */
+  abstract findLegacyGeneralDestination(
+    read: LegacyGeneralDestinationRead,
+  ): Promise<CachedDestinationRow | null>;
+
+  /**
+   * The reader the shared cashback guard in `offer/cashback-allowed.ts`
+   * reads through on this store (#6465 Part 5b, option B). The guard keeps
+   * the rule: which reads, in which order, which programme ids count, and
+   * the 422. This hands it the three reads, on the offers this store holds,
+   * as `OfferCashbackAllowedPort` defines them. Building it reads nothing.
+   */
+  abstract offerCashbackAllowedReads(): OfferCashbackAllowedPort;
 }

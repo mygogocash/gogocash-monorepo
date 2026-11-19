@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/missing-orders/66a530000000000000000012/submit"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-c4q6wvOSMk8Gu7Er0KZoMipnoRs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:10:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000012/submit"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/missing-orders/66a530000000000000000012/submit U+2192 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

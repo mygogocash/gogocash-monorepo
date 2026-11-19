@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-VYgN9cNwxQIR71iED0iyuH9GePY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T06:38:00.000Z",
+      "path": "/admin/notifications"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "message": "GET /admin/notifications → 401: Your admin session is missing an identity. Please sign in again."
+      }
+    ],
+    "commands": []
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links?page=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "141",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8d-LzrY2EZ/ZpPOkdOG2BHYc3db2+s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must not be less than 1",
+      "timestamp": "2026-11-15T05:10:00.000Z",
+      "path": "/admin/shop-links?page=[redacted]"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/shop-links?page=[redacted] U+2192 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

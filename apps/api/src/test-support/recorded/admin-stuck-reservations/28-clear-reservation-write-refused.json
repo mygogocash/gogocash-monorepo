@@ -1,0 +1,131 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        "fake-reservation-0001"
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-y+JKie5YQdwigffE/SbpBrE4CAE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:28:00.000Z",
+      "path": "/admin/affiliate/stuck-reservations/clear"
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0001",
+          "status": "provider_started",
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000001"
+          },
+          "offer_id": 5001,
+          "merchant_id": 1,
+          "destination_hash": "08440a6c742911e4e2df360683b034eaa19cb8f7832260a3f7bd70fa79e28c39",
+          "destination_url": "https://example.invalid/deal-1",
+          "lease_expires_at": {
+            "$date": "2026-11-15T03:23:00.000Z"
+          },
+          "provider_status_code": {
+            "$exists": false
+          },
+          "tracked_deeplink": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000001"
+          },
+          "offer_id": 5001,
+          "merchant_id": 1,
+          "destination_hash": "08440a6c742911e4e2df360683b034eaa19cb8f7832260a3f7bd70fa79e28c39"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0001",
+          "status": "provider_started",
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000001"
+          },
+          "offer_id": 5001,
+          "merchant_id": 1,
+          "destination_hash": "08440a6c742911e4e2df360683b034eaa19cb8f7832260a3f7bd70fa79e28c39",
+          "destination_url": "https://example.invalid/deal-1",
+          "lease_expires_at": {
+            "$date": "2026-11-15T03:23:00.000Z"
+          },
+          "provider_status_code": {
+            "$exists": false
+          },
+          "tracked_deeplink": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "provider_rejected",
+            "updated_at": {
+              "$date": "2026-11-15T05:28:00.000Z"
+            }
+          },
+          "$unset": {
+            "ops_alerted_at": ""
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

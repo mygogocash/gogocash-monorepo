@@ -712,8 +712,6 @@ describeLocalMongo(
       );
       const commandModel = options.writeCommandModel ?? writeCommands;
       return new PolicyMediaWriteService(
-        connection,
-        commandModel as never,
         media as never,
         registry,
         cleanup,

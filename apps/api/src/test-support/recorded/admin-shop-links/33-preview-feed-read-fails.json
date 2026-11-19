@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import/preview",
+    "body": {
+      "country": "TH"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-5xA6AJ/S8m0VVy6YUKqRx5dlPkU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:33:00.000Z",
+      "path": "/admin/shop-links/xtra-import/preview"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "marketplace": "shopee",
+          "country": "TH"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "involve_shop_id": 1,
+          "shop_key": 1,
+          "shop_name": 1,
+          "shop_url": 1,
+          "offer_id": 1,
+          "cashback_rate": 1,
+          "logo_url": 1,
+          "xtra_valid_from": 1,
+          "xtra_valid_until": 1,
+          "admin_edited_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links/xtra-import/preview U+2192 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

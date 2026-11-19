@@ -1,0 +1,72 @@
+{
+  "call": "readCachedAffiliateForUser:target",
+  "output": {
+    "ok": true,
+    "value": {
+      "click_date": [],
+      "_id": "0fd100000000000000000001",
+      "offer_id": 7001,
+      "merchant_id": 8001,
+      "user_id": "0fa100000000000000000001",
+      "deeplink": "https://invol.co/cached-b1",
+      "source": "involve",
+      "destination_url": "https://shop.example.test/p/1",
+      "destination_hash": "a60bf82d9cf94aeac9c96b16ba1f684a3b4462024b4e9a13cb3824d70d1d7b76",
+      "createdAt": "2026-11-18T05:00:00.000Z",
+      "updatedAt": "2026-11-18T05:00:00.000Z",
+      "__v": 0,
+      "legacy_note": "kept from an older writer"
+    },
+    "json": "{\"click_date\":[],\"_id\":\"0fd100000000000000000001\",\"offer_id\":7001,\"merchant_id\":8001,\"user_id\":\"0fa100000000000000000001\",\"deeplink\":\"https://invol.co/cached-b1\",\"source\":\"involve\",\"destination_url\":\"https://shop.example.test/p/1\",\"destination_hash\":\"a60bf82d9cf94aeac9c96b16ba1f684a3b4462024b4e9a13cb3824d70d1d7b76\",\"createdAt\":\"2026-11-18T05:00:00.000Z\",\"updatedAt\":\"2026-11-18T05:00:00.000Z\",\"__v\":0,\"legacy_note\":\"kept from an older writer\"}"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "destination_hash": "a60bf82d9cf94aeac9c96b16ba1f684a3b4462024b4e9a13cb3824d70d1d7b76"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"distinct\":\"offers\",\"key\":\"provider_offer_id\",\"query\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]}}}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"source\":\"involve\",\"user_id\":{\"$oid\":\"0fa100000000000000000001\"},\"offer_id\":7001,\"merchant_id\":8001,\"destination_hash\":\"a60bf82d9cf94aeac9c96b16ba1f684a3b4462024b4e9a13cb3824d70d1d7b76\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": []
+  }
+}

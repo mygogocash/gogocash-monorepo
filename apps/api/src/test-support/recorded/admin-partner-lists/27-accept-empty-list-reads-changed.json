@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept",
+    "body": {
+      "reason": " Checked with the partner: the smaller list is real ",
+      "confirm": true,
+      "refused_at": "2026-11-12T00:00:00.000Z",
+      "refused_count": 1
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-gQK1dYUNzv9yl+s8h0GERy134y0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Optimise's list changed since the preview. Preview again before accepting.",
+      "timestamp": "2026-11-15T05:27:00.000Z",
+      "path": "/admin/partner-lists/optimise/accept"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

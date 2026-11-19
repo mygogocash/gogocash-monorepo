@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        {
+          "$gt": ""
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-2m+TXUYLyCo1FIfq2NMD2E5zPTA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "each value in reservation_ids must be a string",
+      "timestamp": "2026-11-15T05:10:00.000Z",
+      "path": "/admin/affiliate/stuck-reservations/clear"
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": []
+  }
+}

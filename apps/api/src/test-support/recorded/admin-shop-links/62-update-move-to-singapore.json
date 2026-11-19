@@ -1,0 +1,210 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000003",
+    "body": {
+      "country": "sg",
+      "shop_url": "https://shopee.sg/synthetic-shop-c1",
+      "offer_id": "66a410000000000000000002",
+      "logo_url": null,
+      "xtra_valid_until": null
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "453",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c5-1reOZ2ruMaQXlYjFfchepwV5imY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "66a420000000000000000003",
+      "shop_name": "Synthetic Shop C.1",
+      "marketplace": "shopee",
+      "country": "SG",
+      "shop_url": "https://shopee.sg/synthetic-shop-c1",
+      "cashback_rate": 2,
+      "logo_url": null,
+      "programme": {
+        "offer_id": "66a410000000000000000002",
+        "name": "Synthetic Shopee SG",
+        "partner": "Involve Asia"
+      },
+      "source": "admin",
+      "xtra_valid_from": null,
+      "xtra_valid_until": null,
+      "enabled": false,
+      "created_at": "2026-11-01T00:00:00.000Z",
+      "updated_at": "2026-11-15T06:03:00.000Z"
+    }
+  },
+  "effects": {
+    "shops": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66a420000000000000000003"
+          },
+          "marketplace": "shopee",
+          "country": "SG",
+          "offer_id": {
+            "$oid": "66a410000000000000000002"
+          },
+          "cashback_rate": 2,
+          "logo_url": null,
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "admin_edited_at": null,
+          "imported_at": null,
+          "created_by": "admin-seed",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:03:00.000Z"
+          },
+          "shop_name": "Synthetic Shop C.1",
+          "shop_url": "https://shopee.sg/synthetic-shop-c1",
+          "shop_key": "shopee.sg/synthetic-shop-c1"
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:03:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.updated",
+          "entity_type": "shop_link",
+          "entity_id": "66a420000000000000000003",
+          "summary": "Changed country, shop_url, offer_id, logo_url, xtra_valid_until on shop Synthetic Shop C.1",
+          "metadata": {
+            "market": [
+              "TH",
+              "SG"
+            ],
+            "scope_kind": "hq",
+            "fields": [
+              "country",
+              "shop_url",
+              "offer_id",
+              "logo_url",
+              "xtra_valid_until"
+            ]
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "updated_by": "recorder-admin",
+            "country": "SG",
+            "offer_id": {
+              "$oid": "66a410000000000000000002"
+            },
+            "logo_url": null,
+            "xtra_valid_until": null,
+            "shop_url": "https://shopee.sg/synthetic-shop-c1",
+            "shop_key": "shopee.sg/synthetic-shop-c1",
+            "updatedAt": {
+              "$date": "2026-11-15T06:03:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:03:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.updated",
+          "entity_type": "shop_link",
+          "entity_id": "66a420000000000000000003",
+          "summary": "Changed country, shop_url, offer_id, logo_url, xtra_valid_until on shop Synthetic Shop C.1",
+          "metadata": {
+            "market": [
+              "TH",
+              "SG"
+            ],
+            "scope_kind": "hq",
+            "fields": [
+              "country",
+              "shop_url",
+              "offer_id",
+              "logo_url",
+              "xtra_valid_until"
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

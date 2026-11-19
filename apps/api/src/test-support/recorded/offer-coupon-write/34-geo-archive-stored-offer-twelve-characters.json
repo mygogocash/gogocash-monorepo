@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/offer/coupons/655d18db0000000000000000"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-IZDsnYFwxq4c7p41kP6s4SjNuSM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655d18db0000000000000000"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /offer/coupons/655d18db0000000000000000 -> 500: Cast to ObjectId failed for value \"abcdefghijkl\" (type string) at path \"_id\" for model \"Offer\"",
+          "CastError: Cast to ObjectId failed for value \"abcdefghijkl\" (type string) at path \"_id\" for model \"Offer\""
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "transaction": "none",
+        "command": "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655d18db0000000000000000\"}},\"projection\":{\"offer_id\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "coupons": [],
+    "offers": [],
+    "admin_activity_events": []
+  }
+}

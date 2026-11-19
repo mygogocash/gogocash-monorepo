@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links/66a420000000000000000002"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "470",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1d6-tEIt1w46LYNbwJ0zmeb2wbEUNWk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "66a420000000000000000002",
+      "shop_name": "Synthetic Shop B",
+      "marketplace": "shopee",
+      "country": "TH",
+      "shop_url": "https://shopee.co.th/shop/1000001",
+      "cashback_rate": 3,
+      "logo_url": null,
+      "programme": {
+        "offer_id": "66a410000000000000000001",
+        "name": "Synthetic Shopee TH",
+        "partner": "Involve Asia"
+      },
+      "source": "admin",
+      "xtra_valid_from": "2026-10-01T00:00:00.000Z",
+      "xtra_valid_until": null,
+      "enabled": true,
+      "created_at": "2026-11-01T00:00:00.000Z",
+      "updated_at": "2026-11-01T00:00:00.000Z"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

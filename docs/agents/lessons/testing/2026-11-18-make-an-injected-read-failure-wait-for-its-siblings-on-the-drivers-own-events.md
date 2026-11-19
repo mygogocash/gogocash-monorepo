@@ -1,0 +1,5 @@
+# Make an injected read failure wait for its siblings on the driver's own events
+
+- Lesson: When a recorded step fails one of several reads that go out together (a member-name read beside three newest-message reads), make the injected rejection wait until the step's other reads have finished, counted on the client's `commandStarted`, `commandSucceeded` and `commandFailed` events by `requestId` for the recorded collections. Then every command is started before the request answers, on any machine and on a cold connection pool, with no sleep. This replaces the fixed 300 ms wait of `2026-11-18-a-failed-read-answers-before-its-sibling-command-is-sent-so-settle-before-reading-the-log.md`.
+- Why: In #6468 Part 7a the list route's member-name, newest-delivered and newest-member-message failure steps each have three concurrent siblings. A step run alone (`-t`) starts with an empty pool, so a sibling's command can wait on a new connection while the 500 is already on its way. The barrier (`readsFinished(4)` in `support-inbox-list.recorded.mongo.spec.ts`) made all three steps replay the same commands alone and in the full run.
+- Source: #6468 Part 7a

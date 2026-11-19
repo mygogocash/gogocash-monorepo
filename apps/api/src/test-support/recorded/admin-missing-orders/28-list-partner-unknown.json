@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders?partner=other"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "211",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d3-kp0dmQKDZLFlF+X8UOJ2um8IV2U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "partner must be one of the following values: involve, optimise, manual, accesstrade, impact",
+      "timestamp": "2026-11-15T05:30:00.000Z",
+      "path": "/admin/missing-orders?partner=[redacted]"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/missing-orders?partner=[redacted] U+2192 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

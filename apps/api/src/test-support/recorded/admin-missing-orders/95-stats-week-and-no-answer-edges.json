@@ -1,0 +1,608 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "336",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"150-IcMCoAB8RQOCMakrsNe2k/kjQT8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "byStatus": {
+        "approved": 4,
+        "pending": 14,
+        "rejected": 3,
+        "under_review": 14
+      },
+      "totalOpen": 28,
+      "pendingReview": 28,
+      "approvedWeek": 3,
+      "rejectedWeek": 2,
+      "avgResolutionHours": 425.57142857142856,
+      "oldestPendingAt": "2026-10-31T01:00:00.000Z",
+      "byStage": {
+        "toSend": 14,
+        "submitted": 14,
+        "approved": 3,
+        "paid": 1,
+        "rejected": 3,
+        "noAnswer": 5
+      },
+      "stageCountCapped": false
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "approved",
+              "resolved_at": {
+                "$gte": {
+                  "$date": "2026-11-08T06:38:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "rejected",
+              "resolved_at": {
+                "$gte": {
+                  "$date": "2026-11-08T06:38:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "status": {
+                "$in": [
+                  "under_review",
+                  "investigating"
+                ]
+              },
+              "partner_submitted_at": {
+                "$type": "date",
+                "$lte": {
+                  "$date": "2026-10-16T06:38:00.000Z"
+                }
+              },
+              "partner_record_status": null
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": "$status",
+              "count": {
+                "$sum": 1
+              },
+              "oldestCreatedAt": {
+                "$min": "$createdAt"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "resolved_at": {
+                "$ne": null
+              }
+            }
+          },
+          {
+            "$project": {
+              "resolutionHours": {
+                "$divide": [
+                  {
+                    "$subtract": [
+                      "$resolved_at",
+                      "$createdAt"
+                    ]
+                  },
+                  3600000
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "avgHours": {
+                "$avg": "$resolutionHours"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "approved"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "status": "approved"
+        },
+        "limit": 200,
+        "sort": {
+          "createdAt": -1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-1030\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-1030\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-1030\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-1030\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-1030\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "66a510000000000000000007"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "datetime_conversion": -1
+        },
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1,
+          "payout": 1,
+          "currency": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "locked_cashback": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "lifecycle_occurred_at": 1,
+          "flagged": 1,
+          "ingest_fx_pending": 1,
+          "catalog_max_cap": 1,
+          "catalog_offer_source": 1,
+          "catalog_offer_id": 1,
+          "attribution_source": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "source": 1,
+          "partner_status": 1,
+          "partner_paid_at": 1,
+          "partner_approved_at": 1,
+          "partner_reversal_open_at": 1,
+          "raw.status": 1,
+          "raw.conversion_status": 1,
+          "raw.partner_payment_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-1031\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-1031\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-1031\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-1031\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-1031\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "66a510000000000000000007"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "datetime_conversion": -1
+        },
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1,
+          "payout": 1,
+          "currency": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "locked_cashback": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "lifecycle_occurred_at": 1,
+          "flagged": 1,
+          "ingest_fx_pending": 1,
+          "catalog_max_cap": 1,
+          "catalog_offer_source": 1,
+          "catalog_offer_id": 1,
+          "attribution_source": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "source": 1,
+          "partner_status": 1,
+          "partner_paid_at": 1,
+          "partner_approved_at": 1,
+          "partner_reversal_open_at": 1,
+          "raw.status": 1,
+          "raw.conversion_status": 1,
+          "raw.partner_payment_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-1007\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-1007\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-1007\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-1007\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-1007\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "66a510000000000000000002"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "datetime_conversion": -1
+        },
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1,
+          "payout": 1,
+          "currency": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "locked_cashback": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "lifecycle_occurred_at": 1,
+          "flagged": 1,
+          "ingest_fx_pending": 1,
+          "catalog_max_cap": 1,
+          "catalog_offer_source": 1,
+          "catalog_offer_id": 1,
+          "attribution_source": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "source": 1,
+          "partner_status": 1,
+          "partner_paid_at": 1,
+          "partner_approved_at": 1,
+          "partner_reversal_open_at": 1,
+          "raw.status": 1,
+          "raw.conversion_status": 1,
+          "raw.partner_payment_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-1006\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-1006\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-1006\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-1006\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-1006\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "datetime_conversion": -1
+        },
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1,
+          "payout": 1,
+          "currency": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "locked_cashback": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "lifecycle_occurred_at": 1,
+          "flagged": 1,
+          "ingest_fx_pending": 1,
+          "catalog_max_cap": 1,
+          "catalog_offer_source": 1,
+          "catalog_offer_id": 1,
+          "attribution_source": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "source": 1,
+          "partner_status": 1,
+          "partner_paid_at": 1,
+          "partner_approved_at": 1,
+          "partner_reversal_open_at": 1,
+          "raw.status": 1,
+          "raw.conversion_status": 1,
+          "raw.partner_payment_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve",
+              "offer_id": 6103
+            },
+            {
+              "source": "manual",
+              "offer_id": 6105
+            },
+            {
+              "source": "involve",
+              "offer_id": 6101
+            },
+            {
+              "source": "involve",
+              "offer_id": 6199
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "max_cap": 1,
+          "upsize_max_cap": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "system": 1,
+          "max_cap": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

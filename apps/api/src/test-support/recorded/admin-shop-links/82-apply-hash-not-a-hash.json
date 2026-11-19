@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import",
+    "body": {
+      "country": "TH",
+      "plan_hash": "abc",
+      "confirm": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-0XtRJTvqTkmAdIwyA6CO8YpO2pk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "plan_hash must come from a preview.",
+      "timestamp": "2026-11-15T06:23:00.000Z",
+      "path": "/admin/shop-links/xtra-import"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links/xtra-import U+2192 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

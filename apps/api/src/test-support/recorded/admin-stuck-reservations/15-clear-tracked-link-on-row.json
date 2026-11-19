@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        "fake-reservation-0006"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "104",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"68-tCP0ek5uRWD1lAG0/K/fmHjFQ90\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cleared": 0,
+      "refused": [
+        {
+          "reservation_id": "fake-reservation-0006",
+          "reason": "deeplink_review_required"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0006"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/not-an-id",
+    "body": {
+      "shop_name": "X"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-EGomuKrdtRCFneoqNfEC7oTQgXI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid shop id.",
+      "timestamp": "2026-11-15T06:10:00.000Z",
+      "path": "/admin/shop-links/not-an-id"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/shop-links/not-an-id U+2192 400: Invalid shop id.",
+          "BadRequestException: Invalid shop id."
+        ]
+      }
+    ]
+  }
+}

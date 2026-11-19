@@ -7,13 +7,19 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
+import { StoredMediaService } from 'src/media/stored-media.service';
 
 import { CategoryIntegrityModule } from './category-integrity.module';
+import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
+import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
+import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 import {
   MongoPolicyMediaWriteAdapter,
   POLICY_MEDIA_WRITE_PORT_PROVIDER,
 } from './policy-media-write.mongo.adapter';
 import { PolicyMediaWritePort } from './policy-media-write.port';
+import { PolicyMediaWriteService } from './policy-media-write.service';
 import { PolicyLifecycleCommand } from './schemas/policy-lifecycle-command.schema';
 import { PolicyMediaCleanup } from './schemas/policy-media-cleanup.schema';
 import { PolicyMediaWriteCommand } from './schemas/policy-media-write-command.schema';
@@ -388,5 +394,295 @@ describe('MongoPolicyMediaWriteAdapter queries (#6462 Part 6)', () => {
         tx,
       ),
     ).resolves.toBe(false);
+  });
+});
+
+describe('MongoPolicyMediaWriteAdapter queries (#6462 Part 7)', () => {
+  const LEASE = new Date('2026-11-18T05:02:00.000Z');
+
+  /** The keys of a value, in the order the query sends them. */
+  const keysOf = (value: unknown) => Object.keys(value as object);
+
+  it('the upload confirm sends the plan match, the confirmed state and the lease, with the array filter, after-image, in its session, lean, in main order', async () => {
+    const session = {};
+    const tx = tokenFor(session);
+    const { model, calls } = recordingModel({ status: 'uploading' });
+
+    await expect(
+      new MongoPolicyMediaWriteAdapter(model as never).confirmUpload(
+        'key-1',
+        'hash-1',
+        'attempt-1',
+        { role: 'logo', object_key: 'brands/key-1/logo.png' },
+        LEASE,
+        tx,
+      ),
+    ).resolves.toBe(true);
+
+    expect(calls).toEqual([
+      {
+        method: 'findOneAndUpdate',
+        args: [
+          {
+            request_key: 'key-1',
+            payload_hash: 'hash-1',
+            attempt_token: 'attempt-1',
+            status: 'uploading',
+            planned_assets: {
+              $elemMatch: {
+                role: 'logo',
+                upload_state: 'planned',
+                'asset.object_key': 'brands/key-1/logo.png',
+              },
+            },
+          },
+          {
+            $set: {
+              'planned_assets.$[planned].upload_state': 'confirmed',
+              lease_expires_at: LEASE,
+            },
+          },
+          {
+            arrayFilters: [
+              {
+                'planned.role': 'logo',
+                'planned.asset.object_key': 'brands/key-1/logo.png',
+              },
+            ],
+            returnDocument: 'after',
+            session,
+          },
+        ],
+      },
+      { method: '.lean', args: [] },
+    ]);
+    const [filter, update, options] = calls[0].args as Array<
+      Record<string, any>
+    >;
+    expect(keysOf(filter)).toEqual([
+      'request_key',
+      'payload_hash',
+      'attempt_token',
+      'status',
+      'planned_assets',
+    ]);
+    expect(keysOf(filter.planned_assets.$elemMatch)).toEqual([
+      'role',
+      'upload_state',
+      'asset.object_key',
+    ]);
+    expect(keysOf(update.$set)).toEqual([
+      'planned_assets.$[planned].upload_state',
+      'lease_expires_at',
+    ]);
+    expect(keysOf(options)).toEqual([
+      'arrayFilters',
+      'returnDocument',
+      'session',
+    ]);
+    expect(keysOf(options.arrayFilters[0])).toEqual([
+      'planned.role',
+      'planned.asset.object_key',
+    ]);
+  });
+
+  it('the committing mark sends every plan confirmed, the status and the lease, after-image, in its session, lean, in main order', async () => {
+    const session = {};
+    const tx = tokenFor(session);
+    const { model, calls } = recordingModel({ status: 'committing' });
+
+    await expect(
+      new MongoPolicyMediaWriteAdapter(model as never).markCommitting(
+        'key-1',
+        'hash-1',
+        'attempt-1',
+        LEASE,
+        tx,
+      ),
+    ).resolves.toBe(true);
+
+    expect(calls).toEqual([
+      {
+        method: 'findOneAndUpdate',
+        args: [
+          {
+            request_key: 'key-1',
+            payload_hash: 'hash-1',
+            attempt_token: 'attempt-1',
+            status: 'uploading',
+            planned_assets: {
+              $not: { $elemMatch: { upload_state: { $ne: 'confirmed' } } },
+            },
+          },
+          { $set: { status: 'committing', lease_expires_at: LEASE } },
+          { returnDocument: 'after', session },
+        ],
+      },
+      { method: '.lean', args: [] },
+    ]);
+    const [filter, update, options] = calls[0].args as Array<
+      Record<string, any>
+    >;
+    expect(keysOf(filter)).toEqual([
+      'request_key',
+      'payload_hash',
+      'attempt_token',
+      'status',
+      'planned_assets',
+    ]);
+    expect(keysOf(update.$set)).toEqual(['status', 'lease_expires_at']);
+    expect(keysOf(options)).toEqual(['returnDocument', 'session']);
+  });
+
+  it('the committing read asks for the committing command in its session, lean, with no read preference', async () => {
+    const session = {};
+    const tx = tokenFor(session);
+    const row = { request_key: 'key-1', status: 'committing' };
+    const { model, calls } = recordingModel(row);
+
+    await expect(
+      new MongoPolicyMediaWriteAdapter(model as never).committingCommand(
+        'key-1',
+        'hash-1',
+        'attempt-1',
+        tx,
+      ),
+    ).resolves.toBe(row);
+
+    expect(calls).toEqual([
+      {
+        method: 'findOne',
+        args: [
+          {
+            request_key: 'key-1',
+            payload_hash: 'hash-1',
+            attempt_token: 'attempt-1',
+            status: 'committing',
+          },
+        ],
+      },
+      { method: '.session', args: [session] },
+      { method: '.lean', args: [] },
+    ]);
+    expect(keysOf(calls[0].args[0])).toEqual([
+      'request_key',
+      'payload_hash',
+      'attempt_token',
+      'status',
+    ]);
+  });
+
+  it('the committed mark sends the status and the owner id, then unsets the lease and the last error, after-image, in its session, lean, in main order', async () => {
+    const session = {};
+    const tx = tokenFor(session);
+    const { model, calls } = recordingModel({ status: 'committed' });
+
+    await expect(
+      new MongoPolicyMediaWriteAdapter(model as never).markCommitted(
+        'key-1',
+        'hash-1',
+        'attempt-1',
+        'owner-1',
+        tx,
+      ),
+    ).resolves.toBe(true);
+
+    expect(calls).toEqual([
+      {
+        method: 'findOneAndUpdate',
+        args: [
+          {
+            request_key: 'key-1',
+            payload_hash: 'hash-1',
+            attempt_token: 'attempt-1',
+            status: 'committing',
+          },
+          {
+            $set: { status: 'committed', response: { owner_id: 'owner-1' } },
+            $unset: { lease_expires_at: 1, last_error: 1 },
+          },
+          { returnDocument: 'after', session },
+        ],
+      },
+      { method: '.lean', args: [] },
+    ]);
+    const [filter, update, options] = calls[0].args as Array<
+      Record<string, any>
+    >;
+    expect(keysOf(filter)).toEqual([
+      'request_key',
+      'payload_hash',
+      'attempt_token',
+      'status',
+    ]);
+    expect(keysOf(update)).toEqual(['$set', '$unset']);
+    expect(keysOf(update.$set)).toEqual(['status', 'response']);
+    expect(keysOf(update.$unset)).toEqual(['lease_expires_at', 'last_error']);
+    expect(keysOf(options)).toEqual(['returnDocument', 'session']);
+  });
+
+  it('a confirm or a mark that matched nothing answers false, and a committing read that found nothing null', async () => {
+    const tx = tokenFor({});
+    const { model } = recordingModel(null);
+    const adapter = new MongoPolicyMediaWriteAdapter(model as never);
+
+    await expect(
+      adapter.confirmUpload(
+        'key-1',
+        'hash-1',
+        'attempt-1',
+        { role: 'logo', object_key: 'brands/key-1/logo.png' },
+        LEASE,
+        tx,
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      adapter.markCommitting('key-1', 'hash-1', 'attempt-1', LEASE, tx),
+    ).resolves.toBe(false);
+    await expect(
+      adapter.committingCommand('key-1', 'hash-1', 'attempt-1', tx),
+    ).resolves.toBeNull();
+    await expect(
+      adapter.markCommitted('key-1', 'hash-1', 'attempt-1', 'owner-1', tx),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('PolicyMediaWriteService wiring (#6462 Part 7)', () => {
+  it('the service asks for no model and no connection', () => {
+    expect(injectedTokensOf(PolicyMediaWriteService)).toEqual([]);
+  });
+
+  it('Nest builds the service from its port, the transaction port and four services, with no model and no connection registered', async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        PolicyMediaWriteService,
+        { provide: StoredMediaService, useValue: { __service: 'media' } },
+        {
+          provide: PolicyMediaAssetRegistryService,
+          useValue: { __service: 'registry' },
+        },
+        {
+          provide: PolicyMediaCleanupService,
+          useValue: { __service: 'cleanup' },
+        },
+        {
+          provide: PolicyIntegrityFenceService,
+          useValue: { __service: 'fence' },
+        },
+        { provide: PolicyMediaWritePort, useValue: { __port: 'commands' } },
+        { provide: TransactionPort, useValue: { __port: 'transactions' } },
+      ],
+    }).compile();
+
+    const service = moduleRef.get(PolicyMediaWriteService) as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(service.commands).toEqual({ __port: 'commands' });
+    expect(service.transactions).toEqual({ __port: 'transactions' });
+    expect(service.integrityFence).toEqual({ __service: 'fence' });
+    expect(service).not.toHaveProperty('connection');
+    expect(service).not.toHaveProperty('commandModel');
   });
 });

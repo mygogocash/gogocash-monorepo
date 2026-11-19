@@ -1,0 +1,150 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/missing-orders/66a530000000000000000014/submit"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "229",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e5-ZrYofDI3idxDB21vK4h669KXoSk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This order is already tracked as conversion 7014 (pending). Do not send it to the partner again.",
+      "timestamp": "2026-11-15T06:01:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000014/submit"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000014"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-1014\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-1014\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-1014\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-1014\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-1014\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "datetime_conversion": -1
+        },
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1,
+          "payout": 1,
+          "currency": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "locked_cashback": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "lifecycle_occurred_at": 1,
+          "flagged": 1,
+          "ingest_fx_pending": 1,
+          "catalog_max_cap": 1,
+          "catalog_offer_source": 1,
+          "catalog_offer_id": 1,
+          "attribution_source": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "source": 1,
+          "partner_status": 1,
+          "partner_paid_at": 1,
+          "partner_approved_at": 1,
+          "partner_reversal_open_at": 1,
+          "raw.status": 1,
+          "raw.conversion_status": 1,
+          "raw.partner_payment_status": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/missing-orders/66a530000000000000000014/submit U+2192 409: This order is already tracked as conversion 7014 (pending). Do not send it to the partner again.",
+          "ConflictException: This order is already tracked as conversion 7014 (pending). Do not send it to the partner again."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/offer/coupons/655d18dd0000000000000000"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-oIxy2TPC2mVifh9bvwilZNskRl8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Offer not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/coupons/655d18dd0000000000000000"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /offer/coupons/655d18dd0000000000000000 -> 404: Offer not found",
+          "NotFoundException: Offer not found"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "transaction": "none",
+        "command": "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655d18dd0000000000000000\"}},\"projection\":{\"offer_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":null},\"projection\":{\"countries_iso\":1,\"countries\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "coupons": [],
+    "offers": [],
+    "admin_activity_events": []
+  }
+}

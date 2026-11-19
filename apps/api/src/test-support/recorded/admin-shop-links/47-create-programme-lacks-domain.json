@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links",
+    "body": {
+      "shop_name": " Synthetic New Shop ",
+      "marketplace": "shopee",
+      "country": "th",
+      "shop_url": " https://www.shopee.co.th/Synthetic-New-Shop/?utm_source=x ",
+      "cashback_rate": 2.5,
+      "offer_id": "66a410000000000000000004",
+      "logo_url": " https://example.invalid/logo.png ",
+      "xtra_valid_from": "2026-11-01T00:00:00.000Z",
+      "xtra_valid_until": "2026-12-31T00:00:00.000Z",
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "218",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da-gr5wKRqg0ex+DDOd4TIoeZpWJZU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Add shopee.co.th to the merchant domains of Synthetic Domainless TH first; without it the app cannot open this shop link.",
+      "timestamp": "2026-11-15T05:48:00.000Z",
+      "path": "/admin/shop-links"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links U+2192 400: Add shopee.co.th to the merchant domains of Synthetic Domainless TH first; without it the app cannot open this shop link.",
+          "BadRequestException: Add shopee.co.th to the merchant domains of Synthetic Domainless TH first; without it the app cannot open this shop link."
+        ]
+      }
+    ]
+  }
+}

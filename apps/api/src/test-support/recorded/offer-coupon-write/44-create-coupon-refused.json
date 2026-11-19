@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/update-coupon",
+    "body": {
+      "name": "Refused coupon",
+      "offer_id": "655d18ca0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "code_enabled": false
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "121",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79-4ld+Up2rjdUlpgDb4HfCul26QvM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/update-coupon"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/update-coupon -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "insert",
+        "collection": "coupons",
+        "transaction": "starts",
+        "command": "{\"insert\":\"coupons\",\"documents\":[{\"name\":\"Refused coupon\",\"description\":\"\",\"code\":\"\",\"code_enabled\":false,\"offer_id\":{\"$oid\":\"655d18ca0000000000000000\"},\"start_date\":\"2026-11-01\",\"end_date\":\"2026-12-01\",\"eligibility\":\"\",\"min_spend\":\"\",\"discount\":0,\"quantity\":0,\"unlimited_amount_enabled\":true,\"one_time_use_enabled\":true,\"usage_per_user\":1,\"quantity_used\":0,\"disabled\":false,\"link\":\"\",\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "coupons": [],
+    "offers": [],
+    "admin_activity_events": []
+  }
+}

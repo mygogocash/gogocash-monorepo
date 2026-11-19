@@ -5,6 +5,10 @@ import {
 import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import {
+  MongoTransactionAdapter,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import type {
@@ -94,6 +98,23 @@ function makeHarness() {
     }),
     claimExpired: jest.fn().mockResolvedValue(true),
     claimFailedAttempt: jest.fn().mockResolvedValue(true),
+    // #6462 Part 7. Unused until a test lets the Put answer.
+    confirmUpload: jest.fn(async () => {
+      order.push('confirm');
+      return true;
+    }),
+    markCommitting: jest.fn(async () => {
+      order.push('committing');
+      return true;
+    }),
+    committingCommand: jest.fn(async () => {
+      order.push('owned');
+      return storedRow({ status: 'committing' });
+    }),
+    markCommitted: jest.fn(async () => {
+      order.push('committed');
+      return true;
+    }),
   };
   // One attempt by default; a test may make the store run `fn` again.
   const transactions = {
@@ -124,6 +145,10 @@ function makeHarness() {
       order.push('register');
       return {};
     }),
+    touchAttach: jest.fn(async () => {
+      order.push('touch');
+      return { tracked: true };
+    }),
   };
   const cleanup = {
     compensateMediaWriteCommand: jest.fn().mockResolvedValue(true),
@@ -138,8 +163,6 @@ function makeHarness() {
     ),
   };
   const service = new PolicyMediaWriteService(
-    {} as never,
-    {} as never,
     media as never,
     registry as never,
     cleanup as never,
@@ -508,5 +531,443 @@ describe('PolicyMediaWriteService on its port (#6462 Part 6)', () => {
 
       await expect(h.service.execute(input())).rejects.toBe(failure);
     });
+  });
+
+  /*
+   * #6462 Part 7: the upload confirm, the committing mark and the commit, on
+   * the port and the transaction port, in both shapes of the write.
+   */
+
+  /** A session stand-in with an open transaction. */
+  function openSession(id: string) {
+    return Object.defineProperty({ id }, 'transaction', {
+      value: { isActive: true },
+    });
+  }
+
+  /**
+   * The harness with Puts that answer, and runs whose tokens carry a session
+   * (the second run is the commit's), so `execute` can hand its owner commit
+   * that session.
+   */
+  function committingHarness() {
+    const h = makeHarness();
+    const commitSession = openSession('commit-session');
+    const tokens: TransactionToken[] = [];
+    h.media.putCommandOwned.mockImplementation((async () => {
+      h.order.push('put');
+    }) as never);
+    h.transactions.run.mockImplementation(async (fn) => {
+      const tx = mongoTokenFor(commitSession as never);
+      tokens.push(tx);
+      return fn(tx);
+    });
+    return { ...h, commitSession, tokens };
+  }
+
+  async function preparedAssets(h: ReturnType<typeof makeHarness>) {
+    const prepared = await Promise.all(
+      h.media.prepareCommandOwned.mock.results.map((result) => result.value),
+    );
+    return prepared.map((item) => (item as PreparedCommandOwnedUpload).asset);
+  }
+
+  const ownerAnswer = { id: 'owner' };
+
+  describe('the upload confirm and the committing mark (#6462 Part 7)', () => {
+    it('confirm each object after its Put, in its own fence run, then mark the command committing in another; each lease is taken inside its run', async () => {
+      const h = committingHarness();
+      const clock = [1_000, 2_000, 3_000].map(
+        (ms) => new Date(NOW.getTime() + ms),
+      );
+      // Each fence run moves the clock before its writer: a lease taken
+      // before the run would carry the earlier time.
+      h.integrityFence.withIntegrityMutationWithTx.mockImplementation(
+        (fn: (tx: TransactionToken) => Promise<unknown>) => {
+          jest.setSystemTime(clock.shift()!);
+          return fn(FENCE_TX);
+        },
+      );
+
+      await expect(
+        h.service.execute(input({ commit: jest.fn(async () => ownerAnswer) })),
+      ).resolves.toBe(ownerAnswer);
+
+      const attemptToken = h.media.prepareCommandOwned.mock.calls[0][3];
+      const [logo, banner] = await preparedAssets(h);
+      const lease = (ms: number) => new Date(NOW.getTime() + ms + 2 * 60_000);
+      expect(h.port.confirmUpload.mock.calls).toEqual([
+        [
+          REQUEST_KEY,
+          PAYLOAD_HASH,
+          attemptToken,
+          { role: 'logo', object_key: logo.object_key },
+          lease(1_000),
+          FENCE_TX,
+        ],
+        [
+          REQUEST_KEY,
+          PAYLOAD_HASH,
+          attemptToken,
+          { role: 'banner', object_key: banner.object_key },
+          lease(2_000),
+          FENCE_TX,
+        ],
+      ]);
+      expect(h.port.markCommitting.mock.calls).toEqual([
+        [REQUEST_KEY, PAYLOAD_HASH, attemptToken, lease(3_000), FENCE_TX],
+      ]);
+      expect(
+        h.integrityFence.withIntegrityMutationWithTx,
+      ).toHaveBeenCalledTimes(3);
+      expect(h.order.slice(4, 9)).toEqual([
+        'put',
+        'confirm',
+        'put',
+        'confirm',
+        'committing',
+      ]);
+    });
+
+    it('a confirm that matched nothing answers 409 "Media write ownership was lost after upload", resolves the failure with that reason, and marks nothing', async () => {
+      const h = committingHarness();
+      h.port.confirmUpload.mockResolvedValueOnce(false);
+      h.port.attemptCommand.mockResolvedValueOnce(storedRow());
+
+      const refused = await rejection(h.service.execute(input()));
+
+      expect(refused).toBeInstanceOf(ConflictException);
+      expect((refused as Error).message).toBe(
+        'Media write ownership was lost after upload',
+      );
+      expect(h.port.confirmUpload).toHaveBeenCalledTimes(1);
+      expect(h.port.markCommitting).not.toHaveBeenCalled();
+      expect(h.port.claimFailedAttempt.mock.calls[0][3]).toMatchObject({
+        last_error: 'Media write ownership was lost after upload',
+      });
+      expect(h.cleanup.compensateMediaWriteCommand).toHaveBeenCalledTimes(1);
+    });
+
+    it('a committing mark that matched nothing answers 409 "Media write was not fully uploaded", and opens no commit', async () => {
+      const h = committingHarness();
+      h.port.markCommitting.mockResolvedValueOnce(false);
+      h.port.attemptCommand.mockResolvedValueOnce(storedRow());
+
+      const refused = await rejection(h.service.execute(input()));
+
+      expect(refused).toBeInstanceOf(ConflictException);
+      expect((refused as Error).message).toBe(
+        'Media write was not fully uploaded',
+      );
+      // The journal's run only.
+      expect(h.transactions.run).toHaveBeenCalledTimes(1);
+      expect(h.port.committingCommand).not.toHaveBeenCalled();
+    });
+
+    it('a store failure of a confirm or of the mark reaches the failure resolution unchanged', async () => {
+      const failure = Object.assign(new Error('refused'), { code: 121 });
+      for (const method of ['confirmUpload', 'markCommitting'] as const) {
+        const h = committingHarness();
+        h.port[method].mockRejectedValueOnce(failure);
+        h.port.attemptCommand.mockResolvedValueOnce(storedRow());
+
+        await expect(h.service.execute(input())).rejects.toBe(failure);
+
+        expect(h.port.claimFailedAttempt.mock.calls[0][3]).toMatchObject({
+          last_error: 'refused',
+        });
+      }
+    });
+  });
+
+  describe('the commit (#6462 Part 7)', () => {
+    it("execute: one run holds the fence, the committing read, each object's touch, the owner commit with the run's session, and the committed mark with the owner id as text", async () => {
+      const h = committingHarness();
+      const commit = jest.fn(async () => {
+        h.order.push('owner');
+        return ownerAnswer;
+      });
+
+      await expect(h.service.execute(input({ commit }))).resolves.toBe(
+        ownerAnswer,
+      );
+
+      expect(h.transactions.run).toHaveBeenCalledTimes(2);
+      const commitTx = h.tokens[1];
+      const attemptToken = h.media.prepareCommandOwned.mock.calls[0][3];
+      const [logo, banner] = await preparedAssets(h);
+      expect(h.integrityFence.fenceReady).toHaveBeenLastCalledWith(commitTx);
+      expect(h.port.committingCommand.mock.calls).toEqual([
+        [REQUEST_KEY, PAYLOAD_HASH, attemptToken, commitTx],
+      ]);
+      expect(h.registry.touchAttach.mock.calls).toEqual([
+        [logo.url, commitTx],
+        [banner.url, commitTx],
+      ]);
+      expect(commit).toHaveBeenCalledWith({ logo, banner }, h.commitSession);
+      expect(h.port.markCommitted.mock.calls).toEqual([
+        [
+          REQUEST_KEY,
+          PAYLOAD_HASH,
+          attemptToken,
+          OWNER_ID.toHexString(),
+          commitTx,
+        ],
+      ]);
+      expect(h.order.slice(-6)).toEqual([
+        'fence',
+        'owned',
+        'touch',
+        'touch',
+        'owner',
+        'committed',
+      ]);
+      expect(h.port.attemptCommand).not.toHaveBeenCalled();
+    });
+
+    it("executeWithTx: the owner commit gets the run's token, not a session", async () => {
+      const h = committingHarness();
+      const commit = jest.fn(
+        async (_assets: unknown, _tx: TransactionToken) => ownerAnswer,
+      );
+
+      await expect(
+        h.service.executeWithTx({ ...input(), commit }),
+      ).resolves.toBe(ownerAnswer);
+
+      const [logo, banner] = await preparedAssets(h);
+      expect(commit).toHaveBeenCalledWith({ logo, banner }, h.tokens[1]);
+      expect(h.port.markCommitted).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['execute', 'execute'],
+      ['executeWithTx', 'executeWithTx'],
+    ] as const)(
+      '%s: a committing read that finds nothing answers 409 "Media write attempt is no longer owned" before any touch or owner commit',
+      async (_shape, method) => {
+        const h = committingHarness();
+        h.port.committingCommand.mockResolvedValueOnce(null);
+        h.port.attemptCommand.mockResolvedValueOnce(storedRow());
+        const commit = jest.fn(async () => ownerAnswer);
+
+        const refused = await rejection(
+          h.service[method]({ ...input(), commit } as never),
+        );
+
+        expect(refused).toBeInstanceOf(ConflictException);
+        expect((refused as Error).message).toBe(
+          'Media write attempt is no longer owned',
+        );
+        expect(h.registry.touchAttach).not.toHaveBeenCalled();
+        expect(commit).not.toHaveBeenCalled();
+        expect(h.port.markCommitted).not.toHaveBeenCalled();
+      },
+    );
+
+    it('a committed mark that matched nothing answers 409 "Media write was lost before commit", after the owner commit ran', async () => {
+      const h = committingHarness();
+      h.port.markCommitted.mockResolvedValueOnce(false);
+      h.port.attemptCommand.mockResolvedValueOnce(
+        storedRow({ status: 'committing' }),
+      );
+      const commit = jest.fn(async () => ownerAnswer);
+
+      const refused = await rejection(h.service.execute(input({ commit })));
+
+      expect(refused).toBeInstanceOf(ConflictException);
+      expect((refused as Error).message).toBe(
+        'Media write was lost before commit',
+      );
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(h.port.claimFailedAttempt).toHaveBeenCalledTimes(1);
+    });
+
+    it('an owner commit that answers nothing: the run commits, then the committed owner is read from the primary', async () => {
+      const h = committingHarness();
+      h.port.attemptCommand.mockResolvedValueOnce(
+        storedRow({ status: 'committed' }),
+      );
+      const readCommittedOwner = jest.fn().mockResolvedValue(ownerAnswer);
+
+      await expect(
+        h.service.execute(
+          input({
+            commit: jest.fn(async () => undefined as never),
+            readCommittedOwner,
+          }),
+        ),
+      ).resolves.toBe(ownerAnswer);
+
+      expect(h.port.markCommitted).toHaveBeenCalledTimes(1);
+      expect(readCommittedOwner).toHaveBeenCalledTimes(1);
+      expect(h.port.claimFailedAttempt).not.toHaveBeenCalled();
+    });
+
+    it('a store that runs the commit again runs the owner commit again, and the answer of the attempt that committed is the one returned', async () => {
+      const h = committingHarness();
+      const transient = Object.assign(new Error('write conflict'), {
+        code: 112,
+      });
+      h.transactions.run.mockImplementation(async (fn) => {
+        const tx = mongoTokenFor(h.commitSession as never);
+        h.tokens.push(tx);
+        try {
+          return await fn(tx);
+        } catch (error) {
+          if (error !== transient) throw error;
+          const again = mongoTokenFor(h.commitSession as never);
+          h.tokens.push(again);
+          return fn(again);
+        }
+      });
+      h.port.markCommitted.mockRejectedValueOnce(transient);
+      const second = { id: 'the second attempt' };
+      const commit = jest
+        .fn()
+        .mockResolvedValueOnce({ id: 'the first attempt' })
+        .mockResolvedValueOnce(second);
+
+      await expect(h.service.execute(input({ commit }))).resolves.toBe(second);
+
+      expect(commit).toHaveBeenCalledTimes(2);
+      expect(h.port.committingCommand).toHaveBeenCalledTimes(2);
+      expect(h.registry.touchAttach).toHaveBeenCalledTimes(4);
+      expect(h.port.markCommitted).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('a duplicate key that ends the commit (#6462 Part 7)', () => {
+    /**
+     * The harness on the real transaction adapter over a session stand-in,
+     * so a raw duplicate leaving the run arrives as `DuplicateKeyError`, as
+     * on MongoDB.
+     */
+    function realRunHarness() {
+      const h = makeHarness();
+      h.media.putCommandOwned.mockImplementation((async () => {
+        h.order.push('put');
+      }) as never);
+      const session = {
+        withTransaction: async (work: () => Promise<unknown>) => {
+          await work();
+        },
+        endSession: async () => undefined,
+      };
+      const run = new MongoTransactionAdapter({
+        startSession: async () => session,
+      } as never);
+      h.transactions.run.mockImplementation((fn) => run.run(fn));
+      h.port.attemptCommand.mockResolvedValue(
+        storedRow({ status: 'committing' }),
+      );
+      return { ...h, session };
+    }
+
+    it.each([
+      ['code 11000', () => storeDuplicate(11000)],
+      ['code 11001', () => storeDuplicate(11001)],
+      [
+        'writeErrors only',
+        () =>
+          Object.assign(new Error('E11000 in a bulk write'), {
+            writeErrors: [{ code: 11000 }],
+          }),
+      ],
+    ])(
+      'execute: a raw duplicate from the owner commit (%s) leaves as the store threw it: the failure resolution stores its message and the caller gets that object',
+      async (_case, make) => {
+        const h = realRunHarness();
+        const raw = make();
+        const commit = jest.fn(async () => {
+          throw raw;
+        });
+
+        await expect(h.service.execute(input({ commit }))).rejects.toBe(raw);
+
+        expect(h.port.claimFailedAttempt.mock.calls[0][3]).toMatchObject({
+          last_error: raw.message,
+        });
+        expect(h.cleanup.compensateMediaWriteCommand).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("executeWithTx: the same duplicate reaches the caller as DuplicateKeyError, its cause the store's error", async () => {
+      const h = realRunHarness();
+      const raw = storeDuplicate();
+      const commit = jest.fn(async () => {
+        throw raw;
+      });
+
+      const refused = await rejection(
+        h.service.executeWithTx({ ...input(), commit }),
+      );
+
+      expect(refused).toBeInstanceOf(DuplicateKeyError);
+      expect((refused as DuplicateKeyError).cause).toBe(raw);
+      expect(h.port.claimFailedAttempt.mock.calls[0][3]).toMatchObject({
+        last_error:
+          'A unique key refused the write, so the transaction is over.',
+      });
+    });
+
+    it('execute: a duplicate the registry touch ends the run with leaves as its store error, as the session touch answered', async () => {
+      const h = realRunHarness();
+      const raw = storeDuplicate();
+      h.registry.touchAttach.mockRejectedValueOnce(
+        new DuplicateKeyError(undefined, { cause: raw }),
+      );
+
+      await expect(h.service.execute(input())).rejects.toBe(raw);
+    });
+
+    it('execute: only a duplicate is given back as its cause; another error that carries a cause leaves whole', async () => {
+      const h = realRunHarness();
+      const inner = new Error('the reason behind it');
+      const failure = Object.assign(new Error('the owner write failed'), {
+        cause: inner,
+      });
+      const commit = jest.fn(async () => {
+        throw failure;
+      });
+
+      await expect(h.service.execute(input({ commit }))).rejects.toBe(failure);
+
+      expect(h.port.claimFailedAttempt.mock.calls[0][3]).toMatchObject({
+        last_error: 'the owner write failed',
+      });
+    });
+
+    it('execute: a duplicate with no store error behind it leaves as it is', async () => {
+      const h = realRunHarness();
+      const duplicate = new DuplicateKeyError();
+      h.registry.touchAttach.mockRejectedValueOnce(duplicate);
+
+      await expect(h.service.execute(input())).rejects.toBe(duplicate);
+    });
+
+    it.each([
+      ['a 409 of its own', () => new ConflictException('the slug is taken')],
+      ['a plain error', () => new Error('the owner write failed')],
+      [
+        'a store error that is not a duplicate',
+        () => Object.assign(new Error('validation failed'), { code: 121 }),
+      ],
+    ])(
+      'both shapes: %s from the owner commit leaves unchanged',
+      async (_case, make) => {
+        for (const method of ['execute', 'executeWithTx'] as const) {
+          const h = realRunHarness();
+          const failure = make();
+          const commit = jest.fn(async () => {
+            throw failure;
+          });
+
+          await expect(
+            h.service[method]({ ...input(), commit } as never),
+          ).rejects.toBe(failure);
+        }
+      },
+    );
   });
 });

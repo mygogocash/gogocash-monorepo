@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications?filter=none"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-e/T/1MZB8i7rKCFxvSd6tRjoDNg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "filter must be one of the following values: unread, all",
+      "timestamp": "2026-11-15T05:05:00.000Z",
+      "path": "/admin/notifications?filter=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "message": "GET /admin/notifications?filter=[redacted] → 400: Bad Request Exception"
+      }
+    ],
+    "commands": []
+  }
+}

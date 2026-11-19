@@ -4,14 +4,17 @@ import {
   InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { TransactionPort } from 'src/data-access/transaction.port';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { MediaFolder } from 'src/media/media-folders.config';
 import {
   CommandOwnedStoredMediaAsset,
@@ -26,10 +29,6 @@ import {
   PolicyMediaWritePort,
   type PolicyMediaWriteCommandRow,
 } from './policy-media-write.port';
-import {
-  PolicyMediaWriteCommand,
-  PolicyMediaWriteCommandDocument,
-} from './schemas/policy-media-write-command.schema';
 
 const WRITE_LEASE_MS = 2 * 60_000;
 const COMPENSATION_LEASE_MS = 60_000;
@@ -68,11 +67,43 @@ export type PolicyMediaWriteInput<T> = {
   readCommittedOwner: () => Promise<T | null>;
 };
 
+/**
+ * `executeWithTx`'s input (#6462 Part 7): the same write, whose owner commit
+ * takes the commit's transaction token instead of a session.
+ */
+export type PolicyMediaWriteTxInput<T> = Omit<
+  PolicyMediaWriteInput<T>,
+  'commit'
+> & {
+  commit: (assets: PolicyMediaWriteAssets, tx: TransactionToken) => Promise<T>;
+};
+
+/** What the write reads from either input: all but the owner commit. */
+type PolicyMediaWriteRequest<T> = Omit<PolicyMediaWriteInput<T>, 'commit'>;
+
+/** The owner commit, run inside the commit's transaction. */
+type OwnerCommit<T> = (
+  assets: PolicyMediaWriteAssets,
+  tx: TransactionToken,
+) => Promise<T>;
+
+/**
+ * How a duplicate key that ends the commit's run leaves it. `'as-thrown'`:
+ * as the error the store threw, which `execute`'s callers still read.
+ * `'port'`: as `DuplicateKeyError`, the transaction port's error.
+ */
+type DuplicateAnswer = 'as-thrown' | 'port';
+
 type Planned = {
   role: string;
   folder: MediaFolder;
   prepared: PreparedCommandOwnedUpload;
 };
+
+/** A replay's answer, or a new attempt journaled before its first Put. */
+type Started<T> =
+  | { kind: 'replayed'; owner: T }
+  | { kind: 'started'; attemptToken: string; planned: Planned[] };
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -93,7 +124,7 @@ function mediaUrlRegisteredElsewhere(): ConflictException {
   });
 }
 
-function validateIdentity(input: PolicyMediaWriteInput<unknown>) {
+function validateIdentity(input: PolicyMediaWriteRequest<unknown>) {
   if (!/^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/.test(input.requestKey)) {
     throw new ConflictException('Invalid media write request key');
   }
@@ -123,18 +154,15 @@ export function policyMediaWritePayloadHash(value: unknown) {
  * exception it rereads the command and owner from primary before compensation.
  *
  * The replay, stale and owned reads, the journal and both compensation claims
- * go through `PolicyMediaWritePort` (#6462 Part 6). The upload confirm, the
- * committing mark and the commit still use the model and the connection until
- * #6462 Part 7 moves them.
+ * (#6462 Part 6), and the upload confirm, the committing mark and the commit
+ * (Part 7) go through `PolicyMediaWritePort` and `TransactionPort`. The
+ * service injects no model and no connection.
  */
 @Injectable()
 export class PolicyMediaWriteService {
   private readonly logger = new Logger(PolicyMediaWriteService.name);
 
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(PolicyMediaWriteCommand.name)
-    private readonly commandModel: Model<PolicyMediaWriteCommandDocument>,
     private readonly media: StoredMediaService,
     private readonly registry: PolicyMediaAssetRegistryService,
     private readonly cleanup: PolicyMediaCleanupService,
@@ -143,7 +171,67 @@ export class PolicyMediaWriteService {
     private readonly transactions: TransactionPort,
   ) {}
 
+  /**
+   * The durable write for callers whose owner commit still takes a
+   * `ClientSession` (admin, brand and offer, until they move). It gets the
+   * session of the commit's transaction (`mongoSessionOf`), and a duplicate
+   * key its write meets leaves as the error the store threw, as before
+   * #6462 Part 7.
+   */
   async execute<T>(input: PolicyMediaWriteInput<T>): Promise<T> {
+    const started = await this.start(input);
+    if (started.kind === 'replayed') return started.owner;
+    const { attemptToken, planned } = started;
+    try {
+      await this.uploadAndMark(input, attemptToken, planned);
+      return await this.commit(
+        input,
+        attemptToken,
+        planned,
+        (assets, tx) => {
+          const session = mongoSessionOf(tx);
+          return input.commit(assets, session);
+        },
+        'as-thrown',
+      );
+    } catch (error) {
+      return this.resolveFailure(input, attemptToken, error);
+    }
+  }
+
+  /**
+   * The same durable write for a caller whose owner commit takes the
+   * transaction token (#6463 Part 16). The commit follows the transaction
+   * port's rules: it may run more than once, it never catches a database
+   * error, and a duplicate key it meets reaches the caller as
+   * `DuplicateKeyError`.
+   */
+  async executeWithTx<T>(input: PolicyMediaWriteTxInput<T>): Promise<T> {
+    const started = await this.start(input);
+    if (started.kind === 'replayed') return started.owner;
+    const { attemptToken, planned } = started;
+    try {
+      await this.uploadAndMark(input, attemptToken, planned);
+      return await this.commit(
+        input,
+        attemptToken,
+        planned,
+        (assets, tx) => input.commit(assets, tx),
+        'port',
+      );
+    } catch (error) {
+      return this.resolveFailure(input, attemptToken, error);
+    }
+  }
+
+  /**
+   * Everything before the first Put: the identity, the fence, the replay
+   * read, the prepared objects and the journal. A replay answers or throws
+   * here, before anything is journaled.
+   */
+  private async start<T>(
+    input: PolicyMediaWriteRequest<T>,
+  ): Promise<Started<T>> {
     validateIdentity(input);
     await this.integrityFence.assertReady();
     if (
@@ -169,7 +257,7 @@ export class PolicyMediaWriteService {
       }
       if (replay.status === 'committed') {
         const owner = await input.readCommittedOwner();
-        if (owner) return owner;
+        if (owner) return { kind: 'replayed', owner };
         // The write committed: the kit keeps the key, so a retry never saves
         // it a second time (#5710 round 2).
         throw new ConflictException({
@@ -188,86 +276,50 @@ export class PolicyMediaWriteService {
     const attemptToken = randomUUID();
     const planned = await this.prepare(input, attemptToken);
     await this.journalBeforePut(input, attemptToken, planned);
+    return { kind: 'started', attemptToken, planned };
+  }
 
-    try {
-      for (const item of planned) {
-        await this.media.putCommandOwned(item.prepared, UPLOAD_TIMEOUT_MS);
-        const confirmed = await this.integrityFence.withIntegrityMutation(
-          (session) =>
-            this.commandModel
-              .findOneAndUpdate(
-                {
-                  request_key: input.requestKey,
-                  payload_hash: input.payloadHash,
-                  attempt_token: attemptToken,
-                  status: 'uploading',
-                  planned_assets: {
-                    $elemMatch: {
-                      role: item.role,
-                      upload_state: 'planned',
-                      'asset.object_key': item.prepared.asset.object_key,
-                    },
-                  },
-                },
-                {
-                  $set: {
-                    'planned_assets.$[planned].upload_state': 'confirmed',
-                    lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-                  },
-                },
-                {
-                  arrayFilters: [
-                    {
-                      'planned.role': item.role,
-                      'planned.asset.object_key':
-                        item.prepared.asset.object_key,
-                    },
-                  ],
-                  returnDocument: 'after',
-                  session,
-                },
-              )
-              .lean(),
-        );
-        if (!confirmed) {
-          throw new ConflictException(
-            'Media write ownership was lost after upload',
-          );
-        }
-      }
-
-      const committing = await this.integrityFence.withIntegrityMutation(
-        (session) =>
-          this.commandModel
-            .findOneAndUpdate(
-              {
-                request_key: input.requestKey,
-                payload_hash: input.payloadHash,
-                attempt_token: attemptToken,
-                status: 'uploading',
-                planned_assets: {
-                  $not: {
-                    $elemMatch: { upload_state: { $ne: 'confirmed' } },
-                  },
-                },
-              },
-              {
-                $set: {
-                  status: 'committing',
-                  lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
-                },
-              },
-              { returnDocument: 'after', session },
-            )
-            .lean(),
+  /**
+   * Each Put, then its confirm in a fence run of its own, then the
+   * committing mark in another. Each lease is taken inside its run.
+   */
+  private async uploadAndMark<T>(
+    input: PolicyMediaWriteRequest<T>,
+    attemptToken: string,
+    planned: Planned[],
+  ): Promise<void> {
+    for (const item of planned) {
+      await this.media.putCommandOwned(item.prepared, UPLOAD_TIMEOUT_MS);
+      const confirmed = await this.integrityFence.withIntegrityMutationWithTx(
+        (tx) =>
+          this.commands.confirmUpload(
+            input.requestKey,
+            input.payloadHash,
+            attemptToken,
+            { role: item.role, object_key: item.prepared.asset.object_key },
+            new Date(Date.now() + WRITE_LEASE_MS),
+            tx,
+          ),
       );
-      if (!committing) {
-        throw new ConflictException('Media write was not fully uploaded');
+      if (!confirmed) {
+        throw new ConflictException(
+          'Media write ownership was lost after upload',
+        );
       }
+    }
 
-      return await this.commit(input, attemptToken, planned);
-    } catch (error) {
-      return this.resolveFailure(input, attemptToken, error);
+    const committing = await this.integrityFence.withIntegrityMutationWithTx(
+      (tx) =>
+        this.commands.markCommitting(
+          input.requestKey,
+          input.payloadHash,
+          attemptToken,
+          new Date(Date.now() + WRITE_LEASE_MS),
+          tx,
+        ),
+    );
+    if (!committing) {
+      throw new ConflictException('Media write was not fully uploaded');
     }
   }
 
@@ -324,7 +376,7 @@ export class PolicyMediaWriteService {
   }
 
   private async prepare<T>(
-    input: PolicyMediaWriteInput<T>,
+    input: PolicyMediaWriteRequest<T>,
     attemptToken: string,
   ): Promise<Planned[]> {
     const planned: Planned[] = [];
@@ -360,7 +412,7 @@ export class PolicyMediaWriteService {
    * the run, which must not catch a database error.
    */
   private async journalBeforePut<T>(
-    input: PolicyMediaWriteInput<T>,
+    input: PolicyMediaWriteRequest<T>,
     attemptToken: string,
     planned: Planned[],
   ) {
@@ -398,63 +450,58 @@ export class PolicyMediaWriteService {
     }
   }
 
+  /**
+   * The owner commit and the committed mark, in one transaction with the
+   * fence, the committing read and each object's registry touch. The store
+   * may run it more than once, so `result` starts empty on every attempt.
+   */
   private async commit<T>(
-    input: PolicyMediaWriteInput<T>,
+    input: PolicyMediaWriteRequest<T>,
     attemptToken: string,
     planned: Planned[],
+    ownerCommit: OwnerCommit<T>,
+    duplicate: DuplicateAnswer,
   ) {
     const assets = Object.fromEntries(
       planned.map((item) => [item.role, item.prepared.asset]),
     );
-    const session = await this.connection.startSession();
     let result: T | undefined;
     try {
-      await session.withTransaction(async () => {
+      await this.transactions.run(async (tx) => {
         result = undefined;
-        await this.integrityFence.fenceReady(session);
-        const owned = await this.commandModel
-          .findOne({
-            request_key: input.requestKey,
-            payload_hash: input.payloadHash,
-            attempt_token: attemptToken,
-            status: 'committing',
-          })
-          .session(session)
-          .lean();
+        await this.integrityFence.fenceReady(tx);
+        const owned = await this.commands.committingCommand(
+          input.requestKey,
+          input.payloadHash,
+          attemptToken,
+          tx,
+        );
         if (!owned) {
           throw new ConflictException('Media write attempt is no longer owned');
         }
         for (const item of planned) {
-          await this.registry.touchAttachInSession(
-            item.prepared.asset.url,
-            session,
-          );
+          await this.registry.touchAttach(item.prepared.asset.url, tx);
         }
-        result = await input.commit(assets, session);
-        const committed = await this.commandModel
-          .findOneAndUpdate(
-            {
-              request_key: input.requestKey,
-              payload_hash: input.payloadHash,
-              attempt_token: attemptToken,
-              status: 'committing',
-            },
-            {
-              $set: {
-                status: 'committed',
-                response: { owner_id: String(input.ownerId) },
-              },
-              $unset: { lease_expires_at: 1, last_error: 1 },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        result = await ownerCommit(assets, tx);
+        const committed = await this.commands.markCommitted(
+          input.requestKey,
+          input.payloadHash,
+          attemptToken,
+          String(input.ownerId),
+          tx,
+        );
         if (!committed) {
           throw new ConflictException('Media write was lost before commit');
         }
       });
-    } finally {
-      await session.endSession();
+    } catch (error) {
+      // A raw duplicate that leaves the run arrives as `DuplicateKeyError`.
+      // For `execute` it leaves as the store threw it, before the failure
+      // resolution stores or rethrows it. Never caught inside the run.
+      if (duplicate === 'as-thrown' && error instanceof DuplicateKeyError) {
+        throw error.cause ?? error;
+      }
+      throw error;
     }
     if (result === undefined) {
       throw new InternalServerErrorException(
@@ -465,7 +512,7 @@ export class PolicyMediaWriteService {
   }
 
   private async resolveFailure<T>(
-    input: PolicyMediaWriteInput<T>,
+    input: PolicyMediaWriteRequest<T>,
     attemptToken: string,
     failure: unknown,
   ): Promise<T> {

@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 
 import { SupportInboxService } from './support-inbox.service';
+import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { LINE_PUSH_URL, LINE_REPLY_URL } from './support-provider-client';
 
@@ -2215,6 +2216,7 @@ function makeFakes(options?: {
       messageModel as never,
       userModel as never,
     ),
+    new MongoSupportInboxListAdapter(threadModel as never, userModel as never),
   );
 
   const seedThread = (over: Row = {}) => {
