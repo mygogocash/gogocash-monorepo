@@ -1,0 +1,31 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "createLegacyCategory",
+    "args": [
+      "   "
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "name is required",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": []
+  }
+}

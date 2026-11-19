@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass/members/4a0100000000000000000001"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-KEt/HSeUpN0NtW/h8YdxmasZmvE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass/members/4a0100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "4a0100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "market": 1,
+          "anonymized_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "find",
+        "collection": "users",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass/members/4a0100000000000000000001 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

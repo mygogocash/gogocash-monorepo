@@ -1,0 +1,130 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "updateLegacyCategoryMetadata",
+    "args": [
+      "646280000000000000000011",
+      {
+        "name": "Dormant"
+      }
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "message": "A category named \"Dormant\" already exists or is reserved.",
+        "error": "Conflict",
+        "statusCode": 409
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          },
+          "name_normalized": "dormant"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "dormant",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "dormant",
+          "active": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "dormant",
+          "category_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

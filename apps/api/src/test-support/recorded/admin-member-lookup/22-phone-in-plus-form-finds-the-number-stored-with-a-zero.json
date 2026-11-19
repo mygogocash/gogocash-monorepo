@@ -1,0 +1,101 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/lookup?q=%2B66800000003"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "231",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e7-DPwn0Tml7UYA+DQ3OQfT3GmLmcY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "member": {
+        "userId": "4a0100000000000000000003",
+        "name": {
+          "displayName": "Synthetic Charlie",
+          "source": "username"
+        },
+        "status": "active",
+        "walletFrozen": true,
+        "walletFrozenAt": "2026-11-10T03:00:00.000Z",
+        "matchedBy": "phone"
+      },
+      "ambiguous": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.lookup_viewed",
+        "entity_type": "user",
+        "entity_id": "4a0100000000000000000003",
+        "summary": "Looked up a member by email, phone or member ID",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "phone",
+          "query_len": 12,
+          "subject_ids": [
+            "4a0100000000000000000003"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "mobile": {
+                "$in": [
+                  "+66800000003",
+                  "0800000003"
+                ]
+              }
+            },
+            {
+              "verified_phone_e164": {
+                "$in": [
+                  "+66800000003",
+                  "0800000003"
+                ]
+              }
+            }
+          ],
+          "anonymized_at": null
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "disabled": 1,
+          "wallet_frozen": 1,
+          "wallet_frozen_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "find",
+        "collection": "users",
+        "maxTimeMS": 3000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

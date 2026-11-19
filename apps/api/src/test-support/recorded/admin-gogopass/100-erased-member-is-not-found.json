@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass/members/4a0100000000000000000019"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-n1i3On7rRlp6T6RGsVdONLt5ew0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass/members/4a0100000000000000000019"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "4a0100000000000000000019"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "market": 1,
+          "anonymized_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "find",
+        "collection": "users",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass/members/4a0100000000000000000019 -> 404: User not found",
+          "NotFoundException: User not found"
+        ]
+      }
+    ]
+  }
+}

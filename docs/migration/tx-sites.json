@@ -2251,7 +2251,7 @@
       "kind": "opening",
       "file": "policy/category-integrity.service.ts",
       "enclosing": "CategoryIntegrityService.createCategoryWithIntegrity",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "categoryModel",
@@ -2259,7 +2259,11 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.fenceReady"
+        "CategoryIntegrityPort.aliasByKey",
+        "CategoryIntegrityPort.categoryByNormalizedName",
+        "CategoryIntegrityPort.insertCategory",
+        "CategoryIntegrityPort.reserveLegacyAlias",
+        "this.integrityFence.fenceReady"
       ],
       "unresolved": false
     },
@@ -2267,7 +2271,7 @@
       "kind": "opening",
       "file": "policy/category-integrity.service.ts",
       "enclosing": "CategoryIntegrityService.updateLegacyCategoryMetadata",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "categoryModel",
@@ -2275,9 +2279,16 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.fenceReady",
+        "CategoryIntegrityPort.activeCategory",
+        "CategoryIntegrityPort.aliasOfAnotherCategory",
+        "CategoryIntegrityPort.inactiveAlias",
+        "CategoryIntegrityPort.otherCategoryByNormalizedName",
+        "CategoryIntegrityPort.reserveLegacyAlias",
+        "CategoryIntegrityPort.tombstonedAlias",
+        "CategoryIntegrityPort.updateCategoryMetadata",
+        "this.integrityFence.fenceReady",
         "this.mediaCleanup.journalLegacyReplacements",
-        "this.mediaRegistry.touchAttachInSession"
+        "this.mediaRegistry.touchAttach"
       ],
       "unresolved": false
     },
@@ -2382,7 +2393,6 @@
       "ordinal": 1,
       "models": [
         "categoryModel",
-        "offerModel",
         "sourceModel"
       ],
       "collections": [],
@@ -2399,7 +2409,6 @@
       "ordinal": 1,
       "models": [
         "categoryModel",
-        "offerModel",
         "policyModel",
         "sourceModel"
       ],

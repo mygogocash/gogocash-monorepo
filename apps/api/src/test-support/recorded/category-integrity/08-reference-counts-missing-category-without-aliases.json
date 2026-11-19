@@ -1,0 +1,79 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "referenceCounts",
+    "args": [
+      "646280000000000000000034"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000034"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "name_normalized": 1,
+          "name": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "policy_category_sources",
+        "key": "source_key",
+        "query": {
+          "category_id": {
+            "$oid": "646280000000000000000034"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "policy_category_id": "646280000000000000000034"
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "categories_normalized": {
+            "$in": [
+              "__missing-category-identity__"
+            ]
+          }
+        },
+        "session": "no transaction"
+      }
+    ]
+  }
+}

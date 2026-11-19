@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/lookup?q=0800000010"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "32",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"20-vYWI8sLxt50ZkpVc4P4AUPvtT70\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "member": null,
+      "ambiguous": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.lookup_viewed",
+        "entity_type": "user",
+        "summary": "Looked up a member by email, phone or member ID",
+        "metadata": {
+          "result_count": 2,
+          "query_kind": "phone",
+          "query_len": 10,
+          "subject_ids": [
+            "4a010000000000000000000a",
+            "4a010000000000000000000b"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "mobile": {
+                "$in": [
+                  "0800000010",
+                  "+66800000010"
+                ]
+              }
+            },
+            {
+              "verified_phone_e164": {
+                "$in": [
+                  "0800000010",
+                  "+66800000010"
+                ]
+              }
+            }
+          ],
+          "anonymized_at": null
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "disabled": 1,
+          "wallet_frozen": 1,
+          "wallet_frozen_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "find",
+        "collection": "users",
+        "maxTimeMS": 3000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
