@@ -1,0 +1,299 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "665f0c0ffee0000000006399",
+    "memberDataServices": false
+  },
+  "output": {
+    "resolved": {
+      "profile": {
+        "email": "seeker@example.test",
+        "createdAt": "2026-10-01T03:00:00.000Z",
+        "updatedAt": "2026-10-01T03:00:00.000Z"
+      },
+      "myCashbacks": [],
+      "withdrawMethods": [],
+      "withdrawals": [],
+      "favoriteOffers": [],
+      "missionOrders": [],
+      "points": [],
+      "socialRewards": [],
+      "deeplinks": [],
+      "affiliateMintReservations": [],
+      "manualOfferActivations": [],
+      "gototrackSettings": null,
+      "goGoPassEnrollment": null,
+      "goGoPassMembership": null,
+      "termsAcceptances": [],
+      "spendWallets": [],
+      "spendCategories": [],
+      "spendTxs": [],
+      "termsDecisions": [],
+      "supportThreads": [],
+      "supportMessages": [],
+      "commerceOrders": [],
+      "playIntegrityChallenges": [],
+      "playIntegrityVerdicts": [],
+      "savedItems": [],
+      "dailyCheckins": [],
+      "campaignUpdates": [],
+      "campaignUpdatesReadState": null,
+      "trackingTaps": [],
+      "goGoPassBilling": [],
+      "signIns": []
+    }
+  },
+  "effects": {
+    "logs": [],
+    "memberData": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "commerce_orders",
+        "filter": {
+          "user_id": "665f0c0ffee0000000006399"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_enrollment_permits",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "user_id": "665f0c0ffee0000000006399",
+          "source": "shop_detail_manual"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "665f0c0ffee0000000006399"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "terms_acceptances",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "terms_decisions",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "withdrawmethods",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        }
+      }
+    ],
+    "commandTexts": [
+      "{\"find\":\"affiliate_mint_reservations\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"commerce_orders\",\"filter\":{\"user_id\":\"665f0c0ffee0000000006399\"}}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"favoriteoffers\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogosense_activation_events\",\"filter\":{\"user_id\":\"665f0c0ffee0000000006399\",\"source\":\"shop_detail_manual\"}}",
+      "{\"find\":\"gogosense_user_settings\",\"filter\":{\"user_id\":\"665f0c0ffee0000000006399\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"missionorders\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"points\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"socialrewards\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"spend_categories\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"spend_txs\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"spend_wallets\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"terms_acceptances\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"terms_decisions\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"withdrawmethods\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ]
+  }
+}

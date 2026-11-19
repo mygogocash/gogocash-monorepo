@@ -8,6 +8,11 @@ import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 
+import {
+  CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
+  CATEGORY_INTEGRITY_PORT_PROVIDER,
+  MongoCategoryIntegrityAdapter,
+} from './category-integrity.mongo.adapter';
 import { CategoryIntegrityService } from './category-integrity.service';
 import {
   MongoPolicyIntegrityFenceAdapter,
@@ -102,6 +107,9 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
     POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
     MongoPolicyMediaWriteAdapter,
     POLICY_MEDIA_WRITE_PORT_PROVIDER,
+    MongoCategoryIntegrityAdapter,
+    CATEGORY_INTEGRITY_PORT_PROVIDER,
+    CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
     CategoryIntegrityService,
     PolicyMediaAssetRegistryService,
     PolicyMediaCleanupService,

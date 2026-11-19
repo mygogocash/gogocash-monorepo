@@ -1,0 +1,517 @@
+import 'reflect-metadata';
+import {
+  MODULE_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { Types } from 'mongoose';
+
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import {
+  TRANSACTION_PORT_PROVIDER,
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
+import { Category } from 'src/offer/schemas/category.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+
+import { CategoryIntegrityModule } from './category-integrity.module';
+import {
+  CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
+  CATEGORY_INTEGRITY_PORT_PROVIDER,
+  MongoCategoryIntegrityAdapter,
+} from './category-integrity.mongo.adapter';
+import { CategoryIntegrityPort } from './category-integrity.port';
+import { CategoryIntegrityService } from './category-integrity.service';
+import { CategoryIntegrityCallerSession } from './category-integrity.session';
+import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
+import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
+import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
+import { PolicyCategorySource } from './schemas/policy-category-source.schema';
+import { PolicyIntegrityState } from './schemas/policy-integrity-state.schema';
+import { PolicyLifecycleCommand } from './schemas/policy-lifecycle-command.schema';
+import { Policy } from './schemas/policy.schema';
+
+/**
+ * #6462 Part 8. The adapter's model tokens, the module's wiring, the
+ * service's constructor, and the query chain of each method, which CI sees
+ * without a replica set. Every other spec builds the adapter by hand, so a
+ * token exchanged would pass them all. Each query is pinned with its keys in
+ * main's order (`JSON.stringify` keeps the order; `toEqual` does not).
+ */
+
+/** The tokens a class asks for with an `@Inject*` decorator, in parameter order. */
+const injectedTokensOf = (cls: unknown): unknown[] =>
+  (
+    (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, cls) ?? []) as {
+      index: number;
+      param: unknown;
+    }[]
+  )
+    .slice()
+    .sort((a, b) => a.index - b.index)
+    .map((dep) => dep.param);
+
+type Call = { method: string; args: unknown[] };
+
+/**
+ * A model stand-in that records each query it builds, and every link of the
+ * chain the adapter calls on it. A query answers `answer`, or rejects with
+ * `failure`; `create` answers documents with `toObject`.
+ */
+function recordingModel(
+  answer: unknown = null,
+  failure?: unknown,
+): { model: Record<string, unknown>; calls: Call[] } {
+  const calls: Call[] = [];
+  const settle = () =>
+    failure === undefined ? Promise.resolve(answer) : Promise.reject(failure);
+  const chained = (method: string, args: unknown[]) => {
+    calls.push({ method, args });
+    const query: Record<string, unknown> = {};
+    for (const link of ['read', 'session', 'lean']) {
+      query[link] = (...linkArgs: unknown[]) => {
+        calls.push({ method: `.${link}`, args: linkArgs });
+        return query;
+      };
+    }
+    query.exec = () => {
+      calls.push({ method: '.exec', args: [] });
+      return settle();
+    };
+    query.then = (
+      onFulfilled?: (value: unknown) => unknown,
+      onRejected?: (reason: unknown) => unknown,
+    ) => settle().then(onFulfilled, onRejected);
+    return query;
+  };
+  const document = (row: unknown) => ({
+    toObject: () => ({ ...(row as object) }),
+  });
+  const model = {
+    findOne: (...args: unknown[]) => chained('findOne', args),
+    findOneAndUpdate: (...args: unknown[]) => chained('findOneAndUpdate', args),
+    distinct: (...args: unknown[]) => chained('distinct', args),
+    create: async (...args: unknown[]) => {
+      calls.push({ method: 'create', args });
+      if (failure !== undefined) throw failure;
+      return Array.isArray(args[0]) ? args[0].map(document) : document(args[0]);
+    },
+  };
+  return { model, calls };
+}
+
+/** A session stand-in, and a token for an open transaction on it. */
+function openRun() {
+  const session = { name: 'the run session' };
+  Object.defineProperty(session, 'transaction', { value: { isActive: true } });
+  return { session, tx: mongoTokenFor(session as never) };
+}
+
+/** The calls with their arguments as JSON, so key order is part of the pin. */
+const asJson = (calls: Call[]) =>
+  calls.map((call) => `${call.method} ${JSON.stringify(call.args)}`);
+
+function adapterOn(models: {
+  categories?: Record<string, unknown>;
+  offers?: Record<string, unknown>;
+  sources?: Record<string, unknown>;
+  states?: Record<string, unknown>;
+}) {
+  return new MongoCategoryIntegrityAdapter(
+    (models.categories ?? {}) as never,
+    (models.offers ?? {}) as never,
+    (models.sources ?? {}) as never,
+    (models.states ?? {}) as never,
+  );
+}
+
+const CATEGORY_ID = new Types.ObjectId('646280000000000000090011');
+
+describe('MongoCategoryIntegrityAdapter wiring (#6462 Part 8)', () => {
+  it('asks for the category, offer, category source and integrity state models, in that order, and nothing else', () => {
+    expect(injectedTokensOf(MongoCategoryIntegrityAdapter)).toEqual([
+      getModelToken(Category.name),
+      getModelToken(Offer.name),
+      getModelToken(PolicyCategorySource.name),
+      getModelToken(PolicyIntegrityState.name),
+    ]);
+  });
+
+  it('the category integrity module provides the adapter, the port, the caller session and the transaction port', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      CategoryIntegrityModule,
+    ) as unknown[];
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        MongoCategoryIntegrityAdapter,
+        CATEGORY_INTEGRITY_PORT_PROVIDER,
+        CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
+      ]),
+    );
+  });
+
+  it('Nest gives the adapter each of its four models, behind the port and the caller session', async () => {
+    // One stand-in per model name, so a field holding another model can be
+    // told apart.
+    const names = [
+      Category.name,
+      Offer.name,
+      PolicyCategorySource.name,
+      PolicyIntegrityState.name,
+      Policy.name,
+      PolicyLifecycleCommand.name,
+    ];
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        MongoCategoryIntegrityAdapter,
+        CATEGORY_INTEGRITY_PORT_PROVIDER,
+        CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
+        ...names.map((name) => ({
+          provide: getModelToken(name),
+          useValue: { __model: name },
+        })),
+      ],
+    }).compile();
+    const port = moduleRef.get(CategoryIntegrityPort);
+    expect(port).toBeInstanceOf(MongoCategoryIntegrityAdapter);
+    expect(port).toBe(moduleRef.get(MongoCategoryIntegrityAdapter));
+    expect(moduleRef.get(CategoryIntegrityCallerSession)).toBe(port);
+    const fields = port as unknown as Record<string, unknown>;
+    expect({
+      categoryModel: fields.categoryModel,
+      offerModel: fields.offerModel,
+      sourceModel: fields.sourceModel,
+      stateModel: fields.stateModel,
+    }).toEqual({
+      categoryModel: { __model: Category.name },
+      offerModel: { __model: Offer.name },
+      sourceModel: { __model: PolicyCategorySource.name },
+      stateModel: { __model: PolicyIntegrityState.name },
+    });
+  });
+});
+
+describe('CategoryIntegrityService wiring (#6462 Part 8)', () => {
+  it('asks for the connection and four models, no longer the offer or integrity state model', () => {
+    expect(injectedTokensOf(CategoryIntegrityService)).toEqual([
+      getConnectionToken(),
+      getModelToken(Category.name),
+      getModelToken(Policy.name),
+      getModelToken(PolicyCategorySource.name),
+      getModelToken(PolicyLifecycleCommand.name),
+    ]);
+  });
+
+  it('then the three policy services, the port, the caller session and the transaction port', () => {
+    const types = Reflect.getMetadata(
+      'design:paramtypes',
+      CategoryIntegrityService,
+    ) as unknown[];
+    expect(types.slice(5)).toEqual([
+      PolicyMediaCleanupService,
+      PolicyMediaAssetRegistryService,
+      PolicyIntegrityFenceService,
+      CategoryIntegrityPort,
+      CategoryIntegrityCallerSession,
+      TransactionPort,
+    ]);
+  });
+});
+
+describe('MongoCategoryIntegrityAdapter queries (#6462 Part 8)', () => {
+  it('the latch read asks the primary for the state key, lean, with no session', async () => {
+    const { model, calls } = recordingModel({ key: 'category-integrity' });
+
+    await adapterOn({ states: model }).activationLatch();
+
+    expect(asJson(calls)).toEqual([
+      'findOne [{"key":"category-integrity"}]',
+      '.read ["primary"]',
+      '.lean []',
+    ]);
+  });
+
+  it('the reference counts read the names with the projection, then distinct keys and offer ids, with no session', async () => {
+    const categories = recordingModel();
+    const sources = recordingModel([]);
+    const offers = recordingModel([]);
+    const adapter = adapterOn({
+      categories: categories.model,
+      sources: sources.model,
+      offers: offers.model,
+    });
+
+    await adapter.categoryNames(CATEGORY_ID);
+    await adapter.aliasKeys(CATEGORY_ID);
+    await adapter.offerIdsByPolicyCategory(CATEGORY_ID.toHexString());
+    await adapter.offerIdsByNormalizedCategory(['travel deals', 'trips']);
+
+    expect(asJson(categories.calls)).toEqual([
+      `findOne [{"_id":"${CATEGORY_ID.toHexString()}"},{"name_normalized":1,"name":1}]`,
+      '.lean []',
+    ]);
+    expect(asJson(sources.calls)).toEqual([
+      `distinct ["source_key",{"category_id":"${CATEGORY_ID.toHexString()}"}]`,
+      '.exec []',
+    ]);
+    expect(asJson(offers.calls)).toEqual([
+      `distinct ["_id",{"policy_category_id":"${CATEGORY_ID.toHexString()}"}]`,
+      '.exec []',
+      'distinct ["_id",{"categories_normalized":{"$in":["travel deals","trips"]}}]',
+      '.exec []',
+    ]);
+  });
+
+  it("each reference-count read with a token, or with the caller's session, reads in that session", async () => {
+    const { session, tx } = openRun();
+    const caller = { name: 'the caller session' };
+    const categories = recordingModel();
+    const sources = recordingModel([]);
+    const offers = recordingModel([]);
+    const adapter = adapterOn({
+      categories: categories.model,
+      sources: sources.model,
+      offers: offers.model,
+    });
+
+    await adapter.categoryNames(CATEGORY_ID, tx);
+    await adapter.categoryNamesInSession(CATEGORY_ID, caller as never);
+    await adapter.aliasKeys(CATEGORY_ID, tx);
+    await adapter.aliasKeysInSession(CATEGORY_ID, caller as never);
+    await adapter.offerIdsByPolicyCategory('text', tx);
+    await adapter.offerIdsByPolicyCategoryInSession('text', caller as never);
+    await adapter.offerIdsByNormalizedCategory(['k'], tx);
+    await adapter.offerIdsByNormalizedCategoryInSession(['k'], caller as never);
+
+    const sessions = [...categories.calls, ...sources.calls, ...offers.calls]
+      .filter((call) => call.method === '.session')
+      .map((call) => call.args[0]);
+    expect(sessions).toEqual([
+      session,
+      caller,
+      session,
+      caller,
+      session,
+      caller,
+      session,
+      caller,
+    ]);
+  });
+
+  it('the legacy create sends the name only, with no session, and answers a plain row', async () => {
+    const { model, calls } = recordingModel();
+
+    const answer = await adapterOn({ categories: model }).createLegacyCategory(
+      'Travel Deals',
+    );
+
+    expect(asJson(calls)).toEqual(['create [{"name":"Travel Deals"}]']);
+    expect(answer).toEqual({
+      outcome: 'created',
+      category: { name: 'Travel Deals' },
+    });
+    expect(
+      Object.getPrototypeOf((answer as { category: object }).category),
+    ).toBe(Object.prototype);
+  });
+
+  it('the legacy create answers duplicate only for a top-level 11000, as the service read it', async () => {
+    const coded = (code: unknown) =>
+      Object.assign(new Error(`store error ${String(code)}`), { code });
+    const bulk = Object.assign(new Error('bulk'), {
+      writeErrors: [{ code: 11000 }],
+    });
+    for (const failure of [coded(11001), bulk, coded(121), coded('11000')]) {
+      const { model } = recordingModel(null, failure);
+      await expect(
+        adapterOn({ categories: model }).createLegacyCategory('Taken'),
+      ).rejects.toBe(failure);
+    }
+    const { model } = recordingModel(null, coded(11000));
+    await expect(
+      adapterOn({ categories: model }).createLegacyCategory('Taken'),
+    ).resolves.toEqual({ outcome: 'duplicate' });
+  });
+
+  it("the enforced create's reads and writes send main's queries in the run's session, in main order", async () => {
+    const { session, tx } = openRun();
+    const categories = recordingModel();
+    const sources = recordingModel();
+    const adapter = adapterOn({
+      categories: categories.model,
+      sources: sources.model,
+    });
+
+    await adapter.categoryByNormalizedName('fresh finds', tx);
+    await adapter.aliasByKey('fresh finds', tx);
+    const created = await adapter.insertCategory(
+      {
+        _id: CATEGORY_ID,
+        name: 'Fresh Finds',
+        name_normalized: 'fresh finds',
+        lifecycle_status: 'active',
+        revision: 1,
+      },
+      tx,
+    );
+    await adapter.reserveLegacyAlias(
+      {
+        category_id: CATEGORY_ID,
+        source_key: 'fresh finds',
+        request_key: 'legacy-category:r1',
+      },
+      tx,
+    );
+
+    const id = CATEGORY_ID.toHexString();
+    const sessionJson = JSON.stringify(session);
+    expect(asJson(categories.calls)).toEqual([
+      'findOne [{"name_normalized":"fresh finds"}]',
+      `.session [${sessionJson}]`,
+      '.lean []',
+      `create [[{"_id":"${id}","name":"Fresh Finds","name_normalized":"fresh finds","lifecycle_status":"active","revision":1}],{"session":${sessionJson}}]`,
+    ]);
+    expect(categories.calls[3].args[1]).toEqual({ session });
+    expect(asJson(sources.calls)).toEqual([
+      'findOne [{"source_key":"fresh finds"}]',
+      `.session [${sessionJson}]`,
+      '.lean []',
+      `findOneAndUpdate [{"source":"legacy","source_key":"fresh finds"},{"$setOnInsert":{"category_id":"${id}","source":"legacy","source_key":"fresh finds","request_key":"legacy-category:r1","active":true,"tombstoned":false,"revision":1}},{"upsert":true,"returnDocument":"after","session":${sessionJson}}]`,
+    ]);
+    expect(created).toEqual({
+      _id: CATEGORY_ID,
+      name: 'Fresh Finds',
+      name_normalized: 'fresh finds',
+      lifecycle_status: 'active',
+      revision: 1,
+    });
+  });
+
+  it("the metadata update's reads and its compare-and-set send main's queries in the run's session, in main order", async () => {
+    const { session, tx } = openRun();
+    const categories = recordingModel();
+    const sources = recordingModel();
+    const adapter = adapterOn({
+      categories: categories.model,
+      sources: sources.model,
+    });
+    const id = CATEGORY_ID.toHexString();
+    const sessionJson = JSON.stringify(session);
+
+    await adapter.activeCategory(CATEGORY_ID, tx);
+    await adapter.otherCategoryByNormalizedName(CATEGORY_ID, 'trips', tx);
+    await adapter.tombstonedAlias('trips', tx);
+    await adapter.inactiveAlias('trips', tx);
+    await adapter.aliasOfAnotherCategory('trips', CATEGORY_ID, tx);
+    await adapter.updateCategoryMetadata(
+      CATEGORY_ID,
+      3,
+      {
+        set: { name: 'Trips', name_normalized: 'trips', image: 'new' },
+        unset: { image_asset: 1 },
+      },
+      tx,
+    );
+    await adapter.updateCategoryMetadata(
+      CATEGORY_ID,
+      4,
+      { set: {}, unset: {} },
+      tx,
+    );
+
+    expect(asJson(categories.calls)).toEqual([
+      `findOne [{"_id":"${id}","lifecycle_status":"active"}]`,
+      `.session [${sessionJson}]`,
+      '.lean []',
+      `findOne [{"_id":{"$ne":"${id}"},"name_normalized":"trips"}]`,
+      `.session [${sessionJson}]`,
+      '.lean []',
+      `findOneAndUpdate [{"_id":"${id}","lifecycle_status":"active","revision":3},{"$set":{"name":"Trips","name_normalized":"trips","image":"new"},"$unset":{"image_asset":1},"$inc":{"revision":1}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+      `findOneAndUpdate [{"_id":"${id}","lifecycle_status":"active","revision":4},{"$set":{},"$inc":{"revision":1}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+    ]);
+    expect(asJson(sources.calls)).toEqual([
+      'findOne [{"source_key":"trips","tombstoned":true}]',
+      `.session [${sessionJson}]`,
+      '.lean []',
+      'findOne [{"source_key":"trips","active":false}]',
+      `.session [${sessionJson}]`,
+      '.lean []',
+      `findOne [{"source_key":"trips","category_id":{"$ne":"${id}"}}]`,
+      `.session [${sessionJson}]`,
+      '.lean []',
+    ]);
+  });
+
+  it('a duplicate from a write inside a run ends it with DuplicateKeyError, keeping the store error as its cause', async () => {
+    const duplicates = [
+      Object.assign(new Error('E11000'), { code: 11000 }),
+      Object.assign(new Error('E11001'), { code: 11001 }),
+      Object.assign(new Error('bulk'), { writeErrors: [{ code: 11000 }] }),
+    ];
+    const writes = [
+      (adapter: MongoCategoryIntegrityAdapter, tx: never) =>
+        adapter.insertCategory(
+          {
+            _id: CATEGORY_ID,
+            name: 'Taken',
+            name_normalized: 'taken',
+            lifecycle_status: 'active',
+            revision: 1,
+          },
+          tx,
+        ),
+      (adapter: MongoCategoryIntegrityAdapter, tx: never) =>
+        adapter.reserveLegacyAlias(
+          { category_id: CATEGORY_ID, source_key: 'taken', request_key: 'r' },
+          tx,
+        ),
+      (adapter: MongoCategoryIntegrityAdapter, tx: never) =>
+        adapter.updateCategoryMetadata(
+          CATEGORY_ID,
+          3,
+          { set: { name: 'Taken' }, unset: {} },
+          tx,
+        ),
+    ];
+    for (const duplicate of duplicates) {
+      for (const write of writes) {
+        const { tx } = openRun();
+        const { model } = recordingModel(null, duplicate);
+        const adapter = adapterOn({ categories: model, sources: model });
+        const caught = await write(adapter, tx as never).catch(
+          (error: unknown) => error,
+        );
+        expect(caught).toBeInstanceOf(DuplicateKeyError);
+        expect((caught as DuplicateKeyError).cause).toBe(duplicate);
+        // The token is spent: any further use throws the same duplicate.
+        expect(() => mongoSessionOf(tx)).toThrow(caught as Error);
+      }
+    }
+  });
+
+  it('any other store error from a write inside a run leaves as the store threw it', async () => {
+    const refused = Object.assign(new Error('Document failed validation'), {
+      code: 121,
+    });
+    const { tx } = openRun();
+    const { model } = recordingModel(null, refused);
+    const adapter = adapterOn({ categories: model, sources: model });
+
+    await expect(
+      adapter.updateCategoryMetadata(
+        CATEGORY_ID,
+        3,
+        { set: {}, unset: {} },
+        tx,
+      ),
+    ).rejects.toBe(refused);
+    expect(mongoSessionOf(tx)).toEqual({ name: 'the run session' });
+  });
+});

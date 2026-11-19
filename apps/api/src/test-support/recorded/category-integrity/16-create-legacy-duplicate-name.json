@@ -1,0 +1,60 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "createLegacyCategory",
+    "args": [
+      "Travel Deals"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "A category named \"Travel Deals\" already exists.",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "categories",
+        "document": {
+          "name": "Travel Deals",
+          "lifecycle_status": "active",
+          "revision": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ]
+  }
+}

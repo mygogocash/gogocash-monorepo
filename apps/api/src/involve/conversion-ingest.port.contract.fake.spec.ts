@@ -22,6 +22,15 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
  * collection with no index returns them), and `findOne` (with a projection as
  * its second argument, as Mongoose takes it), `find`, `countDocuments` and
  * `exists`, the last built the way Mongoose builds it.
+ *
+ * For the stamps (Part 6) it also takes `updateOne` with a `$set` and no
+ * options: the `$set` lands on the first row the filter matches, in the order
+ * the rows were stored (a collection with no index scans them so), and on no
+ * other. A path one level down (`raw.release_refused_at`) sets that member and
+ * keeps the rest of its parent, and makes the parent when the row has none. As
+ * Mongoose does for a model with timestamps, the write also sets `updatedAt` on
+ * the row it changes, so a guard dropped from a stamp shows on a row that
+ * already held the value. A row the filter does not match is not touched.
  */
 
 const STORE_DOWN = 'database unavailable';
@@ -164,6 +173,36 @@ type QueryState = {
   sort?: Record<string, 1 | -1>;
 };
 
+/**
+ * `$set` on one stored row, as MongoDB applies it: a top-level field, or a
+ * member one level down whose parent is a subdocument or absent (the parent is
+ * then made). A parent of another kind fails, as it does on MongoDB.
+ */
+function applySet(row: Row, set: Row): void {
+  for (const [path, value] of Object.entries(set)) {
+    const parts = path.split('.');
+    if (parts.length > 2) {
+      throw new Error('the fake writes a path one level down at most');
+    }
+    if (parts.length === 1) {
+      row[path] = copyValue(value);
+      continue;
+    }
+    const [head, member] = parts;
+    if (!(head in row)) {
+      row[head] = { [member]: copyValue(value) };
+      continue;
+    }
+    const nested = row[head];
+    if (!isSubdocument(nested)) {
+      throw new Error(
+        `the fake cannot set ${path} in a parent that is no subdocument`,
+      );
+    }
+    nested[member] = copyValue(value);
+  }
+}
+
 function matching(rows: Row[], filter: Row, state: QueryState): Row[] {
   let found = rows.filter((row) => mongoFilterMatches(row, filter));
   if (state.sort) found = sorted(found, state.sort);
@@ -207,7 +246,7 @@ function modelQuery(
   return query;
 }
 
-/** One model over one list of rows: `findOne`, `find`, `countDocuments` and `exists`, and nothing else. */
+/** One model over one list of rows: `findOne`, `find`, `countDocuments`, `exists` and `updateOne`, and nothing else. */
 function fakeModel(rows: Row[]) {
   const findOne = (filter: Row, projection?: unknown): FakeQuery =>
     modelQuery((state) => matching(rows, filter, state)[0] ?? null, projection);
@@ -223,6 +262,22 @@ function fakeModel(rows: Row[]) {
     // `findOne(filter).select({ _id: 1 }).lean().setOptions(options)`.
     exists: (filter: Row, options?: unknown): FakeQuery =>
       findOne(filter).select({ _id: 1 }).lean().setOptions(options),
+    // The match and the write run together when the query is awaited, with no
+    // await between them, so two stamps at once land one after the other.
+    updateOne: (filter: Row, update: Row, options?: unknown): FakeQuery => {
+      if (options !== undefined) {
+        throw new Error('the fake reads no update options');
+      }
+      if (Object.keys(update).join() !== '$set') {
+        throw new Error('the fake writes only a $set');
+      }
+      return modelQuery(() => {
+        const row = rows.find((stored) => mongoFilterMatches(stored, filter));
+        if (!row) return { acknowledged: true, matchedCount: 0 };
+        applySet(row, { ...(update.$set as Row), updatedAt: new Date() });
+        return { acknowledged: true, matchedCount: 1 };
+      });
+    },
   };
 }
 
@@ -268,6 +323,7 @@ function brokenAdapter(error: Error): MongoConversionIngestAdapter {
     find: () => chain,
     countDocuments: () => chain,
     exists: () => chain,
+    updateOne: () => chain,
   };
   return new MongoConversionIngestAdapter(
     model as never,
@@ -297,6 +353,7 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
     storeConversions: async (rows) => {
       conversions.push(...rows.map((row) => stored(row, CONVERSION_ID_FIELDS)));
     },
+    storedConversions: async () => conversions.map(copyRow),
     brokenPort: () => brokenAdapter(new Error(STORE_DOWN)),
   }));
 
@@ -337,6 +394,33 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
       ['involveConversionRow', (a) => a.involveConversionRow(7001)],
       ['conversionRowCount', (a) => a.conversionRowCount(7001)],
       ['claimAttachRow', (a) => a.claimAttachRow(7001)],
+      [
+        'stampPartnerStatus',
+        (a) => a.stampPartnerStatus(7001, 'involve', 'paid'),
+      ],
+      [
+        'stampPartnerPaidTime',
+        (a) => a.stampPartnerPaidTime(7001, new Date('2026-11-09T05:00:00Z')),
+      ],
+      [
+        'stampApprovedTime',
+        (a) =>
+          a.stampApprovedTime(
+            7001,
+            'involve',
+            new Date('2026-11-09T05:00:00Z'),
+            null,
+          ),
+      ],
+      [
+        'stampReleaseRefusal',
+        (a) =>
+          a.stampReleaseRefusal(7001, {
+            at: new Date('2026-11-09T05:00:00Z'),
+            reason: 'lifecycle_rejected',
+            by: 'Synthetic Reviewer',
+          }),
+      ],
     ])('from %s reaches the caller as it came', async (_name, call) => {
       const storeError = Object.assign(new Error('mongo down'), { code: 6 });
       await expect(call(brokenAdapter(storeError))).rejects.toBe(storeError);

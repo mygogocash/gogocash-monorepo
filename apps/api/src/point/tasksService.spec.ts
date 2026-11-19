@@ -10,17 +10,17 @@ jest.mock('src/utils/helper', () => ({
 }));
 
 /**
- * #6403 Part 2b-1: the service as these tests built it before its points half
- * moved behind the data-access layer, taking the same stand-ins in the same
- * positions. The User, FeeRate and Offer stand-ins now go to the real MongoDB
- * adapter, beside the Conversion and ReferralPayout ones the service still
- * holds (each argument is evaluated once, so the service and the adapter share
- * every stand-in), and every model assertion below still checks what is sent.
+ * #6403 Parts 2b-1 and 2b-2: the service as these tests built it before the
+ * daily points run moved behind the data-access layer, taking the same
+ * stand-ins in the same positions. Every model stand-in now goes to the real
+ * MongoDB adapter (each argument is evaluated once), so every model
+ * assertion below still checks what is sent. The service holds no model: the
+ * Point stand-in goes nowhere, as the service never read it.
  */
 function tasksServiceOver(
   pointService: unknown,
   conversionModel: unknown,
-  pointModel: unknown,
+  _pointModel: unknown,
   userModel: unknown,
   feeRateModel: unknown,
   referralPayoutModel: unknown,
@@ -34,9 +34,6 @@ function tasksServiceOver(
 ): TasksService {
   return new TasksService(
     pointService as never,
-    conversionModel as never,
-    pointModel as never,
-    referralPayoutModel as never,
     notifications as never,
     analytics as never,
     new MongoDailyPointsAdapter(
@@ -45,10 +42,10 @@ function tasksServiceOver(
       feeRateModel as never,
       referralPayoutModel as never,
       offerModel as never,
+      walletAdjustmentModel as never,
     ),
     flowHealth as never,
     referralProgramme as never,
-    walletAdjustmentModel as never,
     leases as never,
   );
 }
@@ -3159,6 +3156,38 @@ describe('one daily points run at a time (#6403)', () => {
   });
 });
 
+/** What the settle step answers when it has nothing to do. */
+const EMPTY_SETTLE_REPORT = {
+  scanned: 0,
+  promoted: 0,
+  voided: 0,
+  waiting: 0,
+  unmatched: 0,
+  lost: 0,
+  failed: 0,
+  repaired: 0,
+  capped: false,
+  wouldPromote: 0,
+  wouldVoid: 0,
+};
+
+/** What the clawback answers when it has nothing to do. */
+const EMPTY_CLAWBACK_REPORT = {
+  scanned: 0,
+  tookBack: 0,
+  restored: 0,
+  slotsFreed: 0,
+  waiting: 0,
+  unmatched: 0,
+  skipped: 0,
+  lost: 0,
+  failed: 0,
+  capped: false,
+  wouldTakeBack: 0,
+  wouldRestore: 0,
+  notifyFailed: 0,
+};
+
 describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
   const originalRepair = process.env.PURCHASE_PAYOUT_REPAIR;
   const originalCron = process.env.CRON_ENABLED;
@@ -3199,43 +3228,45 @@ describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
         awardPurchasePoints: jest
           .fn()
           .mockResolvedValue({ payout_key: 'k', amount: 250 }),
+        // #6403 Part 2b-2: the cash half.
+        owedReferralBonuses: jest.fn().mockResolvedValue([]),
+        recordReferralBonusAttempt: jest.fn().mockResolvedValue(undefined),
+        settleReferralBonuses: jest.fn().mockResolvedValue({
+          ...EMPTY_SETTLE_REPORT,
+        }),
+        clawbackWired: jest.fn().mockReturnValue(true),
+        clawBackReferralBonuses: jest.fn().mockResolvedValue({
+          ...EMPTY_CLAWBACK_REPORT,
+        }),
       },
     };
   }
 
   /**
-   * The service over the port. The conversions model answers only the step
-   * still on it in this Part (the unsettled-bonus sweep's read, which finds
-   * `owed`), and a stamp sent around the port fails the test.
+   * The service over the port. It holds no model (#6403 Part 2b-2): the
+   * port's sweep read answers `owed`.
    */
   function onPort(
     store: ReturnType<typeof stubPort>['store'],
     options: { programme?: unknown; owed?: Record<string, unknown>[] } = {},
   ) {
-    const conversionModel = {
-      find: jest.fn().mockReturnValue({
-        lean: jest.fn().mockResolvedValue(options.owed ?? []),
-      }),
-      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-    };
+    if (options.owed) store.owedReferralBonuses.mockResolvedValue(options.owed);
     const pointService = {
       addPointsToUser: jest.fn().mockResolvedValue({}),
       hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
     };
+    const notifications = { dispatch: jest.fn() };
+    const analytics = { capture: jest.fn() };
     const service = new TasksService(
       pointService as never,
-      conversionModel as never,
-      {} as never,
-      {} as never,
-      { dispatch: jest.fn() } as never,
-      { capture: jest.fn() } as never,
+      notifications as never,
+      analytics as never,
       store as never,
       undefined,
       options.programme as never,
       undefined,
-      undefined,
     );
-    return { service, conversionModel, pointService };
+    return { service, pointService, notifications, analytics };
   }
 
   const programmeOf = (settings: unknown) => ({
@@ -3266,7 +3297,7 @@ describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
       candidate('c-1', 991),
       candidate('c-2', 992),
     ]);
-    const { service, conversionModel, pointService } = onPort(store);
+    const { service, pointService } = onPort(store);
 
     await service.handleCron();
 
@@ -3288,9 +3319,10 @@ describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
       ['c-1', stamp(991)],
       ['c-2', stamp(992)],
     ]);
-    expect(conversionModel.updateOne).not.toHaveBeenCalled();
-    // The one read left on the model is the sweep's.
-    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+    // #6403 Part 2b-2: the sweep reads through the port too, and nothing
+    // else writes a conversion (nothing was owed).
+    expect(store.recordReferralBonusAttempt).not.toHaveBeenCalled();
+    expect(store.owedReferralBonuses).toHaveBeenCalledTimes(1);
     expect(store.purchasesDueForPoints.mock.calls).toEqual([
       [{ window: 'approval', now: NOW, windowDays: 90 }],
     ]);
@@ -3304,12 +3336,13 @@ describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
     silenceLogger('warn');
     const { store } = stubPort();
     store.purchasesToMakePayable.mockResolvedValue([candidate('c-1', 991)]);
-    const { service, conversionModel } = onPort(store);
+    const { service } = onPort(store);
 
     await service.handleCron();
 
     expect(store.makePurchasePayable).not.toHaveBeenCalled();
-    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    // #6403 Part 2b-2: no conversion is written through the sweep either.
+    expect(store.recordReferralBonusAttempt).not.toHaveBeenCalled();
     expect(store.purchasesDueForPoints.mock.calls).toEqual([
       [{ window: 'approval', now: NOW, windowDays: 90 }],
     ]);
@@ -3323,7 +3356,7 @@ describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
       { _id: 'p-2', conversion_id: 802 },
     ];
     store.purchasesDueForPoints.mockResolvedValue(purchases);
-    const { service, conversionModel, pointService } = onPort(store);
+    const { service, pointService } = onPort(store);
 
     await service.handleCron();
 
@@ -3351,8 +3384,8 @@ describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
     expect(logged.mock.calls.map(([line]) => line)).toContain(
       'Purchase payout award: paid=2 points=500 skipped=none failed=0',
     );
-    // The one read left on the model is the sweep's.
-    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+    // #6403 Part 2b-2: the sweep reads through the port too.
+    expect(store.owedReferralBonuses).toHaveBeenCalledTimes(1);
   });
 
   it("builds the inviter's bonus hook through the port with the programme's settings, the notice and the analytics, and asks the port for the rate once per purchase", async () => {
@@ -3568,6 +3601,306 @@ describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
         ['Purchase payout failed for conversion p-1.', storeDown.stack],
       ]);
       expect(store.awardPurchasePoints).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('the cash half (#6403 Part 2b-2)', () => {
+    const originalSettle = process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+    const originalClawback = process.env.REFERRAL_BONUS_CLAWBACK_ENABLED;
+    const storeDown = Object.assign(new Error('mongo down'), { code: 6 });
+    const owedRow = (id: string, attempts = 0) => ({
+      _id: id,
+      user_id: MEMBER,
+      payout: 100,
+      conversion_id: 812,
+      legacy_point_payout_key: 'legacy:purchase:conversion:involve:default:812',
+      referral_bonus_dispatch_attempts: attempts,
+    });
+    /** The service's own logger, by its context. */
+    const contextOf = (logger: unknown) =>
+      (logger as { context?: unknown }).context;
+
+    beforeEach(() => {
+      delete process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+      delete process.env.REFERRAL_BONUS_CLAWBACK_ENABLED;
+      jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
+    });
+
+    afterEach(() => {
+      if (originalSettle === undefined) {
+        delete process.env.REFERRAL_BONUS_SETTLE_ENABLED;
+      } else process.env.REFERRAL_BONUS_SETTLE_ENABLED = originalSettle;
+      if (originalClawback === undefined) {
+        delete process.env.REFERRAL_BONUS_CLAWBACK_ENABLED;
+      } else process.env.REFERRAL_BONUS_CLAWBACK_ENABLED = originalClawback;
+    });
+
+    it("reads the bonuses still owed through the port, at the run's clock, leaving out the ids the award tried, as text", async () => {
+      silenceLogger('log');
+      const { store } = stubPort();
+      store.purchasesDueForPoints.mockResolvedValue([
+        { _id: 'p-1' },
+        { _id: 'p-2' },
+      ]);
+      const { service } = onPort(store);
+
+      await service.handleCron();
+
+      expect(store.owedReferralBonuses).toHaveBeenCalledTimes(1);
+      const [now, tried] = store.owedReferralBonuses.mock.calls[0];
+      expect(now).toEqual(NOW);
+      expect([...tried]).toEqual(['p-1', 'p-2']);
+      // One clock for the run: the sweep's and the settle step's are one.
+      expect(now).toBe(store.settleReferralBonuses.mock.calls[0][1].now);
+    });
+
+    it("records each owed bonus's outcome through the port, by the row's id as read, with the plan the sweep made", async () => {
+      silenceLogger('log');
+      const { store, hook } = stubPort();
+      hook
+        .mockResolvedValueOnce({ status: 'paid' })
+        .mockRejectedValueOnce(
+          Object.assign(new Error('slow'), { name: 'TimeoutError' }),
+        );
+      const { service } = onPort(store, {
+        owed: [owedRow('owed-1', 2), owedRow('owed-2', 7)],
+      });
+
+      await service.handleCron();
+
+      expect(store.recordReferralBonusAttempt.mock.calls).toEqual([
+        [
+          'owed-1',
+          {
+            $set: {
+              referral_bonus_dispatch_status: 'settled',
+              referral_bonus_dispatch_outcome: 'paid',
+              referral_bonus_dispatch_settled_at: NOW,
+            },
+          },
+        ],
+        [
+          'owed-2',
+          {
+            $set: {
+              referral_bonus_dispatch_status: 'exhausted',
+              referral_bonus_dispatch_last_error: 'TimeoutError',
+            },
+            $inc: { referral_bonus_dispatch_attempts: 1 },
+          },
+        ],
+      ]);
+    });
+
+    it('skips an owed row the award tried in this pass even when the port answers it, the half of that guarantee the read does not hold', async () => {
+      silenceLogger('log');
+      const { store, hook } = stubPort();
+      store.purchasesDueForPoints.mockResolvedValue([{ _id: 'p-1' }]);
+      const { service } = onPort(store, {
+        owed: [owedRow('p-1'), owedRow('owed-2')],
+      });
+
+      await service.handleCron();
+
+      expect(hook).toHaveBeenCalledTimes(1);
+      expect(
+        store.recordReferralBonusAttempt.mock.calls.map(([id]) => id),
+      ).toEqual(['owed-2']);
+    });
+
+    it('logs a refused record of an attempt by its kind, and still records the next owed bonus', async () => {
+      silenceLogger('log');
+      const errored = silenceLogger('error');
+      const { store } = stubPort();
+      store.recordReferralBonusAttempt.mockRejectedValueOnce(
+        Object.assign(new Error('refused'), { name: 'MongoServerError' }),
+      );
+      const { service } = onPort(store, {
+        owed: [owedRow('owed-1'), owedRow('owed-2')],
+      });
+
+      await service.handleCron();
+
+      expect(
+        store.recordReferralBonusAttempt.mock.calls.map(([id]) => id),
+      ).toEqual(['owed-1', 'owed-2']);
+      expect(errored.mock.calls).toEqual([
+        ['referral bonus sweep could not record an outcome: MongoServerError'],
+      ]);
+    });
+
+    it("lets a failed read of the bonuses owed reach the run as the store's own error, after the award and before the settle step and the clawback", async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+      silenceLogger('log');
+      const { store } = stubPort();
+      store.purchasesDueForPoints.mockResolvedValue([{ _id: 'p-1' }]);
+      store.owedReferralBonuses.mockRejectedValueOnce(storeDown);
+      const { service } = onPort(store, {
+        programme: programmeOf(REFERRAL_REWARD_DEFAULTS),
+      });
+
+      await expect(service.handleCron()).rejects.toBe(storeDown);
+
+      expect(store.awardPurchasePoints).toHaveBeenCalledTimes(1);
+      expect(store.settleReferralBonuses).not.toHaveBeenCalled();
+      expect(store.clawBackReferralBonuses).not.toHaveBeenCalled();
+    });
+
+    it('asks the port for the settle step even when it is off, in mode off, as main asked the helper', async () => {
+      silenceLogger('log');
+      const { store } = stubPort();
+      const { service } = onPort(store);
+
+      await service.handleCron();
+
+      expect(
+        store.settleReferralBonuses.mock.calls.map(([, run]) => run),
+      ).toEqual([{ mode: 'off', now: NOW }]);
+      expect(store.clawBackReferralBonuses).not.toHaveBeenCalled();
+    });
+
+    it("settles through the port in the step's mode, with the notice, the analytics and the service's own logger", async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+      const logged = silenceLogger('log');
+      const { store } = stubPort();
+      store.settleReferralBonuses.mockResolvedValue({
+        ...EMPTY_SETTLE_REPORT,
+        scanned: 3,
+        promoted: 1,
+        voided: 1,
+        waiting: 1,
+      });
+      const { service, notifications, analytics } = onPort(store, {
+        programme: programmeOf(REFERRAL_REWARD_DEFAULTS),
+      });
+
+      await service.handleCron();
+
+      expect(store.settleReferralBonuses).toHaveBeenCalledTimes(1);
+      const [callbacks, run] = store.settleReferralBonuses.mock.calls[0];
+      expect(Object.keys(callbacks)).toEqual(['notify', 'analytics', 'logger']);
+      expect(run).toEqual({ mode: 'apply', now: NOW });
+      expect(callbacks.logger).toBeInstanceOf(Logger);
+      expect(contextOf(callbacks.logger)).toBe('TasksService');
+      await callbacks.notify({
+        userId: MEMBER,
+        amount: 1,
+        currency: 'THB',
+        idempotencyKey: 'k',
+      });
+      await callbacks.analytics({
+        referrerId: MEMBER,
+        bonus: 1,
+        currency: 'THB',
+        idempotencyKey: 'k',
+      });
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(analytics.capture).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls.map(([line]) => line)).toContain(
+        'Referral bonus settle (apply): scanned=3 promoted=1 voided=1 waiting=1 unmatched=0 lost=0 repaired=0 failed=0 capped=false would_promote=0 would_void=0',
+      );
+    });
+
+    it('fails the run last when the settle step counts a failure, after the clawback ran', async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.REFERRAL_BONUS_SETTLE_ENABLED = '1';
+      silenceLogger('log');
+      const { store } = stubPort();
+      store.settleReferralBonuses.mockResolvedValue({
+        ...EMPTY_SETTLE_REPORT,
+        failed: 1,
+      });
+      const { service } = onPort(store, {
+        programme: programmeOf(REFERRAL_REWARD_DEFAULTS),
+      });
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'Referral bonus settle: 1 bonus(es) could not be settled; see the log lines above.',
+      );
+      expect(store.clawBackReferralBonuses).toHaveBeenCalledTimes(1);
+    });
+
+    it("runs the clawback through the port in the step's mode, with the service's own logger and the notice, once the port says it is wired and the hold reads clear", async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.REFERRAL_BONUS_CLAWBACK_ENABLED = '1';
+      const logged = silenceLogger('log');
+      const { store } = stubPort();
+      store.clawBackReferralBonuses.mockResolvedValue({
+        ...EMPTY_CLAWBACK_REPORT,
+        scanned: 2,
+        tookBack: 1,
+        slotsFreed: 1,
+      });
+      const programme = programmeOf(REFERRAL_REWARD_DEFAULTS);
+      const { service, notifications } = onPort(store, { programme });
+
+      await service.handleCron();
+
+      expect(store.clawBackReferralBonuses).toHaveBeenCalledTimes(1);
+      const [callbacks, run] = store.clawBackReferralBonuses.mock.calls[0];
+      expect(Object.keys(callbacks)).toEqual(['logger', 'notify']);
+      expect(run).toEqual({ mode: 'apply', now: NOW });
+      expect(contextOf(callbacks.logger)).toBe('TasksService');
+      await callbacks.notify({
+        kind: 'take_back',
+        userId: MEMBER,
+        amount: 1,
+        currency: 'THB',
+        reference: '812',
+        idempotencyKey: 'k',
+      });
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      // The wiring is asked before the hold is read, and the hold before the run.
+      const [firstWired] = store.clawbackWired.mock.invocationCallOrder;
+      const [holdRead] = programme.rewardSettings.mock.invocationCallOrder;
+      const [clawedBack] =
+        store.clawBackReferralBonuses.mock.invocationCallOrder;
+      expect(firstWired).toBeLessThan(holdRead);
+      expect(holdRead).toBeLessThan(clawedBack);
+      expect(logged.mock.calls.map(([line]) => line)).toContain(
+        'Referral bonus clawback (apply): scanned=2 took_back=1 restored=0 slots_freed=1 waiting=0 unmatched=0 skipped=0 lost=0 failed=0 capped=false would_take_back=0 would_restore=0 notify_failed=0',
+      );
+    });
+
+    it('warns that the clawback is not wired when the port says so, and then reads no hold for it and runs nothing', async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.REFERRAL_BONUS_CLAWBACK_ENABLED = '1';
+      silenceLogger('log');
+      const warned = silenceLogger('warn');
+      const { store } = stubPort();
+      store.clawbackWired.mockReturnValue(false);
+      const programme = programmeOf(REFERRAL_REWARD_DEFAULTS);
+      const { service } = onPort(store, { programme });
+
+      await service.handleCron();
+
+      expect(warned.mock.calls).toEqual([
+        [
+          'Referral bonus clawback (apply) skipped: the wallet adjustment store is not wired.',
+        ],
+      ]);
+      expect(store.clawBackReferralBonuses).not.toHaveBeenCalled();
+      expect(programme.rewardSettings).not.toHaveBeenCalled();
+    });
+
+    it('fails the run last when the clawback counts a failure', async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.REFERRAL_BONUS_CLAWBACK_ENABLED = '1';
+      silenceLogger('log');
+      const { store } = stubPort();
+      store.clawBackReferralBonuses.mockResolvedValue({
+        ...EMPTY_CLAWBACK_REPORT,
+        failed: 2,
+      });
+      const { service } = onPort(store, {
+        programme: programmeOf(REFERRAL_REWARD_DEFAULTS),
+      });
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'Referral bonus clawback: 2 bonus(es) or page(s) could not be handled; see the log lines above.',
+      );
     });
   });
 });

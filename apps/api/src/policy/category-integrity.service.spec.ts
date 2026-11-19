@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
+import { MongoCategoryIntegrityAdapter } from './category-integrity.mongo.adapter';
 import {
   CATEGORY_INTEGRITY_MIGRATION_VERSION,
   CategoryIntegrityService,
@@ -359,19 +360,32 @@ function makeHarness(
     fenceAdapter,
     new MongoTransactionAdapter(connection),
   );
+  // The real adapter over the same model stand-ins (#6462 Part 8): the moved
+  // reads and writes reach the models the tests below inspect.
+  const integrityStore = new MongoCategoryIntegrityAdapter(
+    categoryModel,
+    offerModel,
+    sourceModel,
+    stateModel,
+  );
+  // The token and session methods are separate stand-ins, so a test sees
+  // which one the service called.
+  const mediaRegistry = {
+    touchAttach: jest.fn().mockResolvedValue({ tracked: false }),
+    touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
+  };
   const service = new CategoryIntegrityService(
     connection,
     categoryModel,
-    offerModel,
     policyModel,
     sourceModel,
-    stateModel,
     commandModel,
     mediaCleanup as never,
-    {
-      touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
-    } as never,
+    mediaRegistry as never,
     integrityFence,
+    integrityStore,
+    integrityStore,
+    new MongoTransactionAdapter(connection),
   );
   return {
     service,
@@ -387,6 +401,7 @@ function makeHarness(
     registryModel,
     integrityFence,
     mediaCleanup,
+    mediaRegistry,
   };
 }
 
@@ -595,8 +610,7 @@ describe('CategoryIntegrityService normal-write activation latch', () => {
       markerState: null,
     });
     categoryModel.create.mockResolvedValue({
-      _id: CATEGORY_ID,
-      name: 'Travel Deals',
+      toObject: () => ({ _id: CATEGORY_ID, name: 'Travel Deals' }),
     });
 
     await expect(
@@ -612,7 +626,9 @@ describe('CategoryIntegrityService normal-write activation latch', () => {
 
   it('preserves the legacy display spelling before activation', async () => {
     const { service, categoryModel } = makeHarness({ markerState: null });
-    categoryModel.create.mockImplementation(async (value) => value);
+    categoryModel.create.mockImplementation(async (value) => ({
+      toObject: () => ({ ...value }),
+    }));
 
     await expect(
       service.createLegacyCategory('  Ｔｒａｖｅｌ   Deals  '),
@@ -942,7 +958,7 @@ describe('CategoryIntegrityService assignment fencing', () => {
           'https://media.example/old-banner.png',
         ],
       }),
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
     expect(mediaCleanup.processRequest).toHaveBeenCalledWith(
       expect.stringMatching(/^legacy-category-media:/),
@@ -965,7 +981,7 @@ describe('CategoryIntegrityService assignment fencing', () => {
       original_name: 'owned-icon.png',
       content_type: 'image/png',
     };
-    const { service, mediaCleanup, session } = makeHarness({
+    const { service, mediaCleanup } = makeHarness({
       category: {
         _id: CATEGORY_ID,
         name: 'Owned Media',
@@ -988,7 +1004,7 @@ describe('CategoryIntegrityService assignment fencing', () => {
       expect.objectContaining({
         references: [ownedAsset.url, ownedAsset],
       }),
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
   });
 

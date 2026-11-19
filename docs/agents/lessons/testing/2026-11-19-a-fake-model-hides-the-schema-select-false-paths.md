@@ -1,0 +1,5 @@
+# A fake model hides the paths its real schema marks `select: false`
+
+- Lesson: A fake that stands in for a Mongoose model must leave out of a default read every path the real schema marks `select: false`, read from that schema (`schema.eachPath`, `options.select === false`), not listed by hand. Mongoose adds the exclusion to the command itself, so the code under test sends no `.select()`; a fake without it returns the hidden fields, and the tempting fix, an explicit `.select()` in the adapter, changes the command the move must keep. Pin the derived list in the fake spec.
+- Why: `WithdrawSchema` hides `return_reason` and `return_evidence_file`. The PDPA gather's withdrawals read sends `projection: { return_reason: 0, return_evidence_file: 0 }` with no `.select()` in the code. #6399 Part 4's fake reads the hidden paths from the schema, and the port contract checks the two fields never come back, on the fake and on MongoDB.
+- Source: #6399 Part 4 (`apps/api/src/pdpa/pdpa-gather.port.contract.fake.spec.ts`)

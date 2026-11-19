@@ -1,0 +1,281 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "updateLegacyCategoryMetadata",
+    "args": [
+      "646280000000000000000011",
+      {
+        "name": "Blocked Alias",
+        "image": "https://media.example/categories/new-icon.png"
+      }
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "MongoServerError",
+      "code": 121
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          },
+          "name_normalized": "blocked alias"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "blocked alias",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "blocked alias",
+          "active": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "blocked alias",
+          "category_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "59719a8aa40b22a97697c545e9885e340d4bd350e0fe4466509ed0407b9fdb1c",
+          "url": "https://media.example/categories/new-icon.png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "59719a8aa40b22a97697c545e9885e340d4bd350e0fe4466509ed0407b9fdb1c"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active",
+          "revision": 3
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$unset": {
+            "image_asset": 1
+          },
+          "$set": {
+            "name": "Blocked Alias",
+            "name_normalized": "blocked alias",
+            "image": "https://media.example/categories/new-icon.png",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "legacy-category-media:646280000000000000000011:v1"
+          },
+          "payload_hash": {
+            "$eq": "370a5cc777746ce208c91c1c65fc5059e74ef43644ac5918eeecb2ca32bd8271"
+          },
+          "attempt_token": {
+            "$eq": "legacy-category-media:646280000000000000000011:v1"
+          },
+          "reason": {
+            "$eq": "legacy-category-replaced"
+          },
+          "asset.object_key": {
+            "$eq": "legacy-reference/e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "category",
+            "owner_id": {
+              "$oid": "646280000000000000000011"
+            },
+            "category_id": {
+              "$oid": "646280000000000000000011"
+            },
+            "request_key": "legacy-category-media:646280000000000000000011:v1",
+            "payload_hash": "370a5cc777746ce208c91c1c65fc5059e74ef43644ac5918eeecb2ca32bd8271",
+            "attempt_token": "legacy-category-media:646280000000000000000011:v1",
+            "reason": "legacy-category-replaced",
+            "asset": {
+              "provider": "legacy-unverified",
+              "ownership": "legacy-unverified",
+              "url": "https://media.example/categories/old-icon.png",
+              "object_key": "legacy-reference/e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4",
+              "sha256": "e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4",
+              "original_name": "legacy-reference-e7c09a2968a014ec"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source": "legacy",
+          "source_key": "blocked alias"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "category_id": {
+              "$oid": "646280000000000000000011"
+            },
+            "source": "legacy",
+            "source_key": "blocked alias",
+            "request_key": "legacy-category-rename:<random uuid>",
+            "active": true,
+            "tombstoned": false,
+            "revision": 1,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

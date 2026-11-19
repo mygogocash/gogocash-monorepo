@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
 import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
@@ -15,6 +16,7 @@ import {
   type MintIdentity,
   type MintNetwork,
   RELEASE_RECORD_FIELDS,
+  type ReleaseRefusalStamp,
   type StoredConversionRow,
 } from './conversion-ingest.port';
 import { HOLD_KEEP_FIELD } from './hold-keep-record';
@@ -22,6 +24,7 @@ import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
 import {
   CAP_CURRENCY_HOLD_FIELD,
   PROGRAMME_HOLD_FIELD,
+  QUARANTINE_STATUS,
 } from './postback-attribution';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 
@@ -79,7 +82,7 @@ const MANUAL_ATTRIBUTION_SELECTION =
 const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FIELDS.map((field) => `raw.${field}`).join(' ')}`;
 
 /**
- * `ConversionIngestPort` on MongoDB (#6466 Parts 4 and 5). The commands are the ones
+ * `ConversionIngestPort` on MongoDB (#6466 Parts 4 to 6). The commands are the ones
  * `ConversionIngestService` sent before the move, call for call: the same
  * filters in the same key order, the same selections, the one sort, `lean`
  * on every read, `exists` where the service used it, no `.exec()` on those
@@ -96,6 +99,14 @@ const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FI
  * as the number Mongoose casts it to and a text that is no number rejects, as
  * it did in the service. The count is `countDocuments`, which the driver sends
  * as an `aggregate`.
+ *
+ * The stamps (Part 6) are the four `updateOne` calls the service sent: the
+ * same filters in the same key order, the same `$set`, no options, and no
+ * `.exec()`; the answer is not read, as the service did not read it. Each
+ * filter is built fresh on every call, because Mongoose changes the object it
+ * is given. The model's timestamps add `updatedAt` to each `$set`, as they did.
+ * The release refusal still has no guard but the conversion id (#6466 Plan:
+ * kept as found, not fixed in a move).
  */
 @Injectable()
 export class MongoConversionIngestAdapter extends ConversionIngestPort {
@@ -335,6 +346,68 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
       } as never)
       .select(CLAIM_ATTACH_SELECTION)
       .lean<StoredConversionRow | null>();
+  }
+
+  async stampPartnerStatus(
+    conversionId: unknown,
+    network: string,
+    word: string,
+  ): Promise<void> {
+    await this.conversionModel.updateOne(
+      {
+        conversion_id: conversionId,
+        source: network === 'involve' ? { $in: ['involve', null] } : network,
+        conversion_status: { $ne: QUARANTINE_STATUS },
+        partner_status: { $ne: word },
+      } as never,
+      { $set: { partner_status: word } },
+    );
+  }
+
+  async stampPartnerPaidTime(conversionId: unknown, at: Date): Promise<void> {
+    await this.conversionModel.updateOne(
+      {
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+        conversion_status: { $ne: QUARANTINE_STATUS },
+        partner_paid_at: null,
+      } as never,
+      { $set: { partner_paid_at: at } },
+    );
+  }
+
+  async stampApprovedTime(
+    conversionId: unknown,
+    network: string,
+    at: Date,
+    createdFrom: Date | null,
+  ): Promise<void> {
+    await this.conversionModel.updateOne(
+      {
+        conversion_id: conversionId,
+        source: network === 'involve' ? { $in: ['involve', null] } : network,
+        conversion_status: approvedConversionStatusMongoMatch(),
+        partner_approved_at: null,
+        ...(createdFrom ? { createdAt: { $gte: createdFrom } } : {}),
+      } as never,
+      { $set: { partner_approved_at: at } },
+    );
+  }
+
+  async stampReleaseRefusal(
+    conversionId: unknown,
+    refusal: ReleaseRefusalStamp,
+  ): Promise<void> {
+    await this.conversionModel.updateOne(
+      { conversion_id: conversionId } as never,
+      {
+        $set: {
+          'raw.release_refused_at': refusal.at.toISOString(),
+          'raw.release_refused_reason': refusal.reason,
+          'raw.release_refused_by': refusal.by,
+        },
+      } as never,
+    );
   }
 }
 
