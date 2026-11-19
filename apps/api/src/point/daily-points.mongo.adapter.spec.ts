@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { OPTIONAL_DEPS_METADATA } from '@nestjs/common/constants';
 
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import * as purchaseWriter from 'src/tasks/legacy-purchase-writer';
 import { User } from 'src/user/schemas/user.schema';
@@ -14,7 +15,9 @@ import {
   MongoDailyPointsAdapter,
 } from './daily-points.mongo.adapter';
 import { DailyPointsPort } from './daily-points.port';
+import * as clawbackStep from './referral-bonus-clawback';
 import * as referralBonusHook from './referral-bonus-hook';
+import * as settleStep from './referral-bonus-settle';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 
 // Each helper keeps its real body unless a test answers for it, so these
@@ -38,6 +41,24 @@ jest.mock('./referral-bonus-hook', () => {
     ...actual,
     buildReferralBonusHook: jest.fn(actual.buildReferralBonusHook),
     liveReferralBonusPercent: jest.fn(actual.liveReferralBonusPercent),
+  };
+});
+jest.mock('./referral-bonus-settle', () => {
+  const actual = jest.requireActual<typeof import('./referral-bonus-settle')>(
+    './referral-bonus-settle',
+  );
+  return {
+    ...actual,
+    settleReferralBonuses: jest.fn(actual.settleReferralBonuses),
+  };
+});
+jest.mock('./referral-bonus-clawback', () => {
+  const actual = jest.requireActual<typeof import('./referral-bonus-clawback')>(
+    './referral-bonus-clawback',
+  );
+  return {
+    ...actual,
+    clawBackReferralBonuses: jest.fn(actual.clawBackReferralBonuses),
   };
 });
 jest.mock('src/withdraw/conversion-offer-identity.util', () => {
@@ -68,6 +89,7 @@ const models = {
   feeRate: { stands_for: 'feerates' },
   referralPayout: { stands_for: 'referralpayouts' },
   offer: { stands_for: 'offers' },
+  walletAdjustment: { stands_for: 'walletadjustments' },
 };
 
 const adapterOver = (conversion: unknown = models.conversion) =>
@@ -77,6 +99,7 @@ const adapterOver = (conversion: unknown = models.conversion) =>
     models.feeRate as never,
     models.referralPayout as never,
     models.offer as never,
+    models.walletAdjustment as never,
   );
 
 /** A conversions stand-in that answers every read with no rows. */
@@ -372,13 +395,15 @@ describe('MongoDailyPointsAdapter and the helpers it does not own (#6403 Part 2b
     },
   );
 
-  it('takes the offers model as an optional argument, and the four others as required', () => {
+  // #6403 Part 2b-2: the wallet lines model joined as the sixth argument,
+  // optional as it was on the service.
+  it('takes the offers and wallet lines models as optional arguments, and the four others as required', () => {
     const optional = (Reflect.getMetadata(
       OPTIONAL_DEPS_METADATA,
       MongoDailyPointsAdapter,
     ) ?? []) as number[];
 
-    expect(optional).toEqual([4]);
+    expect([...optional].sort()).toEqual([4, 5]);
   });
 
   it('is built by Nest with each model under its own token', async () => {
@@ -438,5 +463,246 @@ describe('MongoDailyPointsAdapter and the helpers it does not own (#6403 Part 2b
     >;
 
     expect(adapter.offerModel).toBeUndefined();
+  });
+});
+
+/**
+ * #6403 Part 2b-2: the cash half. The sweep's read and its record of an
+ * attempt send main's command (the filter key for key, the same options, the
+ * plan object itself), and the settle step and the clawback get this
+ * adapter's own models in the slots the service filled, beside the caller's
+ * callbacks and run as they came. The contract cannot run the clawback on the
+ * fake store, so these are the CI pins of its hand-off.
+ */
+describe('MongoDailyPointsAdapter, the cash half of the run (#6403 Part 2b-2)', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  /** The sweep's read, written out as main sent it (`referral-bonus-sweep.ts`). */
+  const owedFilter = (tried: string[]) => ({
+    ...(tried.length ? { _id: { $nin: tried } } : {}),
+    conversion_status: { $in: ['approved', 'paid'] },
+    add_point: true,
+    legacy_point_reconciliation_status: 'completed',
+    referral_bonus_dispatch_status: { $in: ['pending', 'failed'] },
+    $and: [
+      {
+        $or: [
+          { referral_bonus_dispatch_attempts: { $lt: 8 } },
+          { referral_bonus_dispatch_attempts: { $exists: false } },
+        ],
+      },
+    ],
+    $or: [
+      { referral_bonus_dispatch_next_attempt_at: { $lte: NOW } },
+      { referral_bonus_dispatch_next_attempt_at: { $exists: false } },
+    ],
+  });
+
+  it.each<[string, string[]]>([
+    ['nothing tried yet', []],
+    [
+      'two purchases tried in this pass, named as text',
+      ['6561d0000000000000000131', '6561d0000000000000000132'],
+    ],
+  ])(
+    "sends the bonus sweep's read as main did, with %s: the filter, key for key, no selection, a limit of 200, and a lean read",
+    async (_label, tried) => {
+      const conversions = recordingConversions();
+
+      await adapterOver(conversions).owedReferralBonuses(NOW, new Set(tried));
+
+      expect(conversions.find).toHaveBeenCalledTimes(1);
+      const call = conversions.find.mock.calls[0];
+      expect(call).toHaveLength(3);
+      expectSameKeysInOrder(call[0], owedFilter(tried));
+      expect(call[1]).toBeNull();
+      expect(call[2]).toEqual({ limit: 200 });
+      expect(conversions.find.mock.results[0].value.lean).toHaveBeenCalledTimes(
+        1,
+      );
+    },
+  );
+
+  it("sends the bonus sweep's record of an attempt as main did: the id alone, the plan object itself, and no options", async () => {
+    const conversions = recordingConversions();
+    const id = { stands_for: 'a stored id' };
+    const attempt = {
+      $set: { referral_bonus_dispatch_status: 'failed' },
+      $inc: { referral_bonus_dispatch_attempts: 1 },
+    };
+
+    await expect(
+      adapterOver(conversions).recordReferralBonusAttempt(id, attempt),
+    ).resolves.toBeUndefined();
+
+    expect(conversions.updateOne).toHaveBeenCalledTimes(1);
+    const call = conversions.updateOne.mock.calls[0];
+    expect(call).toHaveLength(2);
+    expectSameKeysInOrder(call[0], { _id: id });
+    expect(call[0]._id).toBe(id);
+    expect(call[1]).toBe(attempt);
+  });
+
+  it('gives the settle step its conversions and referral payouts, beside the caller callbacks, and the caller run as it came', async () => {
+    const settle = jest.mocked(settleStep.settleReferralBonuses);
+    const report = { stands_for: 'the settle report' };
+    settle.mockResolvedValueOnce(report as never);
+    const callbacks = {
+      notify: jest.fn(),
+      analytics: jest.fn(),
+      logger: { log: jest.fn(), error: jest.fn() },
+    };
+    const run = { mode: 'apply' as const, now: NOW };
+
+    await expect(
+      adapterOver().settleReferralBonuses(callbacks, run),
+    ).resolves.toBe(report);
+
+    expect(settle).toHaveBeenCalledTimes(1);
+    const [dependencies, input] = settle.mock.calls[0];
+    expect(Object.keys(dependencies)).toEqual([
+      'conversionModel',
+      'referralPayoutModel',
+      'notify',
+      'analytics',
+      'logger',
+    ]);
+    expect(dependencies.conversionModel).toBe(models.conversion);
+    expect(dependencies.referralPayoutModel).toBe(models.referralPayout);
+    expect(dependencies.notify).toBe(callbacks.notify);
+    expect(dependencies.analytics).toBe(callbacks.analytics);
+    expect(dependencies.logger).toBe(callbacks.logger);
+    expect(input).toBe(run);
+  });
+
+  it('gives the clawback its conversions, referral payouts and wallet lines, beside the caller callbacks, and the caller run as it came', async () => {
+    const clawback = jest.mocked(clawbackStep.clawBackReferralBonuses);
+    const report = { stands_for: 'the clawback report' };
+    clawback.mockResolvedValueOnce(report as never);
+    const callbacks = {
+      logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      notify: jest.fn(),
+    };
+    const run = { mode: 'restores-only' as const, now: NOW };
+
+    await expect(
+      adapterOver().clawBackReferralBonuses(callbacks, run),
+    ).resolves.toBe(report);
+
+    expect(clawback).toHaveBeenCalledTimes(1);
+    const [dependencies, input] = clawback.mock.calls[0];
+    expect(Object.keys(dependencies)).toEqual([
+      'conversionModel',
+      'referralPayoutModel',
+      'walletAdjustmentModel',
+      'logger',
+      'notify',
+    ]);
+    expect(dependencies.conversionModel).toBe(models.conversion);
+    expect(dependencies.referralPayoutModel).toBe(models.referralPayout);
+    expect(dependencies.walletAdjustmentModel).toBe(models.walletAdjustment);
+    expect(dependencies.logger).toBe(callbacks.logger);
+    expect(dependencies.notify).toBe(callbacks.notify);
+    expect(input).toBe(run);
+  });
+
+  it('lets a failure out of the settle step reach the caller as it came', async () => {
+    const failure = Object.assign(new Error('mongo down'), { code: 6 });
+    jest
+      .mocked(settleStep.settleReferralBonuses)
+      .mockRejectedValueOnce(failure);
+
+    await expect(
+      adapterOver().settleReferralBonuses({}, { mode: 'apply', now: NOW }),
+    ).rejects.toBe(failure);
+  });
+
+  it('lets a failure out of the clawback reach the caller as it came', async () => {
+    const failure = Object.assign(new Error('mongo down'), { code: 6 });
+    jest
+      .mocked(clawbackStep.clawBackReferralBonuses)
+      .mockRejectedValueOnce(failure);
+
+    await expect(
+      adapterOver().clawBackReferralBonuses({}, { mode: 'apply', now: NOW }),
+    ).rejects.toBe(failure);
+  });
+
+  it('answers that the clawback is wired only with a wallet lines model', () => {
+    const withoutLines = new MongoDailyPointsAdapter(
+      models.conversion as never,
+      models.user as never,
+      models.feeRate as never,
+      models.referralPayout as never,
+      models.offer as never,
+    );
+
+    expect({
+      withLines: adapterOver().clawbackWired(),
+      withoutLines: withoutLines.clawbackWired(),
+    }).toEqual({ withLines: true, withoutLines: false });
+  });
+
+  it('is built by Nest with each of its six models under its own token', async () => {
+    const stubs: Record<string, { token: string }> = {};
+    const providers = [
+      Conversion.name,
+      User.name,
+      FeeRate.name,
+      ReferralPayout.name,
+      Offer.name,
+      WalletAdjustment.name,
+    ].map((name) => {
+      stubs[name] = { token: name };
+      return { provide: getModelToken(name), useValue: stubs[name] };
+    });
+    const moduleRef = await Test.createTestingModule({
+      providers: [DAILY_POINTS_PORT_PROVIDER, ...providers],
+    }).compile();
+
+    const adapter = moduleRef.get(DailyPointsPort) as unknown as Record<
+      string,
+      unknown
+    >;
+
+    expect({
+      conversionModel: adapter.conversionModel,
+      userModel: adapter.userModel,
+      feeRateModel: adapter.feeRateModel,
+      referralPayoutModel: adapter.referralPayoutModel,
+      offerModel: adapter.offerModel,
+      walletAdjustmentModel: adapter.walletAdjustmentModel,
+    }).toEqual({
+      conversionModel: stubs[Conversion.name],
+      userModel: stubs[User.name],
+      feeRateModel: stubs[FeeRate.name],
+      referralPayoutModel: stubs[ReferralPayout.name],
+      offerModel: stubs[Offer.name],
+      walletAdjustmentModel: stubs[WalletAdjustment.name],
+    });
+    expect((adapter as unknown as DailyPointsPort).clawbackWired()).toBe(true);
+  });
+
+  it('boots without a wallet lines model, which it then leaves undefined, and answers that the clawback is not wired', async () => {
+    const providers = [
+      Conversion.name,
+      User.name,
+      FeeRate.name,
+      ReferralPayout.name,
+      Offer.name,
+    ].map((name) => ({
+      provide: getModelToken(name),
+      useValue: { token: name },
+    }));
+    const moduleRef = await Test.createTestingModule({
+      providers: [DAILY_POINTS_PORT_PROVIDER, ...providers],
+    }).compile();
+
+    const adapter = moduleRef.get(DailyPointsPort);
+
+    expect(
+      (adapter as unknown as Record<string, unknown>).walletAdjustmentModel,
+    ).toBeUndefined();
+    expect(adapter.clawbackWired()).toBe(false);
   });
 });

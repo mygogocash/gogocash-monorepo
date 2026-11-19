@@ -1,0 +1,5 @@
+# A fake that cannot run a helper's pipelines skips those cases by title, and CI pins the hand-off
+
+- Lesson: When a port method hands its models to a helper that reads through aggregation pipelines a fake cannot run (a `$lookup` with `let` and `$expr`), do not fake the pipelines. Give the contract an option (`{ clawback: false }`) that skips those cases on the fake with a title saying why, run them on MongoDB, and pin the hand-off in a CI-run adapter spec: each model slot `toBe` the adapter's own model, each caller callback and the caller's input object passed through as they came, the helper's answer returned as is, and a failure out of the helper rejecting unchanged. A mutant on each slot then dies in CI and on MongoDB.
+- Why: In #6403 Part 2b-2 the clawback reads its candidates and unfinished lines through two aggregations; the settle step and the sweep run on the fake. The adapter spec killed the clawback hand-off mutants (crossed models, a dropped notice or logger, a forced mode) in CI, and the MongoDB contract killed them again.
+- Source: #6403 (Part 2b-2: `apps/api/src/point/daily-points.port.contract.ts`, `daily-points.mongo.adapter.spec.ts`)
