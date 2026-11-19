@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass/members/4a01000000000000000000010"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-ciB3e+x/9m1jM3Tq4r0MPqqZBNA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass/members/4a01000000000000000000010"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "bounds": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass/members/4a01000000000000000000010 -> 400: User not found",
+          "BadRequestException: User not found"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist",
+    "body": {
+      "term": "synthetic spam"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-z95tIhBFZwQLm8ig04o7WK1D0Eg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T07:43:00.000Z",
+      "path": "/admin/search/blacklist"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchblacklists",
+        "document": {
+          "term": "synthetic spam",
+          "createdAt": {
+            "$date": "2026-11-15T07:43:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T07:43:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/blacklist -> 500: E11000 duplicate key error collection: recorded_<database>.searchblacklists index: term_1 dup key: { term: \"synthetic spam\" }",
+          "MongoServerError: E11000 duplicate key error collection: recorded_<database>.searchblacklists index: term_1 dup key: { term: \"synthetic spam\" }"
+        ]
+      }
+    ]
+  }
+}

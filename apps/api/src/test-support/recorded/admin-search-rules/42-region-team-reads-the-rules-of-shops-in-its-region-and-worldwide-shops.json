@@ -1,0 +1,173 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/rules"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1759",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6df-z/QYHeXkVBIrVzgwEUHcGX1KTCA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "24020000000000000000000a",
+          "offer_id": "240100000000000000000007",
+          "treatment": "boost",
+          "keywords": [
+            "unnamed"
+          ],
+          "weight": 1,
+          "is_active": true,
+          "createdAt": "2026-11-01T15:00:00.000Z",
+          "updatedAt": "2026-11-01T13:00:00.000Z"
+        },
+        {
+          "id": "240200000000000000000003",
+          "offer_id": "240100000000000000000003",
+          "offer_name": "Synthetic Fashion Shop",
+          "treatment": "boost",
+          "keywords": [],
+          "weight": 2.5,
+          "is_active": true,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T11:00:00.000Z"
+        },
+        {
+          "id": "240200000000000000000008",
+          "offer_id": "240100000000000000000005",
+          "offer_name": "Synthetic Legacy Shop",
+          "treatment": "boost",
+          "keywords": [
+            "legacy"
+          ],
+          "weight": 1,
+          "is_active": true,
+          "createdAt": "2026-11-01T13:00:00.000Z",
+          "updatedAt": "2026-11-01T10:00:00.000Z"
+        },
+        {
+          "id": "240200000000000000000004",
+          "offer_id": "240100000000000000000004",
+          "offer_name": "Synthetic Global Shop",
+          "treatment": "boost",
+          "keywords": [
+            "sale"
+          ],
+          "weight": 1,
+          "is_active": true,
+          "createdAt": "2026-11-01T09:00:00.000Z",
+          "updatedAt": "2026-11-01T09:00:00.000Z"
+        },
+        {
+          "id": "240200000000000000000002",
+          "offer_id": "240100000000000000000002",
+          "offer_name": "Synthetic Travel Shop",
+          "treatment": "boost",
+          "keywords": [
+            "hotel"
+          ],
+          "weight": 3,
+          "is_active": true,
+          "createdAt": "2026-11-01T07:00:00.000Z",
+          "updatedAt": "2026-11-01T08:00:00.000Z"
+        },
+        {
+          "id": "240200000000000000000001",
+          "offer_id": "240100000000000000000001",
+          "offer_name": "Synthetic Hotel Display",
+          "treatment": "pinned",
+          "keywords": [
+            "hotel",
+            "travel"
+          ],
+          "is_active": true,
+          "createdAt": "2026-11-01T06:00:00.000Z",
+          "updatedAt": "2026-11-01T08:00:00.000Z"
+        },
+        {
+          "id": "240200000000000000000005",
+          "offer_id": "240100000000000000000001",
+          "offer_name": "Synthetic Hotel Display",
+          "treatment": "blocked",
+          "keywords": [
+            "casino"
+          ],
+          "is_active": false,
+          "createdAt": "2026-11-01T10:00:00.000Z",
+          "updatedAt": "2026-11-01T07:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ],
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000007"
+              },
+              {
+                "$oid": "240100000000000000000006"
+              },
+              {
+                "$oid": "240100000000000000000003"
+              },
+              {
+                "$oid": "240100000000000000000005"
+              },
+              {
+                "$oid": "240100000000000000000004"
+              },
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000001"
+              },
+              {
+                "$oid": "2401000000000000000003e7"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

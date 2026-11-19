@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/boost-rules/240200000000000000000002",
+    "body": {
+      "boost_weight": 6
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "175",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"af-nunnAku8BtIEaAj8E0D6H1LSWA4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T10:07:00.000Z",
+      "path": "/admin/search/boost-rules/240200000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "240100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/boost-rules/240200000000000000000002 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

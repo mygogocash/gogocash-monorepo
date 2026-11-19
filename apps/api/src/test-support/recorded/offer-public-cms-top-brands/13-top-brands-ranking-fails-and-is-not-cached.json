@@ -1,0 +1,129 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/top-brands?country=TH"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-1IU3pE3H22is3rcRWvyMG2y6Pm4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:22:00.000Z",
+      "path": "/offer/top-brands?country=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000000401"
+              },
+              {
+                "$oid": "64c800000000000000000402"
+              },
+              {
+                "$oid": "64c800000000000000000403"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000009001"
+              },
+              {
+                "$oid": "64c800000000000000009002"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"topbrandconfigs\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000000401\"},{\"$oid\":\"64c800000000000000000402\"},{\"$oid\":\"64c800000000000000000403\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"brand_id\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"commission_store\":1,\"product_type\":1}}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000009001\"},{\"$oid\":\"64c800000000000000009002\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}"
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/top-brands?country=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/lookup?q=4a0100000000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "135",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"87-ZhGFehSx1i02ldR/0FPmdWPAY8I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/lookup?q=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "bounds": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/lookup?q=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/featured-terms"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-EFAlOux7Kcr/ZEgGkn2r+oFAbu4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "featuredsearchterms",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "sort_order",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/boost-rules/240200000000000000000002",
+    "body": {
+      "boost_weight": 6
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-t/wVC4ae1ZNTTbSX2OLFw9gyX6U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T12:10:00.000Z",
+      "path": "/admin/search/boost-rules/240200000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/boost-rules/240200000000000000000002 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

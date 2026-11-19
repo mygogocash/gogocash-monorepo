@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/featured-terms",
+    "body": {
+      "term": "synthetic new"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-zFzIT6NG9xOZZP3AAYtWu8WxjzI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T06:06:00.000Z",
+      "path": "/admin/search/featured-terms"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/featured-terms -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/featured-terms"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "350",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"15e-NeGhlE+5MfWKZorTY/3ihQrVhWM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "240300000000000000000001",
+          "createdAt": "2026-11-01T06:00:00.000Z",
+          "updatedAt": "2026-11-01T06:00:00.000Z",
+          "term": "synthetic alpha",
+          "sort_order": 2,
+          "is_active": true
+        },
+        {
+          "_id": "240300000000000000000004",
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "term": "synthetic delta",
+          "sort_order": 5,
+          "is_active": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "featuredsearchterms",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "sort_order",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

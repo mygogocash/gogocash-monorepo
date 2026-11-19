@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules/clash-check",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "boost",
+      "keywords": [
+        "hotel"
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-9uYbXiwXbT7vST4aZYb4Zbxw28M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:44:00.000Z",
+      "path": "/admin/search/rules/clash-check"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/rules/clash-check -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

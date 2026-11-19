@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/boost-rules",
+    "body": {
+      "offer_id": "",
+      "boost_weight": 4
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-mM+ShlUBvrtqoT6gYaf6yZfxBiE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T09:38:00.000Z",
+      "path": "/admin/search/boost-rules"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/boost-rules -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

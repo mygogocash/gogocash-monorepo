@@ -1,0 +1,103 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules/clash-check",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        "tie"
+      ],
+      "weight": 3
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "434",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b2-8u+9YBgfzrFjsTiE6n2HsoTshg8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "clashes": [
+        {
+          "keyword": "tie",
+          "draft_wins": false,
+          "winner": {
+            "id": "240200000000000000000023",
+            "offer_id": "240100000000000000000003",
+            "offer_name": "Synthetic Fashion Shop",
+            "treatment": "pinned",
+            "weight": 3,
+            "created_at": "9999-12-31T00:00:00.000Z"
+          },
+          "others": [
+            {
+              "id": "240200000000000000000023",
+              "offer_id": "240100000000000000000003",
+              "offer_name": "Synthetic Fashion Shop",
+              "treatment": "pinned",
+              "weight": 3,
+              "created_at": "9999-12-31T00:00:00.000Z"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "is_active": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000001"
+              },
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000003"
+              },
+              {
+                "$oid": "240100000000000000000004"
+              },
+              {
+                "$oid": "240100000000000000000005"
+              },
+              {
+                "$oid": "2401000000000000000003e7"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

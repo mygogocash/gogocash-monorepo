@@ -1,0 +1,246 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        "fresh"
+      ],
+      "weight": 4,
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "259",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"103-fn86THF4FcK2yUrHwoQBB6de3T4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        "fresh"
+      ],
+      "weight": 4,
+      "boost_weight": 1,
+      "is_active": false,
+      "_id": "6af954ec0204060402000001",
+      "createdAt": "2026-11-15T06:45:00.000Z",
+      "updatedAt": "2026-11-15T06:45:00.000Z",
+      "__v": 0,
+      "clashes": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchboostrules",
+        "document": {
+          "offer_id": "240100000000000000000001",
+          "treatment": "pinned",
+          "keywords": [
+            "fresh"
+          ],
+          "weight": 4,
+          "boost_weight": 1,
+          "is_active": false,
+          "createdAt": {
+            "$date": "2026-11-15T06:45:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:45:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:45:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_rule.created",
+          "entity_type": "search_rule",
+          "entity_id": "6af954ec0204060402000001",
+          "summary": "offer_id (none) <U+2192> 240100000000000000000001; treatment (none) <U+2192> pinned; keywords (none) <U+2192> [fresh]; weight (none) <U+2192> 4; is_active (none) <U+2192> false",
+          "metadata": {
+            "changes": [
+              {
+                "field": "offer_id",
+                "from": null,
+                "to": "240100000000000000000001"
+              },
+              {
+                "field": "treatment",
+                "from": null,
+                "to": "pinned"
+              },
+              {
+                "field": "keywords",
+                "from": null,
+                "to": [
+                  "fresh"
+                ]
+              },
+              {
+                "field": "weight",
+                "from": null,
+                "to": 4
+              },
+              {
+                "field": "is_active",
+                "from": null,
+                "to": false
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "is_active": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000001"
+              },
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000003"
+              },
+              {
+                "$oid": "240100000000000000000004"
+              },
+              {
+                "$oid": "2401000000000000000003e7"
+              },
+              {
+                "$oid": "240100000000000000000005"
+              },
+              {
+                "$oid": "240100000000000000000006"
+              },
+              {
+                "$oid": "240100000000000000000007"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af954ec0204060402000001"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-15T06:45:00.000Z"
+            },
+            "is_active": false,
+            "keywords": [
+              "fresh"
+            ],
+            "offer_id": "240100000000000000000001",
+            "treatment": "pinned",
+            "updatedAt": {
+              "$date": "2026-11-15T06:45:00.000Z"
+            },
+            "weight": 4
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af954ec0204060402000002"
+            },
+            "action": "search_rule.created",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6af954ec0204060402000001",
+            "entity_type": "search_rule",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "offer_id",
+                  "from": null,
+                  "to": "240100000000000000000001"
+                },
+                {
+                  "field": "treatment",
+                  "from": null,
+                  "to": "pinned"
+                },
+                {
+                  "field": "keywords",
+                  "from": null,
+                  "to": [
+                    "fresh"
+                  ]
+                },
+                {
+                  "field": "weight",
+                  "from": null,
+                  "to": 4
+                },
+                {
+                  "field": "is_active",
+                  "from": null,
+                  "to": false
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T06:45:00.000Z"
+            },
+            "summary": "offer_id (none) <U+2192> 240100000000000000000001; treatment (none) <U+2192> pinned; keywords (none) <U+2192> [fresh]; weight (none) <U+2192> 4; is_active (none) <U+2192> false"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

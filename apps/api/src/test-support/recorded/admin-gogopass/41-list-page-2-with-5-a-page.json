@@ -1,0 +1,277 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass/members?page=2&limit=5"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1083",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"43b-eNk+dso8zFS42hUQ0vL+ty7zbPs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "userId": "4a010000000000000000000b",
+          "memberName": {
+            "displayName": "Synthetic Kilo a.c",
+            "source": "username"
+          },
+          "joinedAt": "2026-11-03T04:00:00.000Z",
+          "store": "unknown",
+          "status": "active",
+          "freeWithdrawalsUsed": 0
+        },
+        {
+          "userId": "4a0100000000000000000005",
+          "memberName": {
+            "displayName": "Synthetic Echo",
+            "source": "username"
+          },
+          "joinedAt": "2026-11-01T04:00:00.000Z",
+          "store": "rc_billing",
+          "status": "active",
+          "freeWithdrawalsUsed": 0
+        },
+        {
+          "userId": "4a010000000000000000001d",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "joinedAt": "2026-10-30T00:00:00.000Z",
+          "store": "app_store",
+          "status": "active",
+          "freeWithdrawalsUsed": 0
+        },
+        {
+          "userId": "4a010000000000000000001c",
+          "memberName": {
+            "displayName": "4a0100000000000000000003",
+            "source": "username"
+          },
+          "joinedAt": "2026-10-29T00:00:00.000Z",
+          "store": "app_store",
+          "status": "active",
+          "freeWithdrawalsUsed": 0
+        },
+        {
+          "userId": "4a010000000000000000000a",
+          "memberName": {
+            "displayName": "Synthetic Juliet abc",
+            "source": "username"
+          },
+          "joinedAt": "2026-10-28T00:00:00.000Z",
+          "store": "unknown",
+          "status": "active",
+          "freeWithdrawalsUsed": 1
+        }
+      ],
+      "meta": {
+        "total": 22,
+        "page": 2,
+        "limit": 5,
+        "totalPages": 5
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "gogopass.members_viewed",
+        "entity_type": "user",
+        "summary": "Viewed GoGoPass members",
+        "metadata": {
+          "result_count": 22,
+          "page": 2,
+          "limit": 5,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "4a010000000000000000000b",
+            "4a0100000000000000000005",
+            "4a010000000000000000001d",
+            "4a010000000000000000001c",
+            "4a010000000000000000000a"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "source": "revenuecat",
+              "provider_entitlement_id": "gogopass",
+              "provider_environment": "production",
+              "provider_status": {
+                "$in": [
+                  "active",
+                  "billing_issue",
+                  "cancelled",
+                  "expired",
+                  "grace_period"
+                ]
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$match": {
+                    "anonymized_at": null
+                  }
+                },
+                {
+                  "$project": {
+                    "username": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          },
+          {
+            "$sort": {
+              "start_date": -1,
+              "user_id": 1
+            }
+          },
+          {
+            "$facet": {
+              "data": [
+                {
+                  "$skip": 5
+                },
+                {
+                  "$limit": 5
+                },
+                {
+                  "$project": {
+                    "_id": 0,
+                    "user_id": 1,
+                    "provider_status": 1,
+                    "provider_store": 1,
+                    "start_date": 1,
+                    "end_date": 1,
+                    "original_purchase_at": 1,
+                    "will_renew": 1,
+                    "user.username": 1
+                  }
+                }
+              ],
+              "total": [
+                {
+                  "$count": "count"
+                }
+              ]
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_benefit_redemptions",
+        "filter": {
+          "$or": [
+            {
+              "user_id": {
+                "$oid": "4a010000000000000000000b"
+              },
+              "benefit_key": "withdraw_fee_waiver_v1",
+              "period_start": {
+                "$date": "2026-11-12T03:30:00.000Z"
+              }
+            },
+            {
+              "user_id": {
+                "$oid": "4a0100000000000000000005"
+              },
+              "benefit_key": "withdraw_fee_waiver_v1",
+              "period_start": {
+                "$date": "2026-11-12T03:30:00.000Z"
+              }
+            },
+            {
+              "user_id": {
+                "$oid": "4a010000000000000000001d"
+              },
+              "benefit_key": "withdraw_fee_waiver_v1",
+              "period_start": {
+                "$date": "2026-11-12T03:30:00.000Z"
+              }
+            },
+            {
+              "user_id": {
+                "$oid": "4a010000000000000000001c"
+              },
+              "benefit_key": "withdraw_fee_waiver_v1",
+              "period_start": {
+                "$date": "2026-11-12T03:30:00.000Z"
+              }
+            },
+            {
+              "user_id": {
+                "$oid": "4a010000000000000000000a"
+              },
+              "benefit_key": "withdraw_fee_waiver_v1",
+              "period_start": {
+                "$date": "2026-10-28T00:00:00.000Z"
+              }
+            }
+          ],
+          "slot": {
+            "$in": [
+              1,
+              2
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1,
+          "discount_amount": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_benefit_redemptions",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/summary?search=CASHBACK"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-GNmiQCTZFHDLDHeMB0lXvPfPaKs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "all": 2,
+          "waiting": 1,
+          "in_app": 1,
+          "line_oa": 1,
+          "messenger": 0
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T05:00:00.000Z"
+      },
+      "in_app_enabled": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-68",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.summary_viewed",
+          "entity_type": "support_thread",
+          "summary": "Searched the customer inbox counts",
+          "metadata": {
+            "result_count": 2,
+            "query_kind": "text",
+            "query_len": 8,
+            "subject_ids": [
+              "64f000000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$lookup\":{\"from\":\"users\",\"localField\":\"gogocash_user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"_id\":0,\"username\":1}}],\"as\":\"_search_user\"}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"body\":1}}],\"as\":\"_search_last\"}},{\"$addFields\":{\"_search_user_id\":{\"$toString\":\"$gogocash_user_id\"}}},{\"$match\":{\"$or\":[{\"_search_user.username\":{\"$regex\":\"CASHBACK\",\"$options\":\"i\"}},{\"_search_user_id\":{\"$regex\":\"CASHBACK\",\"$options\":\"i\"}},{\"channel_user_id\":{\"$regex\":\"CASHBACK\",\"$options\":\"i\"}},{\"_search_last.body\":{\"$regex\":\"CASHBACK\",\"$options\":\"i\"}}]}},{\"$project\":{\"_search_user\":0,\"_search_last\":0,\"_search_user_id\":0}},{\"$facet\":{\"members\":[{\"$match\":{\"gogocash_user_id\":{\"$ne\":null}}},{\"$group\":{\"_id\":\"$gogocash_user_id\"}},{\"$sort\":{\"_id\":-1}},{\"$limit\":50}],\"all\":[{\"$match\":{}},{\"$count\":\"threads\"}],\"waiting\":[{\"$match\":{\"status\":{\"$in\":[\"open\",\"awaiting_draft\",\"draft_ready\"]}}},{\"$count\":\"threads\"}],\"in_app\":[{\"$match\":{\"channel\":\"in_app\"}},{\"$count\":\"threads\"}],\"line_oa\":[{\"$match\":{\"channel\":\"line_oa\"}},{\"$count\":\"threads\"}],\"messenger\":[{\"$match\":{\"channel\":\"messenger\"}},{\"$count\":\"threads\"}]}}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ]
+  }
+}

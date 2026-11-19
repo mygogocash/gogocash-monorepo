@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/reorder",
+    "body": {
+      "order": [
+        "240300000000000000000004",
+        "240300000000000000000002"
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-mfzIeOwkXRz/vuzRtCzsGfcxmOA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:03:00.000Z",
+      "path": "/admin/search/featured-terms/reorder"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/featured-terms/reorder -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/reorder",
+    "body": {
+      "order": [
+        "240300000000000000000004",
+        "240300000000000000000002"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:14:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_featured_term.reordered",
+          "entity_type": "search_featured_term",
+          "entity_id": "featured-terms",
+          "summary": "Reordered 2 featured search terms",
+          "metadata": {
+            "changes": [
+              {
+                "field": "order",
+                "from": null,
+                "to": [
+                  "240300000000000000000004",
+                  "240300000000000000000002"
+                ]
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "featuredsearchterms": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240300000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 1,
+            "term": "synthetic beta",
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240300000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 0,
+            "term": "synthetic delta",
+            "updatedAt": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af93f980204060402000001"
+            },
+            "action": "search_featured_term.reordered",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "featured-terms",
+            "entity_type": "search_featured_term",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "order",
+                  "from": null,
+                  "to": [
+                    "240300000000000000000004",
+                    "240300000000000000000002"
+                  ]
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T05:14:00.000Z"
+            },
+            "summary": "Reordered 2 featured search terms"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

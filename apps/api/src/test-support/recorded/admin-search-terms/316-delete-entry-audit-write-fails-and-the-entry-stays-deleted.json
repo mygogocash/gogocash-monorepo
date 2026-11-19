@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/blacklist/240400000000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-1d4leVPnEo3QXbVfFBAQ1+ZTg+w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:16:00.000Z",
+      "path": "/admin/search/blacklist/240400000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchblacklists",
+        "filter": {
+          "_id": {
+            "$oid": "240400000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchblacklists",
+        "filter": {
+          "_id": {
+            "$oid": "240400000000000000000001"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "remove": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "240400000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T08:00:00.000Z"
+            },
+            "reason": "Synthetic reason",
+            "term": "synthetic casino",
+            "updatedAt": {
+              "$date": "2026-11-01T08:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/blacklist/240400000000000000000001 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

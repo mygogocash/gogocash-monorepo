@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "280",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"118-HCR1GJWw50mRsuzzziIucggrdys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "entitlementId": "gogopass",
+      "pilotMembers": 0,
+      "pilotCap": 100,
+      "freeWithdrawalsUsed": 0,
+      "feesWaived": {
+        "amount": 0,
+        "currency": "THB"
+      },
+      "extraQuestPoints": 0,
+      "benefits": {
+        "questBoostPercent": 20,
+        "freeWithdrawalsPerMonth": 2,
+        "waiverCap": {
+          "amount": 20,
+          "currency": "THB"
+        }
+      },
+      "renewalsRecorded": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "bounds": [],
+    "rows": {},
+    "logs": []
+  }
+}

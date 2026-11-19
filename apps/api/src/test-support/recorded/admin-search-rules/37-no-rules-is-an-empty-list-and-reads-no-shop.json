@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/rules"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b-EFAlOux7Kcr/ZEgGkn2r+oFAbu4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ],
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

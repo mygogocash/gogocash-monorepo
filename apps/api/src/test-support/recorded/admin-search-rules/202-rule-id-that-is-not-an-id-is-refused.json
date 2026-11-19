@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/rules/not-an-id"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-70vja7+z8uAYRn7kMPoH9OtZ59k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The search rule id you provided is not valid.",
+      "timestamp": "2026-11-15T08:22:00.000Z",
+      "path": "/admin/search/rules/not-an-id"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/rules/not-an-id -> 400: The search rule id you provided is not valid.",
+          "BadRequestException: The search rule id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

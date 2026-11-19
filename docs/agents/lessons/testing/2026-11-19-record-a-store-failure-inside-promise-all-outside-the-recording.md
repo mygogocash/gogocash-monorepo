@@ -1,0 +1,5 @@
+# Record a store failure on one of several concurrent reads outside the recording
+
+- Lesson: When a service runs its reads in one `Promise.all`, record a store failure only on a read that runs alone (before or after the batch). Prove a failure on a read inside the batch with a unit test that fails each read on its own and expects the service's rejection to be that very error (`rejects.toBe(failure)`), plus an old-versus-new probe that waits for the in-flight commands to finish before it compares them. Sort a step's recorded commands by collection, because the start order of concurrent reads is not a promise of the service.
+- Why: In the PDPA gather, `Promise.all` rejects on the first failed read while the other 18 are still in flight, so a recorded command list would depend on timing, and stray commands could land in the next step's window. #6399 Part 4 records the member read's failure (step 05), and covers each of the 19 batched reads in `pdpa-gather.service.spec.ts` (run on main's service too) and in the probe.
+- Source: #6399 Part 4 (`apps/api/src/pdpa/pdpa-gather.service.spec.ts`)

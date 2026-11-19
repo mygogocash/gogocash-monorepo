@@ -1,34 +1,9 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { AffiliateMintReservation } from 'src/involve/schemas/affiliate-mint-reservation.schema';
-import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
-import { Point } from 'src/point/schemas/point.schema';
-import { SocialReward } from 'src/point/schemas/social-reward.schema';
-import { GototrackUserSettings } from 'src/gototrack/schemas/gototrack-user-settings.schema';
-import {
-  GototrackActivationEvent,
-  MANUAL_OFFER_ACTIVATION_SOURCE,
-} from 'src/gototrack/schemas/gototrack-activation-event.schema';
-import { User } from 'src/user/schemas/user.schema';
 import {
   MyCashbackLinkableUser,
   resolveLinkedMyCashbackIds,
 } from 'src/user/mycashback-link';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { toPdpaWithdraw } from 'src/withdraw/member-withdraw';
-import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
-import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
-import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
-import { Membership } from 'src/admin/membership/schemas/membership.schema';
-import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
-import { SpendWallet } from 'src/spend/schemas/spend-wallet.schema';
-import { SpendCategory } from 'src/spend/schemas/spend-category.schema';
-import { SpendTx } from 'src/spend/schemas/spend-tx.schema';
-import { CommerceOrder } from 'src/catalog/schemas/order.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
@@ -38,6 +13,7 @@ import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-memb
 import { GoGoPassBillingMemberDataService } from 'src/customer-billing/gogopass-billing-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { normalizeUserLocale } from '@gogocash/contracts';
+import { PdpaGatherPort } from './pdpa-gather.port';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -162,42 +138,8 @@ export type PdpaDataBundle = {
 @Injectable()
 export class PdpaGatherService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private readonly myCashbackModel: Model<UserMyCashback>,
-    @InjectModel(WithdrawMethod.name)
-    private readonly withdrawMethodModel: Model<WithdrawMethod>,
-    @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(FavoriteOffer.name)
-    private readonly favoriteOfferModel: Model<FavoriteOffer>,
-    @InjectModel(MissionOrder.name)
-    private readonly missionOrderModel: Model<MissionOrder>,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
-    @InjectModel(SocialReward.name)
-    private readonly socialRewardModel: Model<SocialReward>,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(AffiliateMintReservation.name)
-    private readonly affiliateMintReservationModel: Model<AffiliateMintReservation>,
-    @InjectModel(GototrackActivationEvent.name)
-    private readonly gototrackActivationEventModel: Model<GototrackActivationEvent>,
-    @InjectModel(GototrackUserSettings.name)
-    private readonly gototrackSettingsModel: Model<GototrackUserSettings>,
-    @InjectModel(TermsAcceptance.name)
-    private readonly termsAcceptanceModel: Model<TermsAcceptance>,
-    @InjectModel(TermsDecision.name)
-    private readonly termsDecisionModel: Model<TermsDecision>,
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
-    @InjectModel(GoGoPassEnrollmentPermit.name)
-    private readonly enrollmentPermitModel: Model<GoGoPassEnrollmentPermit>,
-    @InjectModel(SpendWallet.name)
-    private readonly spendWalletModel: Model<SpendWallet>,
-    @InjectModel(SpendCategory.name)
-    private readonly spendCategoryModel: Model<SpendCategory>,
-    @InjectModel(SpendTx.name)
-    private readonly spendTxModel: Model<SpendTx>,
-    @InjectModel(CommerceOrder.name)
-    private readonly commerceOrderModel: Model<CommerceOrder>,
+    // The 20 reads of other modules' records (#6399 Part 4, option A).
+    private readonly store: PdpaGatherPort,
     @Optional() private readonly supportInbox?: SupportInboxService,
     @Optional()
     private readonly playIntegrityData?: PlayIntegrityMemberDataService,
@@ -223,17 +165,12 @@ export class PdpaGatherService {
     // linked accounts and would silently strip a linked user's own MyCashback
     // rows out of their PDPA export. If a projection ever becomes necessary,
     // `mycashback_linked_ids` has to be listed in it explicitly.
-    const user = await this.userModel
-      .findOne({ _id: new Types.ObjectId(userId) })
-      .lean();
+    const user = await this.store.findMember(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
 
-    const oid = new Types.ObjectId(userId);
-    const profile = this.pickProfile(
-      user as unknown as Record<string, unknown>,
-    );
+    const profile = this.pickProfile(user);
 
     const [
       myCashbacks,
@@ -265,32 +202,24 @@ export class PdpaGatherService {
       signInsBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
-      this.withdrawMethodModel.find({ user_id: oid }).lean(),
-      this.withdrawModel.find({ user_id: oid }).lean(),
-      this.favoriteOfferModel.find({ user_id: oid }).lean(),
-      this.missionOrderModel.find({ user_id: oid }).lean(),
-      this.pointModel.find({ user_id: oid }).lean(),
-      this.socialRewardModel.find({ user_id: oid }).lean(),
-      this.deeplinkModel.find({ user_id: oid }).lean(),
-      this.affiliateMintReservationModel.find({ user_id: oid }).lean(),
-      this.gototrackActivationEventModel
-        .find({
-          user_id: userId,
-          source: MANUAL_OFFER_ACTIVATION_SOURCE,
-        })
-        .lean(),
-      this.gototrackSettingsModel.findOne({ user_id: userId }).lean(),
-      this.termsAcceptanceModel.find({ user_id: oid }).lean(),
-      this.termsDecisionModel.find({ user_id: oid }).lean(),
-      this.membershipModel.findOne({ user_id: oid }).lean(),
-      this.enrollmentPermitModel.findOne({ user_id: oid }).lean(),
-      this.spendWalletModel.find({ user_id: oid }).lean(),
-      this.spendCategoryModel.find({ user_id: oid }).lean(),
-      this.spendTxModel.find({ user_id: oid }).lean(),
-      // `CommerceOrder.user_id` is a plain string, not an ObjectId — querying it
-      // with `oid` matches nothing and yields an empty section that reads as
-      // "this member has no orders".
-      this.commerceOrderModel.find({ user_id: userId }).lean(),
+      this.store.listWithdrawMethods(userId),
+      this.store.listWithdrawals(userId),
+      this.store.listFavoriteOffers(userId),
+      this.store.listMissingOrderClaims(userId),
+      this.store.listPoints(userId),
+      this.store.listSocialRewards(userId),
+      this.store.listDeeplinks(userId),
+      this.store.listAffiliateMintReservations(userId),
+      this.store.listManualOfferActivations(userId),
+      this.store.findGototrackSettings(userId),
+      this.store.listTermsAcceptances(userId),
+      this.store.listTermsDecisions(userId),
+      this.store.findGoGoPassMembership(userId),
+      this.store.findGoGoPassEnrollmentPermit(userId),
+      this.store.listSpendWallets(userId),
+      this.store.listSpendCategories(userId),
+      this.store.listSpendTransactions(userId),
+      this.store.listCommerceOrders(userId),
       this.supportInbox?.gatherForUser(userId) ??
         Promise.resolve({ supportThreads: [], supportMessages: [] }),
       this.playIntegrityData?.gatherForUser(userId) ??
@@ -326,7 +255,7 @@ export class PdpaGatherService {
     return {
       profile,
       myCashbacks: myCashbacks.map((row) => this.stripMyCashbackSecrets(row)),
-      withdrawMethods: withdrawMethods as unknown as Record<string, unknown>[],
+      withdrawMethods,
       // The PDPA export's superset (founder decision 2026-10-25, revised the same
       // day): the member's own payout facts and former bank details. Staff ids,
       // staff notes, the operator's rejection and return reasons, fraud flags and
@@ -334,49 +263,34 @@ export class PdpaGatherService {
       withdrawals: withdrawals.map(
         (row) => toPdpaWithdraw(row) as Record<string, unknown>,
       ),
-      favoriteOffers: favoriteOffers as unknown as Record<string, unknown>[],
-      missionOrders: missionOrders.map((row) =>
-        this.pickMissionOrder(row as unknown as Record<string, unknown>),
-      ),
-      points: points as unknown as Record<string, unknown>[],
-      socialRewards: socialRewards as unknown as Record<string, unknown>[],
-      deeplinks: deeplinks as unknown as Record<string, unknown>[],
+      favoriteOffers,
+      missionOrders: missionOrders.map((row) => this.pickMissionOrder(row)),
+      points,
+      socialRewards,
+      deeplinks,
       affiliateMintReservations: affiliateMintReservations.map((row) =>
-        this.pickAffiliateMintReservation(
-          row as unknown as Record<string, unknown>,
-        ),
+        this.pickAffiliateMintReservation(row),
       ),
       manualOfferActivations: manualOfferActivations.map((row) =>
-        this.pickManualOfferActivation(
-          row as unknown as Record<string, unknown>,
-        ),
+        this.pickManualOfferActivation(row),
       ),
-      gototrackSettings:
-        (gototrackSettings as unknown as Record<string, unknown>) ?? null,
+      gototrackSettings: gototrackSettings ?? null,
       goGoPassEnrollment: goGoPassEnrollment
-        ? this.pickGoGoPassEnrollment(
-            goGoPassEnrollment as unknown as Record<string, unknown>,
-          )
+        ? this.pickGoGoPassEnrollment(goGoPassEnrollment)
         : null,
       goGoPassMembership: goGoPassMembership
-        ? this.pickGoGoPassMembership(
-            goGoPassMembership as unknown as Record<string, unknown>,
-          )
+        ? this.pickGoGoPassMembership(goGoPassMembership)
         : null,
       termsAcceptances: termsAcceptances.map((row) =>
-        this.pickTermsAcceptance(row as unknown as Record<string, unknown>),
+        this.pickTermsAcceptance(row),
       ),
-      spendWallets: spendWallets as unknown as Record<string, unknown>[],
-      spendCategories: spendCategories as unknown as Record<string, unknown>[],
-      spendTxs: spendTxs as unknown as Record<string, unknown>[],
-      termsDecisions: termsDecisions.map((row) =>
-        this.pickTermsDecision(row as unknown as Record<string, unknown>),
-      ),
+      spendWallets,
+      spendCategories,
+      spendTxs,
+      termsDecisions: termsDecisions.map((row) => this.pickTermsDecision(row)),
       supportThreads: supportBundle.supportThreads,
       supportMessages: supportBundle.supportMessages,
-      commerceOrders: commerceOrders.map((row) =>
-        this.pickCommerceOrder(row as unknown as Record<string, unknown>),
-      ),
+      commerceOrders: commerceOrders.map((row) => this.pickCommerceOrder(row)),
       // Already allowlisted by the owning module.
       playIntegrityChallenges: playIntegrityBundle.playIntegrityChallenges,
       playIntegrityVerdicts: playIntegrityBundle.playIntegrityVerdicts,
@@ -622,9 +536,7 @@ export class PdpaGatherService {
     if (linkedIds.length === 0) {
       return [];
     }
-    return (await this.myCashbackModel
-      .find({ _id: { $in: linkedIds } })
-      .lean()) as unknown as Record<string, unknown>[];
+    return this.store.listMyCashbacks(linkedIds.map((id) => id.toHexString()));
   }
 
   private stripMyCashbackSecrets(

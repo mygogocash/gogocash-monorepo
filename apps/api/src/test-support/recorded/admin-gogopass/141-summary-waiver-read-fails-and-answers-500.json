@@ -1,0 +1,202 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "116",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"74-yjUQfa6obq2GMVZy3R94iLUzUwE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "source": "revenuecat",
+              "provider_entitlement_id": "gogopass",
+              "provider_environment": "production",
+              "provider_status": {
+                "$in": [
+                  "active",
+                  "billing_issue",
+                  "cancelled",
+                  "expired",
+                  "grace_period"
+                ]
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$match": {
+                    "anonymized_at": null
+                  }
+                },
+                {
+                  "$project": {
+                    "username": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          },
+          {
+            "$project": {
+              "_id": 0,
+              "user_id": 1,
+              "provider_status": 1,
+              "provider_store": 1,
+              "start_date": 1,
+              "end_date": 1,
+              "original_purchase_at": 1,
+              "will_renew": 1,
+              "user.username": 1
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "4a0100000000000000000002"
+              },
+              {
+                "$oid": "4a0100000000000000000001"
+              },
+              {
+                "$oid": "4a0100000000000000000003"
+              },
+              {
+                "$oid": "4a0100000000000000000004"
+              },
+              {
+                "$oid": "4a0100000000000000000005"
+              },
+              {
+                "$oid": "4a0100000000000000000006"
+              },
+              {
+                "$oid": "4a0100000000000000000007"
+              },
+              {
+                "$oid": "4a0100000000000000000008"
+              },
+              {
+                "$oid": "4a0100000000000000000009"
+              },
+              {
+                "$oid": "4a010000000000000000000a"
+              },
+              {
+                "$oid": "4a010000000000000000000b"
+              },
+              {
+                "$oid": "4a010000000000000000000c"
+              },
+              {
+                "$oid": "4a010000000000000000000d"
+              },
+              {
+                "$oid": "4a010000000000000000000e"
+              },
+              {
+                "$oid": "4a010000000000000000000f"
+              },
+              {
+                "$oid": "4a0100000000000000000010"
+              },
+              {
+                "$oid": "4a0100000000000000000011"
+              },
+              {
+                "$oid": "4a0100000000000000000012"
+              },
+              {
+                "$oid": "4a0100000000000000000013"
+              },
+              {
+                "$oid": "4a0100000000000000000014"
+              },
+              {
+                "$oid": "4a010000000000000000001c"
+              },
+              {
+                "$oid": "4a010000000000000000001d"
+              }
+            ]
+          },
+          "type": {
+            "$in": [
+              "add",
+              "remove"
+            ]
+          },
+          "action": "quest_task_v2_gogopass_bonus"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1,
+          "type": 1,
+          "point": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

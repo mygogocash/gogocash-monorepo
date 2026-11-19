@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/lookup?q=1234567890123456"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "33",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"21-cdWWIT/vWGs93oXRAPdgtPiMsDU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "member": null,
+      "ambiguous": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.lookup_viewed",
+        "entity_type": "user",
+        "summary": "Looked up a member by email, phone or member ID",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "phone",
+          "query_len": 16,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [],
+    "bounds": [],
+    "rows": {},
+    "logs": []
+  }
+}

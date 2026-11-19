@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/boost-rules",
+    "body": {
+      "offer_id": "240100000000000000000001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "226",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e2-aDg1HDjlpsN+9rLIqRXoFg3JjUY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "boost",
+      "keywords": [],
+      "boost_weight": 1,
+      "is_active": true,
+      "_id": "6af9797c0204060402000001",
+      "createdAt": "2026-11-15T09:21:00.000Z",
+      "updatedAt": "2026-11-15T09:21:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchboostrules",
+        "document": {
+          "offer_id": "240100000000000000000001",
+          "treatment": "boost",
+          "keywords": [],
+          "boost_weight": 1,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T09:21:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T09:21:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9797c0204060402000001"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-15T09:21:00.000Z"
+            },
+            "is_active": true,
+            "keywords": [],
+            "offer_id": "240100000000000000000001",
+            "treatment": "boost",
+            "updatedAt": {
+              "$date": "2026-11-15T09:21:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

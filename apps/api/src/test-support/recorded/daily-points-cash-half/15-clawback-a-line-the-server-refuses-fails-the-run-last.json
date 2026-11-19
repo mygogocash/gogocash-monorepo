@@ -1,0 +1,576 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/save-points"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-exzSG/H7nxUHpzTLWSjSHS/9dw4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/save-points"
+    }
+  },
+  "effects": {
+    "conversions": [],
+    "referralpayouts": [],
+    "walletadjustments": [],
+    "payout_records": [],
+    "referralprogrammes": [],
+    "PointService": [],
+    "delegates": [],
+    "logs": [
+      [
+        "Purchase payout award: paid=0 points=0 skipped=none failed=0"
+      ],
+      [
+        "Referral bonus clawback (apply): scanned=1 took_back=0 restored=0 slots_freed=0 waiting=0 unmatched=0 skipped=0 lost=0 failed=1 capped=false would_take_back=0 would_restore=0 notify_failed=0"
+      ]
+    ],
+    "warnings": [],
+    "errors": [
+      "Referral bonus clawback could not take back one bonus: MongoServerError.",
+      "GET /point/save-points -> 500: Referral bonus clawback: 1 bonus(es) or page(s) could not be handled; see the log lines above."
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "datetime_conversion": {
+                    "$gte": {
+                      "$date": "2026-11-05T05:00:00.000Z"
+                    },
+                    "$lt": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "purchase_points_held_at": {
+                    "$exists": true
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "user_id": {
+                "$exists": true,
+                "$ne": null
+              }
+            },
+            {
+              "aff_sub1": {
+                "$regex": "^user_id:"
+              }
+            }
+          ],
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": {
+            "$ne": true
+          },
+          "payout": {
+            "$gt": 0
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": {
+            "$type": "string",
+            "$gt": ""
+          },
+          "quest_synthetic_reward": {
+            "$ne": true
+          },
+          "offer_name": {
+            "$nin": [
+              "reward_conversion_quest",
+              "referral_bonus_conversion"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$lt": 8
+                  }
+                },
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": true,
+          "legacy_point_reconciliation_status": "completed",
+          "referral_bonus_dispatch_status": {
+            "$in": [
+              "pending",
+              "failed"
+            ]
+          }
+        },
+        "limit": 200,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "referral_bonus_payout_key": {
+            "$type": "string"
+          },
+          "offer_name": "referral_bonus_conversion",
+          "referral_bonus_reversal_open_at": {
+            "$type": "date"
+          },
+          "referral_bonus_reversal_final_at": {
+            "$not": {
+              "$type": "date"
+            }
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "walletadjustments",
+        "pipeline": [
+          {
+            "$match": {
+              "idempotency_key": {
+                "$regex": {
+                  "$regex": "^referral-bonus-reversal:([0-9a-f]{24}):([1-9][0-9]*):take_back$",
+                  "$options": ""
+                }
+              }
+            }
+          },
+          {
+            "$sort": {
+              "_id": 1
+            }
+          },
+          {
+            "$lookup": {
+              "from": "conversions",
+              "localField": "partner_reversal.bonus_conversion_object_id",
+              "foreignField": "_id",
+              "let": {
+                "episode": "$partner_reversal.episode"
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "referral_bonus_payout_key": {
+                      "$type": "string"
+                    },
+                    "offer_name": "referral_bonus_conversion",
+                    "conversion_status": {
+                      "$in": [
+                        "approved",
+                        "paid"
+                      ]
+                    },
+                    "referral_bonus_reversal_open_at": {
+                      "$not": {
+                        "$type": "date"
+                      }
+                    }
+                  }
+                },
+                {
+                  "$match": {
+                    "$expr": {
+                      "$eq": [
+                        {
+                          "$add": [
+                            {
+                              "$cond": [
+                                {
+                                  "$and": [
+                                    {
+                                      "$isNumber": "$referral_bonus_reversal_count"
+                                    },
+                                    {
+                                      "$gt": [
+                                        "$referral_bonus_reversal_count",
+                                        0
+                                      ]
+                                    },
+                                    {
+                                      "$eq": [
+                                        "$referral_bonus_reversal_count",
+                                        {
+                                          "$trunc": "$referral_bonus_reversal_count"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "$referral_bonus_reversal_count",
+                                0
+                              ]
+                            },
+                            1
+                          ]
+                        },
+                        "$$episode"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$project": {
+                    "_id": 1
+                  }
+                }
+              ],
+              "as": "unfinished_bonus"
+            }
+          },
+          {
+            "$match": {
+              "unfinished_bonus": {
+                "$ne": []
+              }
+            }
+          },
+          {
+            "$limit": 200
+          },
+          {
+            "$project": {
+              "_id": 1,
+              "idempotency_key": 1
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "referral_bonus_payout_key": {
+                "$type": "string"
+              },
+              "offer_name": "referral_bonus_conversion",
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "referral_bonus_reversal_open_at": {
+                "$not": {
+                  "$type": "date"
+                }
+              }
+            }
+          },
+          {
+            "$sort": {
+              "datetime_conversion": 1,
+              "_id": 1
+            }
+          },
+          {
+            "$lookup": {
+              "from": "conversions",
+              "localField": "referral_bonus_source_conversion_id",
+              "foreignField": "conversion_id",
+              "pipeline": [
+                {
+                  "$project": {
+                    "_id": 0,
+                    "conversion_status": 1,
+                    "partner_reversal_open_at": 1
+                  }
+                }
+              ],
+              "as": "take_back_sources"
+            }
+          },
+          {
+            "$match": {
+              "take_back_sources": {
+                "$elemMatch": {
+                  "$or": [
+                    {
+                      "conversion_status": {
+                        "$nin": [
+                          "approved",
+                          "paid"
+                        ]
+                      }
+                    },
+                    {
+                      "partner_reversal_open_at": {
+                        "$type": "date"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "$limit": 200
+          },
+          {
+            "$project": {
+              "take_back_sources": 0
+            }
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": {
+            "$in": [
+              9906
+            ]
+          },
+          "legacy_point_payout_key": {
+            "$in": [
+              "legacy:purchase:conversion:involve:default:friend-9906"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "conversion_id": 1,
+          "legacy_point_payout_key": 1,
+          "source": 1,
+          "conversion_status": 1,
+          "partner_status": 1,
+          "partner_paid_at": 1,
+          "legacy_point_reconciliation_status": 1,
+          "partner_reversal_open_at": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "65b004000000000000000001"
+              }
+            ]
+          },
+          "idempotency_key": {
+            "$in": [
+              "referral-bonus-reversal:65b006000000000000000006:1:take_back"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1,
+          "idempotency_key": 1,
+          "amount": 1,
+          "currency": 1,
+          "partner_reversal.final": 1,
+          "partner_reversal.conversion_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {
+          "user_id": {
+            "$oid": "65b004000000000000000001"
+          },
+          "idempotency_key": "referral-bonus-reversal:65b006000000000000000006:1:take_back"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "insert",
+        "collection": "daily_points_cash_read_only_lines",
+        "document": {
+          "user_id": {
+            "$oid": "65b004000000000000000001"
+          },
+          "type": "debit",
+          "amount": 10.5,
+          "currency": "THB",
+          "reason": "Referral bonus taken back: the friend's order 9906 was rejected",
+          "partner_reversal": {
+            "kind": "take_back",
+            "conversion_object_id": {
+              "$oid": "65b005000000000000009906"
+            },
+            "conversion_id": "9906",
+            "source": "involve",
+            "episode": 1,
+            "partner_status": "rejected",
+            "brand": "Referral bonus",
+            "subject": "referral_bonus",
+            "bonus_conversion_object_id": {
+              "$oid": "65b006000000000000000006"
+            },
+            "final": true
+          },
+          "admin_id": "system:referral-bonus-reversal",
+          "admin_name": "Referral bonus clawback (automatic)",
+          "idempotency_key": "referral-bonus-reversal:65b006000000000000000006:1:take_back",
+          "idempotency_effect_hash": "c2e93cbdf9542b0bf2b1679afacbb39e473e16d8250352977b429a304e31ec8d",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralpayouts",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "payout_records",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

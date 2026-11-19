@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules/clash-check",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        "sauna"
+      ],
+      "weight": 1
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "799",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"31f-2knpqyQwT/i8+8TfpuqNDPPjkOA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "clashes": [
+        {
+          "keyword": "sauna",
+          "draft_wins": false,
+          "winner": {
+            "id": "24020000000000000000001d",
+            "offer_id": "240100000000000000000004",
+            "offer_name": "Synthetic Global Shop",
+            "treatment": "pinned",
+            "weight": 1,
+            "created_at": "1970-01-01T00:00:00.000Z"
+          },
+          "others": [
+            {
+              "id": "24020000000000000000001d",
+              "offer_id": "240100000000000000000004",
+              "offer_name": "Synthetic Global Shop",
+              "treatment": "pinned",
+              "weight": 1,
+              "created_at": "1970-01-01T00:00:00.000Z"
+            },
+            {
+              "id": "24020000000000000000001e",
+              "offer_id": "240100000000000000000003",
+              "offer_name": "Synthetic Fashion Shop",
+              "treatment": "pinned",
+              "weight": 1,
+              "created_at": "2026-10-01T00:00:00.000Z"
+            },
+            {
+              "id": "240200000000000000000020",
+              "offer_id": "240100000000000000000001",
+              "offer_name": "Synthetic Hotel Display",
+              "treatment": "pinned",
+              "weight": 1,
+              "created_at": "2026-11-01T17:00:00.000Z"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "is_active": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000001"
+              },
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000003"
+              },
+              {
+                "$oid": "240100000000000000000004"
+              },
+              {
+                "$oid": "240100000000000000000005"
+              },
+              {
+                "$oid": "2401000000000000000003e7"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

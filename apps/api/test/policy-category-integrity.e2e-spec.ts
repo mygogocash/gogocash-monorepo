@@ -14,6 +14,11 @@ import { Category, CategorySchema } from '../src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { OfferService } from '../src/offer/offer.service';
 import { StoredMediaService } from '../src/media/stored-media.service';
+import {
+  CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
+  CATEGORY_INTEGRITY_PORT_PROVIDER,
+  MongoCategoryIntegrityAdapter,
+} from '../src/policy/category-integrity.mongo.adapter';
 import { CategoryIntegrityService } from '../src/policy/category-integrity.service';
 import { TRANSACTION_PORT_PROVIDER } from '../src/data-access/transaction.mongo.adapter';
 import {
@@ -223,6 +228,9 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
         POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
         MongoPolicyMediaWriteAdapter,
         POLICY_MEDIA_WRITE_PORT_PROVIDER,
+        MongoCategoryIntegrityAdapter,
+        CATEGORY_INTEGRITY_PORT_PROVIDER,
+        CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,
         PolicyMediaCleanupService,

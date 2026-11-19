@@ -1,0 +1,121 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/boost-rules"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "835",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"343-Us+1yIiF4e24bSWXEx1NuHFyb3k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "240200000000000000000034",
+          "offer_id": "240100000000000000000002",
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "treatment": "boost",
+          "weight": 7,
+          "boost_weight": 7,
+          "is_active": true
+        },
+        {
+          "_id": "240200000000000000000035",
+          "offer_id": "240100000000000000000003",
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "boost_weight": 4,
+          "reason": "Synthetic legacy rule"
+        },
+        {
+          "_id": "240200000000000000000039",
+          "offer_id": "240100000000000000000003",
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "treatment": "boost",
+          "weight": 2.5,
+          "boost_weight": 2.5,
+          "is_active": true
+        },
+        {
+          "_id": "240200000000000000000036",
+          "offer_id": "240100000000000000000004",
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "treatment": "boost",
+          "is_active": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "$or": [
+            {
+              "treatment": "boost"
+            },
+            {
+              "treatment": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": [
+          [
+            "boost_weight",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000005"
+              },
+              {
+                "$oid": "240100000000000000000003"
+              },
+              {
+                "$oid": "240100000000000000000001"
+              },
+              {
+                "$oid": "240100000000000000000006"
+              },
+              {
+                "$oid": "240100000000000000000004"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

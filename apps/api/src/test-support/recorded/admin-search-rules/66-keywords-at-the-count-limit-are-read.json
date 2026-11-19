@@ -1,0 +1,128 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules/clash-check",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "boost",
+      "keywords": [
+        "kw0",
+        "kw1",
+        "kw2",
+        "kw3",
+        "kw4",
+        "kw5",
+        "kw6",
+        "kw7",
+        "kw8",
+        "kw9",
+        "kw10",
+        "kw11",
+        "kw12",
+        "kw13",
+        "kw14",
+        "kw15",
+        "kw16",
+        "kw17",
+        "kw18",
+        "kw19",
+        "kw20",
+        "kw21",
+        "kw22",
+        "kw23",
+        "kw24",
+        "kw25",
+        "kw26",
+        "kw27",
+        "kw28",
+        "kw29",
+        "kw30",
+        "kw31",
+        "kw32",
+        "kw33",
+        "kw34",
+        "kw35",
+        "kw36",
+        "kw37",
+        "kw38",
+        "kw39",
+        "kw40",
+        "kw41",
+        "kw42",
+        "kw43",
+        "kw44",
+        "kw45",
+        "kw46",
+        "kw47",
+        "kw48",
+        "kw49"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-p3C85c61P6aBNZS1u/5hAKgWrvk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "clashes": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "is_active": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000001"
+              },
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000003"
+              },
+              {
+                "$oid": "240100000000000000000004"
+              },
+              {
+                "$oid": "240100000000000000000005"
+              },
+              {
+                "$oid": "2401000000000000000003e7"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

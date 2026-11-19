@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/lookup?q=%2B6612345678"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "33",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"21-cdWWIT/vWGs93oXRAPdgtPiMsDU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "member": null,
+      "ambiguous": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.lookup_viewed",
+        "entity_type": "user",
+        "summary": "Looked up a member by email, phone or member ID",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "phone",
+          "query_len": 11,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "mobile": {
+                "$in": [
+                  "+6612345678"
+                ]
+              }
+            },
+            {
+              "verified_phone_e164": {
+                "$in": [
+                  "+6612345678"
+                ]
+              }
+            }
+          ],
+          "anonymized_at": null
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "disabled": 1,
+          "wallet_frozen": 1,
+          "wallet_frozen_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "find",
+        "collection": "users",
+        "maxTimeMS": 3000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
