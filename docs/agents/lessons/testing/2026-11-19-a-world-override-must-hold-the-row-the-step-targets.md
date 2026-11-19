@@ -2,4 +2,4 @@
 
 - Lesson: When a step replaces the seeded rows with a world of its own, put the row the request names into that world, and open the recording to see the row change. A route that answers an unknown id with an empty 200 (`updateRule` returns what `findByIdAndUpdate` returned: `null`) records the same green status as a success, so a step named "answers with the clashes it now has" can store an empty body and a name that lies. After recording, read each such step's status and body, not only its commands.
 - Why: Step `169-updated-rule-answers-with-the-clashes-it-now-has` of the first search recordings (#6402 Part 24) swapped in the clash rules (numbers 21 and up) and then updated rule 2, which that world did not hold: it recorded `200` with an empty body and no row change. Reading the recording before the review caught it; the step now updates rule 28. The same read found a draft that "counts one" whose weight never shows (a losing draft is never printed) and a "same values" step that still moved the boost weight.
-- Source: #6402 Part 24
+- Source: #6816 (#6402 Part 24)
