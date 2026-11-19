@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/sign-ins?ip=::ffff:"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "65",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41-PuAl8XlFYhGM1VminSK+xkr0/8Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.sign_ins_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member sign-ins",
+        "metadata": {
+          "result_count": 0,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate member_sign_in_events {\"aggregate\":\"member_sign_in_events\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"},\"ip\":{\"$regex\":\"^::ffff:\",\"$options\":\"i\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find member_sign_in_events {\"find\":\"member_sign_in_events\",\"filter\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"},\"ip\":{\"$regex\":\"^::ffff:\",\"$options\":\"i\"}},\"sort\":{\"at\":-1,\"_id\":-1},\"projection\":{\"at\":1,\"action\":1,\"auth_method\":1,\"ip\":1,\"ip_trusted\":1,\"platform\":1,\"app_version\":1},\"skip\":0,\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

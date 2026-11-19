@@ -1,0 +1,274 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=ORD-CAP-01"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3653",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e45-08/7r0AGk7SQ4562l1Xm4JUoz1I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "query": "ORD-CAP-01",
+      "searched_as": [
+        "order_number"
+      ],
+      "chains": [
+        {
+          "member": {
+            "_id": "64024c010000000000000020",
+            "email": "m***@example.invalid",
+            "market": "TH"
+          },
+          "member_missing": false,
+          "matched_by": [
+            "order_number"
+          ],
+          "conversions": [],
+          "claims": [
+            {
+              "_id": "64024c03000000000000012d",
+              "order_id": "ORD-CAP-01",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-01T05:01:00.000Z"
+            }
+          ],
+          "taps": [],
+          "payouts": [
+            {
+              "_id": "64024c0500000000000007d9",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-22T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d8",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-21T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d7",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-20T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d6",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-19T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d5",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-18T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d4",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-17T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d3",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-16T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d2",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-15T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d1",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-14T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000007d0",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-13T03:00:00.000Z"
+            }
+          ],
+          "compensations": []
+        },
+        {
+          "member": {
+            "_id": "64024c01000000000000001f",
+            "email": "m***@example.invalid",
+            "market": "TH"
+          },
+          "member_missing": false,
+          "matched_by": [
+            "order_number"
+          ],
+          "conversions": [],
+          "claims": [
+            {
+              "_id": "64024c03000000000000012c",
+              "order_id": "ORD-CAP-01",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-01T05:00:00.000Z"
+            }
+          ],
+          "taps": [],
+          "payouts": [
+            {
+              "_id": "64024c0500000000000003ef",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-28T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003ee",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-27T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003ed",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-26T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003ec",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-25T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003eb",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-24T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003ea",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-23T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003e9",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-22T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003e8",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-21T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003f1",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-02T03:00:00.000Z"
+            },
+            {
+              "_id": "64024c0500000000000003f0",
+              "status": "paid",
+              "amount_net": 97,
+              "currency": "THB",
+              "market": "TH",
+              "created_at": "2026-09-01T03:00:00.000Z"
+            }
+          ],
+          "compensations": []
+        }
+      ],
+      "truncated": true
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "universal_search.viewed",
+        "entity_type": "universal_search",
+        "summary": "Searched members, partner records, claims, payouts and compensations",
+        "metadata": {
+          "result_count": 2,
+          "query_kind": "text",
+          "query_len": 10,
+          "subject_ids": [
+            "64024c010000000000000020",
+            "64024c01000000000000001f"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"64024c01000000000000001f\"}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":10,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-CAP-01\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"64024c010000000000000020\"}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":10,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"order_number_keys\":\"ORD-CAP-01\"},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"hint\":\"conversion_order_number_keys_v1\",\"limit\":20,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000020\"},{\"$oid\":\"64024c01000000000000001f\"}]}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"^\\\\s*ORD-CAP-01\\\\s*$\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"^\\\\s*ORD-CAP-01\\\\s*$\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000020\"},{\"$oid\":\"64024c01000000000000001f\"}]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find tracking_taps {\"find\":\"tracking_taps\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000020\"},{\"$oid\":\"64024c01000000000000001f\"}]}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"offer_id\":1,\"partner\":1,\"flow\":1,\"result\":1,\"occurred_at\":1},\"hint\":\"tracking_tap_member_offer_time_v1\",\"limit\":20,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000020\"},{\"$oid\":\"64024c01000000000000001f\"}]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1},\"limit\":2,\"maxTimeMS\":3000}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000020\"},{\"$oid\":\"64024c01000000000000001f\"}]},\"type\":\"credit\",\"reward_kind\":\"compensation\"},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"amount\":1,\"currency\":1,\"createdAt\":1,\"compensation_order.partner\":1,\"compensation_order.shop_offer_id\":1,\"compensation_order.shop_name\":1,\"compensation_order.order_number\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000020\"},{\"$oid\":\"64024c01000000000000001f\"}]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"status\":1,\"rejection_code\":1,\"amount_net\":1,\"currency\":1,\"market\":1,\"createdAt\":1},\"limit\":20,\"maxTimeMS\":3000}"
+    ]
+  }
+}

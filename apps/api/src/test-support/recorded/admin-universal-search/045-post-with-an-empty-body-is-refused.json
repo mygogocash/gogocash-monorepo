@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/universal-search",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-3VHTp5iVfxnrBZHXuMxMyhhCx8U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "q must be shorter than or equal to 120 characters, q must be a string",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/universal-search"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/universal-search -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

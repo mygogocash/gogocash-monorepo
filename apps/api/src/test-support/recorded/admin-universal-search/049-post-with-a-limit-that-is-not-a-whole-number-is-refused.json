@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/universal-search",
+    "body": {
+      "q": "64024c010000000000000001",
+      "limit": 2.5
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-9pEoao06f3+HFDwVqnJ3la6QeEY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must be an integer number",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/universal-search"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/universal-search -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

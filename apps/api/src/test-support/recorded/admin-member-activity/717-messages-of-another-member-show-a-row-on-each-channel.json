@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000002/messages"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1061",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"425-c8ipr7BIIoMFuEwW+tXNKdJwY4o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "64024b06000000000000001e",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-14T05:30:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b06000000000000001f",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "push",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-13T05:30:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000020",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "line",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-12T05:30:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000021",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "in_app",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-11T05:30:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        }
+      ],
+      "meta": {
+        "total": 4,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.messages_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000002",
+        "summary": "Viewed member messages",
+        "metadata": {
+          "result_count": 4,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate notificationdeliveries {\"aggregate\":\"notificationdeliveries\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64024b010000000000000002\"},\"channel\":{\"$in\":[\"email\",\"push\",\"line\",\"in_app\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find notificationdeliveries {\"find\":\"notificationdeliveries\",\"filter\":{\"user_id\":{\"$oid\":\"64024b010000000000000002\"},\"channel\":{\"$in\":[\"email\",\"push\",\"line\",\"in_app\"]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"event_key\":1,\"channel\":1,\"status\":1,\"provider_error_kind\":1,\"provider_message_id\":1,\"provider_outcome\":1,\"sent_at\":1,\"createdAt\":1},\"skip\":0,\"limit\":20,\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000002\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

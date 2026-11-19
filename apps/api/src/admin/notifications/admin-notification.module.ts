@@ -18,6 +18,7 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { AdminScopeModule } from '../scope/admin-scope.module';
 import { AdminNotificationController } from './admin-notification.controller';
+import { ADMIN_NOTIFICATION_PORT_PROVIDER } from './admin-notification.mongo.adapter';
 import { AdminNotificationService } from './admin-notification.service';
 import {
   AdminNotificationRead,
@@ -32,7 +33,8 @@ import {
  * Registers its own `forFeature` for the collections it READS. Re-declaring
  * a model name in a feature module is the established pattern here (`Withdraw` is
  * registered in both WithdrawModule and TasksModule); it yields the same
- * connection-bound model, not a second one.
+ * connection-bound model, not a second one. Since #6402 Part 9 only
+ * `MongoAdminNotificationAdapter` injects them; the service sees the port.
  */
 @Module({
   imports: [
@@ -52,7 +54,12 @@ import {
     ]),
   ],
   controllers: [AdminNotificationController],
-  providers: [AdminNotificationService, AuthAdminGuard, RolesGuard],
+  providers: [
+    AdminNotificationService,
+    ADMIN_NOTIFICATION_PORT_PROVIDER,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [AdminNotificationService],
 })
 export class AdminNotificationModule {}

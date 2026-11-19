@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/sign-ins?from=2026-11-10&to=2026-11-09"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "195",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c3-5DekqzERSBcPQ5QDeC0Lc4nwrJ0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The start date is after the end date.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/sign-ins?from=[redacted]&to=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/sign-ins?from=[redacted]&to=[redacted] -> 400: The start date is after the end date.",
+          "BadRequestException: The start date is after the end date."
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

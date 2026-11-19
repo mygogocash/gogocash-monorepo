@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/messages"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-nbNO3yZ60VdQgvYO26bWZ3+UxiE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/messages"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/messages -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failedCalls": [
+      {
+        "model": "NotificationDelivery",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "user_id": "64024b010000000000000001",
+            "channel": {
+              "$in": [
+                "email",
+                "push",
+                "line",
+                "in_app"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "commands": [
+      "aggregate notificationdeliveries {\"aggregate\":\"notificationdeliveries\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"},\"channel\":{\"$in\":[\"email\",\"push\",\"line\",\"in_app\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

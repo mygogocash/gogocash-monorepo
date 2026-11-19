@@ -9,6 +9,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { ADMIN_NOTIFICATION_PORT_PROVIDER } from './admin-notification.mongo.adapter';
 import { AdminNotificationService } from './admin-notification.service';
 import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
 
@@ -116,6 +117,8 @@ async function buildHarness(opts?: {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       AdminNotificationService,
+      // #6402 Part 9: the model stand-ins reach the service through the real adapter.
+      ADMIN_NOTIFICATION_PORT_PROVIDER,
       { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
       { provide: getModelToken(Offer.name), useValue: offerModel },
       { provide: getModelToken(User.name), useValue: userModel },

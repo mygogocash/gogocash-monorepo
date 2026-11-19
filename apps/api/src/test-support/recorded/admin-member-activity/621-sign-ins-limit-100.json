@@ -1,0 +1,173 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/sign-ins?limit=100"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2037",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f5-IoavxrPEAi5dnTnEpRJL0XRN3/A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "at": "2026-11-14T03:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "203.0.113.5",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-13T03:00:00.000Z",
+          "action": "register",
+          "authMethod": "line",
+          "ip": "203.0.113.50",
+          "ipTrusted": false,
+          "platform": "android",
+          "appVersion": "2.0.0"
+        },
+        {
+          "at": "2026-11-12T03:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "telegram",
+          "ip": "2001:db8::1",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-11T03:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "minipay",
+          "ip": "",
+          "ipTrusted": false,
+          "platform": null,
+          "appVersion": null
+        },
+        {
+          "at": "2026-11-10T20:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "telegram_miniapp",
+          "ip": "2001:DB8::AB",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-10T17:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "198.51.100.1",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-10T16:59:59.999Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "198.51.100.1",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-09T17:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "198.51.100.1",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-09T16:59:59.999Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "198.51.100.1",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-08T03:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "10.203.0.113",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-07T03:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "2039001139",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-06T03:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "192.0.2.2",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        },
+        {
+          "at": "2026-11-06T03:00:00.000Z",
+          "action": "sign_in",
+          "authMethod": "firebase",
+          "ip": "192.0.2.1",
+          "ipTrusted": true,
+          "platform": "ios",
+          "appVersion": "1.0.12"
+        }
+      ],
+      "meta": {
+        "total": 13,
+        "page": 1,
+        "limit": 100,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.sign_ins_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member sign-ins",
+        "metadata": {
+          "result_count": 13,
+          "page": 1,
+          "limit": 100,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate member_sign_in_events {\"aggregate\":\"member_sign_in_events\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find member_sign_in_events {\"find\":\"member_sign_in_events\",\"filter\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},\"sort\":{\"at\":-1,\"_id\":-1},\"projection\":{\"at\":1,\"action\":1,\"auth_method\":1,\"ip\":1,\"ip_trusted\":1,\"platform\":1,\"app_version\":1},\"skip\":0,\"limit\":100}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

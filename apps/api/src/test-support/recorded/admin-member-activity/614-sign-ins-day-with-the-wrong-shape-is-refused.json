@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/sign-ins?from=2026-1-1"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "203",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb-tesB/iAPQxjCYparDLc78It472E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "from must match /^\\d{4}-\\d{2}-\\d{2}$/ regular expression",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/sign-ins?from=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/sign-ins?from=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

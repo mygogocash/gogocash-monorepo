@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/messages"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-KbwDWuyfsCB/095X+ocRr6ROHls\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/messages"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/messages -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": [
+      "aggregate notificationdeliveries {\"aggregate\":\"notificationdeliveries\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"},\"channel\":{\"$in\":[\"email\",\"push\",\"line\",\"in_app\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find notificationdeliveries {\"find\":\"notificationdeliveries\",\"filter\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"},\"channel\":{\"$in\":[\"email\",\"push\",\"line\",\"in_app\"]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"event_key\":1,\"channel\":1,\"status\":1,\"provider_error_kind\":1,\"provider_message_id\":1,\"provider_outcome\":1,\"sent_at\":1,\"createdAt\":1},\"skip\":0,\"limit\":20,\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}
