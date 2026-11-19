@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b00000000000000000001/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-UM9PXNfZDf6VroYp7phzBuYaEhg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/4c0b00000000000000000001/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/members/4c0b00000000000000000001/summary → 500: mongo down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "model": "User",
+          "method": "findOne"
+        }
+      ]
+    ],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

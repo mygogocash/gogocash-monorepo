@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdrawals/4c0a00000000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-7GKsKP+lmYxA6yyj2LfUr0bnuEU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/withdrawals/4c0a00000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"4c0a00000000000000000001\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/withdrawals/4c0a00000000000000000001 → 500: mongo down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "model": "Withdraw",
+          "method": "findOne",
+          "call": 2
+        }
+      ]
+    ],
+    "withdraws": []
+  }
+}

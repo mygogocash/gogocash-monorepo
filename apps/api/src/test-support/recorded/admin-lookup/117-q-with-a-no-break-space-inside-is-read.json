@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "quo kka"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "99",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"63-R6SKEhTXk9dHtoaEehaMZ5WSySo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [],
+      "membersMore": false,
+      "records": [],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "text",
+          "query_len": 7,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"username\":{\"$regex\":\"quo kka\",\"$options\":\"i\"}},{\"email\":{\"$regex\":\"^quo kka\"}}],\"anonymized_at\":null},\"sort\":{},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}
