@@ -28,7 +28,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Offer } from '../offer/schemas/offer.schema';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import type { Collection } from 'mongoose';
-import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
+import { Deeplink } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
   resolveMemberRejectionFields,
@@ -39,8 +39,6 @@ import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
   assertBrandMintCircuitAllowsAttempt,
   brandMintCircuitShouldHideCatalog,
-  brandMintFailureCircuitInc,
-  brandMintSuccessCircuitSet,
 } from './brand-mint-circuit';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
 import { Category } from 'src/offer/schemas/category.schema';
@@ -97,7 +95,6 @@ import {
   catalogueSyncActor,
   hideProgrammesMissingFromFeed,
   isFeedRefused,
-  partnerHiddenFields,
   readFeedBaseline,
   recordFeedVerdict,
   shortListVerdict,
@@ -145,17 +142,19 @@ import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidde
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import {
+  InvolveClickWritePort,
+  type BrandMintFailureCount,
+  type DestinationLinkCreated,
+} from './involve-click-write.port';
+import {
   InvolveReadPort,
+  type CachedDestinationRow,
   type ExactDestinationRead,
   type MintOfferRow,
 } from './involve-read.port';
 import { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { UserReadPort } from 'src/user/user-read.port';
-import {
-  GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
-  MANUAL_OFFER_ACTIVATION_SOURCE,
-  type GototrackActivationEvent,
-} from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { MANUAL_OFFER_ACTIVATION_SOURCE } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 
 export { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 
@@ -624,6 +623,11 @@ export class InvolveService implements OnModuleInit {
     // the member check that `getConversion` and `getConversationAllPage` make.
     private readonly involveRead: InvolveReadPort,
     private readonly userRead: UserReadPort,
+    // #6465 Part 6: the writes a click makes that open no transaction and
+    // take no lock (a cached link and its tap times, the Xtra click row, the
+    // manual receipt, the relink repair, the brand mint circuit), and the
+    // member lookup of the affiliate-AI click.
+    private readonly clickWrites: InvolveClickWritePort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional() private readonly mintQuota?: InvolveMintQuotaService,
     // #3112 S1: the hide audit trail and the short-list guard's baseline.
@@ -966,7 +970,7 @@ export class InvolveService implements OnModuleInit {
       user_id: string;
       destination_url?: string;
     },
-  ) {
+  ): Promise<DestinationLinkCreated> {
     if (!isValidObjectId(createInvolveDto.user_id)) {
       throw new BadRequestException(
         'Invalid user_id: expected a 24-character hexadecimal ObjectId',
@@ -978,17 +982,19 @@ export class InvolveService implements OnModuleInit {
     const destinationUrl = canonicalRequestedDestination(
       createInvolveDto.destination_url ?? '',
     );
-    const createLink = this.deeplinkModel.create({
-      offer_id: Number(createInvolveDto.offer_id),
-      merchant_id: Number(createInvolveDto.merchant_id),
-      user_id: new Types.ObjectId(createInvolveDto.user_id),
+    // #6465 Part 6: the insert is InvolveClickWritePort's. It answers the
+    // stored row, or 'duplicate' when the unique destination index refuses
+    // the link. Any other failure still throws.
+    return this.clickWrites.createDestinationLink({
+      offerId: Number(createInvolveDto.offer_id),
+      merchantId: Number(createInvolveDto.merchant_id),
+      userId: createInvolveDto.user_id,
       deeplink: trackedDeeplink,
       source: AFFILIATE_SOURCE,
-      destination_url: destinationUrl,
-      destination_hash: destinationIdentityHash(destinationUrl),
-      click_date: [new Date()],
+      destinationUrl,
+      destinationHash: destinationIdentityHash(destinationUrl),
+      clickedAt: new Date(),
     });
-    return createLink;
   }
 
   async createAffiliate(
@@ -1227,25 +1233,17 @@ export class InvolveService implements OnModuleInit {
     // destination_url / destination_hash are deliberately left unset: this is
     // not an exact-destination mint, and the hashless shape is also what keeps
     // these rows out of that unique index.
-    await this.deeplinkModel.updateOne(
-      {
-        source: XTRA_CLICK_SOURCE,
-        user_id: userObjectId,
-        offer_id: offerId,
-        merchant_id: offer.merchant_id,
-      },
-      {
-        $setOnInsert: {
-          source: XTRA_CLICK_SOURCE,
-          user_id: userObjectId,
-          offer_id: offerId,
-          merchant_id: offer.merchant_id,
-          deeplink: trackedDestination,
-        },
-        $push: { click_date: new Date() },
-      },
-      { upsert: true },
-    );
+    //
+    // #6465 Part 6: the upsert is InvolveClickWritePort.recordXtraClick, with
+    // the filter, the $setOnInsert and the $push it had here. The merchant id
+    // is a safe integer (checked above), so it is the stored number itself.
+    await this.clickWrites.recordXtraClick({
+      userId: userObjectId.toHexString(),
+      offerId,
+      merchantId: Number(offer.merchant_id),
+      deeplink: trackedDestination,
+      clickedAt: new Date(),
+    });
     const brandName =
       offer.offer_name_display?.trim() || offer.offer_name?.trim();
     const shopName = shop.shopName?.trim();
@@ -1352,37 +1350,31 @@ export class InvolveService implements OnModuleInit {
       );
     }
 
+    // #6465 Part 6: the receipt is stored by InvolveClickWritePort, under the
+    // id the link carries in aff_sub2, with the fields in this order.
     try {
-      await this.deeplinkModel.db
-        .collection<GototrackActivationEvent>(
-          GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
-        )
-        .insertOne({
-          _id: activationId,
-          user_id: userObjectId.toHexString(),
-          merchant_id: String(offerId),
-          offer_id: offerId,
-          network_merchant_id: Number(offer.merchant_id ?? offerId),
-          provider_offer_id: Number(offer.provider_offer_id),
-          provider_merchant_id: Number(offer.provider_merchant_id),
-          catalog_offer_id: offerId,
-          catalog_offer_source: 'manual',
-          catalog_max_cap: catalogMaxCap,
-          catalog_currency: catalogCurrency,
-          catalog_policy_version: Number(catalogPolicyVersion),
-          tracking_days: trackingPeriod.tracking_days,
-          confirm_days: trackingPeriod.confirm_days,
-          retention_days: retentionDays,
-          source: MANUAL_OFFER_ACTIVATION_SOURCE,
-          deeplink: storedDestination,
-          expires_at: new Date(now.getTime() + retentionMs),
-          createdAt: now,
-          updatedAt: now,
-        } as GototrackActivationEvent & {
-          _id: Types.ObjectId;
-          createdAt: Date;
-          updatedAt: Date;
-        });
+      await this.clickWrites.insertManualActivationReceipt({
+        id: activationId.toHexString(),
+        user_id: userObjectId.toHexString(),
+        merchant_id: String(offerId),
+        offer_id: offerId,
+        network_merchant_id: Number(offer.merchant_id ?? offerId),
+        provider_offer_id: Number(offer.provider_offer_id),
+        provider_merchant_id: Number(offer.provider_merchant_id),
+        catalog_offer_id: offerId,
+        catalog_offer_source: 'manual',
+        catalog_max_cap: catalogMaxCap,
+        catalog_currency: catalogCurrency,
+        catalog_policy_version: Number(catalogPolicyVersion),
+        tracking_days: trackingPeriod.tracking_days,
+        confirm_days: trackingPeriod.confirm_days,
+        retention_days: retentionDays,
+        source: MANUAL_OFFER_ACTIVATION_SOURCE,
+        deeplink: storedDestination,
+        expires_at: new Date(now.getTime() + retentionMs),
+        createdAt: now,
+        updatedAt: now,
+      });
     } catch {
       throw new ServiceUnavailableException(
         'Manual offer activation is temporarily unavailable',
@@ -1399,8 +1391,10 @@ export class InvolveService implements OnModuleInit {
     createInvolveDto: CreateAffiliateAiDto,
     email: string,
   ) {
-    const user = await this.userModel.findOne({ email: email });
-    if (!user) {
+    // #6465 Part 6: the member is named by email. InvolveClickWritePort reads
+    // the member and answers the id as the text a stored `_id` prints as.
+    const memberId = await this.clickWrites.findMemberIdByEmail(email);
+    if (!memberId) {
       throw new NotFoundException('User not found');
     }
     return this.createAffiliateForUser(
@@ -1409,7 +1403,7 @@ export class InvolveService implements OnModuleInit {
         merchant_id: createInvolveDto.merchant_id,
         deeplink: '',
       },
-      user._id.toString(),
+      memberId,
     );
   }
 
@@ -1430,20 +1424,11 @@ export class InvolveService implements OnModuleInit {
     };
   }
 
-  private destinationHashFilter(identity: DestinationIdentity) {
-    return {
-      source: identity.source,
-      user_id: identity.user_id,
-      offer_id: identity.offer_id,
-      merchant_id: identity.merchant_id,
-      destination_hash: identity.destination_hash,
-    };
-  }
-
   /**
-   * #6465 Part 5b: `destinationHashFilter`'s fields as InvolveReadPort reads
-   * the exact link, the member's id as hex. The adapter sends the same filter
-   * in the same key order; the writes on that row keep the filter above.
+   * #6465 Parts 5b and 6: the five fields that name a member's link for one
+   * exact destination, the member's id as hex. InvolveReadPort reads the link
+   * with them and InvolveClickWritePort touches it with them; each adapter
+   * sends them as one filter, in this key order.
    */
   private exactDestinationRead(
     identity: DestinationIdentity,
@@ -1507,17 +1492,13 @@ export class InvolveService implements OnModuleInit {
   private async touchExactDestination(
     identity: DestinationIdentity,
     cached: DeeplinkCacheRow,
-    set?: Record<string, unknown>,
   ): Promise<DeeplinkCacheRow> {
-    const update = {
-      ...(set ? { $set: set } : {}),
-      $push: { click_date: new Date() },
-    };
-    const updated = (await this.deeplinkModel.findOneAndUpdate(
-      this.destinationHashFilter(identity),
-      update,
-      { returnDocument: 'after' },
-    )) as unknown as DeeplinkCacheRow | null;
+    // #6465 Part 6: the tap time is appended by InvolveClickWritePort, which
+    // answers the row as it is afterwards, or null when the row is gone.
+    const updated = await this.clickWrites.touchExactDestination(
+      this.exactDestinationRead(identity),
+      new Date(),
+    );
     const result = updated ?? cached;
     this.assertCachedDestinationMatches(result, identity);
     return result;
@@ -1528,12 +1509,11 @@ export class InvolveService implements OnModuleInit {
    * the row keeps its legacy identity. Best effort: the customer's tap must
    * never fail because its time could not be saved.
    */
-  private async recordLegacyTap(legacy: DeeplinkCacheRow): Promise<void> {
+  private async recordLegacyTap(legacy: CachedDestinationRow): Promise<void> {
     try {
-      await this.deeplinkModel.updateOne(
-        { _id: legacy._id, destination_hash: { $exists: false } },
-        { $push: { click_date: new Date() } },
-      );
+      // #6465 Part 6: appended by InvolveClickWritePort, by the row's id and
+      // only while the row still has no destination hash.
+      await this.clickWrites.appendLegacyTap(legacy._id, new Date());
     } catch (error) {
       this.logger.warn(
         `Legacy tracking link ${String(legacy._id)}: tap time not recorded (${
@@ -1549,9 +1529,11 @@ export class InvolveService implements OnModuleInit {
    */
   private async recordExactTap(identity: DestinationIdentity): Promise<void> {
     try {
-      await this.deeplinkModel.updateOne(this.destinationHashFilter(identity), {
-        $push: { click_date: new Date() },
-      });
+      // #6465 Part 6: appended by InvolveClickWritePort, to the exact row.
+      await this.clickWrites.appendExactTap(
+        this.exactDestinationRead(identity),
+        new Date(),
+      );
     } catch (error) {
       this.logger.warn(
         `Tracking link tap time not recorded (${
@@ -1563,7 +1545,7 @@ export class InvolveService implements OnModuleInit {
 
   private async findLegacyGeneralDestination(
     identity: DestinationIdentity,
-  ): Promise<DeeplinkCacheRow | null> {
+  ): Promise<CachedDestinationRow | null> {
     // #6465 Part 5b: the hashless Involve row with no destination, read by
     // InvolveReadPort with the filter this read sent. The trust check and its
     // warning stay here.
@@ -2170,22 +2152,26 @@ export class InvolveService implements OnModuleInit {
       );
       return this.touchExactDestination(identity, existing);
     }
-    let cacheRow: DeeplinkCacheRow;
+    let created: DestinationLinkCreated;
     try {
-      cacheRow = (await this.createDeeplinkMongo({
+      created = await this.createDeeplinkMongo({
         ...createInvolveDto,
         offer_id: identity.offer_id,
         merchant_id: identity.merchant_id,
         user_id: userId,
         deeplink: trackedDeeplink,
         destination_url: identity.destination_url,
-      })) as unknown as DeeplinkCacheRow;
-    } catch (error) {
-      if (!isDuplicateKeyError(error)) {
-        throw new ServiceUnavailableException(
-          'Affiliate cache completion is temporarily unavailable',
-        );
-      }
+      });
+    } catch {
+      throw new ServiceUnavailableException(
+        'Affiliate cache completion is temporarily unavailable',
+      );
+    }
+    let cacheRow: DeeplinkCacheRow;
+    if (created.outcome === 'duplicate') {
+      // #6465 Part 6: the port names the refusal of the unique destination
+      // index, so no store error code is read here. Another replica cached
+      // the link first, and its row is the one to serve.
       const winner = await this.findExactDestination(identity);
       if (!winner) {
         throw new ServiceUnavailableException(
@@ -2193,6 +2179,8 @@ export class InvolveService implements OnModuleInit {
         );
       }
       cacheRow = winner;
+    } else {
+      cacheRow = created.row;
     }
 
     await this.markReservationCommitted(
@@ -2296,28 +2284,14 @@ export class InvolveService implements OnModuleInit {
     if (!offerObjectId) return;
     const now = new Date();
     const hideCatalog = options?.hideCatalog !== false;
-    let updated: {
-      consecutive_mint_failures?: number;
-      tracking_liveness_skip_auto_hide?: boolean;
-      offer_id?: number;
-      offer_name?: string;
-      offer_name_display?: string;
-    } | null = null;
+    // #6465 Part 6: the count and the three hides below are
+    // InvolveClickWritePort's writes, on the card's id as hex. Which write
+    // follows which, and that a refused write never fails the mint, stay
+    // here.
+    const offerId = offerObjectId.toHexString();
+    let updated: BrandMintFailureCount | null = null;
     try {
-      updated = await this.offerModel
-        .findOneAndUpdate(
-          { _id: offerObjectId },
-          {
-            $inc: { consecutive_mint_failures: 1 },
-            $set: brandMintFailureCircuitInc(now),
-          },
-          {
-            returnDocument: 'after',
-            projection:
-              'consecutive_mint_failures tracking_liveness_skip_auto_hide offer_id offer_name offer_name_display',
-          },
-        )
-        .lean();
+      updated = await this.clickWrites.countBrandMintFailure(offerId, now);
     } catch {
       return;
     }
@@ -2338,53 +2312,19 @@ export class InvolveService implements OnModuleInit {
     // The counter write's snapshot is not used: a row switched off after it was
     // read is not live when it is hidden. The same answer feeds the audit and the
     // ops email below.
-    const liveHide = await this.offerModel
-      .updateOne(
-        {
-          _id: offerObjectId,
-          tracking_liveness_skip_auto_hide: { $ne: true },
-          ...ACTIVE_OFFER_FILTER,
-        },
-        {
-          $set: {
-            ...unavailableAffiliateSyncPatch(now),
-            ...partnerHiddenFields(
-              'mint_failures',
-              MINT_CIRCUIT_ACTOR,
-              now,
-              true,
-            ),
-          },
-        },
-      )
-      .catch(() => undefined);
-    const live = (liveHide?.matchedCount ?? 0) > 0;
+    const hide = { now, actor: MINT_CIRCUIT_ACTOR };
+    const live = await this.clickWrites
+      .hideLiveBrandAfterMintFailures(offerId, hide)
+      .catch(() => false);
     // #3112 S1: the hide saves why, but only on a row not hidden already,
     // so an older hide keeps its own reason and date. A row already hidden
     // gets the same write as before.
-    const fresh = live
-      ? liveHide
-      : await this.offerModel
-          .updateOne(
-            {
-              _id: offerObjectId,
-              tracking_liveness_skip_auto_hide: { $ne: true },
-              partner_availability: { $ne: 'unavailable' },
-            },
-            {
-              $set: {
-                ...unavailableAffiliateSyncPatch(now),
-                ...partnerHiddenFields(
-                  'mint_failures',
-                  MINT_CIRCUIT_ACTOR,
-                  now,
-                  false,
-                ),
-              },
-            },
-          )
-          .catch(() => undefined);
-    if ((fresh?.matchedCount ?? 0) > 0) {
+    const fresh =
+      live ||
+      (await this.clickWrites
+        .hideListedBrandAfterMintFailures(offerId, hide)
+        .catch(() => false));
+    if (fresh) {
       await auditCatalogueVisibility(this.adminActivity, {
         kind: 'hidden',
         reason: 'mint_failures',
@@ -2411,14 +2351,8 @@ export class InvolveService implements OnModuleInit {
       }
       return;
     }
-    await this.offerModel
-      .updateOne(
-        {
-          _id: offerObjectId,
-          tracking_liveness_skip_auto_hide: { $ne: true },
-        },
-        { $set: unavailableAffiliateSyncPatch(now) },
-      )
+    await this.clickWrites
+      .markBrandUnavailableAfterMintFailures(offerId, now)
       .catch(() => undefined);
   }
 
@@ -2431,11 +2365,9 @@ export class InvolveService implements OnModuleInit {
   ): Promise<void> {
     if (!offerObjectId) return;
     const now = new Date();
-    await this.offerModel
-      .updateOne(
-        { _id: offerObjectId },
-        { $set: brandMintSuccessCircuitSet(now) },
-      )
+    // #6465 Part 6: the reset is InvolveClickWritePort.closeBrandMintCircuit.
+    await this.clickWrites
+      .closeBrandMintCircuit(offerObjectId.toHexString(), now)
       .catch(() => undefined);
   }
 
@@ -3354,10 +3286,8 @@ export class InvolveService implements OnModuleInit {
     // mints on the saved programme directly. The card stays listed: the write
     // that did not complete might have repaired it.
     try {
-      await this.offerModel.updateOne(
-        { _id: new Types.ObjectId(storedOffer._id) },
-        { $set: patch },
-      );
+      // #6465 Part 6: saved by InvolveClickWritePort, on the card's id.
+      await this.clickWrites.saveTrackingRelink(storedOffer._id, patch);
     } catch (error) {
       this.logger.error(
         `Involve relink skipped for offer ${storedOffer.offer_id}: the repair of replacement programme ${patch.provider_offer_id} could not be saved (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,

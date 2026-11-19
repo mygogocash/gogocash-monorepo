@@ -6,6 +6,7 @@ import {
   type MintReservationRetentionReady,
 } from './involve-storage-index.port';
 import { InvolveService } from './involve.service';
+import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
@@ -63,6 +64,7 @@ function build(port: Stub): InvolveService {
       {} as never,
     ),
     new MongoUserReadAdapter({} as never),
+    new MongoInvolveClickWriteAdapter({} as never, {} as never, {} as never),
   );
 }
 

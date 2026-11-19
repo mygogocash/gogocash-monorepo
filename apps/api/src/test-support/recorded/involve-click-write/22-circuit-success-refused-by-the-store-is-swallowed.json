@@ -1,0 +1,48 @@
+{
+  "call": "recordBrandMintCircuitSuccess:refused",
+  "output": {
+    "ok": true,
+    "value": null,
+    "json": "null"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "consecutive_mint_failures": 0,
+            "mint_circuit_last_failure_at": null,
+            "mint_circuit_updated_at": {
+              "$date": "2026-11-19T08:40:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-19T08:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "exact": [
+      "{\"update\":\"offers\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"0fb100000000000000000001\"}},\"u\":{\"$set\":{\"consecutive_mint_failures\":0,\"mint_circuit_last_failure_at\":null,\"mint_circuit_updated_at\":{\"$date\":\"2026-11-19T08:40:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-19T08:40:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": [],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

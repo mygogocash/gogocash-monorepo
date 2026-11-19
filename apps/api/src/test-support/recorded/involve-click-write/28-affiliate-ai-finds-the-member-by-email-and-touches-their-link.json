@@ -1,0 +1,188 @@
+{
+  "call": "createAffiliateAi:cache-hit",
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "0fd10000000000000000001c",
+      "offer_id": 7001,
+      "merchant_id": 8001,
+      "user_id": "0fa100000000000000000003",
+      "deeplink": "https://invol.co/cached-w28",
+      "click_date": [
+        "2026-11-18T05:00:00.000Z",
+        "2026-11-19T09:40:00.000Z"
+      ],
+      "source": "involve",
+      "destination_url": "",
+      "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+      "createdAt": "2026-11-18T05:00:00.000Z",
+      "updatedAt": "2026-11-19T09:40:00.000Z",
+      "__v": 0
+    },
+    "json": "{\"_id\":\"0fd10000000000000000001c\",\"offer_id\":7001,\"merchant_id\":8001,\"user_id\":\"0fa100000000000000000003\",\"deeplink\":\"https://invol.co/cached-w28\",\"click_date\":[\"2026-11-18T05:00:00.000Z\",\"2026-11-19T09:40:00.000Z\"],\"source\":\"involve\",\"destination_url\":\"\",\"destination_hash\":\"b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7\",\"createdAt\":\"2026-11-18T05:00:00.000Z\",\"updatedAt\":\"2026-11-19T09:40:00.000Z\",\"__v\":0}"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "email": "ai.member@example.test"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "0fa100000000000000000003"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "listIndexes",
+        "collection": "deeplinks"
+      },
+      {
+        "op": "update",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "64d4244f7dee65ebbde544cdb9f0aa3d5a80f1d19172ed04662d095428756339",
+          "status": "provider_succeeded",
+          "source": "involve",
+          "user_id": {
+            "$oid": "0fa100000000000000000003"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "destination_url": "",
+          "tracked_deeplink": "https://invol.co/cached-w28"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "committed_at": {
+              "$date": "2026-11-19T09:40:00.000Z"
+            },
+            "updated_at": {
+              "$date": "2026-11-19T09:40:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2027-02-17T09:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "findAndModify",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "0fa100000000000000000003"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-19T09:40:00.000Z"
+            }
+          },
+          "$push": {
+            "click_date": {
+              "$date": "2026-11-19T09:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"email\":\"ai.member@example.test\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"distinct\":\"offers\",\"key\":\"provider_offer_id\",\"query\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]}}}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"source\":\"involve\",\"user_id\":{\"$oid\":\"0fa100000000000000000003\"},\"offer_id\":7001,\"merchant_id\":8001,\"destination_hash\":\"b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"listIndexes\":\"deeplinks\",\"cursor\":{}}",
+      "{\"update\":\"affiliate_mint_reservations\",\"updates\":[{\"q\":{\"_id\":\"64d4244f7dee65ebbde544cdb9f0aa3d5a80f1d19172ed04662d095428756339\",\"status\":\"provider_succeeded\",\"source\":\"involve\",\"user_id\":{\"$oid\":\"0fa100000000000000000003\"},\"offer_id\":7001,\"merchant_id\":8001,\"destination_hash\":\"b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7\",\"destination_url\":\"\",\"tracked_deeplink\":\"https://invol.co/cached-w28\"},\"u\":{\"$set\":{\"status\":\"committed\",\"committed_at\":{\"$date\":\"2026-11-19T09:40:00.000Z\"},\"updated_at\":{\"$date\":\"2026-11-19T09:40:00.000Z\"},\"expires_at\":{\"$date\":\"2027-02-17T09:40:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"findAndModify\":\"deeplinks\",\"query\":{\"source\":\"involve\",\"user_id\":{\"$oid\":\"0fa100000000000000000003\"},\"offer_id\":7001,\"merchant_id\":8001,\"destination_hash\":\"b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-19T09:40:00.000Z\"}},\"$push\":{\"click_date\":{\"$date\":\"2026-11-19T09:40:00.000Z\"}}}}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "0fd10000000000000000001c"
+          },
+          "click_date": [
+            {
+              "$date": "2026-11-18T05:00:00.000Z"
+            },
+            {
+              "$date": "2026-11-19T09:40:00.000Z"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-18T05:00:00.000Z"
+          },
+          "deeplink": "https://invol.co/cached-w28",
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "destination_url": "",
+          "merchant_id": 8001,
+          "offer_id": 7001,
+          "source": "involve",
+          "updatedAt": {
+            "$date": "2026-11-19T09:40:00.000Z"
+          },
+          "user_id": {
+            "$oid": "0fa100000000000000000003"
+          }
+        }
+      }
+    ],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

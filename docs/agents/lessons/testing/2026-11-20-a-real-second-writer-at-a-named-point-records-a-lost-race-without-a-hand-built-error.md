@@ -1,0 +1,5 @@
+# A real second writer at a named point records a lost race without a hand-built error
+
+- Lesson: To record what a request does when another writer changes its row between two of its calls, wrap one method of the adapter instance the service is given (the n-th read of the link, the index check before a touch) and, inside the wrapper, write through a second connection that does not monitor commands. The request then meets the store's own answer: the unique index's E11000, a `findOneAndUpdate` that matches nothing, a filter that no longer holds. To wait for a write the service does not await (`void this.recordTap()`), spy the private method with `jest.spyOn` and await `mock.results[n].value`. Neither needs a sleep, and both keep working after the call moves behind a port.
+- Why: #6465 Part 6 recorded on main the lost cache insert that finds its winner, the touch whose row is gone and a legacy tap on a row that gained a hash. Part 2 had left the first one out as needing "a second writer between two reads". A `jest.spyOn(model, 'create')` that rejects with `{ code: 11000 }` would have stopped firing once the insert moved into the adapter.
+- Source: #6465 (Part 6)
