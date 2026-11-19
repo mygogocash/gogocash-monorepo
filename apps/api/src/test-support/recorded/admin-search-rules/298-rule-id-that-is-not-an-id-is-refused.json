@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/boost-rules/not-an-id",
+    "body": {
+      "boost_weight": 6
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-EmeAx8KsTXyzOv+Se4RJyo2KhEs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The boost rule id you provided is not valid.",
+      "timestamp": "2026-11-15T09:58:00.000Z",
+      "path": "/admin/search/boost-rules/not-an-id"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/boost-rules/not-an-id -> 400: The boost rule id you provided is not valid.",
+          "BadRequestException: The boost rule id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

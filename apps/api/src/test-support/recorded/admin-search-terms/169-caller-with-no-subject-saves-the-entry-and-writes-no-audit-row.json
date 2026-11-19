@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist",
+    "body": {
+      "term": "synthetic fresh"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-p/n94e4omoZcW0afy+1+p825xJY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "term": "synthetic fresh",
+      "_id": "6af963ec0204060402000001",
+      "createdAt": "2026-11-15T07:49:00.000Z",
+      "updatedAt": "2026-11-15T07:49:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchblacklists",
+        "document": {
+          "term": "synthetic fresh",
+          "createdAt": {
+            "$date": "2026-11-15T07:49:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T07:49:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af963ec0204060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T07:49:00.000Z"
+            },
+            "term": "synthetic fresh",
+            "updatedAt": {
+              "$date": "2026-11-15T07:49:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

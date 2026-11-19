@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/featured-terms/240300000000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-BgutjsR/pr15sPlKBmCU/DkF08I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:10:00.000Z",
+      "path": "/admin/search/featured-terms/240300000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000001"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "remove": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "featuredsearchterms": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "240300000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T06:00:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 2,
+            "term": "synthetic alpha",
+            "updatedAt": {
+              "$date": "2026-11-01T06:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/featured-terms/240300000000000000000001 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

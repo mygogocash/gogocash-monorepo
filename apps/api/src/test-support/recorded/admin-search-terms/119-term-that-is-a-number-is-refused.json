@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/240300000000000000000001",
+    "body": {
+      "term": 5
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-hQZefoLZvG4Zf2as1qtRKUEwUwg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "term must be a string",
+      "timestamp": "2026-11-15T06:59:00.000Z",
+      "path": "/admin/search/featured-terms/240300000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/featured-terms/240300000000000000000001 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/boost-rules/240200000000000000000002",
+    "body": {
+      "offer_id": 5
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-bn3Ts2jon5pP+bV/UORJE4wce2k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "offer_id must be a string",
+      "timestamp": "2026-11-15T10:02:00.000Z",
+      "path": "/admin/search/boost-rules/240200000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/boost-rules/240200000000000000000002 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

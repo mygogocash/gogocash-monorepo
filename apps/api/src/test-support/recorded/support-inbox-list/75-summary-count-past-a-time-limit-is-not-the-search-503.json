@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-vkrLe06yr38bo4qkTmBvygYxrk0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/summary"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox/summary → 500: operation exceeded time limit"
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"status\":{\"$in\":[\"open\",\"awaiting_draft\",\"draft_ready\"]}}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"in_app\"}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"line_oa\"}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"messenger\"}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ]
+  }
+}

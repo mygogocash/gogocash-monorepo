@@ -26,7 +26,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, PipelineStage, Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -34,15 +34,12 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketScopeFilter,
-  type AdminCountrySet,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import {
-  ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
   noSummaryPart,
 } from '../admin/summary/admin-v2-summary';
-import { escapeRegexLiteral } from '../common/escape-regex';
 import { sharedSecretMatches } from '../common/shared-secret-token';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
@@ -75,10 +72,12 @@ import {
   SupportIndexBootstrap,
 } from './support-inbox-indexes';
 import {
-  SUPPORT_SEARCH_MAX_TIME_MS,
+  SUPPORT_INBOX_COUNT_KEYS,
   SupportInboxListPort,
+  type SupportInboxCountKey,
   type SupportInboxLatestKind,
   type SupportInboxLatestMessage,
+  type SupportInboxThreadFilter,
 } from './support-inbox-list.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { readSupportHours } from './support-hours';
@@ -155,104 +154,6 @@ const DELIVERED_ONLY = { delivery_state: { $nin: UNDELIVERED_STATES } };
 /** S14 staff mute: the longest a member's in-app sends can be paused (T7). */
 const SUPPORT_MUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Temporary join field for the scoped list; projected away before serializing. */
-const SCOPE_USER_FIELD = '_scope_user';
-
-/** `@Schema({ collection })` of SupportMessage; `$lookup` names it. */
-const SUPPORT_MESSAGES_COLLECTION = 'support_messages';
-
-/** #4273: temporary join fields of the list's search; projected away before paging. */
-const SEARCH_USER_FIELD = '_search_user';
-const SEARCH_LAST_FIELD = '_search_last';
-const SEARCH_USER_ID_FIELD = '_search_user_id';
-
-/**
- * S14 (T3): pipeline stages that keep only threads linked to a member whose
- * launch market is in the admin's country set. Unlinked LINE/Messenger threads
- * carry no market, so they are HQ-only. The member market check is the same
- * `marketScopeFilter` every other scoped admin list uses, including its fold
- * of a missing `market` into the home market.
- */
-function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
-  const userScope = marketScopeFilter(countrySet);
-  if (!userScope) return [];
-  return [
-    { $match: { gogocash_user_id: { $ne: null } } },
-    {
-      $lookup: {
-        from: 'users',
-        localField: 'gogocash_user_id',
-        foreignField: '_id',
-        pipeline: [{ $project: { _id: 0, market: 1 } }],
-        as: SCOPE_USER_FIELD,
-      },
-    },
-    // $elemMatch: an empty join (the member no longer exists) never matches.
-    { $match: { [SCOPE_USER_FIELD]: { $elemMatch: userScope } } },
-    { $project: { [SCOPE_USER_FIELD]: 0 } },
-  ];
-}
-
-/**
- * #4273 (BE-08): the v2 list's search, run after the market scope and before
- * paging. One case-insensitive, literal match (regex characters escaped)
- * against the member's username, the User ID, the LINE or Messenger ID and
- * the words of the chat's newest delivered message, as the admin mock does.
- * Each chat costs two indexed joins (users by `_id`, messages by
- * `(thread_id, createdAt, _id)`), read only until the page is full. The
- * search text is never logged.
- */
-function threadSearchStages(search: string): PipelineStage[] {
-  const words = { $regex: escapeRegexLiteral(search), $options: 'i' };
-  return [
-    {
-      $lookup: {
-        from: 'users',
-        localField: 'gogocash_user_id',
-        foreignField: '_id',
-        pipeline: [{ $project: { _id: 0, username: 1 } }],
-        as: SEARCH_USER_FIELD,
-      },
-    },
-    {
-      $lookup: {
-        from: SUPPORT_MESSAGES_COLLECTION,
-        localField: '_id',
-        foreignField: 'thread_id',
-        pipeline: [
-          { $match: DELIVERED_ONLY },
-          { $sort: { createdAt: -1, _id: -1 } },
-          { $limit: 1 },
-          { $project: { _id: 0, body: 1 } },
-        ],
-        as: SEARCH_LAST_FIELD,
-      },
-    },
-    {
-      $addFields: {
-        [SEARCH_USER_ID_FIELD]: { $toString: '$gogocash_user_id' },
-      },
-    },
-    {
-      $match: {
-        $or: [
-          { [`${SEARCH_USER_FIELD}.username`]: words },
-          { [SEARCH_USER_ID_FIELD]: words },
-          { channel_user_id: words },
-          { [`${SEARCH_LAST_FIELD}.body`]: words },
-        ],
-      },
-    },
-    {
-      $project: {
-        [SEARCH_USER_FIELD]: 0,
-        [SEARCH_LAST_FIELD]: 0,
-        [SEARCH_USER_ID_FIELD]: 0,
-      },
-    },
-  ];
-}
-
 /**
  * #4273: a member message no admin has opened (stored after staff's read
  * position, or never read), or "Mark as unread" until staff read it again.
@@ -295,29 +196,14 @@ function messagePreview(body: unknown): string {
 /**
  * #4361: the paged list's thread filter (channel, status, waiting), shared by
  * the list and its side-menu counts so a count never filters differently
- * from the rows it stands for.
+ * from the rows it stands for. The port reads it (#6468 Parts 7a and 7b).
  */
-function threadListMatch(query: ThreadListFilters): Record<string, unknown> {
-  const match: Record<string, unknown> = {};
-  if (query.channel) match.channel = query.channel;
-  const statuses = resolveStatusFilter(query.status, query.unanswered);
-  if (statuses) match.status = { $in: statuses };
-  return match;
+function threadFilter(query: ThreadListFilters): SupportInboxThreadFilter {
+  return {
+    channel: query.channel,
+    statuses: resolveStatusFilter(query.status, query.unanswered),
+  };
 }
-
-type InboxCountKey = keyof AdminV2CustomerInboxCounts;
-
-/** The side menu's items, in the order the counts are read. */
-const INBOX_SUMMARY_COUNT_KEYS: readonly InboxCountKey[] = [
-  'all',
-  'waiting',
-  'in_app',
-  'line_oa',
-  'messenger',
-];
-
-/** #4273 slice 3: the searched counts' facet naming the members matched. */
-const SEARCH_MEMBERS_FACET = 'members';
 
 function noInboxCounts(): AdminV2CustomerInboxCounts {
   return { all: 0, waiting: 0, in_app: 0, line_oa: 0, messenger: 0 };
@@ -348,14 +234,14 @@ function inboxSummaryAnswer(
  */
 function inboxSummaryFrames(
   query: ThreadListFilters,
-): Record<InboxCountKey, ThreadListFilters> {
+): Record<SupportInboxCountKey, SupportInboxThreadFilter> {
   const { channel, status, unanswered } = query;
   return {
-    all: {},
-    waiting: { channel, status, unanswered: true },
-    in_app: { status, unanswered, channel: 'in_app' },
-    line_oa: { status, unanswered, channel: 'line_oa' },
-    messenger: { status, unanswered, channel: 'messenger' },
+    all: threadFilter({}),
+    waiting: threadFilter({ channel, status, unanswered: true }),
+    in_app: threadFilter({ status, unanswered, channel: 'in_app' }),
+    line_oa: threadFilter({ status, unanswered, channel: 'line_oa' }),
+    messenger: threadFilter({ status, unanswered, channel: 'messenger' }),
   };
 }
 
@@ -969,8 +855,7 @@ export class SupportInboxService {
     // One more than the page, so a next page shows. A search past its time
     // cap answers 503; the list without one is read as before.
     const read = this.list.listPage({
-      channel: query.channel,
-      statuses: resolveStatusFilter(query.status, query.unanswered),
+      ...threadFilter(query),
       before: cursor
         ? { at: cursor.at, id: cursor.id.toHexString() }
         : undefined,
@@ -1007,7 +892,8 @@ export class SupportInboxService {
    * no other caller (an MCP twin, an export) can count without that row.
    * The page should refresh these counts on a view change, not on the list's
    * 15 s poll: each call runs five counts, and for a country or region admin
-   * each one joins users once per linked thread.
+   * each one joins users once per linked thread. The counts are read through
+   * the list port, all five at once, in the menu's order (#6468 Part 7b).
    */
   async summarizeThreads(
     query: Omit<ThreadListFilters, 'search'> = {},
@@ -1021,23 +907,16 @@ export class SupportInboxService {
     }
     const counts = noInboxCounts();
     if (!isEmptyCountryAssignment(access.countrySet)) {
-      const scope = threadScopeStages(access.countrySet);
-      const count = async (frame: ThreadListFilters): Promise<number> => {
-        const pipeline: PipelineStage[] = [
-          { $match: threadListMatch(frame) },
-          ...scope,
-          { $count: 'threads' },
-        ];
-        const [row] = (await this.threads.aggregate(pipeline, {
-          maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
-        })) as Array<{ threads?: unknown }>;
-        return Math.trunc(Number(row?.threads) || 0);
-      };
       const frames = inboxSummaryFrames(query);
       const totals = await Promise.all(
-        INBOX_SUMMARY_COUNT_KEYS.map((key) => count(frames[key])),
+        SUPPORT_INBOX_COUNT_KEYS.map((key) =>
+          this.list.countThreads({
+            filter: frames[key],
+            countrySet: access.countrySet,
+          }),
+        ),
       );
-      INBOX_SUMMARY_COUNT_KEYS.forEach((key, index) => {
+      SUPPORT_INBOX_COUNT_KEYS.forEach((key, index) => {
         counts[key] = totals[index] ?? 0;
       });
     }
@@ -1060,6 +939,10 @@ export class SupportInboxService {
    * as the list's row does). Each member once, newest account first, at most
    * the list's largest page (`SUPPORT_CHAT_PAGE_MAX`); an unlinked chat names
    * nobody. No message text leaves the aggregate.
+   *
+   * #6468 Part 7b: the pass is read through the list port. Its 503 is
+   * `searchCapped`'s, the one catch the list's search shares (#6804 review,
+   * L1).
    */
   async summarizeThreadSearch(
     query: ThreadListFilters & { search: string },
@@ -1069,52 +952,23 @@ export class SupportInboxService {
     const counts = noInboxCounts();
     let matchedMemberIds: string[] = [];
     if (!isEmptyCountryAssignment(access.countrySet)) {
-      const frames = inboxSummaryFrames(query);
-      const facet: Record<string, PipelineStage.FacetPipelineStage[]> = {
-        [SEARCH_MEMBERS_FACET]: [
-          { $match: { gogocash_user_id: { $ne: null } } },
-          { $group: { _id: '$gogocash_user_id' } },
-          { $sort: { _id: -1 } },
-          { $limit: SUPPORT_CHAT_PAGE_MAX },
-        ],
-      };
-      for (const key of INBOX_SUMMARY_COUNT_KEYS) {
-        facet[key] = [
-          { $match: threadListMatch(frames[key]) },
-          { $count: 'threads' },
-        ];
-      }
-      const [row] = (await this.searchAggregate([
-        ...threadScopeStages(access.countrySet),
-        ...threadSearchStages(query.search),
-        { $facet: facet },
-      ])) as Array<
-        Record<string, Array<{ threads?: unknown; _id?: unknown }> | undefined>
-      >;
-      for (const key of INBOX_SUMMARY_COUNT_KEYS) {
-        counts[key] = Math.trunc(Number(row?.[key]?.[0]?.threads) || 0);
-      }
-      matchedMemberIds = (row?.[SEARCH_MEMBERS_FACET] ?? []).map((member) =>
-        String(member._id),
+      const searched = await this.searchCapped(
+        this.list.countSearchedThreads({
+          countrySet: access.countrySet,
+          search: query.search,
+          filters: inboxSummaryFrames(query),
+          memberLimit: SUPPORT_CHAT_PAGE_MAX,
+        }),
       );
+      for (const key of SUPPORT_INBOX_COUNT_KEYS) {
+        counts[key] = searched.counts[key];
+      }
+      matchedMemberIds = searched.memberIds;
     }
     return {
       response: inboxSummaryAnswer(counts, now),
       matchedMemberIds,
     };
-  }
-
-  /**
-   * #4273: a searched read of the threads, capped at
-   * `SUPPORT_SEARCH_MAX_TIME_MS`; past the cap it answers 503 with the
-   * contract words. Any other error passes unchanged.
-   */
-  private searchAggregate(pipeline: PipelineStage[]): Promise<unknown> {
-    return this.searchCapped(
-      this.threads.aggregate(pipeline, {
-        maxTimeMS: SUPPORT_SEARCH_MAX_TIME_MS,
-      }),
-    );
   }
 
   /**

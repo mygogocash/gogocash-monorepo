@@ -1,0 +1,203 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        "fresh"
+      ],
+      "weight": 4
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-gtesVo04AT5xCNjM5/IUOPmded8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:48:00.000Z",
+      "path": "/admin/search/rules"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchboostrules",
+        "document": {
+          "offer_id": "240100000000000000000001",
+          "treatment": "pinned",
+          "keywords": [
+            "fresh"
+          ],
+          "weight": 4,
+          "boost_weight": 1,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T11:48:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T11:48:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:48:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_rule.created",
+          "entity_type": "search_rule",
+          "entity_id": "6af99bf00204060402000001",
+          "summary": "offer_id (none) <U+2192> 240100000000000000000001; treatment (none) <U+2192> pinned; keywords (none) <U+2192> [fresh]; weight (none) <U+2192> 4; is_active (none) <U+2192> true",
+          "metadata": {
+            "changes": [
+              {
+                "field": "offer_id",
+                "from": null,
+                "to": "240100000000000000000001"
+              },
+              {
+                "field": "treatment",
+                "from": null,
+                "to": "pinned"
+              },
+              {
+                "field": "keywords",
+                "from": null,
+                "to": [
+                  "fresh"
+                ]
+              },
+              {
+                "field": "weight",
+                "from": null,
+                "to": 4
+              },
+              {
+                "field": "is_active",
+                "from": null,
+                "to": true
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "is_active": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af99bf00204060402000001"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-15T11:48:00.000Z"
+            },
+            "is_active": true,
+            "keywords": [
+              "fresh"
+            ],
+            "offer_id": "240100000000000000000001",
+            "treatment": "pinned",
+            "updatedAt": {
+              "$date": "2026-11-15T11:48:00.000Z"
+            },
+            "weight": 4
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af99bf00204060402000002"
+            },
+            "action": "search_rule.created",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6af99bf00204060402000001",
+            "entity_type": "search_rule",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "offer_id",
+                  "from": null,
+                  "to": "240100000000000000000001"
+                },
+                {
+                  "field": "treatment",
+                  "from": null,
+                  "to": "pinned"
+                },
+                {
+                  "field": "keywords",
+                  "from": null,
+                  "to": [
+                    "fresh"
+                  ]
+                },
+                {
+                  "field": "weight",
+                  "from": null,
+                  "to": 4
+                },
+                {
+                  "field": "is_active",
+                  "from": null,
+                  "to": true
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T11:48:00.000Z"
+            },
+            "summary": "offer_id (none) <U+2192> 240100000000000000000001; treatment (none) <U+2192> pinned; keywords (none) <U+2192> [fresh]; weight (none) <U+2192> 4; is_active (none) <U+2192> true"
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/rules -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist/import",
+    "body": {
+      "keywords": []
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "27",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b-XVAXObsW0f6aTrOg2rAVen7vD/Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "imported": 0,
+      "existing": 0
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": []
+  }
+}

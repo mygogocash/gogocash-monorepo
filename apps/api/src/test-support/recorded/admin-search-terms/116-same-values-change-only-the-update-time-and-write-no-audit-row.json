@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/240300000000000000000001",
+    "body": {
+      "term": "synthetic alpha",
+      "sort_order": 2,
+      "is_active": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-965tQzcxfXUcJm8633Le9YfQuH0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "240300000000000000000001",
+      "createdAt": "2026-11-01T06:00:00.000Z",
+      "updatedAt": "2026-11-15T06:56:00.000Z",
+      "term": "synthetic alpha",
+      "sort_order": 2,
+      "is_active": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "term": "synthetic alpha",
+            "sort_order": 2,
+            "is_active": true,
+            "updatedAt": {
+              "$date": "2026-11-15T06:56:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "featuredsearchterms": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240300000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T06:00:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 2,
+            "term": "synthetic alpha",
+            "updatedAt": {
+              "$date": "2026-11-15T06:56:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

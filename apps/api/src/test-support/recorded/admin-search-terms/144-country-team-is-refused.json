@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/featured-terms/240300000000000000000001"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-Wpvry1lTvqg740LZvDEg6FF8D8s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T07:24:00.000Z",
+      "path": "/admin/search/featured-terms/240300000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/featured-terms/240300000000000000000001 -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ]
+  }
+}

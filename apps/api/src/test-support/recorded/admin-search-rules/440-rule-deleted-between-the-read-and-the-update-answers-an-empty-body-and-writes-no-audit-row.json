@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/rules/240200000000000000000002",
+    "body": {
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "is_active": false,
+            "updatedAt": {
+              "$date": "2026-11-15T12:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "240200000000000000000002"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-01T07:00:00.000Z"
+            },
+            "is_active": true,
+            "keywords": [
+              "hotel"
+            ],
+            "offer_id": "240100000000000000000002",
+            "treatment": "boost",
+            "updatedAt": {
+              "$date": "2026-11-01T08:00:00.000Z"
+            },
+            "weight": 3
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}
