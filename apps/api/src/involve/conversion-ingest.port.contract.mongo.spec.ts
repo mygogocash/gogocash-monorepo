@@ -44,8 +44,13 @@ const OFFER_ID_FIELDS = ['_id'] as const;
 const LINK_ID_FIELDS = ['_id', 'user_id'] as const;
 const CONVERSION_ID_FIELDS = ['_id', 'user_id', 'activation_event_id'] as const;
 
-/** A read the driver sent, as the command monitor saw it. */
+/** A read or a write the driver sent, as the command monitor saw it. */
 type SentCommand = { name: string; command: Record<string, unknown> };
+
+/** An `update` the driver started or the server answered, in the order the monitor saw them. */
+type UpdateEvent =
+  | { kind: 'started'; requestId: number }
+  | { kind: 'answered'; requestId: number; modified: number };
 
 /** The row as the store keeps it: each named id field is an ObjectId, not text. */
 function stored(row: Row, fields: readonly string[]): Row {
@@ -67,6 +72,7 @@ describeLocalMongo(
     let adapter: MongoConversionIngestAdapter;
     let brokenAdapter: MongoConversionIngestAdapter;
     const sent: SentCommand[] = [];
+    const updateEvents: UpdateEvent[] = [];
 
     const offers = () => connection.collection('offers');
     const links = () => connection.collection('deeplinks');
@@ -83,10 +89,29 @@ describeLocalMongo(
         })
         .asPromise();
       connection.getClient().on('commandStarted', (event) => {
-        if (event.commandName === 'find' || event.commandName === 'aggregate') {
+        if (
+          event.commandName === 'find' ||
+          event.commandName === 'aggregate' ||
+          event.commandName === 'update'
+        ) {
           sent.push({
             name: event.commandName,
             command: event.command as Record<string, unknown>,
+          });
+        }
+        if (event.commandName === 'update') {
+          updateEvents.push({ kind: 'started', requestId: event.requestId });
+        }
+      });
+      // The server's own count of the rows each update changed, for "two
+      // stamps at once": a guard that holds lets one of them change the row.
+      connection.getClient().on('commandSucceeded', (event) => {
+        if (event.commandName === 'update') {
+          const reply = event.reply as { nModified?: number };
+          updateEvents.push({
+            kind: 'answered',
+            requestId: event.requestId,
+            modified: reply.nModified ?? 0,
           });
         }
       });
@@ -148,6 +173,8 @@ describeLocalMongo(
       storeLinks: (rows) => insert(links, rows, LINK_ID_FIELDS),
       storeConversions: (rows) =>
         insert(conversions, rows, CONVERSION_ID_FIELDS),
+      storedConversions: async () =>
+        (await conversions().find({}).toArray()) as Row[],
       brokenPort: () => brokenAdapter,
     });
 
@@ -530,6 +557,302 @@ describeLocalMongo(
             '[{"$match":{"conversion_id":7001}},{"$group":{"_id":1,"n":{"$sum":1}}}]',
           );
         });
+      });
+
+      describe('the partner-state stamps (Part 6)', () => {
+        const AT = new Date('2026-11-09T05:00:00.000Z');
+        const FROM = new Date('2026-11-05T05:00:00.000Z');
+        const STORED_AT = new Date('2026-11-06T05:00:00.000Z');
+        const REFUSAL = {
+          at: AT,
+          reason: 'lifecycle_rejected',
+          by: 'Synthetic Reviewer',
+        };
+
+        /** A stored conversion every stamp below finds for conversion id 7001 + n, unless `over` says otherwise. */
+        const row = (n: number, over: Row = {}): Row => ({
+          _id: oid(300 + n),
+          conversion_id: 7001 + n,
+          source: 'involve',
+          user_id: new Types.ObjectId(MEMBER),
+          conversion_status: 'approved',
+          createdAt: STORED_AT,
+          updatedAt: STORED_AT,
+          raw: { partner_field: 'synthetic partner payload' },
+          ...over,
+        });
+
+        type Stamp = {
+          name: string;
+          run: (id: unknown, at?: Date) => Promise<void>;
+          /** The stored row it writes, for conversion id 7001. */
+          qualifies: Row;
+          /** What the row it wrote holds. */
+          wrote: (stored: Row) => boolean;
+          /** The update statement's filter and `$set`, as the service sent them, with `updatedAt` as a placeholder. */
+          filter: string;
+          set: string;
+        };
+
+        const INVOLVE = '{"$in":["involve",null]}';
+        const STAMPS: Stamp[] = [
+          {
+            name: 'stampPartnerStatus for involve',
+            run: (id) => adapter.stampPartnerStatus(id, 'involve', 'paid'),
+            qualifies: row(0),
+            wrote: (stored) => stored.partner_status === 'paid',
+            filter: `{"conversion_id":7001,"source":${INVOLVE},"conversion_status":{"$ne":"quarantined"},"partner_status":{"$ne":"paid"}}`,
+            set: '{"$set":{"partner_status":"paid","updatedAt":"<updatedAt>"}}',
+          },
+          {
+            name: 'stampPartnerStatus for another network',
+            run: (id) => adapter.stampPartnerStatus(id, 'optimise', 'approved'),
+            qualifies: row(0, { source: 'optimise' }),
+            wrote: (stored) => stored.partner_status === 'approved',
+            filter:
+              '{"conversion_id":7001,"source":"optimise","conversion_status":{"$ne":"quarantined"},"partner_status":{"$ne":"approved"}}',
+            set: '{"$set":{"partner_status":"approved","updatedAt":"<updatedAt>"}}',
+          },
+          {
+            name: 'stampPartnerPaidTime',
+            run: (id, at = AT) => adapter.stampPartnerPaidTime(id, at),
+            qualifies: row(0),
+            wrote: (stored) => stored.partner_paid_at instanceof Date,
+            filter: `{"conversion_id":7001,"source":${INVOLVE},"conversion_status":{"$ne":"quarantined"},"partner_paid_at":null}`,
+            set: '{"$set":{"partner_paid_at":"2026-11-09T05:00:00.000Z","updatedAt":"<updatedAt>"}}',
+          },
+          {
+            name: 'stampApprovedTime for involve with no creation bound',
+            run: (id, at = AT) =>
+              adapter.stampApprovedTime(id, 'involve', at, null),
+            qualifies: row(0),
+            wrote: (stored) => stored.partner_approved_at instanceof Date,
+            filter: `{"conversion_id":7001,"source":${INVOLVE},"conversion_status":{"$in":["approved","paid"]},"partner_approved_at":null}`,
+            set: '{"$set":{"partner_approved_at":"2026-11-09T05:00:00.000Z","updatedAt":"<updatedAt>"}}',
+          },
+          {
+            name: 'stampApprovedTime for involve with a creation bound',
+            run: (id, at = AT) =>
+              adapter.stampApprovedTime(id, 'involve', at, FROM),
+            qualifies: row(0),
+            wrote: (stored) => stored.partner_approved_at instanceof Date,
+            filter: `{"conversion_id":7001,"source":${INVOLVE},"conversion_status":{"$in":["approved","paid"]},"partner_approved_at":null,"createdAt":{"$gte":"2026-11-05T05:00:00.000Z"}}`,
+            set: '{"$set":{"partner_approved_at":"2026-11-09T05:00:00.000Z","updatedAt":"<updatedAt>"}}',
+          },
+          {
+            // No recorded step sends this pair (a network row and a creation
+            // bound); each half is recorded on its own.
+            name: 'stampApprovedTime for another network with a creation bound',
+            run: (id, at = AT) =>
+              adapter.stampApprovedTime(id, 'impact', at, FROM),
+            qualifies: row(0, { source: 'impact' }),
+            wrote: (stored) => stored.partner_approved_at instanceof Date,
+            filter:
+              '{"conversion_id":7001,"source":"impact","conversion_status":{"$in":["approved","paid"]},"partner_approved_at":null,"createdAt":{"$gte":"2026-11-05T05:00:00.000Z"}}',
+            set: '{"$set":{"partner_approved_at":"2026-11-09T05:00:00.000Z","updatedAt":"<updatedAt>"}}',
+          },
+          {
+            name: 'stampReleaseRefusal',
+            run: (id, at = AT) =>
+              adapter.stampReleaseRefusal(id, { ...REFUSAL, at }),
+            qualifies: row(0, { conversion_status: 'quarantined' }),
+            wrote: (stored) =>
+              (stored.raw as Row).release_refused_reason ===
+              'lifecycle_rejected',
+            filter: '{"conversion_id":7001}',
+            set: '{"$set":{"raw.release_refused_at":"2026-11-09T05:00:00.000Z","raw.release_refused_reason":"lifecycle_rejected","raw.release_refused_by":"Synthetic Reviewer","updatedAt":"<updatedAt>"}}',
+          },
+        ];
+        const byName = STAMPS.map((stamp) => [stamp.name, stamp] as const);
+
+        const storedById = async (id: Types.ObjectId): Promise<Row> =>
+          (await conversions().findOne({ _id: id })) as Row;
+
+        it.each(byName)(
+          '%s sends the one update the service sent: the same filter and $set in the same key order, one row, no upsert and no other option',
+          async (_name, stamp) => {
+            await conversions().insertMany([stamp.qualifies] as never);
+            sent.length = 0;
+            const before = Date.now();
+
+            await stamp.run(7001);
+
+            expect(sent).toHaveLength(1);
+            const { name, command } = sent[0];
+            expect(name).toBe('update');
+            expect(command.update).toBe('conversions');
+            expect(command.ordered).toBe(true);
+            for (const option of [
+              'writeConcern',
+              'bypassDocumentValidation',
+              'let',
+              'comment',
+              'maxTimeMS',
+            ]) {
+              expect(command[option]).toBeUndefined();
+            }
+            const statements = command.updates as Row[];
+            expect(statements).toHaveLength(1);
+            const [statement] = statements;
+            // The filter and the update alone: no `upsert` and no `multi` (the
+            // server reads both as false), no hint, collation or array filters.
+            // A recording writes the two missing flags as false.
+            expect(Object.keys(statement)).toEqual(['q', 'u']);
+            expect(JSON.stringify(statement.q)).toBe(stamp.filter);
+            expect(
+              JSON.stringify(statement.u, (key, value: unknown) =>
+                key === 'updatedAt' ? '<updatedAt>' : value,
+              ),
+            ).toBe(stamp.set);
+            const stampedAt = ((statement.u as Row).$set as Row)
+              .updatedAt as Date;
+            expect(stampedAt).toBeInstanceOf(Date);
+            expect(stampedAt.getTime()).toBeGreaterThanOrEqual(before);
+          },
+        );
+
+        it.each(byName)(
+          '%s moves `updatedAt` on the row it writes and on no other',
+          async (_name, stamp) => {
+            const other = row(1);
+            await conversions().insertMany([other, stamp.qualifies] as never);
+            const before = Date.now();
+
+            await stamp.run(7001);
+
+            const written = await storedById(
+              stamp.qualifies._id as Types.ObjectId,
+            );
+            expect(stamp.wrote(written)).toBe(true);
+            expect(
+              (written.updatedAt as Date).getTime(),
+            ).toBeGreaterThanOrEqual(before);
+            expect(await storedById(other._id as Types.ObjectId)).toEqual(
+              other,
+            );
+          },
+        );
+
+        it.each(byName)(
+          '%s writes the row for the numeric text of its id, as it does for the number',
+          async (_name, stamp) => {
+            await conversions().insertMany([stamp.qualifies] as never);
+
+            await stamp.run('7001');
+
+            expect(
+              stamp.wrote(
+                await storedById(stamp.qualifies._id as Types.ObjectId),
+              ),
+            ).toBe(true);
+          },
+        );
+
+        it.each(byName)(
+          '%s rejects text that is no number with a CastError, before any command, as the service did',
+          async (_name, stamp) => {
+            await conversions().insertMany([stamp.qualifies] as never);
+            sent.length = 0;
+
+            await expect(stamp.run('not-a-number')).rejects.toMatchObject({
+              name: 'CastError',
+            });
+            expect(sent).toHaveLength(0);
+            expect(
+              await storedById(stamp.qualifies._id as Types.ObjectId),
+            ).toEqual(stamp.qualifies);
+          },
+        );
+
+        it.each(byName)(
+          '%s does not write a row whose conversion id is stored as text, for the number or for its text',
+          async (_name, stamp) => {
+            const textId: Row = { ...stamp.qualifies, conversion_id: '7001' };
+            await conversions().insertMany([textId] as never);
+
+            await stamp.run(7001);
+            await stamp.run('7001');
+
+            expect(await storedById(textId._id as Types.ObjectId)).toEqual(
+              textId,
+            );
+          },
+        );
+
+        it('stampReleaseRefusal rejects on a row whose `raw` is null, as the service did, and leaves the row as it was', async () => {
+          const nullRaw = row(0, { raw: null });
+          await conversions().insertMany([nullRaw] as never);
+
+          await expect(
+            adapter.stampReleaseRefusal(7001, REFUSAL),
+          ).rejects.toMatchObject({ code: 28 });
+          expect(await storedById(nullRaw._id as Types.ObjectId)).toEqual(
+            nullRaw,
+          );
+        });
+
+        // Several callers at once, released together: the server's own count of
+        // the rows it changed shows the guard holds under a race (one change),
+        // and that the release refusal, which has no guard, lets every caller
+        // write (one change each). A round "raced" when every update was on the
+        // wire before the first answer came back.
+        const CALLERS = 6;
+        const ROUNDS = 10;
+        const RACES: [string, number][] = [
+          ['stampPartnerStatus for involve', 1],
+          ['stampPartnerPaidTime', 1],
+          ['stampApprovedTime for involve with no creation bound', 1],
+          ['stampApprovedTime for another network with a creation bound', 1],
+          ['stampReleaseRefusal', CALLERS],
+        ];
+
+        it.each(RACES)(
+          '%s: callers at once change the row %i time(s) in each round, and the rounds raced',
+          async (name, changes) => {
+            const stamp = STAMPS.find((each) => each.name === name) as Stamp;
+            let raced = 0;
+            for (let round = 0; round < ROUNDS; round += 1) {
+              await conversions().deleteMany({});
+              await conversions().insertMany([stamp.qualifies] as never);
+              updateEvents.length = 0;
+              let release!: () => void;
+              const gate = new Promise<void>((resolve) => {
+                release = resolve;
+              });
+              const callers = Array.from({ length: CALLERS }, async (_, i) => {
+                await gate;
+                return stamp.run(7001, new Date(AT.getTime() + i * 60_000));
+              });
+              release();
+              await Promise.all(callers);
+
+              const answers = updateEvents.filter(
+                (event) => event.kind === 'answered',
+              ) as { modified: number }[];
+              expect(answers).toHaveLength(CALLERS);
+              expect(
+                answers.reduce((sum, answer) => sum + answer.modified, 0),
+              ).toBe(changes);
+              const firstAnswer = updateEvents.findIndex(
+                (event) => event.kind === 'answered',
+              );
+              if (
+                updateEvents
+                  .slice(0, firstAnswer)
+                  .filter((event) => event.kind === 'started').length ===
+                CALLERS
+              ) {
+                raced += 1;
+              }
+              expect(
+                stamp.wrote(
+                  await storedById(stamp.qualifies._id as Types.ObjectId),
+                ),
+              ).toBe(true);
+            }
+            expect(raced).toBeGreaterThan(0);
+          },
+        );
       });
     });
   },
