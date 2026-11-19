@@ -34,8 +34,8 @@ import { encodeSupportCursor } from './support-paging';
  * `serializeThreads`, `latestByThread`, `newestMessagePerThread`,
  * `usernamesByUserId` and `searchCapped`, that sees all six Nest levels on the
  * instance and on the static `Logger`, `console` and both streams, on rows
- * that hold a member's words, names and ids. The side-menu counts follow in
- * Part 7b.
+ * that hold a member's words, names and ids. The side-menu counts (Part 7b)
+ * have their own: `support-inbox.summary.service.port.spec.ts`.
  */
 
 type PortMethod =
