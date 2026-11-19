@@ -47,10 +47,14 @@ const CONVERSION_ID_FIELDS = ['_id', 'user_id', 'activation_event_id'] as const;
 /** A read or a write the driver sent, as the command monitor saw it. */
 type SentCommand = { name: string; command: Record<string, unknown> };
 
-/** An `update` the driver started or the server answered, in the order the monitor saw them. */
+/**
+ * An `update` the driver started or the server answered, in the order the
+ * monitor saw them. An answer carries the server's two counts: the rows the
+ * update matched (`n`) and the rows it changed (`nModified`).
+ */
 type UpdateEvent =
   | { kind: 'started'; requestId: number }
-  | { kind: 'answered'; requestId: number; modified: number };
+  | { kind: 'answered'; requestId: number; matched: number; modified: number };
 
 /** The row as the store keeps it: each named id field is an ObjectId, not text. */
 function stored(row: Row, fields: readonly string[]): Row {
@@ -103,14 +107,16 @@ describeLocalMongo(
           updateEvents.push({ kind: 'started', requestId: event.requestId });
         }
       });
-      // The server's own count of the rows each update changed, for "two
-      // stamps at once": a guard that holds lets one of them change the row.
+      // The server's own counts of the rows each update matched (`n`) and
+      // changed (`nModified`), for "two stamps at once": a guard that holds
+      // lets one of them match the row and change it.
       connection.getClient().on('commandSucceeded', (event) => {
         if (event.commandName === 'update') {
-          const reply = event.reply as { nModified?: number };
+          const reply = event.reply as { n?: number; nModified?: number };
           updateEvents.push({
             kind: 'answered',
             requestId: event.requestId,
+            matched: reply.n ?? 0,
             modified: reply.nModified ?? 0,
           });
         }
@@ -791,11 +797,17 @@ describeLocalMongo(
           );
         });
 
-        // Several callers at once, released together: the server's own count of
-        // the rows it changed shows the guard holds under a race (one change),
-        // and that the release refusal, which has no guard, lets every caller
-        // write (one change each). A round "raced" when every update was on the
-        // wire before the first answer came back.
+        // Several callers at once, released together: the server's own counts
+        // of the rows it matched and changed show the guard holds under a race
+        // (one match, one change), and that the release refusal, which has no
+        // guard, lets every caller write (one match and one change each). Both
+        // counts are asserted, because the partner word is the same for every
+        // caller: with its guard dropped, every caller matches the row and
+        // rewrites the value it holds, the model's `updatedAt` can repeat
+        // within a millisecond, and the server then counts no change for the
+        // rewrite, so `nModified` alone can read 1 as it does with the guard.
+        // A round "raced" when every update was on the wire before the first
+        // answer came back.
         const CALLERS = 6;
         const ROUNDS = 10;
         const RACES: [string, number][] = [
@@ -828,11 +840,16 @@ describeLocalMongo(
 
               const answers = updateEvents.filter(
                 (event) => event.kind === 'answered',
-              ) as { modified: number }[];
+              ) as { matched: number; modified: number }[];
               expect(answers).toHaveLength(CALLERS);
-              expect(
-                answers.reduce((sum, answer) => sum + answer.modified, 0),
-              ).toBe(changes);
+              const counts = answers.reduce(
+                (sum, answer) => ({
+                  matched: sum.matched + answer.matched,
+                  modified: sum.modified + answer.modified,
+                }),
+                { matched: 0, modified: 0 },
+              );
+              expect(counts).toEqual({ matched: changes, modified: changes });
               const firstAnswer = updateEvents.findIndex(
                 (event) => event.kind === 'answered',
               );
