@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/summary?channel=line_oa"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-6fa2uJwcNCXDsYdoeywd4E4gB/s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "all": 0,
+          "waiting": 0,
+          "in_app": 0,
+          "line_oa": 0,
+          "messenger": 0
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T05:00:00.000Z"
+      },
+      "in_app_enabled": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

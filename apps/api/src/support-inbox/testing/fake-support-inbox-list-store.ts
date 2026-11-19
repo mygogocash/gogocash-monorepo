@@ -20,9 +20,13 @@ import { Types } from 'mongoose';
  * `$in`, `$nin`, `$lt`, `$elemMatch`, `$regex` with `$options`, `$or`),
  * `$lookup` with a pipeline, `$unionWith`, `$addFields` (`$ifNull`,
  * `$toString`), `$project`, `$sort` (MongoDB's order across types, stable
- * within a tie) and `$limit`; `find` with `sort`, `limit`, `select` and
- * `lean`; and the option `maxTimeMS`. Anything else throws, so a read that
- * grows an operator fails loudly instead of being answered wrong.
+ * within a tie) and `$limit`; for the side-menu counts (#6468 Part 7b)
+ * `$count` (no row at all for no input, as MongoDB answers), `$group` by one
+ * field (null and missing one group, an id and its hex text two, groups in
+ * the order first seen, which MongoDB does not promise) and `$facet` (one row
+ * even for no input); `find` with `sort`, `limit`, `select` and `lean`; and
+ * the option `maxTimeMS`. Anything else throws, so a read that grows an
+ * operator fails loudly instead of being answered wrong.
  *
  * Every read is logged as it is sent (`calls`), with its filter or pipeline,
  * options, projection, sort, limit and whether it was lean, so a spec can
@@ -105,6 +109,14 @@ function compareValues(left: unknown, right: unknown): number {
   }
   if (typeof left === 'boolean') return Number(left) - Number(right);
   throw new Error('fake: cannot order objects or arrays');
+}
+
+/** A `$group` key's equality: null and missing are one key, else one type and one value. */
+function sameGroupKey(left: unknown, right: unknown): boolean {
+  if (isMissing(left) || isMissing(right)) {
+    return isMissing(left) && isMissing(right);
+  }
+  return typeRank(left) === typeRank(right) && compareValues(left, right) === 0;
 }
 
 /** Equality within one type; `null` equals only null or missing. */
@@ -417,6 +429,51 @@ export function fakeSupportInboxListStore(
               (union.pipeline as Row[] | undefined) ?? [],
             ),
           ];
+          break;
+        }
+        case '$count': {
+          if (
+            typeof spec !== 'string' ||
+            spec === '' ||
+            spec.startsWith('$') ||
+            spec.includes('.')
+          ) {
+            throw new Error('fake: $count takes a field name');
+          }
+          // MongoDB answers no row at all when nothing reaches a $count.
+          rows = rows.length === 0 ? [] : [{ [spec]: rows.length }];
+          break;
+        }
+        case '$group': {
+          const group = spec as Row;
+          const by = group._id;
+          if (
+            Object.keys(group).length !== 1 ||
+            typeof by !== 'string' ||
+            !by.startsWith('$')
+          ) {
+            throw new Error('fake: $group by one field path only');
+          }
+          const keys: unknown[] = [];
+          for (const row of rows) {
+            const [value] = valuesAt(row, by.slice(1));
+            const key = isMissing(value) ? null : value;
+            if (!keys.some((seen) => sameGroupKey(seen, key))) keys.push(key);
+          }
+          rows = keys.map((key) => ({ _id: key }));
+          break;
+        }
+        case '$facet': {
+          const facets = spec as Row;
+          const out: Row = {};
+          for (const [name, inner] of Object.entries(facets)) {
+            if (!Array.isArray(inner)) {
+              throw new Error(`fake: $facet ${name} is not a pipeline`);
+            }
+            out[name] = runPipeline(rows, inner as Row[]);
+          }
+          // One row, even when no row came in.
+          rows = [out];
           break;
         }
         default:
