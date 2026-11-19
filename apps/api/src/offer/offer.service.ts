@@ -97,6 +97,10 @@ import type {
   FavoriteOfferRow,
   FavoriteWithOfferRow,
 } from './offer-favorite.port';
+import {
+  OfferPublicCmsReadPort,
+  type CuratedListRow,
+} from './offer-public-cms-read.port';
 import { OfferStoragePort } from './offer-storage.port';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
@@ -136,7 +140,6 @@ import { activeQuestFilter } from 'src/point/quest-active-filter';
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
-import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
 import { ownTermsCategoryName, pickedTermsCategoryId } from './category-terms';
 import {
@@ -224,7 +227,6 @@ import {
   isUntaggedAccesstradeRow,
 } from '../affiliate/member-tag';
 import { isAccesstradeTrackingLink } from '../affiliate/tracking-link-authority';
-import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import {
   parsePartnerProgrammeName,
   resolveCustomerOfferName,
@@ -291,9 +293,8 @@ const MISSING_ORDER_TRACKED_LOOKUP_LIMIT = 20;
 // is auto-filled with the highest-conversion brands.
 const MIN_TOP_BRANDS = 10;
 // #3129: the card's rate reads the member-rate fields (`commission_store`,
-// `product_type`) only; the partner's `commissions` are not selected.
-const TOP_BRAND_CARD_FIELDS =
-  'brand_id offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store product_type';
+// `product_type`) only; the partner's `commissions` are not selected
+// (`TOP_BRAND_CARD_FIELDS`, offer-public-cms-read.port.ts).
 // Conversion-ranking window + cache for the fill (aggregation runs at most once
 // per TTL, not per homepage request).
 const TOP_BRAND_FILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
@@ -1011,6 +1012,16 @@ export class OfferService implements OnApplicationBootstrap {
    */
   @Inject(BrandNameLookupPort)
   private readonly brandNames!: BrandNameLookupPort;
+
+  /**
+   * The public home CMS: the home and page banners, the curated top brands
+   * and landing rails, their cards' offers and brands, and the conversion
+   * ranking that fills a short top-brands rail (#6463 Part 8).
+   * Property-injected like `categoryRead`. OfferModule provides the port, so
+   * a missing one fails boot. The ranking's cache stays here.
+   */
+  @Inject(OfferPublicCmsReadPort)
+  private readonly publicCms!: OfferPublicCmsReadPort;
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
     if (!this.countries) {
@@ -2369,8 +2380,8 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getBannerHome(country?: string) {
-    return this.readPublicCmsSingleton(country, (filter) =>
-      this.bannerModel.findOne(filter).exec(),
+    return this.readPublicCmsSingleton(country, (market) =>
+      this.publicCms.findHomeBanner(market),
     );
   }
 
@@ -2380,17 +2391,13 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getSpecificPageBanner(targetValue: string, country?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
-    const found = await this.readPublicCmsSingleton(country, async (filter) => {
-      return (
-        (await this.specificPageBannerModel
-          ?.findOne({ target, ...filter })
-          .exec()) ?? null
-      );
-    });
+    const found = await this.readPublicCmsSingleton(country, (market) =>
+      this.publicCms.findPageBanner(target, market),
+    );
     if (found || target !== 'all-brands') {
       return found;
     }
-    return this.allBrandBannerModel.findOne().exec();
+    return this.publicCms.findLegacyAllBrandsBanner();
   }
 
   /**
@@ -2402,9 +2409,8 @@ export class OfferService implements OnApplicationBootstrap {
    */
   private async readPublicCmsSingleton<T>(
     country: string | undefined,
-    find: (
-      filter: { market: string } | { market: { $exists: false } },
-    ) => Promise<T | null>,
+    // `null` is the legacy document stored with no market (#6463 Part 8).
+    find: (market: string | null) => Promise<T | null>,
   ): Promise<T | null> {
     const registered = await this.registeredCmsCodes();
     const parsed = parsePublicCountryQuery(country, registered);
@@ -2412,7 +2418,7 @@ export class OfferService implements OnApplicationBootstrap {
       return null;
     }
     if (parsed.kind === 'market') {
-      const named = await find({ market: parsed.code });
+      const named = await find(parsed.code);
       if (named) {
         return named;
       }
@@ -2420,11 +2426,11 @@ export class OfferService implements OnApplicationBootstrap {
         return null;
       }
     }
-    const namedTh = await find({ market: 'TH' });
+    const namedTh = await find('TH');
     if (namedTh) {
       return namedTh;
     }
-    return find({ market: { $exists: false } });
+    return find(null);
   }
 
   /**
@@ -2433,16 +2439,12 @@ export class OfferService implements OnApplicationBootstrap {
    * Non-TH markets no longer inherit Thailand curation — an empty home beats
    * serving shops that cannot pay cashback in that market (#2193 / PostHog inbox).
    */
-  private async findMarketContentDocument<T>(
-    model: Model<T>,
+  private async findMarketContentDocument(
     market: string,
-  ): Promise<T | null> {
-    const ladder: Record<string, unknown>[] =
-      market === 'TH'
-        ? [{ market: 'TH' }, { market: { $exists: false } }]
-        : [{ market }, { market: { $exists: false } }];
-    for (const filter of ladder) {
-      const document = await model.findOne(filter as any).exec();
+  ): Promise<CuratedListRow | null> {
+    // The market's curation, then the legacy one (`null`: no market stored).
+    for (const rung of [market, null]) {
+      const document = await this.publicCms.findTopBrandConfig(rung);
       if (document) return document;
     }
     return null;
@@ -2456,10 +2458,7 @@ export class OfferService implements OnApplicationBootstrap {
    */
   async getDisplayTopBrands(country?: string) {
     const market = toMarket(country);
-    const config = await this.findMarketContentDocument(
-      this.topBrandConfigModel,
-      market,
-    );
+    const config = await this.findMarketContentDocument(market);
     const desktopEntries = resolveDeviceBrandEntries(config, 'desktop');
     const mobileEntries = resolveDeviceBrandEntries(config, 'mobile');
     const unionIds = [
@@ -2470,13 +2469,7 @@ export class OfferService implements OnApplicationBootstrap {
     ];
 
     const offers = unionIds.length
-      ? await this.offerModel
-          .find({
-            _id: { $in: unionIds },
-            ...ACTIVE_OFFER_FILTER,
-          } as any)
-          .select(TOP_BRAND_CARD_FIELDS)
-          .exec()
+      ? await this.publicCms.findLiveCardOffersByIds(unionIds)
       : [];
     const cardsByOfferId = await this.resolveTopBrandCards(offers);
 
@@ -2526,12 +2519,7 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     ];
     const brands = brandIds.length
-      ? await this.brandModel
-          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
-          .select(
-            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
-          )
-          .lean()
+      ? await this.publicCms.findCardBrands(brandIds)
       : [];
     const brandById = new Map(
       brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
@@ -2540,7 +2528,8 @@ export class OfferService implements OnApplicationBootstrap {
       offers.map((offer) => {
         const row = offer as { _id: unknown; brand_id?: unknown };
         const brand = row.brand_id
-          ? (brandById.get(String(row.brand_id)) as Brand | undefined)
+          ? (brandById.get(String(row.brand_id)) as unknown as
+              Brand | undefined)
           : undefined;
         return [String(row._id), toTopBrandCard(offer, brand)];
       }),
@@ -2709,21 +2698,13 @@ export class OfferService implements OnApplicationBootstrap {
     );
     if (!Array.isArray(rankedOfferIds)) {
       const since = new Date(Date.now() - TOP_BRAND_FILL_WINDOW_MS);
-      const ranked = await this.conversionModel.aggregate<{ _id: number }>([
-        {
-          $match: {
-            // Every stored spelling of approved — legacy rows carry `paid`.
-            conversion_status: approvedConversionStatusMongoMatch(),
-            datetime_conversion: { $gte: since },
-          },
-        },
-        { $group: { _id: '$offer_id', count: { $sum: 1 } } },
-        { $sort: { count: -1 } },
-        { $limit: TOP_BRAND_FILL_CANDIDATES },
-      ]);
-      rankedOfferIds = ranked
-        .map((row) => row._id)
-        .filter((id): id is number => typeof id === 'number');
+      const ranked = await this.publicCms.rankApprovedConversionOfferIds(
+        since,
+        TOP_BRAND_FILL_CANDIDATES,
+      );
+      rankedOfferIds = ranked.filter(
+        (id): id is number => typeof id === 'number',
+      );
       await this.cacheManager.set(
         TOP_BRAND_FILL_CACHE_KEY,
         rankedOfferIds,
@@ -2734,13 +2715,8 @@ export class OfferService implements OnApplicationBootstrap {
       return [];
     }
 
-    const offers = await this.offerModel
-      .find({
-        offer_id: { $in: rankedOfferIds },
-        ...ACTIVE_OFFER_FILTER,
-      } as any)
-      .select(TOP_BRAND_CARD_FIELDS)
-      .exec();
+    const offers =
+      await this.publicCms.findLiveCardOffersByOfferIds(rankedOfferIds);
     const offerByNumericId = new Map(
       offers.map((offer) => [(offer as { offer_id: number }).offer_id, offer]),
     );
@@ -2773,13 +2749,9 @@ export class OfferService implements OnApplicationBootstrap {
     const market = toMarket(country);
     // Wave B — market-authored rails win; legacy untagged rails are last resort.
     // Do not fall back to TH for uncured markets (Thai shops that cannot pay).
-    let railDocs = await this.landingRailConfigModel
-      .find({ enabled: { $ne: false }, market })
-      .exec();
+    let railDocs = await this.publicCms.findEnabledLandingRails(market);
     if (railDocs.length === 0) {
-      railDocs = await this.landingRailConfigModel
-        .find({ enabled: { $ne: false }, market: { $exists: false } })
-        .exec();
+      railDocs = await this.publicCms.findEnabledLandingRails(null);
     }
     const rails = sortLandingRails(railDocs);
     if (rails.length === 0) {
@@ -2798,13 +2770,7 @@ export class OfferService implements OnApplicationBootstrap {
     const offers =
       unionIds.length === 0
         ? []
-        : await this.offerModel
-            .find({
-              _id: { $in: unionIds },
-              ...ACTIVE_OFFER_FILTER,
-            } as any)
-            .select(TOP_BRAND_CARD_FIELDS)
-            .exec();
+        : await this.publicCms.findLiveCardOffersByIds(unionIds);
     const cardsByOfferId = await this.resolveTopBrandCards(offers);
 
     const toDisplay = (entries: { offerId: string; cashback: string }[]) =>

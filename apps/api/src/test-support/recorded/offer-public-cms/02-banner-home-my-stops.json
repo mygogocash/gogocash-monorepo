@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-home?country=MY"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": "MY"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"countries\",\"filter\":{},\"sort\":{\"iso2\":1}}",
+      "{\"find\":\"banners\",\"filter\":{\"market\":\"MY\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": []
+  }
+}

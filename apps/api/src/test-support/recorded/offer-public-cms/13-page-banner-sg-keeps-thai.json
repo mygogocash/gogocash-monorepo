@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-specific-page/all-shops?country=SG"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "326",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"146-L2EAYVYF+vFts6koO136gZkNHUU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "link_2": "",
+      "link_3": "",
+      "link_4": "",
+      "link_5": "",
+      "link_kind_1": "external",
+      "link_kind_2": "external",
+      "link_kind_3": "external",
+      "link_kind_4": "external",
+      "link_kind_5": "external",
+      "_id": "64c800000000000000001101",
+      "image_1": "https://cdn.example/th-shops.png",
+      "link_1": "https://example.com/slide-1",
+      "target": "all-shops",
+      "market": "TH"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "SG"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"countries\",\"filter\":{},\"sort\":{\"iso2\":1}}",
+      "{\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":\"SG\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": []
+  }
+}

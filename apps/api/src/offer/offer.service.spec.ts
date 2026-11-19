@@ -16,6 +16,7 @@ import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
 import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
+import { OFFER_PUBLIC_CMS_READ_PORT_PROVIDER } from './offer-public-cms-read.mongo.adapter';
 import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -387,6 +388,8 @@ describe('OfferService', () => {
           provide: TransactionPort,
           useValue: new MongoTransactionAdapter(couponModel.db as never),
         },
+        // #6463 Part 8: the public CMS reads, over the same model stand-ins.
+        OFFER_PUBLIC_CMS_READ_PORT_PROVIDER,
         BRAND_NAME_LOOKUP_PORT_PROVIDER,
         { provide: UserReadPort, useValue: userRead },
         // Admin reads resolve mintability's provider half through this registry.
