@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notifications/read",
+    "body": {
+      "keys": [
+        "w:6402a1000000000000000001",
+        "o:6402b2000000000000000001"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "12",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c-A+xLM/jrh40GE+bCCtc6t4HaPWY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "marked": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6402f1000000000000000001"
+          },
+          "item_key": "w:6402a1000000000000000001",
+          "read_by_admin_id": "recorder-admin",
+          "read_at": {
+            "$date": "2026-11-15T00:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:02:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6402f1100000000000000001"
+          },
+          "item_key": "o:6402b2000000000000000001",
+          "read_by_admin_id": "recorder-admin",
+          "read_at": {
+            "$date": "2026-11-15T01:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T01:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:02:00.000Z"
+          }
+        }
+      }
+    ],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": [
+      "update admin_notification_reads {\"update\":\"admin_notification_reads\",\"updates\":[{\"q\":{\"item_key\":\"w:6402a1000000000000000001\",\"read_by_admin_id\":\"recorder-admin\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T06:02:00.000Z\"}},\"$setOnInsert\":{\"item_key\":\"w:6402a1000000000000000001\",\"read_by_admin_id\":\"recorder-admin\",\"read_at\":{\"$date\":\"2026-11-15T06:02:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T06:02:00.000Z\"},\"__v\":0}},\"upsert\":true},{\"q\":{\"item_key\":\"o:6402b2000000000000000001\",\"read_by_admin_id\":\"recorder-admin\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T06:02:00.000Z\"}},\"$setOnInsert\":{\"item_key\":\"o:6402b2000000000000000001\",\"read_by_admin_id\":\"recorder-admin\",\"read_at\":{\"$date\":\"2026-11-15T06:02:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T06:02:00.000Z\"},\"__v\":0}},\"upsert\":true}],\"ordered\":false}"
+    ]
+  }
+}

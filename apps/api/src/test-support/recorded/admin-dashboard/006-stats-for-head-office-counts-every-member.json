@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "40",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"28-o+wruf2SVFX31vpSSU3gpnw75Lg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "gogocashUsers": 24,
+      "mycashbackUsers": 7
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [],
+    "warnings": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}
