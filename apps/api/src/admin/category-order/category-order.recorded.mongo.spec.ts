@@ -58,9 +58,9 @@ import {
  * `AuthAdminGuard` is replaced, so the real `RolesGuard` runs and the role gate
  * is recorded. Everything is synthetic.
  *
- * Every step seeds the two collections again, pins the ids the code mints and
- * takes its clock from the number its name starts with, so a step replays alone
- * and in any order. A store failure fails ONE call of the step by name
+ * Every step seeds the categories again, empties the audit log, pins the ids
+ * the code mints and takes its clock from the number its name starts with, so a
+ * step replays alone and in any order. A store failure fails ONE call of the step by name
  * (`failStoreCalls`): the answer rejects, as a store's does.
  */
 @Module({
@@ -126,9 +126,10 @@ function category(n: number, row: Row): Row {
  * (the id breaks the tie), 8 holds 3; 3 and 4 hold `null` and follow, in id
  * order. The rows are stored with the higher id of each tie first, so only the
  * comparator puts them in order. The read answers the rows with no status
- * first and the active ones after them (it reads the status index), so one
- * `null` row arrives before the placed rows (4) and one after them (3): a
- * comparator that took a stored `null` for a position would show in either.
+ * before the active ones (it uses the status index, as the first mutant sweep
+ * showed), so one `null` row arrives before the placed rows (4) and one after
+ * them (3): a comparator that took a stored `null` for a position shows in
+ * either.
  * Before the save the order is therefore 2, 1, 7, 8, 3, 4.
  */
 const categories = (): Row[] => [

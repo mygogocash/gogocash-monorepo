@@ -53,9 +53,9 @@ import { SearchRecordedModule } from './testing/search-recorded.module';
  * Only `AuthAdminGuard` is replaced, so the real `RolesGuard` runs and the role
  * gate is recorded. Everything is synthetic.
  *
- * Every step seeds the three collections again, pins the ids the code mints
- * and takes its clock from the number its name starts with, so a step replays
- * alone and in any order. A store failure fails ONE call of the step by name
+ * Every step seeds the two lists again, empties the audit log, pins the ids the
+ * code mints and takes its clock from the number its name starts with, so a
+ * step replays alone and in any order. A store failure fails ONE call of the step by name
  * (`failStoreCalls`): the answer rejects, as a store's does. The bulk import
  * inserts rows through an upsert, so the server mints their ids from its own
  * clock: those rows are shown without `_id`.
@@ -142,9 +142,9 @@ const terms = (): Row[] => [
 ];
 
 /**
- * The blacklist, inserted oldest-but-one first so the sort by creation time
- * (newest first) shows. Two words differ only in case: the unique index is
- * case sensitive.
+ * The blacklist, inserted in an order that is neither ascending nor descending
+ * in creation time, so the sort (newest first) shows. Two words differ only in
+ * case: the unique index is case sensitive.
  */
 const entries = (): Row[] => [
   entry(1, {

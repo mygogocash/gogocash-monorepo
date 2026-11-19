@@ -60,9 +60,9 @@ import { SearchRecordedModule } from './testing/search-recorded.module';
  * the role gate is recorded. Everything is synthetic: a shop is "Synthetic
  * ...", an address is `.invalid`, an id comes from `fixedId`.
  *
- * Every step seeds the two collections again, pins the ids the code mints and
- * takes its clock from the number its name starts with, so a step replays
- * alone and in any order. A store failure fails ONE call of the step by name
+ * Every step seeds the shops and the rules again, empties the audit log, pins
+ * the ids the code mints and takes its clock from the number its name starts
+ * with, so a step replays alone and in any order. A store failure fails ONE call of the step by name
  * (`failStoreCalls`): the answer rejects, as a store's does. There is no
  * store-side way to fail a read or a delete.
  */
@@ -164,8 +164,8 @@ const offers = (): Row[] => [
 /**
  * The stored rules, inserted in an order that is neither the order of their
  * updates nor of their creation, so the sort of the list shows. Rules 1 and 2
- * share an update time and differ in creation time; rule 3 has the newest
- * update and the oldest creation.
+ * share an update time and differ in creation time; rule 3 has the oldest
+ * creation and a late update (only rules 9 and 10 were updated after it).
  */
 const rules = (): Row[] => [
   rule(1, offerId(1), {
@@ -471,7 +471,7 @@ const peerLow = (): Row =>
     updatedAt: h(1),
   });
 
-/** Every route that changes something, for the role gate. */
+/** Every route behind the support gate: the dry-run check and the six that write. */
 const GATED: Array<[string, () => RecordedRequest]> = [
   [
     'clash-check',
@@ -513,7 +513,7 @@ const GATED: Array<[string, () => RecordedRequest]> = [
   ['delete-boost-rule', () => send('DELETE', `boost-rules/${ruleId(2)}`)],
 ];
 
-/** Steps 10 to 30: three for each route that changes something. */
+/** Steps 10 to 30: three for each of the seven routes behind the support gate. */
 const gateSteps = (): Step[] =>
   GATED.flatMap(([route, request], index): Step[] => {
     const first = 10 + index * 3;
