@@ -18,13 +18,19 @@ import {
 } from '../involve-xtra/schemas/involve-shop.schema';
 import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
 import { CASHBACK_ALLOWED_CLAUSE } from '../offer/cashback-allowed';
+import { MongoOfferCashbackAllowedAdapter } from '../offer/offer-cashback-allowed.mongo.adapter';
+import type { OfferCashbackAllowedPort } from '../offer/offer-cashback-allowed.port';
+import { plainRows } from '../offer/offer-plain-rows';
 import { Offer } from '../offer/schemas/offer.schema';
 import { mintOfferLookupAvailabilityFilter } from './brand-mint-circuit';
 import {
   InvolveReadPort,
+  type CachedDestinationRow,
   type DuplicateOfferIdRow,
+  type ExactDestinationRead,
   type FeeMaxCapRow,
   type FeeRateRow,
+  type LegacyGeneralDestinationRead,
   type LegacyMintOfferRow,
   type ManualOfferRow,
   type MemberConversionRead,
@@ -35,9 +41,23 @@ import {
   type XtraShopRead,
   type XtraShopRow,
 } from './involve-read.port';
+import { Deeplink } from './schemas/deeplink.schema';
 
 /** The `source` of an Involve offer; `InvolveService` calls it `AFFILIATE_SOURCE`. */
 const AFFILIATE_SOURCE = 'involve';
+
+/**
+ * A link row as the service read it (#6465 Part 5b): the document as
+ * `toObject()` gives it, so the schema's defaults are in, every stored field
+ * is kept and the keys come in the order `toJSON()` sends them, with each id
+ * as hex. A row a unit spec's stand-in answers plain is taken as it is.
+ */
+function cachedDestinationRow(stored: unknown): CachedDestinationRow {
+  const document = stored as { toObject?: () => unknown };
+  const row =
+    typeof document.toObject === 'function' ? document.toObject() : stored;
+  return plainRows([row])[0] as CachedDestinationRow;
+}
 
 /**
  * A row of the listed fields only, and only those the stored row holds: a field
@@ -57,11 +77,12 @@ function pick<T extends object, K extends keyof T>(
 }
 
 /**
- * `InvolveReadPort` on MongoDB (#6465 Parts 4 and 5a). Every method sends the
- * command `InvolveService` sent before the move: the same filters in the same
- * key order, the same projection, the same stages in the same order, and the
- * same read as a document or as plain rows. Each returns only what the service
- * reads. A store failure is rethrown unchanged. Nothing here logs, writes or
+ * `InvolveReadPort` on MongoDB (#6465 Parts 4, 5a and 5b). Every method sends
+ * the command `InvolveService` sent before the move: the same filters in the
+ * same key order, the same projection, the same stages in the same order, and
+ * the same read as a document or as plain rows. Each returns only what the
+ * service reads; a link row is read whole, because a caller can send it on
+ * whole. A store failure is rethrown unchanged. Nothing here logs, writes or
  * opens a transaction.
  *
  * - `listOfferCategories`: `find({})` selecting `categories`, read as
@@ -86,9 +107,22 @@ function pick<T extends object, K extends keyof T>(
  * The shared filters are the ones where they live (`ACTIVE_OFFER_FILTER`,
  * `CASHBACK_ALLOWED_CLAUSE`, `mintOfferLookupAvailabilityFilter`), spread in
  * the key order each service spread them.
+ *
+ * Part 5b, a member's cached links and the cashback guard's reads:
+ *
+ * - `findExactDestination` and `findLegacyGeneralDestination`: one `findOne`
+ *   each on the links, awaited as the service awaited it, with no projection,
+ *   no `lean` and no `exec`, so the schema fills its defaults in as it did.
+ *   The document leaves as `toObject()`, with its ids as hex.
+ * - `offerCashbackAllowedReads`: the offer module's own adapter for the
+ *   cashback guard, on the `Offer` model this adapter injects. It is the one
+ *   copy of those three reads, and the guard in `offer/cashback-allowed.ts`
+ *   is the one copy of the rule; this adapter only hands the reader over.
  */
 @Injectable()
 export class MongoInvolveReadAdapter extends InvolveReadPort {
+  private readonly cashbackAllowedReads: OfferCashbackAllowedPort;
+
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Conversion.name)
@@ -96,8 +130,13 @@ export class MongoInvolveReadAdapter extends InvolveReadPort {
     @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
     @InjectModel(InvolveShop.name)
     private readonly involveShopModel: Model<InvolveShop>,
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel: Model<Deeplink>,
   ) {
     super();
+    this.cashbackAllowedReads = new MongoOfferCashbackAllowedAdapter(
+      offerModel,
+    );
   }
 
   async listOfferCategories(): Promise<OfferCategoryRow[]> {
@@ -441,6 +480,46 @@ export class MongoInvolveReadAdapter extends InvolveReadPort {
       )
       .lean();
     return Boolean(row);
+  }
+
+  async findExactDestination(
+    read: ExactDestinationRead,
+  ): Promise<CachedDestinationRow | null> {
+    const cached = await this.deeplinkModel.findOne({
+      source: read.source,
+      user_id: new Types.ObjectId(read.userId),
+      offer_id: read.offerId,
+      merchant_id: read.merchantId,
+      destination_hash: read.destinationHash,
+    });
+    return cached ? cachedDestinationRow(cached) : null;
+  }
+
+  async findLegacyGeneralDestination(
+    read: LegacyGeneralDestinationRead,
+  ): Promise<CachedDestinationRow | null> {
+    const legacy = await this.deeplinkModel.findOne({
+      user_id: new Types.ObjectId(read.userId),
+      offer_id: read.offerId,
+      merchant_id: read.merchantId,
+      destination_hash: { $exists: false },
+      $and: [
+        {
+          $or: [{ source: AFFILIATE_SOURCE }, { source: { $exists: false } }],
+        },
+        {
+          $or: [
+            { destination_url: '' },
+            { destination_url: { $exists: false } },
+          ],
+        },
+      ],
+    });
+    return legacy ? cachedDestinationRow(legacy) : null;
+  }
+
+  offerCashbackAllowedReads(): OfferCashbackAllowedPort {
+    return this.cashbackAllowedReads;
   }
 }
 

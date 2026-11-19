@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications/unread-count"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-00+N/tPpmZ6rT54dCcKvahw8PYA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:40:00.000Z",
+      "path": "/admin/notifications/unread-count"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "message": "GET /admin/notifications/unread-count → 403: You don't have permission for this action. Ask an administrator if you need access."
+      }
+    ],
+    "commands": []
+  }
+}

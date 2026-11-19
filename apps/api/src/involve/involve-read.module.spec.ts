@@ -30,14 +30,15 @@ import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
 
 /**
- * #6465 Parts 4 and 5a: InvolveModule provides the read port and imports the
- * User data module, and InvolveService injects both, non-optionally. The read
- * adapter injects four models (the offers, the conversions, the fee rates and,
- * from Part 5a, the Xtra shops). CI boots no Nest app against a database, so
- * the wiring is pinned here, with one distinct stub per model: a token crossed
- * with another fails the test named for the model.
+ * #6465 Parts 4, 5a and 5b: InvolveModule provides the read port and imports
+ * the User data module, and InvolveService injects both, non-optionally. The
+ * read adapter injects five models (the offers, the conversions, the fee
+ * rates, from Part 5a the Xtra shops and from Part 5b the links). CI boots no
+ * Nest app against a database, so the wiring is pinned here, with one
+ * distinct stub per model: a token crossed with another fails the test named
+ * for the model.
  */
-describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () => {
+describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', () => {
   const metadata = (key: string, target: object = InvolveModule): unknown[] =>
     (Reflect.getMetadata(key, target) as unknown[] | undefined) ?? [];
 
@@ -58,7 +59,7 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () =>
     );
   });
 
-  it('registers the four models the read adapter injects', () => {
+  it('registers the five models the read adapter injects', () => {
     const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
       (imported) =>
         (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
@@ -69,6 +70,7 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () =>
     expect(tokens).toContain(getModelToken(Conversion.name));
     expect(tokens).toContain(getModelToken(FeeRate.name));
     expect(tokens).toContain(getModelToken(InvolveShop.name));
+    expect(tokens).toContain(getModelToken(Deeplink.name));
   });
 
   describe('InvolveService resolved with the real adapters over one stub per model', () => {
@@ -84,6 +86,9 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () =>
             select: () => ({ exec: async () => [{ categories: 'Fashion' }] }),
           })),
           aggregate: jest.fn(async () => [{ _id: 1, count: 2 }]),
+          // The cashback guard's reads: no programme is flagged.
+          exists: jest.fn(async () => null),
+          distinct: jest.fn(async () => []),
           findOne: jest.fn((_filter: unknown, projection?: unknown) => {
             const row = projection === undefined ? null : offerRow;
             return {
@@ -100,7 +105,11 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () =>
             }),
           })),
         },
-        deeplinks: { updateOne: jest.fn(async () => ({})) },
+        deeplinks: {
+          updateOne: jest.fn(async () => ({})),
+          // A member's links, read as documents: none is stored.
+          findOne: jest.fn(async () => null),
+        },
         users: { exists: jest.fn(async () => ({ _id: user._id })) },
         conversions: {
           aggregate: jest.fn(() => ({ exec: async () => [] })),
@@ -152,8 +161,11 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () =>
       'offers.find': model.offers.find.mock.calls.length,
       'offers.aggregate': model.offers.aggregate.mock.calls.length,
       'offers.findOne': model.offers.findOne.mock.calls.length,
+      'offers.exists': model.offers.exists.mock.calls.length,
+      'offers.distinct': model.offers.distinct.mock.calls.length,
       'shops.findOne': model.shops.findOne.mock.calls.length,
       'deeplinks.updateOne': model.deeplinks.updateOne.mock.calls.length,
+      'deeplinks.findOne': model.deeplinks.findOne.mock.calls.length,
       'users.exists': model.users.exists.mock.calls.length,
       'conversions.aggregate': model.conversions.aggregate.mock.calls.length,
       'feeRates.findOne': model.feeRates.findOne.mock.calls.length,
@@ -162,8 +174,11 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () =>
       'offers.find': 0,
       'offers.aggregate': 0,
       'offers.findOne': 0,
+      'offers.exists': 0,
+      'offers.distinct': 0,
       'shops.findOne': 0,
       'deeplinks.updateOne': 0,
+      'deeplinks.findOne': 0,
       'users.exists': 0,
       'conversions.aggregate': 0,
       'feeRates.findOne': 0,
@@ -266,6 +281,54 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4 and 5a)', () =>
           'offers.findOne': 1,
           'shops.findOne': 1,
           'deeplinks.updateOne': 1,
+        });
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('reads the cashback guard on the Offer model and the cached exact link on the Deeplink model, and on no other', async () => {
+      const model = stubs();
+      const moduleRef = await resolve(model);
+      try {
+        await expect(
+          moduleRef
+            .get(InvolveService)
+            .readCachedAffiliateForUser(
+              { offer_id: 4242, merchant_id: 909, deeplink: '' } as never,
+              model.user._id.toString(),
+            ),
+        ).resolves.toBeNull();
+
+        expect(counts(model)).toEqual({
+          ...none,
+          'offers.exists': 1,
+          'offers.distinct': 1,
+          'deeplinks.findOne': 1,
+        });
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('reads the exact and the legacy general link on the Deeplink model, after the cashback guard on the Offer model', async () => {
+      const model = stubs();
+      const moduleRef = await resolve(model);
+      try {
+        await expect(
+          moduleRef
+            .get(InvolveService)
+            .readCachedDestinationForUser(
+              { offer_id: 4242, merchant_id: 909, deeplink: '' } as never,
+              model.user._id.toString(),
+            ),
+        ).resolves.toBeNull();
+
+        expect(counts(model)).toEqual({
+          ...none,
+          'offers.exists': 1,
+          'offers.distinct': 1,
+          'deeplinks.findOne': 2,
         });
       } finally {
         await moduleRef.close();

@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-oBuMybc8+HKH0JkF47ZbXb4Lm7Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/dashboard/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [],
+    "warnings": [],
+    "failedCalls": [
+      {
+        "model": "Conversion",
+        "method": "aggregate",
+        "nth": 1,
+        "call": {
+          "$match": {
+            "quest_synthetic_reward": {
+              "$ne": true
+            },
+            "offer_name": {
+              "$ne": "reward_conversion_quest"
+            }
+          }
+        }
+      }
+    ],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"currency\":\"THB\"}},{\"$group\":{\"_id\":{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"count\":{\"$sum\":1},\"totalAmount\":{\"$sum\":{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_total\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]}},\"netAmount\":{\"$sum\":{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_net\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]}},\"feeAmount\":{\"$sum\":{\"$let\":{\"vars\":{\"feeSatang\":{\"$subtract\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_total\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_net\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}}]}},\"in\":{\"$cond\":[{\"$gt\":[\"$$feeSatang\",0]},{\"$divide\":[\"$$feeSatang\",100]},0]}}}},\"oldestAt\":{\"$min\":\"$createdAt\"},\"newestAt\":{\"$max\":\"$createdAt\"},\"pendingUnder24h\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"pending\"]},{\"$gte\":[\"$createdAt\",{\"$date\":\"2026-11-14T05:00:00.000Z\"}]}]},1,0]}},\"pending24To48h\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"pending\"]},{\"$gte\":[\"$createdAt\",{\"$date\":\"2026-11-13T05:00:00.000Z\"}]},{\"$lt\":[\"$createdAt\",{\"$date\":\"2026-11-14T05:00:00.000Z\"}]}]},1,0]}},\"pendingOver48h\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"pending\"]},{\"$lt\":[\"$createdAt\",{\"$date\":\"2026-11-13T05:00:00.000Z\"}]}]},1,0]}}}}],\"cursor\":{}}"
+    ]
+  }
+}

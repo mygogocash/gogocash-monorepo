@@ -1,0 +1,5 @@
+# Fence the write's sends in a refused-write rollback test
+
+- Lesson: In a real-MongoDB rollback test whose write is refused by the store (a `collMod` validator, code 121), count the sends of the transaction's own write on the model object and throw on the third, then assert it was sent once. A swallow-the-error mutant then fails in about two seconds with the count, instead of after the driver's 120 s retry, and the control pins that a refusal ends the run without a re-run.
+- Why: A refused write aborts the server's transaction like a duplicate key does. When the error is swallowed, the commit fails as transient (251 NoSuchTransaction) and `withTransaction` runs the work again for up to 120 s, so on #6463 Part 15 the three per-site swallow mutants took 121 s each and the whole-work swallow ran past a 300 s job limit with no result. With the fence on every refused-write case, all four failed in 2 s.
+- Source: #6463 Part 15 (`apps/api/src/offer/coupon-write-transactions.mongo.spec.ts`, `fenceRuns`); the duplicate case is `api/2026-11-15-a-duplicate-swallowed-inside-a-transaction-reruns-it-for-two-minutes.md`

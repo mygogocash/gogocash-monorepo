@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox?paged=1&cursor=not-a-cursor"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "187",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bb-pRvz+5lCMeEfvP43Ta1Y0/AHopY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The page cursor is invalid.",
+      "code": "INVALID_CURSOR",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox?paged=[redacted]&cursor=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox?paged=[redacted]&cursor=[redacted] → 400: The page cursor is invalid."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

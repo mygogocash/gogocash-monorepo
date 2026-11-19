@@ -1,0 +1,1127 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/insights"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "13954",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3682-bpM+6tclLxcBfL6hcST8gYEVCDU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "lastUpdated": "2026-11-15T05:00:00.000Z",
+      "range": "30d",
+      "currency": "THB",
+      "availability": {
+        "clicks": {
+          "available": true,
+          "reason": "Counted from first-party affiliate deeplink click-throughs."
+        },
+        "commissionHealth": {
+          "available": false,
+          "reason": "Commission-cap health is not measured by this endpoint."
+        },
+        "quests": {
+          "available": false,
+          "reason": "Quest engagement and attribution analytics are not connected."
+        }
+      },
+      "period": {
+        "from": "2026-10-16T17:00:00.000Z",
+        "to": "2026-11-15T05:00:00.000Z"
+      },
+      "kpis": {
+        "current": {
+          "gogocashUsers": 24,
+          "mycashbackUsers": 7,
+          "conversionCount": 30,
+          "conversionTotalPayout": 256.94,
+          "conversionTotalSaleAmount": 3933.82
+        },
+        "prior": {
+          "gogocashUsers": 7,
+          "mycashbackUsers": 2,
+          "conversionCount": 5,
+          "conversionTotalPayout": 33.98,
+          "conversionTotalSaleAmount": 340
+        },
+        "newUsersInPeriod": 10,
+        "priorNewUsersInPeriod": 6
+      },
+      "withdrawByStatus": {
+        "pending": {
+          "count": 11,
+          "total": 2224.84,
+          "oldestAt": "2026-11-13T04:59:59.999Z"
+        },
+        "approved": {
+          "count": 4,
+          "total": 724.11
+        },
+        "rejected": {
+          "count": 5,
+          "total": 0
+        }
+      },
+      "withdrawMetrics": {
+        "approvalRatePct": 44.4,
+        "pendingOver48hCount": 1,
+        "rejectedSharePct": 55.6
+      },
+      "growth": {
+        "newGoGoCashUsers": 10,
+        "newMyCashbackReach": 3,
+        "registrations": [
+          {
+            "date": "2026-10-17",
+            "users": 1
+          },
+          {
+            "date": "2026-10-25",
+            "users": 1
+          },
+          {
+            "date": "2026-11-02",
+            "users": 1
+          },
+          {
+            "date": "2026-11-03",
+            "users": 1
+          },
+          {
+            "date": "2026-11-05",
+            "users": 1
+          },
+          {
+            "date": "2026-11-06",
+            "users": 1
+          },
+          {
+            "date": "2026-11-10",
+            "users": 1
+          },
+          {
+            "date": "2026-11-12",
+            "users": 1
+          },
+          {
+            "date": "2026-11-14",
+            "users": 1
+          },
+          {
+            "date": "2026-11-15",
+            "users": 1
+          }
+        ],
+        "providerMix": [
+          {
+            "provider": "line",
+            "users": 8
+          },
+          {
+            "provider": "google",
+            "users": 4
+          },
+          {
+            "provider": "apple",
+            "users": 2
+          },
+          {
+            "provider": "email",
+            "users": 2
+          },
+          {
+            "provider": "facebook",
+            "users": 2
+          },
+          {
+            "provider": "Unknown",
+            "users": 1
+          },
+          {
+            "provider": "firebase",
+            "users": 1
+          },
+          {
+            "provider": "kakao",
+            "users": 1
+          }
+        ],
+        "countryMix": [
+          {
+            "country": "TH",
+            "users": 7
+          },
+          {
+            "country": "Unknown",
+            "users": 6
+          },
+          {
+            "country": "SG",
+            "users": 2
+          },
+          {
+            "country": "VN",
+            "users": 2
+          },
+          {
+            "country": "ID",
+            "users": 1
+          },
+          {
+            "country": "JP",
+            "users": 1
+          },
+          {
+            "country": "KH",
+            "users": 1
+          },
+          {
+            "country": "LA",
+            "users": 1
+          }
+        ]
+      },
+      "conversionHealth": {
+        "approvedRatePct": 70,
+        "pendingRatePct": 6.7,
+        "rejectedRatePct": 13.3,
+        "latestConversionAt": "2026-11-15T05:00:00.000Z",
+        "attributedConversions": 6,
+        "attributionCoveragePct": 20
+      },
+      "currencyBreakdown": [
+        {
+          "currency": "THB",
+          "conversions": 29,
+          "gmv": 3933.82,
+          "payout": 256.94
+        },
+        {
+          "currency": "USD",
+          "conversions": 1,
+          "gmv": 400.12,
+          "payout": 9.99
+        }
+      ],
+      "priorCurrencyBreakdown": [
+        {
+          "currency": "THB",
+          "conversions": 5,
+          "gmv": 340,
+          "payout": 33.98
+        }
+      ],
+      "intent": {
+        "clicks": 13,
+        "uniqueClickers": 10,
+        "latestClickAt": "2026-11-15T05:00:00.000Z",
+        "topClickedOffers": [
+          {
+            "offerId": 101,
+            "merchantId": 1,
+            "networkId": "involve",
+            "offerName": "Synthetic Brand 101",
+            "clicks": 3
+          },
+          {
+            "offerId": 102,
+            "merchantId": 2,
+            "networkId": "optimise",
+            "offerName": "Unknown offer",
+            "clicks": 2
+          },
+          {
+            "offerId": 103,
+            "merchantId": 3,
+            "networkId": "involve",
+            "offerName": "Synthetic Brand 103",
+            "clicks": 1
+          },
+          {
+            "offerId": 104,
+            "merchantId": 4,
+            "networkId": "involve",
+            "offerName": "Synthetic Brand 104",
+            "clicks": 1
+          },
+          {
+            "offerId": 105,
+            "merchantId": 5,
+            "networkId": "involve",
+            "offerName": "Synthetic Brand 105",
+            "clicks": 1
+          },
+          {
+            "offerId": 106,
+            "merchantId": 6,
+            "networkId": "involve",
+            "offerName": "Synthetic Brand 106",
+            "clicks": 1
+          },
+          {
+            "offerId": 107,
+            "merchantId": 7,
+            "networkId": "involve",
+            "offerName": "Synthetic Brand 107",
+            "clicks": 1
+          },
+          {
+            "offerId": 108,
+            "merchantId": 8,
+            "networkId": "involve",
+            "offerName": "Unknown offer",
+            "clicks": 1
+          }
+        ],
+        "topFavoritedOffers": [
+          {
+            "offerId": "6402b2000000000000000001",
+            "offerName": "Synthetic Brand 101",
+            "favorites": 7
+          },
+          {
+            "offerId": "6402b2000000000000000002",
+            "offerName": "Synthetic Brand 102",
+            "favorites": 4
+          },
+          {
+            "offerId": "6402b2000000000000000003",
+            "offerName": "Synthetic Brand 103",
+            "favorites": 3
+          },
+          {
+            "offerId": "6402b2000000000000000004",
+            "offerName": "Synthetic Brand 104",
+            "favorites": 2
+          },
+          {
+            "offerId": "6402b2000000000000000005",
+            "offerName": "Synthetic Brand 105",
+            "favorites": 2
+          },
+          {
+            "offerId": "6402b2000000000000000000",
+            "offerName": "Unknown offer",
+            "favorites": 1
+          },
+          {
+            "offerId": "6402b2000000000000000006",
+            "offerName": "Synthetic Brand 106",
+            "favorites": 1
+          },
+          {
+            "offerId": "6402b2000000000000000007",
+            "offerName": "Synthetic Brand 107",
+            "favorites": 1
+          }
+        ]
+      },
+      "rewards": {
+        "events": 7,
+        "pointsIssued": 51.25,
+        "uniqueEarners": 5,
+        "revokedEvents": 1,
+        "pointsRevoked": 2.5,
+        "byCategory": [
+          {
+            "category": "other",
+            "events": 3,
+            "pointsIssued": 11.5
+          },
+          {
+            "category": "purchase",
+            "events": 3,
+            "pointsIssued": 34.75
+          },
+          {
+            "category": "social",
+            "events": 1,
+            "pointsIssued": 5
+          }
+        ]
+      },
+      "catalogHealth": {
+        "totalOffers": 11,
+        "liveOffers": 10,
+        "disabledOffers": 1,
+        "missingLogo": 2,
+        "missingBanner": 1,
+        "missingTrackingLink": 1,
+        "missingCommission": 1,
+        "mintableOffers": 7,
+        "missingMerchantDomains": 2,
+        "sources": [
+          {
+            "source": "involve",
+            "total": 9,
+            "live": 8
+          },
+          {
+            "source": "accesstrade",
+            "total": 1,
+            "live": 1
+          },
+          {
+            "source": "optimise",
+            "total": 1,
+            "live": 1
+          }
+        ],
+        "categories": [
+          {
+            "category": "Uncategorized",
+            "total": 2,
+            "live": 2
+          },
+          {
+            "category": "category-01",
+            "total": 1,
+            "live": 1
+          },
+          {
+            "category": "category-03",
+            "total": 1,
+            "live": 1
+          },
+          {
+            "category": "category-04",
+            "total": 1,
+            "live": 1
+          },
+          {
+            "category": "category-05",
+            "total": 1,
+            "live": 1
+          },
+          {
+            "category": "category-06",
+            "total": 1,
+            "live": 1
+          },
+          {
+            "category": "category-07",
+            "total": 1,
+            "live": 1
+          },
+          {
+            "category": "category-08",
+            "total": 1,
+            "live": 1
+          }
+        ]
+      },
+      "withdrawQueue": {
+        "pendingAgeBuckets": {
+          "under24h": 8,
+          "from24To48h": 2,
+          "over48h": 1
+        },
+        "oldestPendingAt": "2026-11-13T04:59:59.999Z",
+        "pendingGross": 2224.84,
+        "pendingNet": 2340.44,
+        "approvedGross": 724.11,
+        "approvedNet": 705.44,
+        "feesCollected": 18.67
+      },
+      "awaitingPayoutDetailsByCurrency": [
+        {
+          "currency": "THB",
+          "count": 3,
+          "total": 1513.04
+        },
+        {
+          "currency": "USD",
+          "count": 1,
+          "total": 77.77
+        }
+      ],
+      "dataQuality": {
+        "level": "limited",
+        "notices": [
+          "20% of conversions have a parsed user reference.",
+          "2 conversion(s) use unmapped statuses.",
+          "2 withdrawal(s) use unmapped statuses.",
+          "3 GoGoCash user(s) are missing createdAt and 2 have future createdAt; totals include them, registration charts do not."
+        ],
+        "latestConversionAt": "2026-11-15T05:00:00.000Z",
+        "latestClickAt": "2026-11-15T05:00:00.000Z",
+        "attributedConversions": 6,
+        "attributionCoveragePct": 20,
+        "unknownConversionStatuses": 2,
+        "unknownWithdrawalStatuses": 2
+      },
+      "conversionsByStatus": {
+        "approved": 21,
+        "cancelled": 1,
+        "declined": 1,
+        "pending": 1,
+        "quarantined": 1,
+        "rejected": 1,
+        "reversed": 1,
+        "unknown": 1,
+        "weird_status": 1,
+        "yet to consume": 1
+      },
+      "payoutRatio": 0.06532,
+      "topOffers": [
+        {
+          "offerId": 101,
+          "offerName": "Synthetic Brand 101",
+          "merchantId": 1,
+          "networkId": "involve",
+          "providerAccount": "default",
+          "logoUrl": "https://img.example.invalid/logo-101.png",
+          "conversions": 10,
+          "gmv": 1456.52,
+          "payout": 35.92,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 10,
+              "gmv": 1456.52,
+              "payout": 35.92
+            }
+          ]
+        },
+        {
+          "offerId": 104,
+          "offerName": "Synthetic Brand 104",
+          "merchantId": 1,
+          "networkId": "involve",
+          "providerAccount": "default",
+          "logoUrl": "https://img.example.invalid/logo-104.png",
+          "conversions": 4,
+          "gmv": 0,
+          "payout": 0,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 4,
+              "gmv": 0,
+              "payout": 0
+            }
+          ]
+        },
+        {
+          "offerId": 105,
+          "offerName": "Synthetic Brand 105",
+          "merchantId": 1,
+          "networkId": "involve",
+          "providerAccount": "default",
+          "logoUrl": "https://img.example.invalid/logo-101.png",
+          "conversions": 4,
+          "gmv": 120,
+          "payout": 4.49,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 4,
+              "gmv": 120,
+              "payout": 4.49
+            }
+          ]
+        },
+        {
+          "offerId": 103,
+          "offerName": "Synthetic Brand 103",
+          "merchantId": 1,
+          "networkId": "involve",
+          "providerAccount": "default",
+          "logoUrl": null,
+          "conversions": 2,
+          "gmv": 55.55,
+          "payout": 1,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 1,
+              "gmv": 55.55,
+              "payout": 1
+            },
+            {
+              "currency": "USD",
+              "conversions": 1,
+              "gmv": 400.12,
+              "payout": 9.99
+            }
+          ]
+        },
+        {
+          "offerId": 106,
+          "offerName": "Synthetic Brand 106",
+          "merchantId": 1,
+          "networkId": "involve",
+          "providerAccount": "default",
+          "logoUrl": "https://img.example.invalid/logo-106.png",
+          "conversions": 2,
+          "gmv": 200,
+          "payout": 20,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 2,
+              "gmv": 200,
+              "payout": 20
+            }
+          ]
+        },
+        {
+          "offerId": 109,
+          "offerName": "Synthetic Brand 109",
+          "merchantId": 1,
+          "networkId": "accesstrade",
+          "providerAccount": "default",
+          "logoUrl": "https://img.example.invalid/logo-109.png",
+          "conversions": 1,
+          "gmv": 100,
+          "payout": 10,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 1,
+              "gmv": 100,
+              "payout": 10
+            }
+          ]
+        },
+        {
+          "offerId": 102,
+          "offerName": "Synthetic Brand 102",
+          "merchantId": 1,
+          "networkId": "accesstrade",
+          "providerAccount": "net-1",
+          "logoUrl": null,
+          "conversions": 1,
+          "gmv": 300.33,
+          "payout": 7.77,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 1,
+              "gmv": 300.33,
+              "payout": 7.77
+            }
+          ]
+        },
+        {
+          "offerId": 107,
+          "offerName": "Synthetic Brand 107",
+          "merchantId": 1,
+          "networkId": "involve",
+          "providerAccount": "default",
+          "logoUrl": "https://img.example.invalid/logo-107.png",
+          "conversions": 1,
+          "gmv": 100,
+          "payout": 10,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 1,
+              "gmv": 100,
+              "payout": 10
+            }
+          ]
+        }
+      ],
+      "networkBreakdown": [
+        {
+          "networkId": "involve",
+          "networkName": "Involve Asia",
+          "offersCount": 9,
+          "conversions": 26,
+          "gmv": 3333.5,
+          "payout": 225.84,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 25,
+              "gmv": 3333.5,
+              "payout": 225.84
+            },
+            {
+              "currency": "USD",
+              "conversions": 1,
+              "gmv": 400.12,
+              "payout": 9.99
+            }
+          ]
+        },
+        {
+          "networkId": "accesstrade",
+          "networkName": "AccessTrade",
+          "offersCount": 2,
+          "conversions": 2,
+          "gmv": 400.33,
+          "payout": 17.77,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 2,
+              "gmv": 400.33,
+              "payout": 17.77
+            }
+          ]
+        },
+        {
+          "networkId": "optimise",
+          "networkName": "Optimise",
+          "offersCount": 2,
+          "conversions": 2,
+          "gmv": 199.99,
+          "payout": 13.33,
+          "currency": "THB",
+          "moneyByCurrency": [
+            {
+              "currency": "THB",
+              "conversions": 2,
+              "gmv": 199.99,
+              "payout": 13.33
+            }
+          ]
+        }
+      ],
+      "commissionHealth": {
+        "missingAdminCap": 0,
+        "missingPartnerCap": 0,
+        "adminOverPartner": 0
+      },
+      "alerts": [
+        {
+          "id": "withdraw-aged",
+          "category": "withdrawals",
+          "severity": "high",
+          "title": "Aged withdrawals require review",
+          "body": "1 pending request(s) are older than 48 hours.",
+          "href": "/withdraw?status=pending",
+          "metric": "pending_withdrawals_over_48h",
+          "evidence": "Oldest pending request: 2026-11-13T04:59:59.999Z"
+        },
+        {
+          "id": "conversion-status-unknown",
+          "category": "data-quality",
+          "severity": "high",
+          "title": "Unknown conversion statuses require review",
+          "body": "2 conversion(s) have an unrecognized status. Their money is excluded until normalized.",
+          "href": "/conversion",
+          "metric": "unknown_conversion_statuses",
+          "evidence": "2 unmapped conversion status row(s)"
+        },
+        {
+          "id": "withdraw-awaiting-payout-details",
+          "category": "withdrawals",
+          "severity": "medium",
+          "title": "Withdrawals waiting on member bank details",
+          "body": "6 request(s) are reserved until the member corrects payout details.",
+          "href": "/withdraw?status=awaiting_payout_details",
+          "metric": "awaiting_payout_details",
+          "evidence": "6 awaiting-details row(s)"
+        },
+        {
+          "id": "withdraw-status-unknown",
+          "category": "data-quality",
+          "severity": "high",
+          "title": "Unknown withdrawal statuses require review",
+          "body": "2 withdrawal request(s) have an unrecognized status and are excluded from status totals.",
+          "href": "/withdraw",
+          "metric": "unknown_withdraw_statuses",
+          "evidence": "2 unmapped withdrawal row(s)"
+        },
+        {
+          "id": "catalog-merchant-authority-gap",
+          "category": "catalog",
+          "severity": "medium",
+          "title": "Mintable offers have no reviewed merchant domains",
+          "body": "2 of 7 mintable offer(s) have no reviewed merchant domain, so the mint has no curated host to authorize product links against and falls back to whatever the partner supplied.",
+          "href": "/brands",
+          "metric": "catalog_merchant_authority_gap",
+          "evidence": "2/7 unconfigured — #1835 backlog, not an outage. Populate with: npm run inventory:merchant-domain-authority"
+        },
+        {
+          "id": "catalog-media-gaps",
+          "category": "catalog",
+          "severity": "low",
+          "title": "Live brand media is incomplete",
+          "body": "2 live offer(s) lack a usable public logo and 1 lack a banner.",
+          "href": "/brands",
+          "metric": "catalog_media_gaps",
+          "evidence": "3 missing required media field(s)"
+        }
+      ],
+      "insightSummary": "30 conversion(s) in the selected period; 11 withdrawal(s) pending review.",
+      "statistics": {
+        "day": {
+          "categories": [
+            "2026-10-17",
+            "2026-11-01",
+            "2026-11-02",
+            "2026-11-03",
+            "2026-11-04",
+            "2026-11-05",
+            "2026-11-06",
+            "2026-11-07",
+            "2026-11-08",
+            "2026-11-09",
+            "2026-11-10",
+            "2026-11-11",
+            "2026-11-12",
+            "2026-11-13",
+            "2026-11-14",
+            "2026-11-15"
+          ],
+          "series": [
+            {
+              "name": "Clicks",
+              "data": [
+                1,
+                1,
+                1,
+                1,
+                7,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                1
+              ]
+            },
+            {
+              "name": "Conversions",
+              "data": [
+                1,
+                0,
+                1,
+                0,
+                0,
+                1,
+                1,
+                1,
+                4,
+                8,
+                1,
+                6,
+                1,
+                4,
+                0,
+                1
+              ]
+            },
+            {
+              "name": "Sale Amount",
+              "data": [
+                22.22,
+                0,
+                15.55,
+                0,
+                0,
+                99.99,
+                300.33,
+                0,
+                95.54,
+                11.11,
+                1000.99,
+                620,
+                200,
+                1501.43,
+                0,
+                66.66
+              ]
+            },
+            {
+              "name": "Estimated Earnings",
+              "data": [
+                2.22,
+                0,
+                1.55,
+                0,
+                0,
+                3.33,
+                7.77,
+                0,
+                4.99,
+                1.11,
+                12.34,
+                54.49,
+                5.55,
+                156.93,
+                0,
+                6.66
+              ]
+            }
+          ],
+          "description": "Daily conversion activity for the selected 30d range"
+        },
+        "week": {
+          "categories": [
+            "2026-10-12",
+            "2026-10-26",
+            "2026-11-02",
+            "2026-11-09"
+          ],
+          "series": [
+            {
+              "name": "Clicks",
+              "data": [
+                1,
+                1,
+                9,
+                2
+              ]
+            },
+            {
+              "name": "Conversions",
+              "data": [
+                1,
+                0,
+                8,
+                21
+              ]
+            },
+            {
+              "name": "Sale Amount",
+              "data": [
+                22.22,
+                0,
+                511.41,
+                3400.19
+              ]
+            },
+            {
+              "name": "Estimated Earnings",
+              "data": [
+                2.22,
+                0,
+                17.64,
+                237.08
+              ]
+            }
+          ],
+          "description": "Weekly conversion activity for the selected 30d range"
+        },
+        "month": {
+          "categories": [
+            "2026-10",
+            "2026-11"
+          ],
+          "series": [
+            {
+              "name": "Clicks",
+              "data": [
+                1,
+                12
+              ]
+            },
+            {
+              "name": "Conversions",
+              "data": [
+                1,
+                29
+              ]
+            },
+            {
+              "name": "Sale Amount",
+              "data": [
+                22.22,
+                3911.6
+              ]
+            },
+            {
+              "name": "Estimated Earnings",
+              "data": [
+                2.22,
+                254.72
+              ]
+            }
+          ],
+          "description": "Monthly conversion activity for the selected 30d range"
+        },
+        "quarter": {
+          "categories": [
+            "2026-Q4"
+          ],
+          "series": [
+            {
+              "name": "Clicks",
+              "data": [
+                13
+              ]
+            },
+            {
+              "name": "Conversions",
+              "data": [
+                30
+              ]
+            },
+            {
+              "name": "Sale Amount",
+              "data": [
+                3933.82
+              ]
+            },
+            {
+              "name": "Estimated Earnings",
+              "data": [
+                256.94
+              ]
+            }
+          ],
+          "description": "Quarterly conversion activity for the selected 30d range"
+        },
+        "year": {
+          "categories": [
+            "2026"
+          ],
+          "series": [
+            {
+              "name": "Clicks",
+              "data": [
+                13
+              ]
+            },
+            {
+              "name": "Conversions",
+              "data": [
+                30
+              ]
+            },
+            {
+              "name": "Sale Amount",
+              "data": [
+                3933.82
+              ]
+            },
+            {
+              "name": "Estimated Earnings",
+              "data": [
+                256.94
+              ]
+            }
+          ],
+          "description": "Annual conversion activity for the selected 30d range"
+        }
+      },
+      "quests": {
+        "totalQuests": 6,
+        "liveNow": 3,
+        "scheduled": 1,
+        "ended": 2,
+        "overlappingSelectedRange": 4,
+        "totalParticipantsInOverlapping": 0,
+        "rows": [],
+        "engagement": {
+          "enrolledInOverlapping": 0,
+          "activeInOverlapping": 0,
+          "fullCompletesInOverlapping": 0,
+          "pointsIssuedInOverlapping": 0
+        },
+        "attribution": {
+          "attributedConversionsInPeriod": 0,
+          "attributedGmvInPeriod": 0,
+          "attributedPayoutInPeriod": 0,
+          "shareOfPeriodConversionsPct": null
+        },
+        "funnelTotals": {
+          "viewed": 0,
+          "joined": 0,
+          "tasksStarted": 0,
+          "fullyCompleted": 0
+        },
+        "taskMix": {
+          "offerTasks": 0,
+          "merchantTasks": 0,
+          "conditionalTasks": 0
+        },
+        "channels": {
+          "questsWithFacebook": 0,
+          "questsWithLine": 0,
+          "questsWithBanner": 0
+        },
+        "timeline": [],
+        "leaderboardPreview": null
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [
+      [
+        "get",
+        "admin:dashboard:growth-truth:v1"
+      ]
+    ],
+    "warnings": [
+      [
+        "growth_truth computation failed; omitting block: Error: mongo down"
+      ]
+    ],
+    "failedCalls": [
+      {
+        "model": "Conversion",
+        "method": "distinct",
+        "nth": 3,
+        "call": [
+          "user_id",
+          {
+            "datetime_conversion": {
+              "$gte": "2026-11-08T05:00:00.000Z",
+              "$lte": "2026-11-15T05:00:00.000Z"
+            },
+            "user_id": {
+              "$type": "objectId"
+            }
+          }
+        ]
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"quest_synthetic_reward\":{\"$ne\":true},\"offer_name\":{\"$ne\":\"reward_conversion_quest\"},\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-09-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$project\":{\"_id\":1,\"datetime_conversion\":1,\"conversion_status\":1,\"currency\":1,\"payout\":1,\"sale_amount\":1,\"offer_id\":1,\"offer_name\":1,\"merchant_id\":1,\"source\":1,\"provider_account\":1,\"network_account\":1,\"user_id\":1,\"catalog_offer_id\":1,\"catalog_offer_source\":1}},{\"$facet\":{\"currentTotals\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":null,\"count\":{\"$sum\":1},\"totalPayout\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"totalSaleAmount\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}}],\"priorTotals\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-09-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":null,\"count\":{\"$sum\":1},\"totalPayout\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"totalSaleAmount\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}}],\"byStatus\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"$let\":{\"vars\":{\"lowered\":{\"$toLower\":{\"$trim\":{\"input\":{\"$ifNull\":[\"$conversion_status\",\"unknown\"]}}}}},\"in\":{\"$cond\":[{\"$eq\":[\"$$lowered\",\"paid\"]},\"approved\",\"$$lowered\"]}}},\"count\":{\"$sum\":1}}}],\"currencyBreakdown\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"conversions\":{\"$sum\":1},\"gmv\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"payout\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}},{\"$sort\":{\"conversions\":-1,\"_id\":1}}],\"priorCurrencyBreakdown\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-09-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"conversions\":{\"$sum\":1},\"gmv\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"payout\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}},{\"$sort\":{\"conversions\":-1,\"_id\":1}}],\"topOfferCurrencies\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"networkId\":{\"$toLower\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"providerAccount\":{\"$ifNull\":[\"$provider_account\",{\"$ifNull\":[\"$network_account\",\"default\"]}]},\"offerId\":\"$offer_id\",\"currency\":{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}}},\"conversions\":{\"$sum\":1},\"gmv\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"payout\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}}],\"networkCurrencies\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"networkId\":{\"$toLower\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"currency\":{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}}},\"conversions\":{\"$sum\":1},\"gmv\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"payout\":{\"$sum\":{\"$cond\":[{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}}],\"dataQuality\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":null,\"latestConversionAt\":{\"$max\":\"$datetime_conversion\"},\"attributedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[{\"$type\":\"$user_id\"},\"objectId\"]},1,0]}}}}],\"topOffers\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"networkId\":{\"$toLower\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"providerAccount\":{\"$ifNull\":[\"$provider_account\",{\"$ifNull\":[\"$network_account\",\"default\"]}]},\"offerId\":\"$offer_id\"},\"latest\":{\"$top\":{\"sortBy\":{\"datetime_conversion\":-1,\"_id\":-1},\"output\":{\"offerName\":\"$offer_name\",\"merchantId\":\"$merchant_id\",\"catalogOfferId\":\"$catalog_offer_id\",\"catalogOfferSource\":\"$catalog_offer_source\"}}},\"conversions\":{\"$sum\":1},\"gmv\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"payout\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}},{\"$sort\":{\"conversions\":-1,\"_id.networkId\":1,\"_id.providerAccount\":1,\"_id.offerId\":1}},{\"$limit\":8},{\"$lookup\":{\"from\":\"offers\",\"let\":{\"oid\":{\"$ifNull\":[\"$latest.catalogOfferId\",\"$_id.offerId\"]},\"src\":{\"$ifNull\":[\"$latest.catalogOfferSource\",\"$_id.networkId\"]}},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$ifNull\":[\"$source\",\"involve\"]},\"$$src\"]},{\"$eq\":[\"$offer_id\",\"$$oid\"]}]}}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"logo\":1,\"banner\":1,\"banner_mobile\":1}}],\"as\":\"offer\"}}],\"networkBreakdown\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"$toLower\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"offerIds\":{\"$addToSet\":{\"offerId\":\"$offer_id\",\"providerAccount\":{\"$ifNull\":[\"$provider_account\",{\"$ifNull\":[\"$network_account\",\"default\"]}]}}},\"conversions\":{\"$sum\":1},\"gmv\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"payout\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}},{\"$sort\":{\"conversions\":-1,\"_id\":1}}],\"timeSeries\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"$dateToString\":{\"format\":\"%Y-%m-%d\",\"date\":\"$datetime_conversion\",\"timezone\":\"+07:00\"}},\"count\":{\"$sum\":1},\"totalPayout\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"totalSaleAmount\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}},{\"$sort\":{\"_id\":1}}]}}],\"cursor\":{}}",
+      "aggregate deeplinks {\"aggregate\":\"deeplinks\",\"pipeline\":[{\"$match\":{\"click_date\":{\"$elemMatch\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}},{\"$project\":{\"click_date\":1,\"offer_id\":1,\"merchant_id\":1,\"source\":1,\"user_id\":1}},{\"$unwind\":\"$click_date\"},{\"$match\":{\"click_date\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$facet\":{\"timeSeries\":[{\"$group\":{\"_id\":{\"$dateToString\":{\"format\":\"%Y-%m-%d\",\"date\":\"$click_date\",\"timezone\":\"+07:00\"}},\"clicks\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"summary\":[{\"$group\":{\"_id\":null,\"clicks\":{\"$sum\":1},\"uniqueUsers\":{\"$addToSet\":\"$user_id\"},\"latestClickAt\":{\"$max\":\"$click_date\"}}},{\"$project\":{\"_id\":0,\"clicks\":1,\"uniqueUsers\":{\"$size\":\"$uniqueUsers\"},\"latestClickAt\":1}}],\"topOffers\":[{\"$group\":{\"_id\":{\"source\":{\"$toLower\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"offerId\":\"$offer_id\",\"merchantId\":\"$merchant_id\"},\"clicks\":{\"$sum\":1}}},{\"$sort\":{\"clicks\":-1,\"_id.offerId\":1}},{\"$limit\":8},{\"$lookup\":{\"from\":\"offers\",\"let\":{\"source\":\"$_id.source\",\"offerId\":\"$_id.offerId\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[{\"$toLower\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"$$source\"]},{\"$eq\":[\"$offer_id\",\"$$offerId\"]}]}}},{\"$project\":{\"_id\":0,\"offerName\":{\"$ifNull\":[\"$offer_name_display\",\"$offer_name\"]}}},{\"$limit\":1}],\"as\":\"offer\"}},{\"$project\":{\"_id\":1,\"clicks\":1,\"offerName\":{\"$ifNull\":[{\"$arrayElemAt\":[\"$offer.offerName\",0]},\"Unknown offer\"]}}}]}}],\"cursor\":{}}",
+      "aggregate favoriteoffers {\"aggregate\":\"favoriteoffers\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":\"$offer_id\",\"favorites\":{\"$sum\":1}}},{\"$sort\":{\"favorites\":-1,\"_id\":1}},{\"$limit\":8},{\"$lookup\":{\"from\":\"offers\",\"localField\":\"_id\",\"foreignField\":\"_id\",\"as\":\"offer\"}},{\"$project\":{\"_id\":0,\"offerId\":\"$_id\",\"favorites\":1,\"offerName\":{\"$ifNull\":[{\"$arrayElemAt\":[\"$offer.offer_name_display\",0]},{\"$ifNull\":[{\"$arrayElemAt\":[\"$offer.offer_name\",0]},\"Unknown offer\"]}]}}}],\"cursor\":{}}",
+      "aggregate offers {\"aggregate\":\"offers\",\"pipeline\":[{\"$facet\":{\"health\":[{\"$group\":{\"_id\":null,\"total\":{\"$sum\":1},\"live\":{\"$sum\":{\"$cond\":[{\"$ne\":[\"$disabled\",true]},1,0]}},\"disabled\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$disabled\",true]},1,0]}},\"missingBanner\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$ne\":[\"$disabled\",true]},{\"$eq\":[{\"$strLenCP\":{\"$ifNull\":[\"$banner\",\"\"]}},0]}]},1,0]}},\"missingTrackingLink\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$ne\":[\"$disabled\",true]},{\"$eq\":[{\"$strLenCP\":{\"$ifNull\":[\"$tracking_link\",\"\"]}},0]}]},1,0]}},\"missingCommission\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$ne\":[\"$disabled\",true]},{\"$not\":[{\"$in\":[{\"$type\":\"$commission_store\"},[\"double\",\"int\",\"long\",\"decimal\"]]}]}]},1,0]}},\"mintableOffers\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$ne\":[\"$disabled\",true]},{\"$not\":[{\"$in\":[\"$status\",[\"pending_review\",\"rejected\"]]}]},{\"$ne\":[\"$partner_availability\",\"unavailable\"]},{\"$ne\":[\"$cashback_allowed\",false]}]},1,0]}},\"missingMerchantDomains\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$and\":[{\"$ne\":[\"$disabled\",true]},{\"$not\":[{\"$in\":[\"$status\",[\"pending_review\",\"rejected\"]]}]},{\"$ne\":[\"$partner_availability\",\"unavailable\"]},{\"$ne\":[\"$cashback_allowed\",false]}]},{\"$eq\":[{\"$size\":{\"$filter\":{\"input\":{\"$cond\":[{\"$isArray\":\"$merchant_domains\"},\"$merchant_domains\",[]]},\"as\":\"domain\",\"cond\":{\"$gt\":[{\"$strLenCP\":{\"$trim\":{\"input\":{\"$cond\":[{\"$eq\":[{\"$type\":\"$$domain\"},\"string\"]},\"$$domain\",\"\"]}}}},0]}}}},0]}]},1,0]}}}}],\"sources\":[{\"$group\":{\"_id\":{\"$toLower\":{\"$ifNull\":[\"$source\",\"involve\"]}},\"total\":{\"$sum\":1},\"live\":{\"$sum\":{\"$cond\":[{\"$ne\":[\"$disabled\",true]},1,0]}}}},{\"$sort\":{\"live\":-1,\"_id\":1}}],\"categories\":[{\"$group\":{\"_id\":{\"$ifNull\":[\"$categories\",\"Uncategorized\"]},\"total\":{\"$sum\":1},\"live\":{\"$sum\":{\"$cond\":[{\"$ne\":[\"$disabled\",true]},1,0]}}}},{\"$sort\":{\"live\":-1,\"_id\":1}},{\"$limit\":8}],\"media\":[{\"$match\":{\"disabled\":{\"$ne\":true}}},{\"$project\":{\"_id\":0,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"logo\":1,\"banner\":1,\"banner_mobile\":1}}]}}],\"cursor\":{}}",
+      "aggregate points {\"aggregate\":\"points\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$project\":{\"createdAt\":1,\"action\":1,\"point\":1,\"type\":1,\"user_id\":1,\"category\":{\"$switch\":{\"branches\":[{\"case\":{\"$in\":[\"$action\",[\"purchase\",\"purchase_balance_only\"]]},\"then\":\"purchase\"},{\"case\":{\"$regexMatch\":{\"input\":{\"$ifNull\":[\"$action\",\"\"]},\"regex\":\"^reward_quest_social:\"}},\"then\":\"social\"}],\"default\":\"other\"}}}},{\"$facet\":{\"summary\":[{\"$match\":{\"type\":\"add\"}},{\"$group\":{\"_id\":null,\"events\":{\"$sum\":1},\"pointsIssued\":{\"$sum\":{\"$convert\":{\"input\":\"$point\",\"to\":\"double\",\"onError\":0,\"onNull\":0}}},\"uniqueEarners\":{\"$addToSet\":\"$user_id\"}}},{\"$project\":{\"_id\":0,\"events\":1,\"pointsIssued\":1,\"uniqueEarners\":{\"$size\":\"$uniqueEarners\"}}}],\"byCategory\":[{\"$match\":{\"type\":\"add\"}},{\"$group\":{\"_id\":\"$category\",\"events\":{\"$sum\":1},\"pointsIssued\":{\"$sum\":{\"$convert\":{\"input\":\"$point\",\"to\":\"double\",\"onError\":0,\"onNull\":0}}}}},{\"$sort\":{\"events\":-1,\"_id\":1}}],\"revoked\":[{\"$match\":{\"type\":\"remove\"}},{\"$group\":{\"_id\":null,\"events\":{\"$sum\":1},\"points\":{\"$sum\":{\"$convert\":{\"input\":\"$point\",\"to\":\"double\",\"onError\":0,\"onNull\":0}}}}}]}}],\"cursor\":{}}",
+      "aggregate quests {\"aggregate\":\"quests\",\"pipeline\":[{\"$facet\":{\"total\":[{\"$count\":\"n\"}],\"live\":[{\"$match\":{\"start_date\":{\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$count\":\"n\"}],\"scheduled\":[{\"$match\":{\"start_date\":{\"$gt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$count\":\"n\"}],\"ended\":[{\"$match\":{\"end_date\":{\"$lt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$count\":\"n\"}],\"overlapping\":[{\"$match\":{\"start_date\":{\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"end_date\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"}}}},{\"$count\":\"n\"}]}}],\"cursor\":{}}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$lte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"$or\":[{\"createdAt\":{\"$exists\":false}},{\"createdAt\":null}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-09-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$lte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"disabled\":{\"$ne\":true}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$project\":{\"createdAt\":1,\"provider\":1,\"country\":1}},{\"$facet\":{\"timeSeries\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":{\"$dateToString\":{\"format\":\"%Y-%m-%d\",\"date\":\"$createdAt\",\"timezone\":\"+07:00\"}},\"users\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"providers\":[{\"$group\":{\"_id\":{\"$toLower\":{\"$convert\":{\"input\":\"$provider\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}},\"users\":{\"$sum\":1}}},{\"$sort\":{\"users\":-1,\"_id\":1}},{\"$limit\":8}],\"countries\":[{\"$group\":{\"_id\":{\"$convert\":{\"input\":\"$country\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}},\"users\":{\"$sum\":1}}},{\"$sort\":{\"users\":-1,\"_id\":1}},{\"$limit\":8}]}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"currency\":\"THB\"}},{\"$group\":{\"_id\":{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"count\":{\"$sum\":1},\"totalAmount\":{\"$sum\":{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_total\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]}},\"netAmount\":{\"$sum\":{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_net\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]}},\"feeAmount\":{\"$sum\":{\"$let\":{\"vars\":{\"feeSatang\":{\"$subtract\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_total\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_net\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}}]}},\"in\":{\"$cond\":[{\"$gt\":[\"$$feeSatang\",0]},{\"$divide\":[\"$$feeSatang\",100]},0]}}}},\"oldestAt\":{\"$min\":\"$createdAt\"},\"newestAt\":{\"$max\":\"$createdAt\"},\"pendingUnder24h\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"pending\"]},{\"$gte\":[\"$createdAt\",{\"$date\":\"2026-11-14T05:00:00.000Z\"}]}]},1,0]}},\"pending24To48h\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"pending\"]},{\"$gte\":[\"$createdAt\",{\"$date\":\"2026-11-13T05:00:00.000Z\"}]},{\"$lt\":[\"$createdAt\",{\"$date\":\"2026-11-14T05:00:00.000Z\"}]}]},1,0]}},\"pendingOver48h\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toLower\":{\"$ifNull\":[\"$status\",\"unknown\"]}},\"pending\"]},{\"$lt\":[\"$createdAt\",{\"$date\":\"2026-11-13T05:00:00.000Z\"}]}]},1,0]}}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"status\":\"awaiting_payout_details\",\"parent_withdraw_id\":null,\"mycashback_voided_at\":null}},{\"$lookup\":{\"from\":\"withdraws\",\"localField\":\"_id\",\"foreignField\":\"parent_withdraw_id\",\"pipeline\":[{\"$match\":{\"mycashback_voided_at\":null,\"$expr\":{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"pending\",\"awaiting_payout_details\"]]}}},{\"$project\":{\"_id\":0,\"amount_total\":1}}],\"as\":\"halves\"}},{\"$group\":{\"_id\":{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"count\":{\"$sum\":1},\"minor\":{\"$sum\":{\"$add\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$amount_total\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},{\"$sum\":{\"$map\":{\"input\":\"$halves\",\"as\":\"half\",\"in\":{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$$half.amount_total\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}}}}}]}}}},{\"$sort\":{\"count\":-1,\"_id\":1}}],\"cursor\":{},\"maxTimeMS\":3000}",
+      "distinct conversions {\"distinct\":\"conversions\",\"key\":\"user_id\",\"query\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"user_id\":{\"$type\":\"objectId\"},\"quest_synthetic_reward\":{\"$ne\":true},\"offer_name\":{\"$ne\":\"reward_conversion_quest\"}}}",
+      "distinct conversions {\"distinct\":\"conversions\",\"key\":\"user_id\",\"query\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"user_id\":{\"$type\":\"objectId\"}}}",
+      "distinct deeplinks {\"distinct\":\"deeplinks\",\"key\":\"user_id\",\"query\":{\"$or\":[{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}},{\"click_date\":{\"$elemMatch\":{\"$gte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}]}}",
+      "distinct deeplinks {\"distinct\":\"deeplinks\",\"key\":\"user_id\",\"query\":{\"$or\":[{\"createdAt\":{\"$gte\":{\"$date\":\"2026-11-08T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}},{\"click_date\":{\"$elemMatch\":{\"$gte\":{\"$date\":\"2026-11-08T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}]}}",
+      "distinct deeplinks {\"distinct\":\"deeplinks\",\"key\":\"user_id\",\"query\":{\"click_date\":{\"$elemMatch\":{\"$gte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}}",
+      "distinct points {\"distinct\":\"points\",\"key\":\"user_id\",\"query\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "distinct points {\"distinct\":\"points\",\"key\":\"user_id\",\"query\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-11-08T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "distinct users {\"distinct\":\"users\",\"key\":\"_id\",\"query\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-09T05:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-10-16T05:00:00.000Z\"}}}}",
+      "distinct withdraws {\"distinct\":\"withdraws\",\"key\":\"user_id\",\"query\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-10-16T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "distinct withdraws {\"distinct\":\"withdraws\",\"key\":\"user_id\",\"query\":{\"createdAt\":{\"$gte\":{\"$date\":\"2026-11-08T05:00:00.000Z\"},\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}"
+    ]
+  }
+}

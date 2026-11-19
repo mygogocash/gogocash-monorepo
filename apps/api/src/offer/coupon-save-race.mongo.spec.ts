@@ -9,7 +9,9 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
+import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
 import { Coupon, CouponSchema } from './schemas/coupon.schema';
 
@@ -55,8 +57,14 @@ suite('Brand coupon save races (#3960)', () => {
     offers = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);
-    // Property-injected in Nest (offer.service.ts), so set it the same way.
-    Object.assign(offers, { adminActivity: new AdminActivityService(act) });
+    // Property-injected in Nest (offer.service.ts), so set them the same way:
+    // the coupon write port over the coupon model (no offer is read here), and
+    // the transaction port on its connection (#6463 Part 15).
+    Object.assign(offers, {
+      adminActivity: new AdminActivityService(act),
+      couponWrites: new MongoOfferCouponWriteAdapter(coupon, {} as never),
+      transactions: new MongoTransactionAdapter(c),
+    });
   });
   afterAll(async () => {
     await c?.dropDatabase();
