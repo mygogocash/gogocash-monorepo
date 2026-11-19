@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist/import",
+    "body": {
+      "keywords": [],
+      "colour": "red"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-RMrs1/PgIwGiCzcilrFnEjN3I3M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property colour should not exist",
+      "timestamp": "2026-11-15T08:40:00.000Z",
+      "path": "/admin/search/blacklist/import"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/blacklist/import -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

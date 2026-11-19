@@ -1,0 +1,168 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist/import",
+    "body": {
+      "keywords": [
+        "synthetic fresh one",
+        "synthetic fresh two"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "27",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b-aKQQqqVIkJOM41clsm/Y+pbYPHY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "imported": 2,
+      "existing": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "searchblacklists",
+        "filter": {
+          "term": "synthetic fresh one"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "term": "synthetic fresh one",
+            "reason": "bulk import",
+            "createdAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "searchblacklists",
+        "filter": {
+          "term": "synthetic fresh two"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "term": "synthetic fresh two",
+            "reason": "bulk import",
+            "createdAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:30:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_blacklist.imported",
+          "entity_type": "search_blacklist",
+          "entity_id": "blacklist",
+          "summary": "Imported 2 blacklist terms",
+          "metadata": {
+            "changes": [
+              {
+                "field": "imported_count",
+                "from": null,
+                "to": 2
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "inserted",
+          "row": {
+            "createdAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            },
+            "reason": "bulk import",
+            "term": "synthetic fresh one",
+            "updatedAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "inserted",
+          "row": {
+            "createdAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            },
+            "reason": "bulk import",
+            "term": "synthetic fresh two",
+            "updatedAt": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96d880204060402000001"
+            },
+            "action": "search_blacklist.imported",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "blacklist",
+            "entity_type": "search_blacklist",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "imported_count",
+                  "from": null,
+                  "to": 2
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T08:30:00.000Z"
+            },
+            "summary": "Imported 2 blacklist terms"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

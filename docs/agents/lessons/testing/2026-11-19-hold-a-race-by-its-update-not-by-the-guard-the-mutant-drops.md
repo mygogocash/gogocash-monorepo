@@ -1,0 +1,5 @@
+# Hold a race by the write's update, not by the guard predicate a mutant drops
+
+- Lesson: When a race test holds each caller at a compare-and-set by matching its filter, match the call by its update or its effect (`$set.conversion_status: 'approved'` with a settle time, the `_id`), never by the guarded predicate (`conversion_status: 'pending'`). A hold keyed on the guard disappears when the guard-drop mutant removes it: the race then fails as "no signal after 5000 ms" rather than on the double write, which reads as a kill but proves nothing about the guard.
+- Why: In #6403 Part 2b-2 the settle race first held the promotion when its filter carried `conversion_status: 'pending'`, the very predicate the guard-drop mutant removes. Keyed on the update instead, the dropped guard failed the race in 5 of 5 runs on main and after the move for the intended reason (`referral_bonus_settled_at` moved from T1 to T2).
+- Source: #6817 (#6403 Part 2b-2: `apps/api/src/point/daily-points-cash-half.money.mongo.spec.ts`)

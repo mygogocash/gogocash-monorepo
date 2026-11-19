@@ -21,16 +21,28 @@ import { describeDailyPointsPortContract } from './daily-points.port.contract';
  * collections, with the unique origin index once the harness builds it.
  *
  * It does not cast a filter: an ObjectId matches only an equal ObjectId and a
- * string only an equal string. The one cast it makes is `findById`'s, which
- * takes a hex text for an ObjectId `_id` as Mongoose does. It honours exactly
- * what the adapter and those helpers ask of it and no more: the filter (read by
- * the shared `mongoFilterMatches`, which throws on an operator it does not
- * know), a selection that names its keys or lists them in a string, `lean`,
+ * string only an equal string. The casts it makes are Mongoose's for the
+ * `_id` path of every schema: `findById` takes a hex text for an ObjectId, and
+ * so does a model filter's `_id`, alone or in an `$in`, `$nin`, `$ne` or `$eq`
+ * (#6403 Part 2b-2: the bonus sweep names the purchases it tried by their ids
+ * as text). The native database is not cast, as the driver casts nothing. It
+ * honours exactly what the adapter and those helpers ask of it and no more:
+ * the filter (read by the shared `mongoFilterMatches`, which throws on an
+ * operator it does not know), a selection that names its keys or lists them
+ * in a string, a `limit` and a `sort` on dates, numbers, ids and text, `lean`,
  * `countDocuments`, and an update made of `$set`, `$setOnInsert`, `$min` and
  * `$inc`, applied to the first row that matches, or inserted on an upsert.
  * Rows come back in the order they were stored, as a collection with no index
- * returns them, and each read hands out copies, so a later write never changes
- * a row a caller already holds. It keeps no update stamp.
+ * returns them, unless a sort says otherwise, and each read hands out copies,
+ * so a later write never changes a row a caller already holds. It keeps no
+ * update stamp.
+ *
+ * #6403 Part 2b-2: the settle step runs over it too (its reads, its
+ * compare-and-sets and the payout record), and so does the bonus sweep. The
+ * clawback does not: it reads through aggregation pipelines (a `$lookup` with
+ * `$expr`) that this fake does not run, so the contract's clawback cases run
+ * on MongoDB only (`daily-points.port.contract.mongo.spec.ts`), and here the
+ * adapter's clawback hand-off is pinned by `daily-points.mongo.adapter.spec.ts`.
  */
 
 const STORE_DOWN = 'database unavailable';
@@ -195,6 +207,83 @@ function documentQuery(find: () => Row | undefined): Record<string, unknown> {
   return query;
 }
 
+/** A filter's `_id` as Mongoose casts it by the schema: hex text to an ObjectId. */
+function castIdOperand(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(storedId);
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof Types.ObjectId) &&
+    !(value instanceof Date) &&
+    !(value instanceof RegExp)
+  ) {
+    return Object.fromEntries(
+      Object.entries(value).map(([operator, operand]) => {
+        // The shared matcher orders only dates and numbers: a range on an id
+        // would match nothing, so it is refused rather than read as empty.
+        if (['$gt', '$gte', '$lt', '$lte'].includes(operator)) {
+          throw new Error(`the fake reads no ${operator} on _id`);
+        }
+        return [
+          operator,
+          ['$in', '$nin', '$ne', '$eq'].includes(operator)
+            ? castIdOperand(operand)
+            : operand,
+        ];
+      }),
+    );
+  }
+  return storedId(value);
+}
+
+/** A model filter with its `_id` cast, at the top and inside `$and` and `$or`. */
+function castIdFilter(filter: Row | undefined): Row | undefined {
+  if (!filter) return filter;
+  const out: Row = {};
+  for (const [key, value] of Object.entries(filter)) {
+    if (key === '_id') out[key] = castIdOperand(value);
+    else if ((key === '$and' || key === '$or') && Array.isArray(value)) {
+      out[key] = value.map((branch) => castIdFilter(branch as Row));
+    } else out[key] = value;
+  }
+  return out;
+}
+
+/** MongoDB's order for the kinds this fake sorts: missing and null first. */
+function compareForSort(left: unknown, right: unknown): number {
+  const rank = (value: unknown) =>
+    value === undefined || value === null ? 0 : 1;
+  if (rank(left) !== rank(right)) return rank(left) - rank(right);
+  if (rank(left) === 0) return 0;
+  if (left instanceof Date && right instanceof Date) {
+    return left.getTime() - right.getTime();
+  }
+  if (typeof left === 'number' && typeof right === 'number') {
+    return left - right;
+  }
+  if (left instanceof Types.ObjectId && right instanceof Types.ObjectId) {
+    return left.toHexString().localeCompare(right.toHexString());
+  }
+  if (typeof left === 'string' && typeof right === 'string') {
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  throw new Error('the fake sorts only dates, numbers, ids and text');
+}
+
+/** A find's options: a `limit` and a `sort`, and nothing else. */
+function findOptions(options: unknown): {
+  limit?: number;
+  sort?: Record<string, 1 | -1>;
+} {
+  if (options === undefined) return {};
+  for (const key of Object.keys(options as Row)) {
+    if (key !== 'limit' && key !== 'sort') {
+      throw new Error(`the fake reads no find option ${key}`);
+    }
+  }
+  return options as { limit?: number; sort?: Record<string, 1 | -1> };
+}
+
 function before(left: unknown, right: unknown): boolean {
   if (left instanceof Date && right instanceof Date) {
     return left.getTime() < right.getTime();
@@ -336,17 +425,35 @@ function fakeNativeDb(
 /** One model over one list of rows, and nothing beyond what the port asks. */
 function fakeModel(rows: Row[], nativeDb?: unknown) {
   return {
-    find: (filter: Row, projection?: unknown, ...rest: unknown[]) => {
+    find: (
+      filter: Row,
+      projection?: unknown,
+      options?: unknown,
+      ...rest: unknown[]
+    ) => {
       if (rest.length > 0) throw new Error('the fake reads no find options');
-      return leanQuery(async () =>
-        rows
-          .filter((row) => matches(row, filter))
-          .map((row) => project(copyRow(row), projection)),
-      );
+      const { limit, sort } = findOptions(options);
+      return leanQuery(async () => {
+        const found = rows.filter((row) => matches(row, castIdFilter(filter)));
+        if (sort) {
+          found.sort((left, right) => {
+            for (const [key, direction] of Object.entries(sort)) {
+              const order = compareForSort(left[key], right[key]);
+              if (order !== 0) return direction === -1 ? -order : order;
+            }
+            return 0;
+          });
+        }
+        return found
+          .slice(0, typeof limit === 'number' ? limit : undefined)
+          .map((row) => project(copyRow(row), projection));
+      });
     },
     findOne: (filter?: Row, ...rest: unknown[]) => {
       if (rest.length > 0) throw new Error('the fake reads no findOne options');
-      return documentQuery(() => rows.find((row) => matches(row, filter)));
+      return documentQuery(() =>
+        rows.find((row) => matches(row, castIdFilter(filter))),
+      );
     },
     findById: (id: unknown, projection?: unknown, ...rest: unknown[]) => {
       if (rest.length > 0)
@@ -359,7 +466,8 @@ function fakeModel(rows: Row[], nativeDb?: unknown) {
     countDocuments: (filter: Row, ...rest: unknown[]) => {
       if (rest.length > 0) throw new Error('the fake reads no count options');
       return thenable(
-        async () => rows.filter((row) => matches(row, filter)).length,
+        async () =>
+          rows.filter((row) => matches(row, castIdFilter(filter))).length,
       );
     },
     updateOne: (
@@ -369,7 +477,9 @@ function fakeModel(rows: Row[], nativeDb?: unknown) {
       ...rest: unknown[]
     ) => {
       if (rest.length > 0) throw new Error('the fake reads no update options');
-      return thenable(async () => updateOneIn(rows, filter, update, options));
+      return thenable(async () =>
+        updateOneIn(rows, castIdFilter(filter) ?? {}, update, options),
+      );
     },
     db: nativeDb ? { db: nativeDb } : undefined,
   };
@@ -387,13 +497,14 @@ function brokenModel(error: Error) {
   };
 }
 
-/** The adapter over five models, in the constructor's order. */
+/** The adapter over six models, in the constructor's order. */
 const adapterOver = (models: {
   conversions: unknown;
   users: unknown;
   feeRates: unknown;
   referralPayouts: unknown;
   offers: unknown;
+  walletLines?: unknown;
 }) =>
   new MongoDailyPointsAdapter(
     models.conversions as never,
@@ -401,6 +512,7 @@ const adapterOver = (models: {
     models.feeRates as never,
     models.referralPayouts as never,
     models.offers as never,
+    models.walletLines as never,
   );
 
 const brokenAdapter = (error: Error) =>
@@ -410,6 +522,7 @@ const brokenAdapter = (error: Error) =>
     feeRates: brokenModel(error),
     referralPayouts: brokenModel(error),
     offers: brokenModel(error),
+    walletLines: brokenModel(error),
   });
 
 describe('MongoDailyPointsAdapter on the fake store (CI)', () => {
@@ -420,6 +533,7 @@ describe('MongoDailyPointsAdapter on the fake store (CI)', () => {
   const feeRates: Row[] = [];
   const referralPayouts: Row[] = [];
   const payoutRecords: Row[] = [];
+  const walletLines: Row[] = [];
   const lists = [
     conversions,
     offers,
@@ -427,6 +541,7 @@ describe('MongoDailyPointsAdapter on the fake store (CI)', () => {
     feeRates,
     referralPayouts,
     payoutRecords,
+    walletLines,
   ];
   let payoutRecordIndexBuilt = false;
   const byId = (rows: Row[], hexId: string) =>
@@ -435,7 +550,7 @@ describe('MongoDailyPointsAdapter on the fake store (CI)', () => {
         row._id instanceof Types.ObjectId &&
         row._id.equals(new Types.ObjectId(hexId)),
     );
-  const models = (withOffers: boolean) => ({
+  const models = (withOffers: boolean, withWalletLines = true) => ({
     conversions: fakeModel(
       conversions,
       fakeNativeDb(conversions, payoutRecords, () => payoutRecordIndexBuilt),
@@ -444,46 +559,59 @@ describe('MongoDailyPointsAdapter on the fake store (CI)', () => {
     feeRates: fakeModel(feeRates),
     referralPayouts: fakeModel(referralPayouts),
     offers: withOffers ? fakeModel(offers) : undefined,
+    walletLines: withWalletLines ? fakeModel(walletLines) : undefined,
   });
 
-  describeDailyPointsPortContract('fake store', () => ({
-    port: () => adapterOver(models(true)),
-    portWithoutOffers: () => adapterOver(models(false)),
-    reset: async () => {
-      for (const list of lists) list.length = 0;
-      payoutRecordIndexBuilt = false;
-    },
-    storeConversions: async (rows) => {
-      conversions.push(...rows.map((row) => stored(row, ['user_id'])));
-    },
-    storedConversion: async (hexId) => {
-      const found = byId(conversions, hexId);
-      return found ? copyRow(found) : null;
-    },
-    storedConversions: async () => conversions.map(copyRow),
-    changeConversion: async (hexId, fields) => {
-      Object.assign(byId(conversions, hexId)!, copyValue(fields));
-    },
-    storeMembers: async (rows) => {
-      users.push(...rows.map((row) => stored(row, [])));
-    },
-    storeOffers: async (rows) => {
-      offers.push(...rows.map((row) => stored(row, [])));
-    },
-    storeFeeRates: async (rows) => {
-      feeRates.push(...rows.map((row) => stored(row, [])));
-    },
-    storedReferralPayouts: async () => referralPayouts.map(copyRow),
-    buildPayoutRecordIndex: async () => {
-      payoutRecordIndexBuilt = true;
-    },
-    storedPayoutRecords: async () => payoutRecords.map(copyRow),
-    idOf: (hexId) => new Types.ObjectId(hexId),
-    updateStampField: null,
-    brokenPort: () => brokenAdapter(storeDown),
-    // The one error the broken store raises: anything else was made around it.
-    isStoreFailure: (error) => error === storeDown,
-  }));
+  describeDailyPointsPortContract(
+    'fake store',
+    () => ({
+      port: () => adapterOver(models(true)),
+      portWithoutOffers: () => adapterOver(models(false)),
+      portWithoutWalletLines: () => adapterOver(models(true, false)),
+      reset: async () => {
+        for (const list of lists) list.length = 0;
+        payoutRecordIndexBuilt = false;
+      },
+      storeConversions: async (rows) => {
+        conversions.push(...rows.map((row) => stored(row, ['user_id'])));
+      },
+      storedConversion: async (hexId) => {
+        const found = byId(conversions, hexId);
+        return found ? copyRow(found) : null;
+      },
+      storedConversions: async () => conversions.map(copyRow),
+      changeConversion: async (hexId, fields) => {
+        Object.assign(byId(conversions, hexId)!, copyValue(fields));
+      },
+      storeMembers: async (rows) => {
+        users.push(...rows.map((row) => stored(row, [])));
+      },
+      storeOffers: async (rows) => {
+        offers.push(...rows.map((row) => stored(row, [])));
+      },
+      storeFeeRates: async (rows) => {
+        feeRates.push(...rows.map((row) => stored(row, [])));
+      },
+      storedReferralPayouts: async () => referralPayouts.map(copyRow),
+      buildPayoutRecordIndex: async () => {
+        payoutRecordIndexBuilt = true;
+      },
+      storedPayoutRecords: async () => payoutRecords.map(copyRow),
+      idOf: (hexId) => new Types.ObjectId(hexId),
+      updateStampField: null,
+      brokenPort: () => brokenAdapter(storeDown),
+      // The one error the broken store raises: anything else was made around it.
+      isStoreFailure: (error) => error === storeDown,
+      storeFailureKind: storeDown.name,
+      storeReferralPayouts: async (rows) => {
+        referralPayouts.push(
+          ...rows.map((row) => stored(row, ['referrer_id', 'referee_id'])),
+        );
+      },
+      storedWalletLines: async () => walletLines.map(copyRow),
+    }),
+    { clawback: false },
+  );
 
   describe('a store error', () => {
     const id = new Types.ObjectId('6561d0000000000000000001');
@@ -546,6 +674,18 @@ describe('MongoDailyPointsAdapter on the fake store (CI)', () => {
               addPointsToUser: async () => ({}),
             } as never,
             thbPerUsd: 35,
+          }),
+      ],
+      [
+        'owedReferralBonuses',
+        (a) =>
+          a.owedReferralBonuses(new Date(1_000_000), new Set([String(id)])),
+      ],
+      [
+        'recordReferralBonusAttempt',
+        (a) =>
+          a.recordReferralBonusAttempt(id, {
+            $set: { referral_bonus_dispatch_status: 'settled' },
           }),
       ],
     ])('from %s reaches the caller as it came', async (_name, call) => {

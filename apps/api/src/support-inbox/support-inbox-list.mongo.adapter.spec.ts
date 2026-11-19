@@ -2,8 +2,14 @@ import { Types } from 'mongoose';
 
 import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
 
+import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
+
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
-import { SUPPORT_SEARCH_MAX_TIME_MS } from './support-inbox-list.port';
+import {
+  SUPPORT_INBOX_COUNT_KEYS,
+  SUPPORT_SEARCH_MAX_TIME_MS,
+  type SupportInboxSearchCountQuery,
+} from './support-inbox-list.port';
 import {
   fakeSupportInboxListStore,
   type FakeInboxCall,
@@ -18,7 +24,9 @@ import {
  * each read as it is sent, and each test here compares it with the command
  * `SupportInboxService` sent before the move, written out by hand, key order
  * included. The replica-set recordings of the route pin the same commands on
- * the wire.
+ * the wire. Part 7b adds the side-menu counts: each count's `maxTimeMS`, the
+ * order of its stages and of the `$facet`'s keys, the members' `$limit`, and
+ * that a model throwing at once still makes a count reject (#6804, L1).
  */
 
 type Row = Record<string, unknown>;
@@ -380,5 +388,212 @@ describe('MongoSupportInboxListAdapter: the commands it sends (#6468 Part 7a)', 
     expect(await adapter().usernamesByUserId([])).toEqual([]);
     expect(await adapter().usernamesByUserId(['', ''])).toEqual([]);
     expect(store.calls).toEqual([]);
+  });
+
+  // ---- #6468 Part 7b: the side-menu counts ----------------------------------
+
+  /** One count's pipeline, as the service built it before the move. */
+  const countPipeline = (match: Row, scope: Row[] = []): Row[] => [
+    { $match: match },
+    ...scope,
+    { $count: 'threads' },
+  ];
+
+  /** The menu's filters with nothing picked, as the service sends them. */
+  const MENU: SupportInboxSearchCountQuery['filters'] = {
+    all: {},
+    waiting: { statuses: ['open', 'awaiting_draft', 'draft_ready'] },
+    in_app: { channel: 'in_app' },
+    line_oa: { channel: 'line_oa' },
+    messenger: { channel: 'messenger' },
+  };
+
+  /** The searched counts' pipeline, as the service built it before the move. */
+  function searchedPipeline(options: {
+    scope?: Row[];
+    pattern: string;
+    matches: Record<string, Row>;
+    memberLimit: number;
+  }): Row[] {
+    const count = (match: Row) => [{ $match: match }, { $count: 'threads' }];
+    return [
+      ...(options.scope ?? []),
+      ...searchStages(options.pattern),
+      {
+        $facet: {
+          members: [
+            { $match: { gogocash_user_id: { $ne: null } } },
+            { $group: { _id: '$gogocash_user_id' } },
+            { $sort: { _id: -1 } },
+            { $limit: options.memberLimit },
+          ],
+          all: count(options.matches.all),
+          waiting: count(options.matches.waiting),
+          in_app: count(options.matches.in_app),
+          line_oa: count(options.matches.line_oa),
+          messenger: count(options.matches.messenger),
+        },
+      },
+    ];
+  }
+
+  it('reads one count with one aggregate: the filter, then the scope, then one $count, capped at 5 s', async () => {
+    const count = await adapter().countThreads({
+      filter: { channel: 'line_oa', statuses: ['open', 'awaiting_draft'] },
+      countrySet: ['TH'],
+    });
+    const call = only();
+    expect(wire(call.pipeline)).toBe(
+      wire(
+        countPipeline(
+          { channel: 'line_oa', status: { $in: ['open', 'awaiting_draft'] } },
+          SCOPE_TH,
+        ),
+      ),
+    );
+    expect(wire(call.options)).toBe(wire({ maxTimeMS: 5_000 }));
+    expect(ADMIN_V2_SUMMARY_MAX_TIME_MS).toBe(5_000);
+    expect(count).toBe(1);
+  });
+
+  it('counts for head office with no scope stage, sends no channel for none or an empty one and an empty status list as it is, and answers 0 when no row comes back', async () => {
+    expect(
+      await adapter().countThreads({ filter: {}, countrySet: 'all' }),
+    ).toBe(1);
+    expect(wire(only().pipeline)).toBe(wire(countPipeline({})));
+    store.calls.length = 0;
+    expect(
+      await adapter().countThreads({
+        filter: { channel: '', statuses: [] },
+        countrySet: 'all',
+      }),
+    ).toBe(0);
+    expect(wire(only().pipeline)).toBe(
+      wire(countPipeline({ status: { $in: [] } })),
+    );
+  });
+
+  it("reads the searched counts with one aggregate: the scope, the search with its words escaped, then one $facet naming the members first and counting each item in the menu's order, capped at 5 s", async () => {
+    await adapter().countSearchedThreads({
+      countrySet: ['TH'],
+      search: '(order #12)?',
+      filters: {
+        all: {},
+        waiting: { statuses: ['open', 'awaiting_draft', 'draft_ready'] },
+        in_app: { channel: 'in_app' },
+        line_oa: { channel: 'line_oa', statuses: ['open'] },
+        messenger: { channel: 'messenger', statuses: [] },
+      },
+      memberLimit: 7,
+    });
+    const call = only();
+    expect(wire(call.pipeline)).toBe(
+      wire(
+        searchedPipeline({
+          scope: SCOPE_TH,
+          pattern: '\\(order #12\\)\\?',
+          matches: {
+            all: {},
+            waiting: {
+              status: { $in: ['open', 'awaiting_draft', 'draft_ready'] },
+            },
+            in_app: { channel: 'in_app' },
+            line_oa: { channel: 'line_oa', status: { $in: ['open'] } },
+            messenger: { channel: 'messenger', status: { $in: [] } },
+          },
+          memberLimit: 7,
+        }),
+      ),
+    );
+    expect(wire(call.options)).toBe(wire({ maxTimeMS: 5_000 }));
+    expect(SUPPORT_INBOX_COUNT_KEYS).toEqual([
+      'all',
+      'waiting',
+      'in_app',
+      'line_oa',
+      'messenger',
+    ]);
+  });
+
+  it('sends no scope stage for head office, and answers the counts and the members as plain numbers and hex text only', async () => {
+    const answer = await adapter().countSearchedThreads({
+      countrySet: 'all',
+      search: 'line-a',
+      filters: MENU,
+      memberLimit: 50,
+    });
+    expect(wire(only().pipeline)).toBe(
+      wire(
+        searchedPipeline({
+          pattern: 'line-a',
+          matches: {
+            all: {},
+            waiting: {
+              status: { $in: ['open', 'awaiting_draft', 'draft_ready'] },
+            },
+            in_app: { channel: 'in_app' },
+            line_oa: { channel: 'line_oa' },
+            messenger: { channel: 'messenger' },
+          },
+          memberLimit: 50,
+        }),
+      ),
+    );
+    expect(answer).toEqual({
+      counts: { all: 1, waiting: 1, in_app: 0, line_oa: 1, messenger: 0 },
+      memberIds: [MEMBER(1)],
+    });
+    expectExactPortRow(answer, ['counts', 'memberIds']);
+  });
+
+  it('answers 0 for every count and names nobody when the store answers no row at all', async () => {
+    const empty = new MongoSupportInboxListAdapter(
+      { aggregate: () => Promise.resolve([]) } as never,
+      store.users as never,
+    );
+    expect(
+      await empty.countSearchedThreads({
+        countrySet: ['TH'],
+        search: 'made-up-search',
+        filters: MENU,
+        memberLimit: 50,
+      }),
+    ).toEqual({
+      counts: { all: 0, waiting: 0, in_app: 0, line_oa: 0, messenger: 0 },
+      memberIds: [],
+    });
+    expect(await empty.countThreads({ filter: {}, countrySet: 'all' })).toBe(0);
+  });
+
+  it('rejects, never throws at once, when the model throws as it is called, so the service sees every error of a count (#6804 review, L1)', async () => {
+    const error = Object.assign(new Error('operation exceeded time limit'), {
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+    });
+    const throwing = new MongoSupportInboxListAdapter(
+      {
+        aggregate: () => {
+          throw error;
+        },
+      } as never,
+      store.users as never,
+    );
+    const reads: Array<() => Promise<unknown>> = [
+      () => throwing.countThreads({ filter: {}, countrySet: ['TH'] }),
+      () =>
+        throwing.countSearchedThreads({
+          countrySet: 'all',
+          search: 'made-up-search',
+          filters: MENU,
+          memberLimit: 50,
+        }),
+    ];
+    for (const read of reads) {
+      let pending: Promise<unknown> | undefined;
+      expect(() => {
+        pending = read();
+      }).not.toThrow();
+      await expect(pending).rejects.toBe(error);
+    }
   });
 });

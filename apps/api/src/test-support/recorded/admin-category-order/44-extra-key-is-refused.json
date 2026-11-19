@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/category-order",
+    "body": {
+      "order": [
+        "240500000000000000000008",
+        "240500000000000000000003",
+        "240500000000000000000001",
+        "240500000000000000000002",
+        "240500000000000000000007",
+        "240500000000000000000004"
+      ],
+      "more": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-KES3ZjV5DZM60p1eAov1I57jkxo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property more should not exist",
+      "timestamp": "2026-11-15T05:44:00.000Z",
+      "path": "/admin/category-order"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/category-order -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

@@ -15,6 +15,7 @@ import type {
   PurchasePointsScan,
 } from './daily-points.port';
 import { planPurchasePayoutStamp } from './purchase-payout-repair';
+import { planReferralBonusSweep } from './referral-bonus-sweep';
 
 /**
  * The contract every `DailyPointsPort` adapter keeps (#6403 Part 2b-1). The
@@ -95,7 +96,31 @@ export interface DailyPointsContractHarness {
    * failure reaches the caller as the store's own error).
    */
   isStoreFailure(error: unknown): boolean;
+  /**
+   * The kind (`error.name`) of the broken store's own failure, as the settle
+   * step and the clawback log it when they count it rather than throw it.
+   */
+  storeFailureKind: string;
+  /**
+   * Referral payout rows (`_id`, `referrer_id` and `referee_id` hex text,
+   * stored as the store's ids), written outside the port.
+   */
+  storeReferralPayouts(rows: Row[]): Promise<void>;
+  /** Every wallet line (`walletadjustments`) as stored, read outside the port. */
+  storedWalletLines(): Promise<Row[]>;
+  /** The port over a store that keeps no wallet lines. */
+  portWithoutWalletLines(): DailyPointsPort;
 }
+
+/** What a harness can run beyond the rest of the contract. */
+export type DailyPointsContractOptions = {
+  /**
+   * Whether the store runs the clawback's aggregation pipelines (a `$lookup`
+   * with `$expr`). A fake of the models that cannot skips the clawback's
+   * cases, and says so in their titles; `clawbackWired` runs everywhere.
+   */
+  clawback: boolean;
+};
 
 /** A 24-digit hex id: the text of a row or member id. */
 const hex = (n: number): string => `6561d${String(n).padStart(19, '0')}`;
@@ -298,6 +323,7 @@ const idOfRow = (row: Row): string => String(row._id);
 export function describeDailyPointsPortContract(
   name: string,
   harness: () => DailyPointsContractHarness,
+  options: DailyPointsContractOptions = { clawback: true },
 ): void {
   describe(`DailyPointsPort contract (${name})`, () => {
     let h: DailyPointsContractHarness;
@@ -970,6 +996,30 @@ export function describeDailyPointsPortContract(
         expect(outcome).toMatchObject({ amount: 350 });
         expect(await h.storedConversion(hex(131))).toMatchObject({
           legacy_point_amount: 350,
+          add_point: true,
+        });
+      });
+
+      // #6800 review, Low 1 (#6799 row G6): every other call hands in 35, so
+      // an adapter that wrote 35 itself would pass them all.
+      it("freezes a dollar purchase's amount at a second rate the caller hands in, not at one it knows", async () => {
+        await h.storeMembers([openMember(31)]);
+        await h.storeConversions([
+          purchaseRow(31, { currency: 'USD', sale_amount: 10 }),
+        ]);
+        const book = ledger();
+
+        const outcome = await answered(
+          h.port().awardPurchasePoints(await scanned(31), {
+            pointService: book.pointService as never,
+            thbPerUsd: 36,
+          }),
+        );
+
+        expect(outcome).toMatchObject({ amount: 360 });
+        expect([...book.credited.values()]).toEqual([360]);
+        expect(await h.storedConversion(hex(131))).toMatchObject({
+          legacy_point_amount: 360,
           add_point: true,
         });
       });
@@ -1950,5 +2000,858 @@ export function describeDailyPointsPortContract(
           }),
         ));
     });
+
+    // #6403 Part 2b-2: the cash half of the run.
+
+    /** Owed purchase n: paid and completed, its inviter bonus pending and due. */
+    const owedRow = (n: number, over: Row = {}, omit: string[] = []): Row => {
+      const merged: Row = {
+        ...purchaseRow(n),
+        add_point: true,
+        legacy_point_reconciliation_status: 'completed',
+        legacy_point_amount: 250,
+        legacy_point_completed_at: ms(NOW, -DAY),
+        referral_bonus_dispatch_status: 'pending',
+        referral_bonus_dispatch_attempts: 0,
+        ...over,
+      };
+      for (const key of omit) delete merged[key];
+      return merged;
+    };
+
+    describe('owedReferralBonuses', () => {
+      const NOTHING_TRIED: ReadonlySet<string> = new Set();
+      /** Each row differs from a due, owed purchase in one condition alone. */
+      const decoys: Array<[string, Row]> = [
+        ['a pending status', owedRow(1, { conversion_status: 'pending' })],
+        [
+          'a capitalised Approved',
+          owedRow(2, { conversion_status: 'Approved' }),
+        ],
+        ['a padded paid', owedRow(3, { conversion_status: ' paid' })],
+        ['points not added', owedRow(4, { add_point: false })],
+        ['no points flag', owedRow(5, {}, ['add_point'])],
+        ['a points flag stored as text', owedRow(6, { add_point: 'true' })],
+        [
+          'a reconciliation still ready',
+          owedRow(7, { legacy_point_reconciliation_status: 'ready' }),
+        ],
+        [
+          'a quarantined reconciliation',
+          owedRow(8, { legacy_point_reconciliation_status: 'quarantined' }),
+        ],
+        [
+          'a padded completed',
+          owedRow(9, { legacy_point_reconciliation_status: 'completed ' }),
+        ],
+        [
+          'a settled bonus',
+          owedRow(10, { referral_bonus_dispatch_status: 'settled' }),
+        ],
+        [
+          'an exhausted bonus',
+          owedRow(11, { referral_bonus_dispatch_status: 'exhausted' }),
+        ],
+        [
+          'no dispatch status',
+          owedRow(12, {}, ['referral_bonus_dispatch_status']),
+        ],
+        [
+          'eight attempts spent',
+          owedRow(13, { referral_bonus_dispatch_attempts: 8 }),
+        ],
+        [
+          'an attempt count stored as text',
+          owedRow(14, { referral_bonus_dispatch_attempts: '3' }),
+        ],
+        [
+          'a null attempt count',
+          owedRow(15, { referral_bonus_dispatch_attempts: null }),
+        ],
+        [
+          'a next attempt a millisecond after now',
+          owedRow(16, { referral_bonus_dispatch_next_attempt_at: ms(NOW, 1) }),
+        ],
+        [
+          'a null next attempt',
+          owedRow(17, { referral_bonus_dispatch_next_attempt_at: null }),
+        ],
+      ];
+      /**
+       * Each due row. Each branch of the two disjunctions has a row that only
+       * it matches: fewer than eight attempts (31, 34) or no count (35); a
+       * next attempt at or before now (33, 34) or none (31, 32, 35); and each
+       * status spelling and dispatch state.
+       */
+      const due: Array<[string, Row]> = [
+        ['pending, with no attempt spent and no next attempt', owedRow(31)],
+        ['a paid status', owedRow(32, { conversion_status: 'paid' })],
+        [
+          'a failed attempt, due at now itself',
+          owedRow(33, {
+            referral_bonus_dispatch_status: 'failed',
+            referral_bonus_dispatch_attempts: 2,
+            referral_bonus_dispatch_next_attempt_at: NOW,
+          }),
+        ],
+        [
+          'seven attempts spent, due a millisecond before now',
+          owedRow(34, {
+            referral_bonus_dispatch_attempts: 7,
+            referral_bonus_dispatch_next_attempt_at: ms(NOW, -1),
+          }),
+        ],
+        [
+          'no attempt count at all',
+          owedRow(35, {}, ['referral_bonus_dispatch_attempts']),
+        ],
+      ];
+
+      it('lists every owed purchase that is due, and only those', async () => {
+        await h.storeConversions([
+          ...decoys.map(([, row]) => row),
+          ...due.map(([, row]) => row),
+        ]);
+
+        const rows = await answered(
+          h.port().owedReferralBonuses(NOW, NOTHING_TRIED),
+        );
+
+        expect(rows.map(idOfRow).sort()).toEqual(
+          due.map(([, row]) => String(row._id)).sort(),
+        );
+      });
+
+      it.each(decoys)('leaves out %s, stored alone', async (_label, row) => {
+        await h.storeConversions([row]);
+
+        await expect(
+          h.port().owedReferralBonuses(NOW, NOTHING_TRIED),
+        ).resolves.toEqual([]);
+      });
+
+      it.each(due)('finds %s, stored alone', async (_label, row) => {
+        await h.storeConversions([row]);
+
+        const rows = await answered(
+          h.port().owedReferralBonuses(NOW, NOTHING_TRIED),
+        );
+
+        expect(rows.map(idOfRow)).toEqual([String(row._id)]);
+      });
+
+      it('leaves out the purchases tried in this pass, named by their ids as text, and only those', async () => {
+        await h.storeConversions([owedRow(31), owedRow(32), owedRow(33)]);
+
+        const rows = await answered(
+          h.port().owedReferralBonuses(NOW, new Set([hex(131), hex(199)])),
+        );
+
+        expect(rows.map(idOfRow).sort()).toEqual([hex(132), hex(133)]);
+      });
+
+      it('reads the moment it is given: a next attempt after it waits, and one at it is due', async () => {
+        await h.storeConversions([
+          owedRow(33, { referral_bonus_dispatch_next_attempt_at: NOW }),
+        ]);
+
+        await expect(
+          h.port().owedReferralBonuses(ms(NOW, -1), NOTHING_TRIED),
+        ).resolves.toEqual([]);
+        const rows = await answered(
+          h.port().owedReferralBonuses(NOW, NOTHING_TRIED),
+        );
+        expect(rows.map(idOfRow)).toEqual([hex(133)]);
+      });
+
+      it('reads at most 200, however many are owed', async () => {
+        await h.storeConversions(
+          Array.from({ length: 201 }, (_, i) => owedRow(1000 + i)),
+        );
+
+        const rows = await answered(
+          h.port().owedReferralBonuses(NOW, NOTHING_TRIED),
+        );
+
+        expect(rows).toHaveLength(200);
+        expect(new Set(rows.map(idOfRow)).size).toBe(200);
+      });
+
+      it('returns each owed purchase as stored: every field and value, and no field it lacks', async () => {
+        await h.storeConversions([
+          owedRow(1, { conversion_status: 'pending' }),
+          owedRow(
+            31,
+            {
+              provider_payload: { order: 'A-1', lines: [1, 2] },
+              referral_bonus_dispatch_percent: 20,
+            },
+            ['legacy_point_completed_at'],
+          ),
+        ]);
+
+        const rows = await answered(
+          h.port().owedReferralBonuses(NOW, NOTHING_TRIED),
+        );
+
+        expect(rows).toHaveLength(1);
+        expectPlainRow(rows[0]);
+        expect(rows[0]).toEqual(await h.storedConversion(hex(131)));
+        expect(rows[0]._id).toEqual(h.idOf(hex(131)));
+        expect('legacy_point_completed_at' in rows[0]).toBe(false);
+        expect('referral_bonus_dispatch_next_attempt_at' in rows[0]).toBe(
+          false,
+        );
+        expect(String(rows[0].user_id)).toBe(memberHex(31));
+      });
+
+      it('throws when the store fails', async () => {
+        await expect(
+          h.port().owedReferralBonuses(NOW, NOTHING_TRIED),
+        ).resolves.toEqual([]);
+        await expectStoreFailure(() =>
+          h.brokenPort().owedReferralBonuses(NOW, NOTHING_TRIED),
+        );
+      });
+    });
+
+    describe('recordReferralBonusAttempt', () => {
+      /** A stored row without its update stamp, where the store keeps one. */
+      const unstamped = (row: Row | null): Row => {
+        const copy = { ...(row ?? {}) };
+        if (h.updateStampField) delete copy[h.updateStampField];
+        return copy;
+      };
+      // The sweep's own plans: an attempt that settled, and one that failed.
+      const settled = planReferralBonusSweep({
+        outcome: 'paid',
+        attempts: 0,
+        now: NOW,
+      });
+      const failure = planReferralBonusSweep({
+        failed: true,
+        errorKind: 'MongoServerError',
+        attempts: 2,
+        now: NOW,
+      });
+
+      it('writes an outcome onto the row with this id, its fields only, and leaves every other row', async () => {
+        // The other row first, so a write that lost its id would reach it.
+        await h.storeConversions([owedRow(32), owedRow(31)]);
+        const other = await h.storedConversion(hex(132));
+        const before = await h.storedConversion(hex(131));
+
+        await answered(
+          h.port().recordReferralBonusAttempt(h.idOf(hex(131)), settled),
+        );
+
+        expect(unstamped(await h.storedConversion(hex(131)))).toEqual({
+          ...before,
+          ...settled.$set,
+        });
+        expect(await h.storedConversion(hex(132))).toEqual(other);
+      });
+
+      it('raises the attempt count by the failure plan, from 0 where the row has none', async () => {
+        await h.storeConversions([
+          owedRow(31, { referral_bonus_dispatch_attempts: 2 }),
+          owedRow(32, {}, ['referral_bonus_dispatch_attempts']),
+        ]);
+
+        await answered(
+          h.port().recordReferralBonusAttempt(h.idOf(hex(131)), failure),
+        );
+        await answered(
+          h.port().recordReferralBonusAttempt(h.idOf(hex(132)), failure),
+        );
+
+        expect(await h.storedConversion(hex(131))).toMatchObject({
+          ...failure.$set,
+          referral_bonus_dispatch_attempts: 3,
+        });
+        expect(await h.storedConversion(hex(132))).toMatchObject({
+          ...failure.$set,
+          referral_bonus_dispatch_attempts: 1,
+        });
+      });
+
+      it('writes onto the row whatever its state: no condition rides in the write', async () => {
+        await h.storeConversions([
+          owedRow(31, {
+            conversion_status: 'rejected',
+            referral_bonus_dispatch_status: 'settled',
+          }),
+        ]);
+        const waiting = {
+          $set: {
+            referral_bonus_dispatch_status: 'pending',
+            referral_bonus_dispatch_next_attempt_at: ms(NOW, 3_600_000),
+          },
+        };
+
+        await answered(
+          h.port().recordReferralBonusAttempt(h.idOf(hex(131)), waiting),
+        );
+
+        expect(await h.storedConversion(hex(131))).toMatchObject(waiting.$set);
+      });
+
+      it('creates no row for an id no row has', async () => {
+        await h.storeConversions([owedRow(32)]);
+        const before = await h.storedConversions();
+
+        await answered(
+          h.port().recordReferralBonusAttempt(h.idOf(hex(131)), settled),
+        );
+
+        expect(await h.storedConversions()).toEqual(before);
+      });
+
+      it('throws when the store fails', async () => {
+        await h.storeConversions([owedRow(31)]);
+        await expect(
+          h.port().recordReferralBonusAttempt(h.idOf(hex(131)), settled),
+        ).resolves.toBeUndefined();
+        await expectStoreFailure(() =>
+          h.brokenPort().recordReferralBonusAttempt(h.idOf(hex(131)), settled),
+        );
+      });
+    });
+
+    /** The inviter and the friend of the settle step and the clawback. */
+    const INVITER = hex(801);
+    const FRIEND = hex(802);
+    /** The friend's order n, which bonus n names: approved, not paid yet. */
+    const friendOrderRow = (n: number, over: Row = {}): Row => {
+      const base: Row = {
+        _id: hex(300 + n),
+        conversion_id: 9000 + n,
+        source: 'involve',
+        provider_account: 'th',
+        provider_conversion_id: `f-${9000 + n}`,
+        offer_id: 101,
+        offer_name: 'Shop Alpha',
+        user_id: FRIEND,
+        aff_sub1: `user_id:${FRIEND}`,
+        conversion_status: 'approved',
+        partner_status: 'approved',
+        currency: 'THB',
+        sale_amount: 700,
+        payout: 100,
+        datetime_conversion: LONG_AGO,
+      };
+      return {
+        ...base,
+        legacy_point_payout_key: legacyPurchasePointKey(base),
+        ...over,
+      };
+    };
+    const PARTNER_PAID: Row = {
+      partner_status: 'paid',
+      partner_paid_at: ms(LONG_AGO, DAY),
+    };
+    const REJECTED: Row = {
+      conversion_status: 'rejected',
+      partner_status: 'rejected',
+    };
+    const bonusKeyOf = (n: number): string =>
+      `referral:bonus:v1:source:${String(friendOrderRow(n).legacy_point_payout_key)}`;
+    /** The inviter's bonus n, minted pending for order n; older for a lower n. */
+    const bonusRow = (n: number, over: Row = {}): Row => ({
+      _id: hex(400 + n),
+      conversion_id: -(9000 + n),
+      source: 'involve',
+      offer_name: REFERRAL_BONUS_OFFER_NAME,
+      user_id: INVITER,
+      aff_sub1: `user_id:${INVITER}`,
+      conversion_status: 'pending',
+      payout: 10.5,
+      currency: 'THB',
+      datetime_conversion: ms(LONG_AGO, n * 60_000),
+      referral_bonus_payout_key: bonusKeyOf(n),
+      referral_bonus_source_conversion_id: 9000 + n,
+      ...over,
+    });
+    /** Bonus n's payout row: one slot in the friend's ten. */
+    const payoutRowOf = (n: number, over: Row = {}): Row => ({
+      _id: hex(500 + n),
+      referrer_id: INVITER,
+      referee_id: FRIEND,
+      source_conversion_id: 9000 + n,
+      source_payout_key: String(friendOrderRow(n).legacy_point_payout_key),
+      source_amount: 100,
+      percent: 15,
+      bonus_amount: 10.5,
+      idempotency_key: bonusKeyOf(n),
+      createdAt: LONG_AGO,
+      ...over,
+    });
+    /** The caller's callbacks, each a recorder. */
+    const callbacks = () => ({
+      notify: jest.fn(async () => undefined),
+      analytics: jest.fn(async () => undefined),
+      logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    });
+    /** The referral payout rows by their hex id. */
+    const payoutsById = async (): Promise<Map<string, Row>> =>
+      new Map(
+        (await h.storedReferralPayouts()).map((row) => [String(row._id), row]),
+      );
+
+    describe('settleReferralBonuses', () => {
+      const EMPTY_REPORT = {
+        scanned: 0,
+        promoted: 0,
+        voided: 0,
+        waiting: 0,
+        unmatched: 0,
+        lost: 0,
+        failed: 0,
+        repaired: 0,
+        capped: false,
+        wouldPromote: 0,
+        wouldVoid: 0,
+      };
+
+      /** Bonus 1 promotes, 2 voids, 3 waits and 4 has no order. */
+      async function storeFourBonuses(): Promise<void> {
+        await h.storeConversions([
+          friendOrderRow(1, PARTNER_PAID),
+          friendOrderRow(2, REJECTED),
+          friendOrderRow(3),
+          bonusRow(1),
+          bonusRow(2),
+          bonusRow(3),
+          bonusRow(4),
+        ]);
+        await h.storeReferralPayouts([
+          payoutRowOf(1),
+          payoutRowOf(2),
+          payoutRowOf(3),
+        ]);
+      }
+
+      it('promotes, voids, waits and finds no order in one apply step over this store, and tells the caller of the promotion once', async () => {
+        await storeFourBonuses();
+        const before = {
+          waiting: await h.storedConversion(hex(403)),
+          unmatched: await h.storedConversion(hex(404)),
+          order: await h.storedConversion(hex(301)),
+        };
+        const caller = callbacks();
+
+        const report = await answered(
+          h.port().settleReferralBonuses(caller, { mode: 'apply', now: NOW }),
+        );
+
+        expect(report).toEqual({
+          ...EMPTY_REPORT,
+          scanned: 4,
+          promoted: 1,
+          voided: 1,
+          waiting: 1,
+          unmatched: 1,
+        });
+        expect(await h.storedConversion(hex(401))).toMatchObject({
+          conversion_status: 'approved',
+          referral_bonus_settled_at: NOW,
+        });
+        expect(await h.storedConversion(hex(402))).toMatchObject({
+          conversion_status: 'rejected',
+          referral_bonus_void_reason: 'source_rejected',
+          referral_bonus_slot_freed_at: NOW,
+        });
+        expect(await h.storedConversion(hex(403))).toEqual(before.waiting);
+        expect(await h.storedConversion(hex(404))).toEqual(before.unmatched);
+        expect(await h.storedConversion(hex(301))).toEqual(before.order);
+        const payouts = await payoutsById();
+        expect(payouts.get(hex(501))).toMatchObject({ paid_at: NOW });
+        expect(payouts.get(hex(502))).toMatchObject({ voided_at: NOW });
+        expect(payouts.get(hex(503))?.paid_at ?? null).toBeNull();
+        expect(payouts.get(hex(503))?.voided_at ?? null).toBeNull();
+        expect(caller.notify.mock.calls).toEqual([
+          [
+            {
+              userId: INVITER,
+              amount: 10.5,
+              currency: 'THB',
+              idempotencyKey: bonusKeyOf(1),
+            },
+          ],
+        ]);
+        expect(caller.analytics.mock.calls).toEqual([
+          [
+            {
+              referrerId: INVITER,
+              bonus: 10.5,
+              currency: 'THB',
+              idempotencyKey: bonusKeyOf(1),
+            },
+          ],
+        ]);
+        expect(caller.logger.error).not.toHaveBeenCalled();
+      });
+
+      it('frees the slot of a void a crash left counted, and marks the bonus', async () => {
+        await h.storeConversions([
+          bonusRow(5, {
+            conversion_status: 'rejected',
+            referral_bonus_void_reason: 'source_rejected',
+          }),
+        ]);
+        await h.storeReferralPayouts([payoutRowOf(5, { voided_at: null })]);
+
+        const report = await answered(
+          h
+            .port()
+            .settleReferralBonuses(callbacks(), { mode: 'apply', now: NOW }),
+        );
+
+        expect(report).toEqual({ ...EMPTY_REPORT, repaired: 1 });
+        expect((await payoutsById()).get(hex(505))).toMatchObject({
+          voided_at: NOW,
+        });
+        expect(await h.storedConversion(hex(405))).toMatchObject({
+          referral_bonus_slot_freed_at: NOW,
+        });
+      });
+
+      it("reports through the caller's logger what a dry run would do, and writes nothing and tells no one", async () => {
+        await storeFourBonuses();
+        const conversions = await h.storedConversions();
+        const payouts = await h.storedReferralPayouts();
+        const caller = callbacks();
+
+        const report = await answered(
+          h.port().settleReferralBonuses(caller, { mode: 'dry-run', now: NOW }),
+        );
+
+        expect(report).toEqual({
+          ...EMPTY_REPORT,
+          scanned: 4,
+          waiting: 1,
+          unmatched: 1,
+          wouldPromote: 1,
+          wouldVoid: 1,
+        });
+        expect(caller.logger.log.mock.calls).toEqual([
+          [`Referral bonus settle (dry-run) would promote ${hex(401)}.`],
+          [`Referral bonus settle (dry-run) would void ${hex(402)}.`],
+        ]);
+        expect(await h.storedConversions()).toEqual(conversions);
+        expect(await h.storedReferralPayouts()).toEqual(payouts);
+        expect(caller.notify).not.toHaveBeenCalled();
+        expect(caller.analytics).not.toHaveBeenCalled();
+      });
+
+      it('reads and writes nothing when off, even over a store that is down', async () => {
+        await storeFourBonuses();
+        const conversions = await h.storedConversions();
+        const caller = callbacks();
+
+        await expect(
+          h.port().settleReferralBonuses(caller, { mode: 'off', now: NOW }),
+        ).resolves.toEqual(EMPTY_REPORT);
+        await expect(
+          h
+            .brokenPort()
+            .settleReferralBonuses(caller, { mode: 'off', now: NOW }),
+        ).resolves.toEqual(EMPTY_REPORT);
+
+        expect(await h.storedConversions()).toEqual(conversions);
+        expect(caller.logger.error).not.toHaveBeenCalled();
+      });
+
+      it('promotes a bonus once: a second step finds nothing left to settle and tells no one again', async () => {
+        await storeFourBonuses();
+        const caller = callbacks();
+        await answered(
+          h.port().settleReferralBonuses(caller, { mode: 'apply', now: NOW }),
+        );
+        const conversions = await h.storedConversions();
+        const payouts = await h.storedReferralPayouts();
+
+        const report = await answered(
+          h.port().settleReferralBonuses(caller, {
+            mode: 'apply',
+            now: ms(NOW, DAY),
+          }),
+        );
+
+        expect(report).toEqual({
+          ...EMPTY_REPORT,
+          scanned: 2,
+          waiting: 1,
+          unmatched: 1,
+        });
+        expect(await h.storedConversions()).toEqual(conversions);
+        expect(await h.storedReferralPayouts()).toEqual(payouts);
+        expect(caller.notify).toHaveBeenCalledTimes(1);
+        expect(caller.analytics).toHaveBeenCalledTimes(1);
+      });
+
+      it("records each settled bonus as a payout record over this store's conversions, with the dual write on and its index built", () =>
+        withEnv({ PAYOUT_RECORD_DUAL_WRITE_ENABLED: '1' }, async () => {
+          await h.buildPayoutRecordIndex();
+          await storeFourBonuses();
+
+          await answered(
+            h
+              .port()
+              .settleReferralBonuses(callbacks(), { mode: 'apply', now: NOW }),
+          );
+
+          expect(
+            (await h.storedPayoutRecords())
+              .map(
+                (row) =>
+                  `${String(row.origin_collection)}:${String(row.origin_id)}`,
+              )
+              .sort(),
+          ).toEqual([`conversions:${hex(401)}`, `conversions:${hex(402)}`]);
+        }));
+
+      it("counts a store failure and logs it by its kind through the caller's logger, and does not throw", async () => {
+        const caller = callbacks();
+        await expect(
+          h.port().settleReferralBonuses(caller, { mode: 'apply', now: NOW }),
+        ).resolves.toEqual(EMPTY_REPORT);
+
+        const report = await answered(
+          h
+            .brokenPort()
+            .settleReferralBonuses(caller, { mode: 'apply', now: NOW }),
+        );
+
+        expect(report).toEqual({ ...EMPTY_REPORT, failed: 2 });
+        expect(caller.logger.error.mock.calls).toEqual([
+          [
+            `Referral bonus settle could not repair the freed slots: ${h.storeFailureKind}.`,
+          ],
+          [
+            `Referral bonus settle could not read a page of pending bonuses: ${h.storeFailureKind}.`,
+          ],
+        ]);
+      });
+    });
+
+    describe('clawbackWired', () => {
+      it("answers whether the store keeps the inviters' wallet lines", () => {
+        expect({
+          withLines: h.port().clawbackWired(),
+          withoutLines: h.portWithoutWalletLines().clawbackWired(),
+        }).toEqual({ withLines: true, withoutLines: false });
+      });
+    });
+
+    (options.clawback ? describe : describe.skip)(
+      options.clawback
+        ? 'clawBackReferralBonuses'
+        : 'clawBackReferralBonuses (not on this store: it cannot run the aggregation pipelines; see the MongoDB run)',
+      () => {
+        const takeBackKey = (n: number) =>
+          `referral-bonus-reversal:${hex(400 + n)}:1:take_back`;
+        const restoreKey = (n: number) =>
+          `referral-bonus-reversal:${hex(400 + n)}:1:restore`;
+
+        /** Bonus 6's order ended rejected; bonus 7's is still approved. */
+        async function storePaidBonuses(): Promise<void> {
+          await h.storeConversions([
+            friendOrderRow(6, REJECTED),
+            friendOrderRow(7),
+            bonusRow(6, { conversion_status: 'approved' }),
+            bonusRow(7, { conversion_status: 'approved' }),
+          ]);
+          await h.storeReferralPayouts([payoutRowOf(6), payoutRowOf(7)]);
+        }
+
+        it('takes back a paid bonus whose friend order ended rejected: one debit line for the inviter, the slot freed, the bonus marked, and the caller told once', async () => {
+          await storePaidBonuses();
+          const kept = await h.storedConversion(hex(407));
+          const caller = callbacks();
+
+          const report = await answered(
+            h
+              .port()
+              .clawBackReferralBonuses(caller, { mode: 'apply', now: NOW }),
+          );
+
+          expect(report).toMatchObject({
+            scanned: 1,
+            tookBack: 1,
+            slotsFreed: 1,
+            restored: 0,
+            lost: 0,
+            failed: 0,
+            notifyFailed: 0,
+          });
+          const lines = await h.storedWalletLines();
+          expect(lines).toHaveLength(1);
+          expect(lines[0]).toMatchObject({
+            type: 'debit',
+            amount: 10.5,
+            idempotency_key: takeBackKey(6),
+          });
+          expect(String(lines[0].user_id)).toBe(INVITER);
+          expect(await h.storedConversion(hex(406))).toMatchObject({
+            referral_bonus_reversal_count: 1,
+            referral_bonus_reversal_open_at: NOW,
+            referral_bonus_reversal_final_at: NOW,
+          });
+          expect(await h.storedConversion(hex(407))).toEqual(kept);
+          const payouts = await payoutsById();
+          expect(payouts.get(hex(506))).toMatchObject({ voided_at: NOW });
+          expect(payouts.get(hex(507))?.voided_at ?? null).toBeNull();
+          expect(caller.notify.mock.calls).toEqual([
+            [
+              expect.objectContaining({
+                kind: 'take_back',
+                userId: INVITER,
+                amount: 10.5,
+                currency: 'THB',
+                reference: '9006',
+                idempotencyKey: takeBackKey(6),
+              }),
+            ],
+          ]);
+          expect(caller.logger.error).not.toHaveBeenCalled();
+        });
+
+        it('takes a bonus back once: a second apply run writes no second line', async () => {
+          await storePaidBonuses();
+          await answered(
+            h.port().clawBackReferralBonuses(callbacks(), {
+              mode: 'apply',
+              now: NOW,
+            }),
+          );
+          const lines = await h.storedWalletLines();
+          const conversions = await h.storedConversions();
+
+          const report = await answered(
+            h.port().clawBackReferralBonuses(callbacks(), {
+              mode: 'apply',
+              now: ms(NOW, DAY),
+            }),
+          );
+
+          expect(report).toMatchObject({ tookBack: 0, restored: 0, failed: 0 });
+          expect(await h.storedWalletLines()).toEqual(lines);
+          expect(await h.storedConversions()).toEqual(conversions);
+        });
+
+        it('gives back, with one credit line, a bonus whose partner reversal was undone, in restores-only, and takes nothing back there', async () => {
+          await h.storeConversions([
+            friendOrderRow(8, { partner_reversal_open_at: LONG_AGO }),
+            bonusRow(8, { conversion_status: 'approved' }),
+          ]);
+          await h.storeReferralPayouts([payoutRowOf(8)]);
+          await answered(
+            h.port().clawBackReferralBonuses(callbacks(), {
+              mode: 'apply',
+              now: ms(NOW, -DAY),
+            }),
+          );
+          await h.changeConversion(hex(308), {
+            partner_reversal_open_at: null,
+          });
+          // Rejected, but restores-only never starts a take-back.
+          await h.storeConversions([
+            friendOrderRow(9, REJECTED),
+            bonusRow(9, { conversion_status: 'approved' }),
+          ]);
+          const untouched = await h.storedConversion(hex(409));
+          const caller = callbacks();
+
+          const report = await answered(
+            h.port().clawBackReferralBonuses(caller, {
+              mode: 'restores-only',
+              now: NOW,
+            }),
+          );
+
+          expect(report).toMatchObject({
+            restored: 1,
+            tookBack: 0,
+            failed: 0,
+          });
+          const lines = await h.storedWalletLines();
+          expect(
+            lines.map((line) => [line.idempotency_key, line.type]).sort(),
+          ).toEqual([
+            [restoreKey(8), 'credit'],
+            [takeBackKey(8), 'debit'],
+          ]);
+          expect(
+            (await h.storedConversion(hex(408)))
+              ?.referral_bonus_reversal_open_at ?? null,
+          ).toBeNull();
+          expect(await h.storedConversion(hex(409))).toEqual(untouched);
+          expect(caller.notify.mock.calls).toEqual([
+            [
+              expect.objectContaining({
+                kind: 'restore',
+                userId: INVITER,
+                idempotencyKey: restoreKey(8),
+              }),
+            ],
+          ]);
+        });
+
+        it("reports through the caller's logger in dry-run what it would take back, and writes nothing", async () => {
+          await storePaidBonuses();
+          const conversions = await h.storedConversions();
+          const caller = callbacks();
+
+          const report = await answered(
+            h
+              .port()
+              .clawBackReferralBonuses(caller, { mode: 'dry-run', now: NOW }),
+          );
+
+          expect(report).toMatchObject({
+            wouldTakeBack: 1,
+            tookBack: 0,
+            failed: 0,
+          });
+          expect(caller.logger.log.mock.calls).toEqual([
+            [
+              `Referral bonus clawback (dry-run) would take back ${hex(406)} (source_rejected).`,
+            ],
+          ]);
+          expect(await h.storedWalletLines()).toEqual([]);
+          expect(await h.storedConversions()).toEqual(conversions);
+          expect(caller.notify).not.toHaveBeenCalled();
+        });
+
+        it("counts a store failure and logs it by its kind through the caller's logger, and does not throw", async () => {
+          const caller = callbacks();
+          await expect(
+            h
+              .port()
+              .clawBackReferralBonuses(caller, { mode: 'apply', now: NOW }),
+          ).resolves.toMatchObject({ failed: 0 });
+
+          const report = await answered(
+            h
+              .brokenPort()
+              .clawBackReferralBonuses(caller, { mode: 'apply', now: NOW }),
+          );
+
+          expect(report).toMatchObject({ failed: 3, scanned: 0 });
+          expect(caller.logger.error.mock.calls).toEqual([
+            [
+              `Referral bonus clawback could not read a page of taken-back bonuses: ${h.storeFailureKind}.`,
+            ],
+            [
+              `Referral bonus clawback could not read a page of take-back lines: ${h.storeFailureKind}.`,
+            ],
+            [
+              `Referral bonus clawback could not read a page of paid bonuses: ${h.storeFailureKind}.`,
+            ],
+          ]);
+        });
+      },
+    );
   });
 }

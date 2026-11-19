@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/rules"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-UAkLHOAKL/xF2J5OtbGF1zrH4mY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:40:00.000Z",
+      "path": "/admin/search/rules"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/search/rules -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

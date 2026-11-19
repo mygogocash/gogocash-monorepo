@@ -1,0 +1,211 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/rules/24020000000000000000002a",
+    "body": {
+      "is_active": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "611",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"263-S/pB5wxGNvTy4Iycl6/uGac+mkE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "treatment": "boost",
+      "_id": "24020000000000000000002a",
+      "offer_id": "240100000000000000000002",
+      "createdAt": "2026-11-01T07:00:00.000Z",
+      "updatedAt": "2026-11-15T07:51:00.000Z",
+      "keywords": [
+        "low"
+      ],
+      "boost_weight": 4,
+      "is_active": true,
+      "clashes": [
+        {
+          "keyword": "low",
+          "draft_wins": true,
+          "winner": {
+            "id": null,
+            "offer_id": "240100000000000000000002",
+            "offer_name": "Synthetic Travel Shop",
+            "treatment": "boost",
+            "weight": 4,
+            "created_at": null
+          },
+          "others": [
+            {
+              "id": "240200000000000000000028",
+              "offer_id": "240100000000000000000001",
+              "offer_name": "Synthetic Hotel Display",
+              "treatment": "boost",
+              "weight": 0.5,
+              "created_at": "2026-11-01T06:00:00.000Z"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "24020000000000000000002a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "24020000000000000000002a"
+          }
+        },
+        "update": {
+          "$set": {
+            "is_active": true,
+            "updatedAt": {
+              "$date": "2026-11-15T07:51:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T07:51:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_rule.updated",
+          "entity_type": "search_rule",
+          "entity_id": "24020000000000000000002a",
+          "summary": "is_active (none) <U+2192> true",
+          "metadata": {
+            "changes": [
+              {
+                "field": "is_active",
+                "from": null,
+                "to": true
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "is_active": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24020000000000000000002a"
+            },
+            "boost_weight": 4,
+            "createdAt": {
+              "$date": "2026-11-01T07:00:00.000Z"
+            },
+            "is_active": true,
+            "keywords": [
+              "low"
+            ],
+            "offer_id": "240100000000000000000002",
+            "updatedAt": {
+              "$date": "2026-11-15T07:51:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af964640204060402000001"
+            },
+            "action": "search_rule.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "24020000000000000000002a",
+            "entity_type": "search_rule",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "is_active",
+                  "from": null,
+                  "to": true
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T07:51:00.000Z"
+            },
+            "summary": "is_active (none) <U+2192> true"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

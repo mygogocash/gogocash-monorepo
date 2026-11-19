@@ -2,4 +2,4 @@
 
 - Lesson: In a real-MongoDB spec whose fixtures sit at fixed dates, freeze `Date` in every test that runs a scan with a window measured from the clock (ten local days back, ninety days back), not only in the race that needs two instants. A test on the real clock passes until the fixed dates leave the window, then fails with no code change, and the PR's evidence stops reproducing days later. Set the frozen clock in the describe's `beforeEach`, so a test added later cannot forget it (as `2026-11-15-a-time-dependent-screen-with-a-fixed-sample-date-pins-the-clock.md` says for screens).
 - Why: In #6403 Part 2b-1 only race 1 froze the clock. Race 2 and the refused-write tests scanned the real clock against purchases bought on 12 Nov 2026, so the `off` scan's ten-day window would have dropped them from 22 Nov and the ninety-day approval window from 10 Feb 2027 (pre-push review, a Medium).
-- Source: #6403 Part 2b-1 (`apps/api/src/point/daily-points.money.mongo.spec.ts`)
+- Source: #6800 (#6403 Part 2b-1: `apps/api/src/point/daily-points.money.mongo.spec.ts`)

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist",
+    "body": {
+      "term": "synthetic fresh"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-6Tza0R4YoxBf9raiUI7OjqVuYBk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T07:50:00.000Z",
+      "path": "/admin/search/blacklist"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/blacklist -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ]
+  }
+}

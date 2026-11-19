@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/blacklist/240400000000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-aidcRDptCAtB0YsUY6qEQyPvWTw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:15:00.000Z",
+      "path": "/admin/search/blacklist/240400000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchblacklists",
+        "filter": {
+          "_id": {
+            "$oid": "240400000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/blacklist/240400000000000000000001 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

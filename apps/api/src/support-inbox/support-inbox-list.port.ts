@@ -3,12 +3,12 @@ import type { SupportChannel } from '@gogocash/contracts';
 import type { AdminCountrySet } from '../admin/scope/admin-geo-scope';
 
 /**
- * The inbox list port of the data-access layer (#6468 Part 7a).
+ * The inbox list port of the data-access layer (#6468 Part 7a and 7b).
  * `SupportInboxService` reads the admin inbox list (the legacy array and the
- * paged list with its search), each chat's newest messages and its member's
- * username only through it. `MongoSupportInboxListAdapter` is the MongoDB
- * side, and every adapter runs the shared contract in
- * `support-inbox-list.port.contract.ts`.
+ * paged list with its search), its side-menu counts (with and without a
+ * search), each chat's newest messages and its member's username only through
+ * it. `MongoSupportInboxListAdapter` is the MongoDB side, and every adapter
+ * runs the shared contract in `support-inbox-list.port.contract.ts`.
  *
  * Ids cross this boundary as 24 hex characters in lower case, both ways. A
  * thread id or a cursor id that is not 24 hex characters makes the read
@@ -17,9 +17,10 @@ import type { AdminCountrySet } from '../admin/scope/admin-geo-scope';
  *
  * What stays in the service: the empty-assignment answers, the cursor's
  * decoding (a bad cursor is a 400 before any read) and encoding, which
- * statuses a filter means, the page cut, the 503 of a search past its time
- * limit, and every serializer. No method writes, opens a transaction or logs.
- * A store failure throws, and no method answers an empty list to hide one.
+ * statuses a filter means, which filter each side-menu item applies, the
+ * page cut, the 503 of a search past its time limit, and every serializer
+ * and answer. No method writes, opens a transaction or logs. A store failure
+ * throws, and no method answers an empty list or a count of 0 to hide one.
  *
  * Members are records of the user module. The inbox reads their market and
  * username here, in its own adapter, call for call as the service did before
@@ -133,6 +134,55 @@ export type SupportInboxUsername = {
   username: string;
 };
 
+/**
+ * A side-menu item's filter (#4361): the paged list's channel and statuses,
+ * read as the paged list reads them, so a count never filters differently
+ * from the rows its item opens.
+ */
+export type SupportInboxThreadFilter = Pick<
+  SupportInboxPageQuery,
+  'channel' | 'statuses'
+>;
+
+/** The side menu's items (#4361), in the order their counts are read. */
+export const SUPPORT_INBOX_COUNT_KEYS = [
+  'all',
+  'waiting',
+  'in_app',
+  'line_oa',
+  'messenger',
+] as const;
+
+export type SupportInboxCountKey = (typeof SUPPORT_INBOX_COUNT_KEYS)[number];
+
+/** What the searched side-menu counts read (#4273 slice 3). */
+export type SupportInboxSearchCountQuery = {
+  /** As in `SupportInboxPageQuery`. */
+  countrySet: AdminCountrySet;
+  /**
+   * Only chats this text matches, as in `SupportInboxPageQuery`. Not empty:
+   * a count without a search is `countThreads`.
+   */
+  search: string;
+  /** Each item's filter, applied to the chats the scope and the search keep. */
+  filters: Readonly<Record<SupportInboxCountKey, SupportInboxThreadFilter>>;
+  /** At most this many members are named. */
+  memberLimit: number;
+};
+
+/** The searched side-menu counts, and the members whose chats they count. */
+export type SupportInboxSearchCounts = {
+  /** For each item, how many chats its filter keeps: 0 for none. */
+  counts: Record<SupportInboxCountKey, number>;
+  /**
+   * The members linked to the chats the scope and the search keep, whatever
+   * the filters, as hex: each once, the larger id first, at most
+   * `memberLimit`. An unlinked chat names nobody; a member who no longer
+   * exists is named by the link the chat keeps.
+   */
+  memberIds: string[];
+};
+
 export abstract class SupportInboxListPort {
   /**
    * The legacy list: the chats in `countrySet`, newest `last_inbound_at`
@@ -171,4 +221,22 @@ export abstract class SupportInboxListPort {
   abstract usernamesByUserId(
     userIds: readonly string[],
   ): Promise<SupportInboxUsername[]>;
+
+  /**
+   * One side-menu count without a search: how many chats in `countrySet`
+   * `filter` keeps, whatever their sort time, 0 for none. A count stops after
+   * `ADMIN_V2_SUMMARY_MAX_TIME_MS` and throws.
+   */
+  abstract countThreads(query: {
+    filter: SupportInboxThreadFilter;
+    countrySet: AdminCountrySet;
+  }): Promise<number>;
+
+  /**
+   * The five side-menu counts for a search, read in one pass with the members
+   * they count. The read stops after `SUPPORT_SEARCH_MAX_TIME_MS` and throws.
+   */
+  abstract countSearchedThreads(
+    query: SupportInboxSearchCountQuery,
+  ): Promise<SupportInboxSearchCounts>;
 }

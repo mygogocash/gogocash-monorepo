@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules/clash-check",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "boost",
+      "keywords": []
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "14",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e-p3C85c61P6aBNZS1u/5hAKgWrvk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "clashes": []
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": []
+  }
+}

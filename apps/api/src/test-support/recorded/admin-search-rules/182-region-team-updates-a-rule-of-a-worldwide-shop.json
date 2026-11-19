@@ -1,0 +1,253 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/rules/240200000000000000000004",
+    "body": {
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "238",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ee-ekbLxlivnsiXb+fAnwwCQ5U0Xzg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "boost_weight": 1,
+      "_id": "240200000000000000000004",
+      "offer_id": "240100000000000000000004",
+      "createdAt": "2026-11-01T09:00:00.000Z",
+      "updatedAt": "2026-11-15T08:02:00.000Z",
+      "treatment": "boost",
+      "keywords": [
+        "sale"
+      ],
+      "is_active": false,
+      "clashes": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "240100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "is_active": false,
+            "updatedAt": {
+              "$date": "2026-11-15T08:02:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:02:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_rule.updated",
+          "entity_type": "search_rule",
+          "entity_id": "240200000000000000000004",
+          "summary": "is_active (none) <U+2192> false",
+          "metadata": {
+            "changes": [
+              {
+                "field": "is_active",
+                "from": null,
+                "to": false
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "240100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "is_active": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000004"
+              },
+              {
+                "$oid": "240100000000000000000001"
+              },
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000003"
+              },
+              {
+                "$oid": "2401000000000000000003e7"
+              },
+              {
+                "$oid": "240100000000000000000005"
+              },
+              {
+                "$oid": "240100000000000000000006"
+              },
+              {
+                "$oid": "240100000000000000000007"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240200000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T09:00:00.000Z"
+            },
+            "is_active": false,
+            "keywords": [
+              "sale"
+            ],
+            "offer_id": "240100000000000000000004",
+            "treatment": "boost",
+            "updatedAt": {
+              "$date": "2026-11-15T08:02:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af966f80204060402000001"
+            },
+            "action": "search_rule.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "240200000000000000000004",
+            "entity_type": "search_rule",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "is_active",
+                  "from": null,
+                  "to": false
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T08:02:00.000Z"
+            },
+            "summary": "is_active (none) <U+2192> false"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

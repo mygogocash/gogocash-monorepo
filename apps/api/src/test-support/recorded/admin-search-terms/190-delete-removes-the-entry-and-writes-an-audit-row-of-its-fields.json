@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/blacklist/240400000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchblacklists",
+        "filter": {
+          "_id": {
+            "$oid": "240400000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchblacklists",
+        "filter": {
+          "_id": {
+            "$oid": "240400000000000000000001"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "remove": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:10:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_blacklist.deleted",
+          "entity_type": "search_blacklist",
+          "entity_id": "240400000000000000000001",
+          "summary": "term synthetic casino <U+2192> (none); reason Synthetic reason <U+2192> (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "term",
+                "from": "synthetic casino",
+                "to": null
+              },
+              {
+                "field": "reason",
+                "from": "Synthetic reason",
+                "to": null
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "240400000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T08:00:00.000Z"
+            },
+            "reason": "Synthetic reason",
+            "term": "synthetic casino",
+            "updatedAt": {
+              "$date": "2026-11-01T08:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af968d80204060402000001"
+            },
+            "action": "search_blacklist.deleted",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "240400000000000000000001",
+            "entity_type": "search_blacklist",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "term",
+                  "from": "synthetic casino",
+                  "to": null
+                },
+                {
+                  "field": "reason",
+                  "from": "Synthetic reason",
+                  "to": null
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T08:10:00.000Z"
+            },
+            "summary": "term synthetic casino <U+2192> (none); reason Synthetic reason <U+2192> (none)"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

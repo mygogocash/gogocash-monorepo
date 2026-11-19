@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/reorder",
+    "body": {
+      "order": [
+        5
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-+dviFPWLlI6aqLcO8bzxy6w+7qY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The featured term id you provided is not valid.",
+      "timestamp": "2026-11-15T06:25:00.000Z",
+      "path": "/admin/search/featured-terms/reorder"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/featured-terms/reorder -> 400: The featured term id you provided is not valid.",
+          "BadRequestException: The featured term id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/blacklist/240400000000000000000001"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-Bg9kwiy4Oqs+lQlLfP/MqPW3atw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T08:14:00.000Z",
+      "path": "/admin/search/blacklist/240400000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/blacklist/240400000000000000000001 -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ]
+  }
+}

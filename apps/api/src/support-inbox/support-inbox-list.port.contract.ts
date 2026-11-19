@@ -2,13 +2,17 @@ import { captureEveryLog } from 'src/test-support/capture-every-log';
 import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
 
 import type {
+  SupportInboxCountKey,
   SupportInboxListPort,
   SupportInboxPageQuery,
   SupportInboxPageThread,
+  SupportInboxSearchCounts,
+  SupportInboxThreadFilter,
 } from './support-inbox-list.port';
 
 /**
- * The contract every `SupportInboxListPort` adapter keeps (#6468 Part 7a).
+ * The contract every `SupportInboxListPort` adapter keeps (#6468 Part 7a; the
+ * side-menu counts, Part 7b).
  * The MongoDB adapter runs it now, on a fake store in CI and on a real replica
  * set; a later adapter runs the same suite. Data is synthetic.
  *
@@ -44,12 +48,26 @@ import type {
  *   decoy for each of its clauses, newest by `createdAt` then the larger id,
  *   and only the chats asked for;
  * - `usernamesByUserId`: only the members asked for, once each, `''` for no
- *   username or one that is not text.
+ *   username or one that is not text;
+ * - `countThreads` (#6468 Part 7b): every chat whatever its sort time, the
+ *   channel, each status of the list and an empty list, the two together,
+ *   and the scope (another market, the home-market fold, a member who no
+ *   longer exists, an unlinked chat), 0 for none;
+ * - `countSearchedThreads`: each of the five counts through its own item's
+ *   filter, each arm of the search and its newest delivered message, the
+ *   scope before the search, and the members: each once (the group key),
+ *   the larger id first, at most the limit after the sort, whatever the
+ *   filters, nobody for an unlinked chat, and a member who no longer exists
+ *   named by the chat's link.
+ * Every count is read with the paged list for the same filter, scope and
+ * search, and must equal the chats the list answers (`countHolds`,
+ * `searchedHolds`).
  *
  * What it cannot see: a read's `lean` flag and its projection on the store
  * (the answers are mapped field by field), each source's own `$limit` (the
- * merged list is cut again), the search's time limit, and the order the keys
- * of a command are sent in. The adapter spec and the recorded route pin them.
+ * merged list is cut again), the time limits of the search and the counts,
+ * and the order the keys of a command are sent in. The adapter spec and the
+ * recorded route pin them.
  */
 export interface SupportInboxListContractHarness {
   /** A port over the store the suite empties before each test. */
@@ -170,6 +188,14 @@ const LATEST_MESSAGE_KEYS = [
   'attachment_ids',
   'createdAt',
 ] as const;
+/** The five side-menu items, as the counts answer them (#6468 Part 7b). */
+const COUNT_KEYS: readonly SupportInboxCountKey[] = [
+  'all',
+  'waiting',
+  'in_app',
+  'line_oa',
+  'messenger',
+];
 
 /** Words a member wrote, which must never reach a log. */
 const MEMBER_WORDS = 'made up words about a late kilo parcel';
@@ -1547,6 +1573,597 @@ export function describeSupportInboxListPortContract(
           broken.newestMessagePerThread([THREAD(1)], 'delivered'),
         ).rejects.toThrow();
         await expect(broken.usernamesByUserId([MEMBER(1)])).rejects.toThrow();
+      });
+    });
+
+    // ---- #6468 Part 7b: the side-menu counts --------------------------------
+
+    type CountFilters = Record<SupportInboxCountKey, SupportInboxThreadFilter>;
+
+    /** No filter in any item, unless `over` gives one. */
+    const everyItem = (over: Partial<CountFilters> = {}): CountFilters => ({
+      all: {},
+      waiting: {},
+      in_app: {},
+      line_oa: {},
+      messenger: {},
+      ...over,
+    });
+
+    /** The filters of the side menu with nothing picked, as the service sends them. */
+    const MENU = everyItem({
+      waiting: { statuses: ['open', 'awaiting_draft', 'draft_ready'] },
+      in_app: { channel: 'in_app' },
+      line_oa: { channel: 'line_oa' },
+      messenger: { channel: 'messenger' },
+    });
+
+    /**
+     * One count without a search, read with the paged list for the same
+     * filter and scope: the count must be the number of chats the list
+     * answers. Answers the count.
+     */
+    async function countHolds(
+      filter: SupportInboxThreadFilter,
+      countrySet: SupportInboxPageQuery['countrySet'] = HQ,
+    ): Promise<number> {
+      const count = await h.port().countThreads({ filter, countrySet });
+      const rows = await page({ ...filter, countrySet, limit: 200 });
+      expect({ filter, countrySet, count }).toEqual({
+        filter,
+        countrySet,
+        count: rows.length,
+      });
+      expect(Number.isInteger(count)).toBe(true);
+      return count;
+    }
+
+    /**
+     * The searched counts, read with the paged list for the same filter,
+     * scope and search: each count must be the number of chats the list
+     * answers, and the members named must be those of every chat the list
+     * answers for the search with no filter, each once, the larger id first,
+     * at most `memberLimit`. Answers the searched counts.
+     */
+    async function searchedHolds(
+      search: string,
+      over: {
+        filters?: CountFilters;
+        countrySet?: SupportInboxPageQuery['countrySet'];
+        memberLimit?: number;
+      } = {},
+    ): Promise<SupportInboxSearchCounts> {
+      const countrySet = over.countrySet ?? HQ;
+      const filters = over.filters ?? MENU;
+      const memberLimit = over.memberLimit ?? 50;
+      const answer = await h
+        .port()
+        .countSearchedThreads({ countrySet, search, filters, memberLimit });
+      expectExactPortRow(answer, ['counts', 'memberIds']);
+      expectExactPortRow(answer.counts, COUNT_KEYS);
+      for (const key of COUNT_KEYS) {
+        const rows = await page({
+          ...filters[key],
+          countrySet,
+          search,
+          limit: 200,
+        });
+        expect({ key, count: answer.counts[key] }).toEqual({
+          key,
+          count: rows.length,
+        });
+      }
+      const matched = await page({ countrySet, search, limit: 200 });
+      const members = [
+        ...new Set(
+          matched.flatMap((row) =>
+            row.gogocash_user_id === null ? [] : [row.gogocash_user_id],
+          ),
+        ),
+      ]
+        .sort()
+        .reverse()
+        .slice(0, memberLimit);
+      expect(answer.memberIds).toEqual(members);
+      return answer;
+    }
+
+    describe('countThreads', () => {
+      it('counts every chat whatever its sort time, and answers 0 for none or a filter that keeps none', async () => {
+        expect(
+          await h.port().countThreads({ filter: {}, countrySet: HQ }),
+        ).toBe(0);
+        expect(
+          await h.port().countThreads({ filter: {}, countrySet: ['TH'] }),
+        ).toBe(0);
+        await h.storeThread(thread(1));
+        await h.storeThread(thread(2, { last_message_at: null }));
+        // From before S4: no last message stored at all.
+        await h.storeThread(thread(3, { last_message_at: undefined }));
+        expect(await countHolds({})).toBe(3);
+        expect(await countHolds({ channel: 'messenger' })).toBe(0);
+        expect(await countHolds({ statuses: ['closed'] })).toBe(0);
+      });
+
+      it('counts only the channel asked for, and every channel for none or an empty one', async () => {
+        await h.storeThread(thread(1, { channel: 'line_oa' }));
+        await h.storeThread(
+          thread(2, { channel: 'line_oa', last_message_at: null }),
+        );
+        await h.storeThread(thread(3, { channel: 'in_app' }));
+        await h.storeThread(
+          thread(4, { channel: 'messenger', last_message_at: null }),
+        );
+        expect(await countHolds({ channel: 'line_oa' })).toBe(2);
+        expect(await countHolds({ channel: 'in_app' })).toBe(1);
+        expect(await countHolds({ channel: 'messenger' })).toBe(1);
+        expect(await countHolds({})).toBe(4);
+        expect(await countHolds({ channel: '' })).toBe(4);
+      });
+
+      it('counts each status of the list, none for an empty list and every status for none', async () => {
+        await h.storeThread(thread(1, { status: 'open' }));
+        await h.storeThread(thread(2, { status: 'awaiting_draft' }));
+        await h.storeThread(thread(3, { status: 'closed' }));
+        await h.storeThread(
+          thread(4, { status: 'open', last_message_at: null }),
+        );
+        expect(await countHolds({ statuses: ['open', 'awaiting_draft'] })).toBe(
+          3,
+        );
+        expect(await countHolds({ statuses: ['open'] })).toBe(2);
+        expect(await countHolds({ statuses: ['awaiting_draft'] })).toBe(1);
+        expect(await countHolds({ statuses: [] })).toBe(0);
+        expect(await countHolds({})).toBe(4);
+      });
+
+      it('applies the channel and the statuses together', async () => {
+        await h.storeThread(thread(1, { channel: 'line_oa', status: 'open' }));
+        await h.storeThread(thread(2, { channel: 'in_app', status: 'open' }));
+        await h.storeThread(
+          thread(3, { channel: 'line_oa', status: 'closed' }),
+        );
+        expect(
+          await countHolds({ channel: 'line_oa', statuses: ['open'] }),
+        ).toBe(1);
+      });
+
+      it('counts only chats whose member is in the markets, folding a missing or null market into the home market, and every chat for head office', async () => {
+        await storeMarketWorld();
+        // Chats 1, 3 and 4: TH, no market, a null market.
+        expect(await countHolds({}, ['TH'])).toBe(3);
+        expect(await countHolds({}, ['VN'])).toBe(1);
+        // Without TH in the set, nothing folds in.
+        expect(await countHolds({}, ['VN', 'MY'])).toBe(2);
+        // Head office: the gone member's chat and the unlinked one too.
+        expect(await countHolds({}, HQ)).toBe(7);
+      });
+
+      it('applies the filter inside the scope', async () => {
+        await storeMarketWorld();
+        await h.storeThread(
+          thread(8, { channel: 'line_oa', gogocash_user_id: MEMBER(1) }),
+        );
+        await h.storeThread(
+          thread(9, {
+            channel: 'line_oa',
+            status: 'closed',
+            gogocash_user_id: MEMBER(1),
+          }),
+        );
+        await h.storeThread(
+          thread(10, { channel: 'line_oa', gogocash_user_id: MEMBER(2) }),
+        );
+        expect(await countHolds({ channel: 'line_oa' }, ['TH'])).toBe(2);
+        expect(
+          await countHolds({ channel: 'line_oa', statuses: ['open'] }, ['TH']),
+        ).toBe(1);
+        expect(await countHolds({ channel: 'line_oa' }, ['VN'])).toBe(1);
+        expect(await countHolds({ channel: 'line_oa' }, HQ)).toBe(4);
+      });
+    });
+
+    describe('countSearchedThreads', () => {
+      /**
+       * One chat for each arm of the search, each matching through that arm
+       * alone, in different items, and a chat that matches none.
+       */
+      async function storeCountSearchWorld(): Promise<void> {
+        await h.storeMember({ _id: MEMBER(1), username: USERNAME });
+        await h.storeMember({ _id: MEMBER(0xd00d), username: 'made-up-plain' });
+        await h.storeThread(thread(1, { gogocash_user_id: MEMBER(1) }));
+        await h.storeThread(
+          thread(2, {
+            gogocash_user_id: MEMBER(0xd00d),
+            status: 'closed',
+            last_message_at: null,
+          }),
+        );
+        await h.storeThread(
+          thread(3, {
+            channel: 'line_oa',
+            channel_user_id: LINE_ID,
+            status: 'awaiting_draft',
+          }),
+        );
+        await h.storeThread(
+          thread(4, {
+            channel: 'messenger',
+            channel_user_id: MESSENGER_ID,
+            last_message_at: null,
+          }),
+        );
+        await h.storeThread(
+          thread(5, { channel: 'line_oa', status: 'closed' }),
+        );
+        await h.storeMessage(message(51, 5, { body: MEMBER_WORDS }));
+        await h.storeThread(thread(6, { channel: 'messenger' }));
+        await h.storeMessage(
+          message(61, 6, { body: 'made up words of no interest' }),
+        );
+      }
+
+      const counts = (
+        all: number,
+        waiting: number,
+        in_app: number,
+        line_oa: number,
+        messenger: number,
+      ) => ({ all, waiting, in_app, line_oa, messenger });
+
+      it('counts and names through each arm of the search on its own: the username, the member id, the LINE id, the Messenger id and the newest delivered message', async () => {
+        await storeCountSearchWorld();
+        const byName = await searchedHolds('name-alpha');
+        expect(byName).toEqual({
+          counts: counts(1, 1, 1, 0, 0),
+          memberIds: [MEMBER(1)],
+        });
+        const byId = await searchedHolds('d00d');
+        expect(byId).toEqual({
+          counts: counts(1, 0, 1, 0, 0),
+          memberIds: [MEMBER(0xd00d)],
+        });
+        // Unlinked chats: counted, and nobody named.
+        expect(await searchedHolds('line-zulu')).toEqual({
+          counts: counts(1, 1, 0, 1, 0),
+          memberIds: [],
+        });
+        expect(await searchedHolds('psid-quebec')).toEqual({
+          counts: counts(1, 1, 0, 0, 1),
+          memberIds: [],
+        });
+        expect(await searchedHolds('kilo parcel')).toEqual({
+          counts: counts(1, 0, 0, 1, 0),
+          memberIds: [],
+        });
+        expect(await searchedHolds('made-up-nothing')).toEqual({
+          counts: counts(0, 0, 0, 0, 0),
+          memberIds: [],
+        });
+      });
+
+      it('answers 0 for every count and names nobody in an empty store', async () => {
+        expect(await searchedHolds('kilo')).toEqual({
+          counts: counts(0, 0, 0, 0, 0),
+          memberIds: [],
+        });
+        expect(await searchedHolds('kilo', { countrySet: ['TH'] })).toEqual({
+          counts: counts(0, 0, 0, 0, 0),
+          memberIds: [],
+        });
+      });
+
+      it("counts each item through its own filter, on the chats the search keeps: each filter's channel and statuses, an empty list, and none", async () => {
+        // Every chat but the last matches the search.
+        for (const [n, channel, status, last] of [
+          [1, 'in_app', 'open', T(-1)],
+          [2, 'in_app', 'closed', T(-2)],
+          [3, 'line_oa', 'open', T(-3)],
+          [4, 'line_oa', 'awaiting_draft', null],
+          [5, 'messenger', 'closed', null],
+        ] as const) {
+          await h.storeThread(
+            thread(n, { channel, status, last_message_at: last }),
+          );
+          await h.storeMessage(
+            message(10 * n, n, { body: `made up quiz words ${n}` }),
+          );
+        }
+        // Would open several items, but the search does not match it.
+        await h.storeThread(thread(6, { channel: 'line_oa', status: 'open' }));
+        await h.storeMessage(message(60, 6, { body: 'made up other words' }));
+
+        const answer = await searchedHolds('quiz', {
+          filters: {
+            all: {},
+            waiting: { statuses: ['open', 'awaiting_draft'] },
+            in_app: { channel: 'in_app' },
+            line_oa: { channel: 'line_oa', statuses: ['open'] },
+            messenger: { channel: 'messenger', statuses: [] },
+          },
+        });
+        expect(answer.counts).toEqual(counts(5, 3, 2, 1, 0));
+      });
+
+      it('ignores case, and matches the words as written: no character is a pattern', async () => {
+        await storeCountSearchWorld();
+        await h.storeThread(thread(7, { channel: 'messenger' }));
+        await h.storeMessage(
+          message(71, 7, { body: 'made up words: (order #12)? where' }),
+        );
+        expect((await searchedHolds('KILO PARCEL')).counts).toEqual(
+          counts(1, 0, 0, 1, 0),
+        );
+        expect((await searchedHolds('NAME-ALPHA')).memberIds).toEqual([
+          MEMBER(1),
+        ]);
+        expect((await searchedHolds('D00D')).memberIds).toEqual([
+          MEMBER(0xd00d),
+        ]);
+        expect((await searchedHolds('(order #12)?')).counts).toEqual(
+          counts(1, 1, 0, 0, 1),
+        );
+        for (const pattern of ['.*', 'kilo.parcel', '^made']) {
+          expect((await searchedHolds(pattern)).counts.all).toBe(0);
+        }
+      });
+
+      it('reads only the newest delivered message: not an older one, not a newer undelivered one, and a tie by the larger id', async () => {
+        // Chat 1: the words are in an older message only.
+        await h.storeThread(thread(1));
+        await h.storeMessage(
+          message(0x13, 1, { body: MEMBER_WORDS, createdAt: T(-30) }),
+        );
+        await h.storeMessage(
+          message(0x11, 1, { body: 'made up newer words', createdAt: T(-20) }),
+        );
+        // Chat 2: the newest row with the words was never delivered.
+        await h.storeThread(thread(2));
+        await h.storeMessage(
+          message(0x21, 2, { body: 'made up words', createdAt: T(-20) }),
+        );
+        await h.storeMessage(
+          message(0x22, 2, {
+            direction: 'outbound',
+            body: MEMBER_WORDS,
+            delivery_state: 'pending',
+            createdAt: T(-10),
+          }),
+        );
+        await h.storeMessage(
+          message(0x23, 2, {
+            direction: 'outbound',
+            body: MEMBER_WORDS,
+            delivery_state: 'failed',
+            createdAt: T(-9),
+          }),
+        );
+        // Chat 3: two messages at one time; the larger id is the newest.
+        await h.storeThread(thread(3, { channel: 'line_oa' }));
+        await h.storeMessage(
+          message(0x39, 3, { body: MEMBER_WORDS, createdAt: T(-20) }),
+        );
+        await h.storeMessage(
+          message(0x31, 3, { body: 'made up words', createdAt: T(-20) }),
+        );
+        // Chat 4: the same, the other way round.
+        await h.storeThread(thread(4, { channel: 'line_oa' }));
+        await h.storeMessage(
+          message(0x41, 4, { body: MEMBER_WORDS, createdAt: T(-20) }),
+        );
+        await h.storeMessage(
+          message(0x49, 4, { body: 'made up words', createdAt: T(-20) }),
+        );
+        // Chat 5: delivered, staff's, `sent`; chat 6: the member's, no state.
+        await h.storeThread(thread(5, { channel: 'messenger' }));
+        await h.storeMessage(
+          message(0x51, 5, {
+            direction: 'outbound',
+            body: MEMBER_WORDS,
+            delivery_state: 'sent',
+            createdAt: T(-20),
+          }),
+        );
+        await h.storeThread(thread(6, { channel: 'messenger' }));
+        await h.storeMessage(
+          message(0x61, 6, {
+            body: MEMBER_WORDS,
+            delivery_state: null,
+            createdAt: T(-20),
+          }),
+        );
+        expect((await searchedHolds('kilo parcel')).counts).toEqual(
+          counts(3, 3, 0, 1, 2),
+        );
+      });
+
+      it('applies the scope before the search, folding a missing or null market into the home market, and names only members in the markets', async () => {
+        await storeMarketWorld();
+        // Every chat holds the words, so only the scope decides.
+        for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+          await h.storeMessage(message(10 * n, n, { body: MEMBER_WORDS }));
+        }
+        expect(
+          await searchedHolds('kilo parcel', { countrySet: ['TH'] }),
+        ).toEqual({
+          counts: counts(3, 3, 3, 0, 0),
+          memberIds: [MEMBER(4), MEMBER(3), MEMBER(1)],
+        });
+        expect(
+          await searchedHolds('kilo parcel', { countrySet: ['VN', 'MY'] }),
+        ).toEqual({
+          counts: counts(2, 2, 2, 0, 0),
+          memberIds: [MEMBER(6), MEMBER(2)],
+        });
+        // Head office: the unlinked chat is counted and names nobody; the
+        // member who no longer exists is named by the chat's link.
+        expect(await searchedHolds('kilo parcel')).toEqual({
+          counts: counts(7, 7, 6, 1, 0),
+          memberIds: [
+            MEMBER(6),
+            MEMBER(5),
+            MEMBER(4),
+            MEMBER(3),
+            MEMBER(2),
+            MEMBER(1),
+          ],
+        });
+      });
+
+      it('names each member once, the larger id first, at most the limit after the order, whatever the filters, and nobody for an unlinked chat', async () => {
+        // Stored smallest id first, so the order they are read in is not
+        // the order they are named in.
+        for (const n of [0x31, 0x32, 0x33, 0x34, 0x35]) {
+          await h.storeMember({ _id: MEMBER(n), username: `made-up-m${n}` });
+        }
+        const chat = async (
+          n: number,
+          over: Partial<StoredThreadFixture>,
+          words: string,
+        ) => {
+          await h.storeThread(thread(n, over));
+          await h.storeMessage(message(n, n, { body: words }));
+        };
+        await chat(1, { gogocash_user_id: MEMBER(0x31) }, 'made up quiz one');
+        // Member 32 has two chats, the second a LINE chat whose own id is
+        // not the member's: named once, by the member's id.
+        await chat(2, { gogocash_user_id: MEMBER(0x32) }, 'made up quiz two');
+        await chat(
+          3,
+          {
+            channel: 'line_oa',
+            channel_user_id: 'U-made-up-line-thirty-two',
+            gogocash_user_id: MEMBER(0x32),
+          },
+          'made up quiz three',
+        );
+        await chat(4, { gogocash_user_id: MEMBER(0x33) }, 'made up quiz four');
+        await chat(
+          5,
+          { channel: 'messenger', gogocash_user_id: MEMBER(0x34) },
+          'made up quiz five',
+        );
+        // Member 35's chat does not match the search.
+        await chat(6, { gogocash_user_id: MEMBER(0x35) }, 'made up other');
+        // An unlinked chat that matches.
+        await chat(
+          7,
+          { channel: 'line_oa', channel_user_id: LINE_ID },
+          'made up quiz seven',
+        );
+
+        // No item keeps any chat, and every member is still named.
+        const none = everyItem({
+          all: { statuses: [] },
+          waiting: { statuses: [] },
+          in_app: { statuses: [] },
+          line_oa: { statuses: [] },
+          messenger: { statuses: [] },
+        });
+        expect(await searchedHolds('quiz', { filters: none })).toEqual({
+          counts: counts(0, 0, 0, 0, 0),
+          memberIds: [MEMBER(0x34), MEMBER(0x33), MEMBER(0x32), MEMBER(0x31)],
+        });
+        expect(
+          (await searchedHolds('quiz', { memberLimit: 3 })).memberIds,
+        ).toEqual([MEMBER(0x34), MEMBER(0x33), MEMBER(0x32)]);
+        expect(
+          (await searchedHolds('quiz', { memberLimit: 1 })).memberIds,
+        ).toEqual([MEMBER(0x34)]);
+        expect((await searchedHolds('quiz')).counts).toEqual(
+          counts(6, 6, 3, 2, 1),
+        );
+      });
+    });
+
+    describe('the counts: logging and a database failure', () => {
+      it("logs nothing on a count, a failed one included, though the rows hold a member's words, names and ids", async () => {
+        await h.storeMember({
+          _id: MEMBER(1),
+          market: 'TH',
+          username: USERNAME,
+        });
+        await h.storeThread(
+          thread(1, {
+            channel: 'line_oa',
+            channel_user_id: LINE_ID,
+            gogocash_user_id: MEMBER(1),
+          }),
+        );
+        await h.storeThread(
+          thread(2, { channel: 'messenger', channel_user_id: MESSENGER_ID }),
+        );
+        await h.storeMessage(message(11, 1, { body: MEMBER_WORDS }));
+        const logs = captureEveryLog();
+        try {
+          const port = h.port();
+          await port.countThreads({ filter: {}, countrySet: HQ });
+          await port.countThreads({
+            filter: { channel: 'line_oa', statuses: ['open'] },
+            countrySet: ['TH'],
+          });
+          await port.countSearchedThreads({
+            countrySet: HQ,
+            search: 'kilo',
+            filters: MENU,
+            memberLimit: 50,
+          });
+          await port.countSearchedThreads({
+            countrySet: ['TH'],
+            search: USERNAME,
+            filters: MENU,
+            memberLimit: 50,
+          });
+          const broken = h.brokenPort();
+          // Settled together, so no rejection waits without a handler.
+          const failed = await Promise.allSettled([
+            broken.countThreads({ filter: {}, countrySet: HQ }),
+            broken.countThreads({ filter: {}, countrySet: ['TH'] }),
+            broken.countSearchedThreads({
+              countrySet: HQ,
+              search: 'kilo',
+              filters: MENU,
+              memberLimit: 50,
+            }),
+          ]);
+          expect(failed.map((result) => result.status)).toEqual(
+            Array(3).fill('rejected'),
+          );
+
+          expect(logs.calls).toEqual([]);
+          expect(logs.writes).toEqual([]);
+          const dump = logs.dump();
+          for (const secret of [
+            MEMBER_WORDS,
+            USERNAME,
+            LINE_ID,
+            MESSENGER_ID,
+            MEMBER(1),
+            'kilo',
+          ]) {
+            expect(dump).not.toContain(secret);
+          }
+        } finally {
+          logs.restore();
+        }
+      });
+
+      it('makes every count throw, never answer 0', async () => {
+        const broken = h.brokenPort();
+        await expect(
+          broken.countThreads({ filter: {}, countrySet: HQ }),
+        ).rejects.toThrow();
+        await expect(
+          broken.countThreads({ filter: {}, countrySet: ['TH'] }),
+        ).rejects.toThrow();
+        await expect(
+          broken.countSearchedThreads({
+            countrySet: ['TH'],
+            search: 'kilo',
+            filters: MENU,
+            memberLimit: 50,
+          }),
+        ).rejects.toThrow();
       });
     });
   });

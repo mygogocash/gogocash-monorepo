@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        "fresh"
+      ],
+      "weight": 4
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-6akttVGRj4ASnQNT8IKHuZKub+8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:46:00.000Z",
+      "path": "/admin/search/rules"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchboostrules",
+        "document": {
+          "offer_id": "240100000000000000000001",
+          "treatment": "pinned",
+          "keywords": [
+            "fresh"
+          ],
+          "weight": 4,
+          "boost_weight": 1,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T11:46:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T11:46:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af99b780204060402000001"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-15T11:46:00.000Z"
+            },
+            "is_active": true,
+            "keywords": [
+              "fresh"
+            ],
+            "offer_id": "240100000000000000000001",
+            "treatment": "pinned",
+            "updatedAt": {
+              "$date": "2026-11-15T11:46:00.000Z"
+            },
+            "weight": 4
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/rules -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

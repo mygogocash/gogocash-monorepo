@@ -1,0 +1,109 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/reorder",
+    "body": {
+      "order": [
+        "240300000000000000000004",
+        "240300000000000000000002"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T06:29:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "240300000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T06:29:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "featuredsearchterms": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240300000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 1,
+            "term": "synthetic beta",
+            "updatedAt": {
+              "$date": "2026-11-15T06:29:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240300000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 0,
+            "term": "synthetic delta",
+            "updatedAt": {
+              "$date": "2026-11-15T06:29:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

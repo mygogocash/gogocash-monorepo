@@ -1,0 +1,297 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/category-order",
+    "body": {
+      "order": [
+        "240500000000000000000008",
+        "240500000000000000000003",
+        "240500000000000000000001",
+        "240500000000000000000002",
+        "240500000000000000000007",
+        "240500000000000000000004"
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-xvlcgfG7Tco4ufvSIueY682qtjY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:42:00.000Z",
+      "path": "/admin/category-order"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "sort_order": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "240500000000000000000008"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "240500000000000000000003"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "240500000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "240500000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 3,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "240500000000000000000007"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 4,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "240500000000000000000004"
+          }
+        },
+        "update": {
+          "$set": {
+            "sort_order": 5,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "categories": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240500000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "lifecycle_status": "active",
+            "name": "Synthetic Category 1",
+            "sort_order": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240500000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "name": "Synthetic Category 2",
+            "sort_order": 3,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240500000000000000000003"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "lifecycle_status": "active",
+            "name": "Synthetic Category 3",
+            "sort_order": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240500000000000000000004"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T08:00:00.000Z"
+            },
+            "name": "Synthetic Category 4",
+            "sort_order": 5,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240500000000000000000007"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T07:00:00.000Z"
+            },
+            "lifecycle_status": "active",
+            "name": "Synthetic Category 7",
+            "sort_order": 4,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240500000000000000000008"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "lifecycle_status": "active",
+            "name": "Synthetic Category 8",
+            "sort_order": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T06:42:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/category-order -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -933,8 +933,11 @@ describe('mongo feature inventory (#6362)', () => {
         ['AdminGoGoPassService.members', ['$facet']],
         // The logo join is a helper call inside a facet member.
         ['DashboardService.getInsights', ['$facet', '$lookup', '$group']],
+        // #6468 Part 7b moved the searched side-menu counts behind the list
+        // port: the pipeline is still built in one method and run through a
+        // wrapper that takes it as a parameter.
         [
-          'SupportInboxService.summarizeThreadSearch',
+          'MongoSupportInboxListAdapter.countSearchedThreads',
           ['$lookup', '$facet', '$group', '$count'],
         ],
       ] as const) {
@@ -962,7 +965,7 @@ describe('mongo feature inventory (#6362)', () => {
         committed.aggregations.filter((site) => site.stages.length === 0),
       ).toEqual([
         expect.objectContaining({
-          enclosing: 'SupportInboxService.searchAggregate',
+          enclosing: 'MongoSupportInboxListAdapter.searchAggregate',
           pipeline: 'passed in',
         }),
       ]);
