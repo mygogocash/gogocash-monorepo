@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/rules"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "523",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"20b-adZyDxH1GtMEtTTigYKjfa83TdE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "240200000000000000000002",
+          "offer_id": "240100000000000000000002",
+          "offer_name": "Synthetic Travel Shop",
+          "treatment": "boost",
+          "keywords": [
+            "hotel"
+          ],
+          "weight": 3,
+          "is_active": true,
+          "createdAt": "2026-11-01T07:00:00.000Z",
+          "updatedAt": "2026-11-01T08:00:00.000Z"
+        },
+        {
+          "id": "240200000000000000000001",
+          "offer_id": "240100000000000000000001",
+          "offer_name": "Synthetic Hotel Display",
+          "treatment": "pinned",
+          "keywords": [
+            "hotel",
+            "travel"
+          ],
+          "is_active": true,
+          "createdAt": "2026-11-01T06:00:00.000Z",
+          "updatedAt": "2026-11-01T08:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ],
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "240100000000000000000002"
+              },
+              {
+                "$oid": "240100000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

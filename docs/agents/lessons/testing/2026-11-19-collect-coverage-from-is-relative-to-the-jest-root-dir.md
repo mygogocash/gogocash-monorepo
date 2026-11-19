@@ -1,0 +1,5 @@
+# In apps/api, `collectCoverageFrom` is relative to `src`, and a wrong glob gives an empty report
+
+- Lesson: apps/api sets jest's `rootDir` to `src`, so `--collectCoverageFrom=admin/search/**/*.ts` collects files and `--collectCoverageFrom=src/admin/search/**/*.ts` collects none: the run passes, writes `coverage-final.json` as `{}` and exits 0. Count the files in the report before reading a table out of it. Pass `--coverageThreshold={}` for a run on a few folders, because the global threshold in package.json would fail it, and run through the one-mongod session tool (`test:mongo` refuses jest flags, so coverage needs jest run directly against the runner's replica set).
+- Why: Two coverage runs of the #6402 Part 24 recordings read "uncovered items: 0" because the report held no file; a DB-free unit spec with the same flags showed the cause. With `admin/search/**/*.ts` the same run lists 258 statements and 190 branch arms of `search.service.ts`, of which 17 arms are never taken, and each one is named in the PR.
+- Source: #6402 Part 24

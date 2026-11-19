@@ -1,0 +1,128 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist/import",
+    "body": {
+      "keywords": [
+        ""
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "27",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b-Mu2Ifjaq61p8M/HPg+0RDeYxhgQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "imported": 1,
+      "existing": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "searchblacklists",
+        "filter": {
+          "term": ""
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:36:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "term": "",
+            "reason": "bulk import",
+            "createdAt": {
+              "$date": "2026-11-15T08:36:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:36:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_blacklist.imported",
+          "entity_type": "search_blacklist",
+          "entity_id": "blacklist",
+          "summary": "Imported 1 blacklist terms",
+          "metadata": {
+            "changes": [
+              {
+                "field": "imported_count",
+                "from": null,
+                "to": 1
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "inserted",
+          "row": {
+            "createdAt": {
+              "$date": "2026-11-15T08:36:00.000Z"
+            },
+            "reason": "bulk import",
+            "term": "",
+            "updatedAt": {
+              "$date": "2026-11-15T08:36:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96ef00204060402000001"
+            },
+            "action": "search_blacklist.imported",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "blacklist",
+            "entity_type": "search_blacklist",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "imported_count",
+                  "from": null,
+                  "to": 1
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T08:36:00.000Z"
+            },
+            "summary": "Imported 1 blacklist terms"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

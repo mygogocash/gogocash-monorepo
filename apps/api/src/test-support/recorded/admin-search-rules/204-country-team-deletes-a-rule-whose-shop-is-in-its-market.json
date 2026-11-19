@@ -1,0 +1,214 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/rules/240200000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "240100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000001"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "remove": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:24:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_rule.deleted",
+          "entity_type": "search_rule",
+          "entity_id": "240200000000000000000001",
+          "summary": "offer_id 240100000000000000000001 <U+2192> (none); treatment pinned <U+2192> (none); keywords [Hotel, HOTEL, travel] <U+2192> (none); weight 5 <U+2192> (none); is_active true <U+2192> (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "offer_id",
+                "from": "240100000000000000000001",
+                "to": null
+              },
+              {
+                "field": "treatment",
+                "from": "pinned",
+                "to": null
+              },
+              {
+                "field": "keywords",
+                "from": [
+                  " Hotel ",
+                  "HOTEL",
+                  "travel"
+                ],
+                "to": null
+              },
+              {
+                "field": "weight",
+                "from": 5,
+                "to": null
+              },
+              {
+                "field": "is_active",
+                "from": true,
+                "to": null
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "240200000000000000000001"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-01T06:00:00.000Z"
+            },
+            "is_active": true,
+            "keywords": [
+              " Hotel ",
+              "HOTEL",
+              "travel"
+            ],
+            "offer_id": "240100000000000000000001",
+            "treatment": "pinned",
+            "updatedAt": {
+              "$date": "2026-11-01T08:00:00.000Z"
+            },
+            "weight": 5
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96c200204060402000001"
+            },
+            "action": "search_rule.deleted",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "240200000000000000000001",
+            "entity_type": "search_rule",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "offer_id",
+                  "from": "240100000000000000000001",
+                  "to": null
+                },
+                {
+                  "field": "treatment",
+                  "from": "pinned",
+                  "to": null
+                },
+                {
+                  "field": "keywords",
+                  "from": [
+                    " Hotel ",
+                    "HOTEL",
+                    "travel"
+                  ],
+                  "to": null
+                },
+                {
+                  "field": "weight",
+                  "from": 5,
+                  "to": null
+                },
+                {
+                  "field": "is_active",
+                  "from": true,
+                  "to": null
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T08:24:00.000Z"
+            },
+            "summary": "offer_id 240100000000000000000001 <U+2192> (none); treatment pinned <U+2192> (none); keywords [Hotel, HOTEL, travel] <U+2192> (none); weight 5 <U+2192> (none); is_active true <U+2192> (none)"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

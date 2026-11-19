@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/blacklist"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "613",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"265-MgKWbOYRzuaQII/IjTOdGI20B5M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "240400000000000000000003",
+          "createdAt": "2026-11-01T10:00:00.000Z",
+          "updatedAt": "2026-11-01T10:00:00.000Z",
+          "term": "Synthetic Casino"
+        },
+        {
+          "_id": "240400000000000000000001",
+          "createdAt": "2026-11-01T08:00:00.000Z",
+          "updatedAt": "2026-11-01T08:00:00.000Z",
+          "term": "synthetic casino",
+          "reason": "Synthetic reason"
+        },
+        {
+          "_id": "240400000000000000000004",
+          "createdAt": "2026-11-01T07:00:00.000Z",
+          "updatedAt": "2026-11-01T07:00:00.000Z",
+          "term": "synthetic scam",
+          "reason": "bulk import"
+        },
+        {
+          "_id": "240400000000000000000002",
+          "createdAt": "2026-11-01T06:00:00.000Z",
+          "updatedAt": "2026-11-01T06:00:00.000Z",
+          "term": "synthetic spam"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchblacklists",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist/import",
+    "body": {
+      "keywords": [
+        "synthetic spam"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "27",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b-k2XaXKEbwdVeHU3MKzHyL6JN+lQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "imported": 0,
+      "existing": 1
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "update",
+        "collection": "searchblacklists",
+        "filter": {
+          "term": "synthetic spam"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:31:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "term": "synthetic spam",
+            "reason": "bulk import",
+            "createdAt": {
+              "$date": "2026-11-15T08:31:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "ordered": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240400000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T06:00:00.000Z"
+            },
+            "term": "synthetic spam",
+            "updatedAt": {
+              "$date": "2026-11-15T08:31:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

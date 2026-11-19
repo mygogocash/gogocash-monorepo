@@ -1,0 +1,146 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/featured-terms",
+    "body": {
+      "term": "  Mixed Case  "
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-1r8PYAk5f8wwWVT3zrQMzWHzIig\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "term": "  Mixed Case  ",
+      "sort_order": 0,
+      "is_active": true,
+      "_id": "6af948f80204060402000001",
+      "createdAt": "2026-11-15T05:54:00.000Z",
+      "updatedAt": "2026-11-15T05:54:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "featuredsearchterms",
+        "document": {
+          "term": "  Mixed Case  ",
+          "sort_order": 0,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T05:54:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:54:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:54:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_featured_term.created",
+          "entity_type": "search_featured_term",
+          "entity_id": "6af948f80204060402000001",
+          "summary": "term (none) <U+2192> Mixed Case; sort_order (none) <U+2192> 0; is_active (none) <U+2192> true",
+          "metadata": {
+            "changes": [
+              {
+                "field": "term",
+                "from": null,
+                "to": "  Mixed Case  "
+              },
+              {
+                "field": "sort_order",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "is_active",
+                "from": null,
+                "to": true
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "featuredsearchterms": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af948f80204060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 0,
+            "term": "  Mixed Case  ",
+            "updatedAt": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af948f80204060402000002"
+            },
+            "action": "search_featured_term.created",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6af948f80204060402000001",
+            "entity_type": "search_featured_term",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "term",
+                  "from": null,
+                  "to": "  Mixed Case  "
+                },
+                {
+                  "field": "sort_order",
+                  "from": null,
+                  "to": 0
+                },
+                {
+                  "field": "is_active",
+                  "from": null,
+                  "to": true
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            },
+            "summary": "term (none) <U+2192> Mixed Case; sort_order (none) <U+2192> 0; is_active (none) <U+2192> true"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

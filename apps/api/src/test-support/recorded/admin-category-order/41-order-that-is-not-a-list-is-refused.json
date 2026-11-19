@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/category-order",
+    "body": {
+      "order": "x"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-eqcB4kcSikgqrbRSpLSdIeBAG60\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "order should not be empty, order must be an array",
+      "timestamp": "2026-11-15T05:41:00.000Z",
+      "path": "/admin/category-order"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/category-order -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

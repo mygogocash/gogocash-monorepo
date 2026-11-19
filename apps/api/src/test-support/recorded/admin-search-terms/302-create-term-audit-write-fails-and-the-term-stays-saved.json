@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/featured-terms",
+    "body": {
+      "term": "synthetic new"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-0b4CPKKPQycuUpI2P2BWie2bJDM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:02:00.000Z",
+      "path": "/admin/search/featured-terms"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "featuredsearchterms",
+        "document": {
+          "term": "synthetic new",
+          "sort_order": 0,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T10:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:02:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "featuredsearchterms": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af983180204060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T10:02:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 0,
+            "term": "synthetic new",
+            "updatedAt": {
+              "$date": "2026-11-15T10:02:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/featured-terms -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

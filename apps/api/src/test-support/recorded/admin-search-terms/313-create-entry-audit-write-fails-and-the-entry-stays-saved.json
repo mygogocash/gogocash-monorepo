@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist",
+    "body": {
+      "term": "synthetic fresh"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-9rTQMy7PsXQPkPnOhegPlnms5Xc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:13:00.000Z",
+      "path": "/admin/search/blacklist"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchblacklists",
+        "document": {
+          "term": "synthetic fresh",
+          "createdAt": {
+            "$date": "2026-11-15T10:13:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:13:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af985ac0204060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T10:13:00.000Z"
+            },
+            "term": "synthetic fresh",
+            "updatedAt": {
+              "$date": "2026-11-15T10:13:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/blacklist -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}
