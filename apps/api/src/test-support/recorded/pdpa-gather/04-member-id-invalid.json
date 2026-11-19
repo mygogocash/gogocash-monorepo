@@ -1,0 +1,18 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "not-a-member-id"
+  },
+  "output": {
+    "rejected": {
+      "name": "BSONError",
+      "code": null
+    }
+  },
+  "effects": {
+    "logs": [],
+    "memberData": [],
+    "commands": [],
+    "commandTexts": []
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-home?country=th"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "514",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"202-JtgiZbsYx+euHbx3K6RHClnEHII\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "link_3": "",
+      "link_4": "",
+      "link_5": "",
+      "link_kind_1": "external",
+      "link_kind_3": "external",
+      "link_kind_4": "external",
+      "link_kind_5": "external",
+      "_id": "64c800000000000000001001",
+      "image_1": "https://cdn.example/th-home.png",
+      "link_1": "https://example.com/slide-1",
+      "market": "TH",
+      "enabled_1": true,
+      "start_date_1": "2026-11-01",
+      "end_date_1": "2026-11-30",
+      "link_kind_2": "app",
+      "link_2": "wallet",
+      "legacy_note": "a field the schema does not declare",
+      "createdAt": "2026-10-01T01:02:03.004Z",
+      "updatedAt": "2026-10-02T01:02:03.004Z",
+      "__v": 3
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"countries\",\"filter\":{},\"sort\":{\"iso2\":1}}",
+      "{\"find\":\"banners\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": []
+  }
+}

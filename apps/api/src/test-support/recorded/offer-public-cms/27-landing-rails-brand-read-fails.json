@@ -1,0 +1,110 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/landing-rails?country=TH"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-TYLyEXDTUvM1qxAkpWhHO0v65So\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/landing-rails?country=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "enabled": {
+            "$ne": false
+          },
+          "market": "TH"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000000501"
+              },
+              {
+                "$oid": "64c800000000000000000502"
+              },
+              {
+                "$oid": "64c800000000000000000401"
+              },
+              {
+                "$oid": "64c800000000000000000402"
+              },
+              {
+                "$oid": "64c800000000000000000403"
+              },
+              {
+                "$oid": "64c800000000000000000520"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"landingrailconfigs\",\"filter\":{\"enabled\":{\"$ne\":false},\"market\":\"TH\"}}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000000501\"},{\"$oid\":\"64c800000000000000000502\"},{\"$oid\":\"64c800000000000000000401\"},{\"$oid\":\"64c800000000000000000402\"},{\"$oid\":\"64c800000000000000000403\"},{\"$oid\":\"64c800000000000000000520\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"brand_id\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"commission_store\":1,\"product_type\":1}}"
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/landing-rails?country=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

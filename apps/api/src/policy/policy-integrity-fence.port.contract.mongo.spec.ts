@@ -25,6 +25,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 
+import { MongoCategoryIntegrityAdapter } from './category-integrity.mongo.adapter';
 import { CategoryIntegrityService } from './category-integrity.service';
 import { MongoPolicyIntegrityFenceAdapter } from './policy-integrity-fence.mongo.adapter';
 import { describePolicyIntegrityFencePortContract } from './policy-integrity-fence.port.contract';
@@ -361,17 +362,24 @@ describeLocalMongo(
 
       it("brand grouping Apply with a taken slug answers 409 with today's words", async () => {
         const fence = service();
+        const integrityStore = new MongoCategoryIntegrityAdapter(
+          categories,
+          offers,
+          sources as never,
+          states as never,
+        );
         const integrity = new CategoryIntegrityService(
           connection,
           categories,
-          offers,
           policies as never,
           sources as never,
-          states as never,
           commands as never,
           {} as never,
           {} as never,
           fence,
+          integrityStore,
+          integrityStore,
+          new MongoTransactionAdapter(connection),
         );
         const grouping = new BrandGroupingService(
           offers,

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/landing-rails?country=MY"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-TYLyEXDTUvM1qxAkpWhHO0v65So\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/landing-rails?country=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "enabled": {
+            "$ne": false
+          },
+          "market": "MY"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"landingrailconfigs\",\"filter\":{\"enabled\":{\"$ne\":false},\"market\":\"MY\"}}"
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/landing-rails?country=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

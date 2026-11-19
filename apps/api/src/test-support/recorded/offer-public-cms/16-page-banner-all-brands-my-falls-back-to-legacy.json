@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-specific-page/all-brands?country=MY"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "314",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13a-VQRUDiBbQ0TwD3JzyzwtwpZJIt0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "link_2": "",
+      "link_3": "",
+      "link_4": "",
+      "link_5": "",
+      "link_kind_1": "external",
+      "link_kind_2": "external",
+      "link_kind_3": "external",
+      "link_kind_4": "external",
+      "link_kind_5": "external",
+      "_id": "64c800000000000000001201",
+      "image_1": "https://cdn.example/legacy-all-brands.png",
+      "link_1": "https://example.com/slide-1",
+      "market": "VN"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": "MY"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "all_brand_banners",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"countries\",\"filter\":{},\"sort\":{\"iso2\":1}}",
+      "{\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":\"MY\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"all_brand_banners\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": []
+  }
+}

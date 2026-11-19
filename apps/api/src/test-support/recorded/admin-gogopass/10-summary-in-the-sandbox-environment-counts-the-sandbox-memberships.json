@@ -1,0 +1,182 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "280",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"118-ontYhVcoeXGRSQRpwqoX3V4qUEQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "entitlementId": "gogopass",
+      "pilotMembers": 1,
+      "pilotCap": 100,
+      "freeWithdrawalsUsed": 0,
+      "feesWaived": {
+        "amount": 0,
+        "currency": "THB"
+      },
+      "extraQuestPoints": 0,
+      "benefits": {
+        "questBoostPercent": 20,
+        "freeWithdrawalsPerMonth": 2,
+        "waiverCap": {
+          "amount": 20,
+          "currency": "THB"
+        }
+      },
+      "renewalsRecorded": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "source": "revenuecat",
+              "provider_entitlement_id": "gogopass",
+              "provider_environment": "sandbox",
+              "provider_status": {
+                "$in": [
+                  "active",
+                  "billing_issue",
+                  "cancelled",
+                  "expired",
+                  "grace_period"
+                ]
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$match": {
+                    "anonymized_at": null
+                  }
+                },
+                {
+                  "$project": {
+                    "username": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          },
+          {
+            "$project": {
+              "_id": 0,
+              "user_id": 1,
+              "provider_status": 1,
+              "provider_store": 1,
+              "start_date": 1,
+              "end_date": 1,
+              "original_purchase_at": 1,
+              "will_renew": 1,
+              "user.username": 1
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_benefit_redemptions",
+        "filter": {
+          "$or": [
+            {
+              "user_id": {
+                "$oid": "4a0100000000000000000017"
+              },
+              "benefit_key": "withdraw_fee_waiver_v1",
+              "period_start": {
+                "$date": "2026-11-12T03:30:00.000Z"
+              }
+            }
+          ],
+          "slot": {
+            "$in": [
+              1,
+              2
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1,
+          "discount_amount": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "4a0100000000000000000017"
+              }
+            ]
+          },
+          "type": {
+            "$in": [
+              "add",
+              "remove"
+            ]
+          },
+          "action": "quest_task_v2_gogopass_bonus"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1,
+          "type": 1,
+          "point": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_benefit_redemptions",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

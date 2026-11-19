@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/lookup?q=4a0100000000000000000006"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "212",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d4-YZP3LU53LbmnX+KECpqsNAbbuGU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "member": {
+        "userId": "4a0100000000000000000006",
+        "name": {
+          "displayName": "Synthetic Foxtrot",
+          "source": "username"
+        },
+        "status": "active",
+        "walletFrozen": false,
+        "walletFrozenAt": null,
+        "matchedBy": "user_id"
+      },
+      "ambiguous": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.lookup_viewed",
+        "entity_type": "user",
+        "entity_id": "4a0100000000000000000006",
+        "summary": "Looked up a member by email, phone or member ID",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": [
+            "4a0100000000000000000006"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "4a0100000000000000000006"
+          },
+          "anonymized_at": null,
+          "market": {
+            "$in": [
+              "VN"
+            ]
+          }
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "disabled": 1,
+          "wallet_frozen": 1,
+          "wallet_frozen_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "find",
+        "collection": "users",
+        "maxTimeMS": 3000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

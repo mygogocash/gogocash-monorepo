@@ -1,0 +1,39 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "withNormalWrite"
+  },
+  "output": {
+    "answer": {
+      "result": {
+        "ok": true,
+        "value": "legacy branch answer"
+      },
+      "media": []
+    },
+    "branches": [
+      "legacy"
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

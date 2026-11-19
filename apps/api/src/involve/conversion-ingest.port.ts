@@ -1,11 +1,13 @@
 /**
- * The conversion ingest's reads, as a port of the data-access layer: the
- * catalogue and mint-evidence reads (#6466 Part 4) and the reads of the
- * conversion rows it has stored (#6466 Part 5).
+ * The conversion ingest's reads and stamps, as a port of the data-access
+ * layer: the catalogue and mint-evidence reads (#6466 Part 4), the reads of
+ * the conversion rows it has stored (#6466 Part 5) and the partner-state
+ * stamps it writes on them (#6466 Part 6).
  * `ConversionIngestService` reads the offer catalogue (`offers`), the member's
  * tracking links (`deeplinks`) and the stored conversions (`conversions`)
- * through it, and `MongoConversionIngestAdapter` is the MongoDB side. Every
- * adapter runs `conversion-ingest.port.contract.ts`.
+ * through it, and stamps the stored conversions through it, and
+ * `MongoConversionIngestAdapter` is the MongoDB side. Every adapter runs
+ * `conversion-ingest.port.contract.ts`.
  *
  * All three collections belong to other modules (the offer catalogue, the
  * Involve mint and the withdraw module's conversions). Under the 18 Nov 2026
@@ -45,6 +47,15 @@
  * numeric text finds the row a number does, and text that is not numeric
  * rejects. A conversion id is not unique across networks, so a read that
  * names no network may find several rows; which one answers is not promised.
+ *
+ * Each stamp (Part 6) is one update of one stored row: it sets the fields it
+ * names on one row its rule finds, and nothing else of that row moves but the
+ * store's own last-written time (`updatedAt`), which the store may set. A row
+ * its rule does not find is left exactly as it was. When several rows
+ * qualify, one is written, and which one is not promised. A stamp answers
+ * nothing, whether or not it found a row, as the service never read the
+ * answer; a store failure throws. The times come in from the caller: the
+ * store does not read a clock of its own for them.
  */
 
 /**
@@ -61,6 +72,17 @@ export const RELEASE_RECORD_FIELDS = [
   'released_from_status',
   'release_note',
 ] as const;
+
+/**
+ * A reviewed release's refusal, as `stampReleaseRefusal` records it on the
+ * stored row: when the release was refused, why, and the reviewer who asked
+ * for it.
+ */
+export type ReleaseRefusalStamp = {
+  at: Date;
+  reason: string;
+  by: string;
+};
 
 /** The networks a member's tracking link (a mint) is counted for. */
 export const MINT_NETWORKS = [
@@ -284,7 +306,8 @@ export abstract class ConversionIngestPort {
    * The whole stored Involve row for `conversionId`: a row whose source is
    * `involve`, null or missing (legacy rows may have no source), with every
    * field it has. A row of another network is absent. Null when no row
-   * qualifies.
+   * qualifies. When several rows qualify (an `involve` row and a legacy row
+   * may share a conversion id), which one answers is not promised.
    */
   abstract involveConversionRow(
     conversionId: unknown,
@@ -303,9 +326,71 @@ export abstract class ConversionIngestPort {
    * missing. A row of another network is absent. Answers `_id`,
    * `attribution_source`, `user_id` and the members of `raw` that carry the
    * claim-attach record (`CLAIM_ATTACH_RAW_FIELDS`), and no other field. Null
-   * when no row qualifies.
+   * when no row qualifies. When several rows qualify, which one answers is not
+   * promised.
    */
   abstract claimAttachRow(
     conversionId: unknown,
   ): Promise<StoredConversionRow | null>;
+
+  /**
+   * #3484: the partner's own status word, on a stored row: sets
+   * `partner_status` to `word` on a row whose `conversion_id` is
+   * `conversionId`, whose source counts for `network`, whose
+   * `conversion_status` is not `quarantined` and whose `partner_status` is not
+   * `word` already. For `involve`, a row whose source is `involve`, null or
+   * missing counts; for any other network only a row whose source is that
+   * network counts, and a row with no source or a null one does not. A row
+   * with no status, or a null one, is not held, so it takes the word; a row
+   * with no word, a null one or another word takes it too. A held row, and a
+   * row that already holds the word, are left as they were.
+   */
+  abstract stampPartnerStatus(
+    conversionId: unknown,
+    network: string,
+    word: string,
+  ): Promise<void>;
+
+  /**
+   * #3484: when Involve's word first read `paid`: sets `partner_paid_at` to
+   * `at` on a row whose `conversion_id` is `conversionId`, whose source is
+   * `involve`, null or missing (no other network's row counts), whose
+   * `conversion_status` is not `quarantined` and whose `partner_paid_at` has
+   * no value (it is missing or null). A stored time is never moved, and a held
+   * row is left as it was.
+   */
+  abstract stampPartnerPaidTime(conversionId: unknown, at: Date): Promise<void>;
+
+  /**
+   * #3107 D3: when a partner ingest first moved a row into approved: sets
+   * `partner_approved_at` to `at` on a row whose `conversion_id` is
+   * `conversionId`, whose source counts for `network` (as for
+   * `stampPartnerStatus`), whose `conversion_status` is a stored spelling of
+   * approved (`approved`, or the legacy `paid`) and whose
+   * `partner_approved_at` has no value (it is missing or null). When
+   * `createdFrom` is not null, the row's `createdAt` must also be a date at or
+   * after it: a row created before it, and a row whose creation time is
+   * missing, null or not a date, are left as they were. A stored time is never
+   * moved.
+   */
+  abstract stampApprovedTime(
+    conversionId: unknown,
+    network: string,
+    at: Date,
+    createdFrom: Date | null,
+  ): Promise<void>;
+
+  /**
+   * #1874: a reviewed release's refusal, on the stored row: sets
+   * `raw.release_refused_at` (the ISO text of `refusal.at`),
+   * `raw.release_refused_reason` and `raw.release_refused_by` on a row whose
+   * `conversion_id` is `conversionId`, whatever its source and its status.
+   * Nothing else guards it: a row with an earlier refusal takes the new one.
+   * Every other member of `raw` and every other field stay as they were, and a
+   * row with no `raw` gains one that holds the three.
+   */
+  abstract stampReleaseRefusal(
+    conversionId: unknown,
+    refusal: ReleaseRefusalStamp,
+  ): Promise<void>;
 }

@@ -1,0 +1,38 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "665f0c0ffee0000000006399"
+  },
+  "output": {
+    "rejected": {
+      "name": "NotFoundException",
+      "status": 404,
+      "response": {
+        "message": "User not found",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "memberData": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "commandTexts": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

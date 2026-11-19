@@ -1,0 +1,150 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "280",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"118-ontYhVcoeXGRSQRpwqoX3V4qUEQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "entitlementId": "gogopass",
+      "pilotMembers": 1,
+      "pilotCap": 100,
+      "freeWithdrawalsUsed": 0,
+      "feesWaived": {
+        "amount": 0,
+        "currency": "THB"
+      },
+      "extraQuestPoints": 0,
+      "benefits": {
+        "questBoostPercent": 20,
+        "freeWithdrawalsPerMonth": 2,
+        "waiverCap": {
+          "amount": 20,
+          "currency": "THB"
+        }
+      },
+      "renewalsRecorded": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "source": "revenuecat",
+              "provider_entitlement_id": "gogopass",
+              "provider_environment": "production",
+              "provider_status": {
+                "$in": [
+                  "active",
+                  "billing_issue",
+                  "cancelled",
+                  "expired",
+                  "grace_period"
+                ]
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$match": {
+                    "anonymized_at": null,
+                    "market": {
+                      "$in": [
+                        "BN"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$project": {
+                    "username": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          },
+          {
+            "$project": {
+              "_id": 0,
+              "user_id": 1,
+              "provider_status": 1,
+              "provider_store": 1,
+              "start_date": 1,
+              "end_date": 1,
+              "original_purchase_at": 1,
+              "will_renew": 1,
+              "user.username": 1
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "4a010000000000000000008c"
+              }
+            ]
+          },
+          "type": {
+            "$in": [
+              "add",
+              "remove"
+            ]
+          },
+          "action": "quest_task_v2_gogopass_bonus"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1,
+          "type": 1,
+          "point": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
