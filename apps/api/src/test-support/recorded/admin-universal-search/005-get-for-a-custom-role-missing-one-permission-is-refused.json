@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=64024c010000000000000001"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-BPyp9WwXFdJDw9DPh0GFqqnvDsU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/universal-search?q=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/universal-search?q=[redacted] -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

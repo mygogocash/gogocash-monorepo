@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/billing?from=2026-11-01"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-tMjO4VF8wgknTBA1l7c9JfOCMic\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property from should not exist",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/billing?from=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/billing?from=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}
