@@ -1,0 +1,42 @@
+{
+  "call": "readCachedAffiliateForUser:offers-down",
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 2,
+    "codeName": "BadValue",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": []
+  }
+}

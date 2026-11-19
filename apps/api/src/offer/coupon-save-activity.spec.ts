@@ -2,7 +2,9 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
+import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
 
 /*
@@ -94,6 +96,26 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
     append = jest.fn().mockResolvedValue(undefined);
   });
 
+  /**
+   * The coupon write port over the stand-in models, and the transaction port
+   * over a connection whose session is the stand-in one (#6463 Part 15):
+   * property-injected in Nest, so set them the same way.
+   */
+  function withPorts(
+    service: OfferService,
+    couponModel: Record<string, unknown>,
+    offerModel: Record<string, unknown> = {},
+  ): OfferService {
+    Object.assign(service, {
+      couponWrites: new MongoOfferCouponWriteAdapter(
+        couponModel as never,
+        offerModel as never,
+      ),
+      transactions: new MongoTransactionAdapter({ startSession } as never),
+    });
+    return service;
+  }
+
   function serviceOver(
     couponModel: Record<string, unknown>,
     offerModel: Record<string, unknown> = {},
@@ -104,7 +126,7 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
     );
     // Property-injected in Nest (offer.service.ts), so set it the same way.
     Object.assign(service, { adminActivity: { append, appendRequired } });
-    return service;
+    return withPorts(service, couponModel, offerModel);
   }
 
   const body = () => ({
@@ -122,9 +144,10 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
       const create = jest.fn().mockResolvedValue([created]);
       const service = serviceOver({ create });
 
+      // The port answers the created coupon as a plain row (#6463 Part 15).
       await expect(
         service.updateCoupon(body() as never, undefined, actor),
-      ).resolves.toBe(created);
+      ).resolves.toEqual(created.toObject());
 
       expect(create).toHaveBeenCalledTimes(1);
       expect(create).toHaveBeenCalledWith(
@@ -189,7 +212,10 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
 
     it('refuses to save when Platform activity is not wired, so no coupon goes unlogged', async () => {
       const create = jest.fn().mockResolvedValue([created]);
-      const service = offerServiceOver({ db: { startSession }, create });
+      const service = withPorts(
+        offerServiceOver({ db: { startSession }, create }),
+        { create },
+      );
 
       await expect(
         service.updateCoupon(body() as never, undefined, actor),
@@ -233,9 +259,10 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
       const coupons = couponModelWith(before, { ...before, discount: 15 });
       const service = serviceOver(coupons.model);
 
+      // The port answers the saved coupon as a plain row (#6463 Part 15).
       await expect(
         service.updateCoupon(editBody() as never, undefined, actor),
-      ).resolves.toBe(coupons.saved);
+      ).resolves.toEqual(coupons.saved?.toObject());
 
       expect(coupons.model.findById).toHaveBeenCalledWith(couponId);
       expect(coupons.read.session).toHaveBeenCalledWith(session);
@@ -279,13 +306,14 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
       const coupons = couponModelWith(before, before);
       const service = serviceOver(coupons.model);
 
+      // The port answers the saved coupon as a plain row (#6463 Part 15).
       await expect(
         service.updateCoupon(
           { ...editBody(), discount: '10' } as never,
           undefined,
           actor,
         ),
-      ).resolves.toBe(coupons.saved);
+      ).resolves.toEqual(coupons.saved?.toObject());
 
       expect(coupons.model.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(appendRequired).not.toHaveBeenCalled();
@@ -532,10 +560,13 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
 
     it('refuses to delete when Platform activity is not wired, so no delete goes unlogged', async () => {
       const coupons = couponModelWith({ _id: couponId }, null);
-      const service = offerServiceOver({
-        db: { startSession },
-        ...coupons.model,
-      });
+      const service = withPorts(
+        offerServiceOver({
+          db: { startSession },
+          ...coupons.model,
+        }),
+        coupons.model,
+      );
 
       await expect(
         service.archiveCoupon(couponId.toHexString(), archiver),

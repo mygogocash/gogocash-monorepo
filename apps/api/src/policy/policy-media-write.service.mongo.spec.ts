@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
@@ -405,8 +406,6 @@ describeLocalMongo(
       );
       const compensate = jest.spyOn(cleanup, 'compensateMediaWriteCommand');
       const service = new PolicyMediaWriteService(
-        connection,
-        writeCommands as never,
         media as never,
         registry,
         cleanup,
@@ -774,6 +773,734 @@ describeLocalMongo(
         expect(harness.compensations()).toBe(1);
         const [row] = await commandRows();
         expect(row).toMatchObject({ status: 'failed' });
+      });
+    });
+
+    /*
+     * #6462 Part 7: the upload confirm (main :195), the committing mark
+     * (main :239) and the commit (main :401). The seams are the same model
+     * objects, the connection's sessions and the fence, so these tests ran
+     * against main's service first.
+     */
+
+    /** The writes of these sites, told apart by what they change. */
+    const CONFIRM = ({ update }: Write) =>
+      update.$set?.['planned_assets.$[planned].upload_state'] === 'confirmed';
+    const COMMITTING = ({ update }: Write) =>
+      update.$set?.status === 'committing';
+    const COMMITTED = ({ update }: Write) =>
+      update.$set?.status === 'committed';
+    const TOUCH = ({ update, options }: Write) =>
+      update.$inc?.revision === 1 && options.upsert === false;
+
+    type Stored = {
+      commands: Array<Record<string, unknown>>;
+      registry: Array<Record<string, unknown>>;
+      epoch: number | undefined;
+      offers: Array<Record<string, unknown>>;
+    };
+
+    async function stored(): Promise<Stored> {
+      return {
+        commands: await commandRows(),
+        registry: await registryRows(),
+        epoch: await epoch(),
+        offers: await offers.collection
+          .find({}, { sort: { _id: 1 } })
+          .toArray(),
+      };
+    }
+
+    /**
+     * The rows as the failure resolution's attempt read begins: after the
+     * failed run, before the resolution writes anything. `committingRead`
+     * refuses the commit's own committing read with that error.
+     */
+    function rowsAtTheAttemptRead(
+      options: { committingRead?: Error } = {},
+    ): () => Stored | undefined {
+      let snapshot: Stored | undefined;
+      let taking = false;
+      const original = writeCommands.findOne as (...args: unknown[]) => unknown;
+      jest.spyOn(writeCommands, 'findOne').mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const [filter = {}] = args as [Record<string, any>?];
+        if (options.committingRead && filter.status === 'committing') {
+          return refusedQuery(options.committingRead);
+        }
+        const query = original.apply(writeCommands, args) as QueryLike;
+        if (
+          taking ||
+          filter.attempt_token === undefined ||
+          filter.status !== undefined
+        ) {
+          return query;
+        }
+        taking = true;
+        const exec = query.exec.bind(query);
+        query.exec = async (...input: unknown[]) => {
+          snapshot = await stored();
+          return exec(...input);
+        };
+        return query;
+      }) as never);
+      return () => snapshot;
+    }
+
+    /** An owner write that inserts the owner in the session it was given. */
+    function ownerInsert(after?: Error) {
+      return jest.fn(async (_assets: unknown, session: unknown) => {
+        await offers.collection.insertOne(
+          { _id: OFFER_ID, name: 'owner of the write' },
+          { session: session as never },
+        );
+        if (after) throw after;
+        return OWNER;
+      });
+    }
+
+    describe('#6462 Part 7 sites', () => {
+      beforeEach(async () => {
+        await offers.collection.deleteMany({});
+      });
+
+      describe('site 4: the upload confirm (main :195)', () => {
+        it.each(['fails after it', 'refused'] as const)(
+          'the confirm %s inside its run: the command stays as the journal wrote it, the epoch is the journal one alone, and the caller gets that error',
+          async (how) => {
+            const failure =
+              how === 'refused'
+                ? refusal('the store refused the confirm')
+                : new Error('a failure after the confirm');
+            onWrite(writeCommands, CONFIRM, failure, how);
+            const atRead = rowsAtTheAttemptRead();
+            const harness = makeService();
+
+            await expect(harness.service.execute(writeInput())).rejects.toBe(
+              failure,
+            );
+
+            const journaled = harness.rowsAtPut();
+            expect(journaled).toHaveLength(1);
+            expect(atRead()?.commands).toEqual(journaled);
+            expect(atRead()?.epoch).toBe(1);
+            expect(atRead()?.registry).toEqual([
+              expect.objectContaining({ state: 'active', revision: 1 }),
+            ]);
+            expect(harness.compensations()).toBe(1);
+          },
+        );
+
+        it('the second confirm refused: the first object stays confirmed in its own run, the second stays planned', async () => {
+          const refused = refusal('the store refused the second confirm');
+          onWrite(writeCommands, CONFIRM, refused, 'refused', 2);
+          const atRead = rowsAtTheAttemptRead();
+          const harness = makeService();
+
+          await expect(
+            harness.service.execute(
+              writeInput({ uploads: [LOGO_UPLOAD, BANNER_UPLOAD] }),
+            ),
+          ).rejects.toBe(refused);
+
+          const [command] = atRead()?.commands ?? [];
+          expect(command).toMatchObject({
+            status: 'uploading',
+            planned_assets: [
+              { role: 'logo', upload_state: 'confirmed' },
+              { role: 'banner', upload_state: 'planned' },
+            ],
+          });
+          expect(atRead()?.epoch).toBe(2);
+        });
+      });
+
+      describe('site 5: the committing mark (main :239)', () => {
+        it.each(['fails after it', 'refused'] as const)(
+          'the mark %s inside its run: the command stays uploading with its object confirmed, the epoch has no third write, and the caller gets that error',
+          async (how) => {
+            const failure =
+              how === 'refused'
+                ? refusal('the store refused the committing mark')
+                : new Error('a failure after the committing mark');
+            onWrite(writeCommands, COMMITTING, failure, how);
+            const atRead = rowsAtTheAttemptRead();
+            const harness = makeService();
+
+            await expect(harness.service.execute(writeInput())).rejects.toBe(
+              failure,
+            );
+
+            const [command] = atRead()?.commands ?? [];
+            expect(command).toMatchObject({
+              status: 'uploading',
+              planned_assets: [{ role: 'logo', upload_state: 'confirmed' }],
+            });
+            expect(atRead()?.epoch).toBe(2);
+            expect(harness.compensations()).toBe(1);
+          },
+        );
+      });
+
+      describe('site 6: the commit (main :401)', () => {
+        /** The rows the commit's run leaves when nothing in it commits. */
+        function expectNothingCommitted(at: Stored | undefined): void {
+          expect(at?.commands).toHaveLength(1);
+          expect(at?.commands[0]).toMatchObject({
+            status: 'committing',
+            planned_assets: [{ role: 'logo', upload_state: 'confirmed' }],
+          });
+          expect(at?.commands[0]).not.toHaveProperty('response');
+          // The journal, the confirm and the committing mark; not the commit.
+          expect(at?.epoch).toBe(3);
+          // Registered by the journal; the touch did not commit.
+          expect(at?.registry).toEqual([
+            expect.objectContaining({ state: 'active', revision: 1 }),
+          ]);
+          // The owner write did not commit.
+          expect(at?.offers).toEqual([]);
+        }
+
+        it.each(['fails after it', 'refused'] as const)(
+          'its claim %s after the touch and the owner write: no owner, no touch and no claim commit, and the caller gets that error',
+          async (how) => {
+            const failure =
+              how === 'refused'
+                ? refusal('the store refused the commit claim')
+                : new Error('a failure after the commit claim');
+            onWrite(writeCommands, COMMITTED, failure, how);
+            const atRead = rowsAtTheAttemptRead();
+            const commit = ownerInsert();
+            const harness = makeService();
+
+            await expect(
+              harness.service.execute(writeInput({ commit })),
+            ).rejects.toBe(failure);
+
+            expect(commit).toHaveBeenCalledTimes(1);
+            expectNothingCommitted(atRead());
+            expect(harness.compensations()).toBe(1);
+          },
+        );
+
+        it('its owner write failing after it inserted the owner: no owner and no touch commit, and the caller gets that error', async () => {
+          const failure = new Error('the owner write failed after its insert');
+          const atRead = rowsAtTheAttemptRead();
+          const commit = ownerInsert(failure);
+          const harness = makeService();
+
+          await expect(
+            harness.service.execute(writeInput({ commit })),
+          ).rejects.toBe(failure);
+
+          expectNothingCommitted(atRead());
+        });
+
+        it.each(['fails after it', 'refused'] as const)(
+          'its registry touch %s: nothing commits, the owner write never runs, and the caller gets that error',
+          async (how) => {
+            const failure =
+              how === 'refused'
+                ? refusal('the store refused the registry touch')
+                : new Error('a failure after the registry touch');
+            onWrite(registries, TOUCH, failure, how);
+            const atRead = rowsAtTheAttemptRead();
+            const commit = ownerInsert();
+            const harness = makeService();
+
+            await expect(
+              harness.service.execute(writeInput({ commit })),
+            ).rejects.toBe(failure);
+
+            expect(commit).not.toHaveBeenCalled();
+            expectNothingCommitted(atRead());
+          },
+        );
+
+        it('its committing read refused: nothing commits, no touch and no owner write run, and the caller gets that error', async () => {
+          const refused = refusal('the store refused the committing read');
+          const atRead = rowsAtTheAttemptRead({ committingRead: refused });
+          const touch = jest.spyOn(registries, 'findOneAndUpdate');
+          const commit = ownerInsert();
+          const harness = makeService();
+
+          await expect(
+            harness.service.execute(writeInput({ commit })),
+          ).rejects.toBe(refused);
+
+          expect(commit).not.toHaveBeenCalled();
+          const touches = touch.mock.calls.filter((args) => {
+            const [filter = {}, update = {}, options = {}] = args as [
+              Record<string, any>?,
+              Record<string, any>?,
+              Record<string, any>?,
+            ];
+            return TOUCH({ filter, update, options });
+          });
+          expect(touches).toEqual([]);
+          expectNothingCommitted(atRead());
+        });
+
+        it('the touch of a later object refused: the first touch does not commit either, and the owner write never runs', async () => {
+          const refused = refusal('the store refused the second touch');
+          onWrite(registries, TOUCH, refused, 'refused', 2);
+          const atRead = rowsAtTheAttemptRead();
+          const commit = ownerInsert();
+          const harness = makeService();
+
+          await expect(
+            harness.service.execute(
+              writeInput({ commit, uploads: [LOGO_UPLOAD, BANNER_UPLOAD] }),
+            ),
+          ).rejects.toBe(refused);
+
+          expect(commit).not.toHaveBeenCalled();
+          const at = atRead();
+          expect(at?.commands[0]).toMatchObject({ status: 'committing' });
+          expect(at?.epoch).toBe(4);
+          expect(at?.registry).toEqual([
+            expect.objectContaining({ revision: 1 }),
+            expect.objectContaining({ revision: 1 }),
+          ]);
+          expect(at?.offers).toEqual([]);
+        });
+      });
+
+      describe('no media I/O inside a transaction', () => {
+        type MediaCall = {
+          call: string;
+          openRuns: number;
+          inTransaction: number;
+        };
+
+        /** Each prepare and Put notes the open runs and sessions in a transaction. */
+        function watchMedia(harness: Harness): MediaCall[] {
+          const sessions: Array<{ inTransaction(): boolean }> = [];
+          const startSession = connection.startSession.bind(connection) as (
+            ...args: unknown[]
+          ) => Promise<{ inTransaction(): boolean }>;
+          jest.spyOn(connection, 'startSession').mockImplementation((async (
+            ...args: unknown[]
+          ) => {
+            const session = await startSession(...args);
+            sessions.push(session);
+            return session;
+          }) as never);
+          let open = 0;
+          const run = MongoTransactionAdapter.prototype.run;
+          jest
+            .spyOn(MongoTransactionAdapter.prototype, 'run')
+            .mockImplementation(async function counted(
+              this: MongoTransactionAdapter,
+              fn: (tx: TransactionToken) => Promise<unknown>,
+            ) {
+              open += 1;
+              try {
+                return await run.call(this, fn);
+              } finally {
+                open -= 1;
+              }
+            } as never);
+          const calls: MediaCall[] = [];
+          const media = (
+            harness.service as unknown as {
+              media: Record<string, (...args: unknown[]) => unknown>;
+            }
+          ).media;
+          for (const name of ['prepareCommandOwned', 'putCommandOwned']) {
+            const original = media[name];
+            jest.spyOn(media, name).mockImplementation(((
+              ...args: unknown[]
+            ) => {
+              calls.push({
+                call: name,
+                openRuns: open,
+                inTransaction: sessions.filter((session) =>
+                  session.inTransaction(),
+                ).length,
+              });
+              return original(...args);
+            }) as never);
+          }
+          return calls;
+        }
+
+        it.each([
+          ['a write of one object that commits', [LOGO_UPLOAD], undefined],
+          [
+            'a write of two objects that commits',
+            [LOGO_UPLOAD, BANNER_UPLOAD],
+            undefined,
+          ],
+          [
+            'a write whose Put fails and is compensated',
+            [LOGO_UPLOAD],
+            new Error('Put response lost'),
+          ],
+        ] as const)(
+          '%s prepares and puts with no run open and no session in a transaction',
+          async (_flow, uploads, putFailure) => {
+            const harness = makeService({ putFailure });
+            const calls = watchMedia(harness);
+
+            await harness.service
+              .execute(writeInput({ uploads: [...uploads] }))
+              .catch(() => undefined);
+
+            expect(calls.map((call) => call.call)).toEqual([
+              ...uploads.map(() => 'prepareCommandOwned'),
+              ...(putFailure
+                ? ['putCommandOwned']
+                : uploads.map(() => 'putCommandOwned')),
+            ]);
+            for (const call of calls) {
+              expect(call).toMatchObject({ openRuns: 0, inTransaction: 0 });
+            }
+          },
+        );
+      });
+
+      describe('two callers at once give one outcome (#6462 Part 7)', () => {
+        const T0 = new Date('2026-11-18T05:00:00.000Z');
+
+        afterEach(() => {
+          jest.useRealTimers();
+        });
+
+        /** A two-party barrier: each caller waits there until both are in. */
+        function twoParty() {
+          let arrived = 0;
+          let open!: () => void;
+          const allIn = new Promise<void>((resolve) => {
+            open = resolve;
+          });
+          return {
+            arrive: async () => {
+              arrived += 1;
+              if (arrived === 2) open();
+              await within(allIn, 'the other caller arriving');
+            },
+            arrived: () => arrived,
+          };
+        }
+
+        /**
+         * The write waits at the start of its next run whose command
+         * matches `when`, before the run opens, until the other caller has
+         * read. `reached` resolves when it arrives there, with the row.
+         */
+        function holdTheWriteAtItsRun(
+          when: (row: Record<string, any>) => boolean,
+          barrier: { arrive: () => Promise<void> },
+        ): Promise<Record<string, any>> {
+          let reached!: (row: Record<string, any>) => void;
+          const arrived = new Promise<Record<string, any>>((resolve) => {
+            reached = resolve;
+          });
+          let held = false;
+          const startSession = connection.startSession.bind(connection) as (
+            ...args: unknown[]
+          ) => Promise<unknown>;
+          jest.spyOn(connection, 'startSession').mockImplementation((async (
+            ...args: unknown[]
+          ) => {
+            if (!held) {
+              const row = await writeCommands.collection.findOne({
+                request_key: REQUEST_KEY,
+              });
+              if (row && when(row)) {
+                held = true;
+                reached(row);
+                await barrier.arrive();
+              }
+            }
+            return startSession(...args);
+          }) as never);
+          return arrived;
+        }
+
+        /** The other caller waits after its `method` read that `picks` matches. */
+        function holdTheOtherAfterItsRead(
+          method: 'find' | 'findOne',
+          picks: (filter: Record<string, any>) => boolean,
+          barrier: ReturnType<typeof twoParty>,
+        ): void {
+          let held = false;
+          const original = writeCommands[method] as (
+            ...args: unknown[]
+          ) => unknown;
+          jest.spyOn(writeCommands, method).mockImplementation(((
+            ...args: unknown[]
+          ) => {
+            const query = original.apply(writeCommands, args) as QueryLike;
+            const [filter = {}] = args as [Record<string, any>?];
+            if (held || !picks(filter)) return query;
+            held = true;
+            const exec = query.exec.bind(query);
+            query.exec = async (...input: unknown[]) => {
+              const rows = await exec(...input);
+              await barrier.arrive();
+              return rows;
+            };
+            return query;
+          }) as never);
+        }
+
+        const everyPlanConfirmed = (row: Record<string, any>) =>
+          row.status === 'uploading' &&
+          (row.planned_assets as Array<Record<string, unknown>>).every(
+            (plan) => plan.upload_state === 'confirmed',
+          );
+        const committing = (row: Record<string, any>) =>
+          row.status === 'committing';
+        const settledOf = (promise: Promise<unknown>) =>
+          promise.then(
+            (value) => ({ value }),
+            (error: unknown) => ({ error }),
+          );
+
+        function useFrozenDate(): void {
+          jest.useFakeTimers({
+            now: T0,
+            doNotFake: [
+              'hrtime',
+              'nextTick',
+              'performance',
+              'queueMicrotask',
+              'setImmediate',
+              'clearImmediate',
+              'setInterval',
+              'clearInterval',
+              'setTimeout',
+              'clearTimeout',
+            ],
+          });
+        }
+
+        it('the committing mark and a recovery of the same command, its lease run out: one lands, the other changes nothing', async () => {
+          useFrozenDate();
+          const barrier = twoParty();
+          const reached = holdTheWriteAtItsRun(everyPlanConfirmed, barrier);
+          holdTheOtherAfterItsRead(
+            'find',
+            (filter) => filter.status?.$in !== undefined,
+            barrier,
+          );
+          const harness = makeService();
+
+          const writing = settledOf(harness.service.execute(writeInput()));
+          await within(reached, 'the write reaching its committing mark');
+          jest.setSystemTime(new Date(T0.getTime() + 3 * MINUTE));
+          const [written, recovered] = await within(
+            Promise.all([writing, harness.service.recoverExpiredCommands()]),
+            'both callers',
+          );
+
+          expect(barrier.arrived()).toBe(2);
+          const [row] = await commandRows();
+          if ('value' in written) {
+            expect(written.value).toEqual(OWNER);
+            expect(recovered).toBe(0);
+            expect(harness.compensations()).toBe(0);
+            expect(row).toMatchObject({ status: 'committed' });
+          } else {
+            expect(written.error).toBeInstanceOf(ConflictException);
+            expect((written.error as Error).message).toBe(
+              'Media write was not fully uploaded',
+            );
+            expect(recovered).toBe(1);
+            expect(harness.compensations()).toBe(1);
+            expect(row).toMatchObject({ status: 'failed' });
+          }
+        });
+
+        it('the commit and a recovery of the same command, its lease run out: one lands, the other changes nothing', async () => {
+          useFrozenDate();
+          const barrier = twoParty();
+          const reached = holdTheWriteAtItsRun(committing, barrier);
+          holdTheOtherAfterItsRead(
+            'find',
+            (filter) => filter.status?.$in !== undefined,
+            barrier,
+          );
+          const harness = makeService();
+
+          const writing = settledOf(harness.service.execute(writeInput()));
+          await within(reached, 'the write reaching its commit');
+          jest.setSystemTime(new Date(T0.getTime() + 3 * MINUTE));
+          const [written, recovered] = await within(
+            Promise.all([writing, harness.service.recoverExpiredCommands()]),
+            'both callers',
+          );
+
+          expect(barrier.arrived()).toBe(2);
+          const [row] = await commandRows();
+          if ('value' in written) {
+            expect(written.value).toEqual(OWNER);
+            expect(recovered).toBe(0);
+            expect(harness.compensations()).toBe(0);
+            expect(row).toMatchObject({ status: 'committed' });
+          } else {
+            expect(written.error).toBeInstanceOf(ConflictException);
+            expect((written.error as Error).message).toBe(
+              'Media write attempt is no longer owned',
+            );
+            expect(recovered).toBe(1);
+            expect(harness.compensations()).toBe(1);
+            expect(row).toMatchObject({ status: 'failed' });
+          }
+        });
+
+        it('the commit and a failure resolution of the same attempt: one lands, the other changes nothing', async () => {
+          const barrier = twoParty();
+          const reached = holdTheWriteAtItsRun(committing, barrier);
+          holdTheOtherAfterItsRead(
+            'findOne',
+            (filter) =>
+              filter.attempt_token !== undefined && filter.status === undefined,
+            barrier,
+          );
+          const harness = makeService();
+          const resolver = harness.service as unknown as Resolver;
+          const input = writeInput();
+          const failure = new Error('a failure the other caller resolves');
+
+          const writing = settledOf(harness.service.execute(input));
+          const row = await within(reached, 'the write reaching its commit');
+          const [written, resolved] = await within(
+            Promise.all([
+              writing,
+              settledOf(
+                resolver.resolveFailure(
+                  input,
+                  row.attempt_token as string,
+                  failure,
+                ),
+              ),
+            ]),
+            'both callers',
+          );
+
+          expect(barrier.arrived()).toBe(2);
+          expect(resolved).toEqual({ error: failure });
+          const [after] = await commandRows();
+          if ('value' in written) {
+            expect(written.value).toEqual(OWNER);
+            expect(harness.compensations()).toBe(0);
+            expect(after).toMatchObject({ status: 'committed' });
+          } else {
+            expect(written.error).toBeInstanceOf(ConflictException);
+            expect((written.error as Error).message).toBe(
+              'Media write attempt is no longer owned',
+            );
+            expect(harness.compensations()).toBe(1);
+            expect(after).toMatchObject({ status: 'failed' });
+          }
+        });
+
+        /*
+         * The same pairs with the order forced: the other caller runs to
+         * its end while the write waits before its run, then the write
+         * goes on and must change nothing. A guard dropped from the write
+         * shows here on every run; the overlap above shows it only when
+         * the other caller wins.
+         */
+
+        /** A gate the test opens once the other caller has finished. */
+        function gate() {
+          let open!: () => void;
+          const opened = new Promise<void>((resolve) => {
+            open = resolve;
+          });
+          return {
+            arrive: () => within(opened, 'the other caller finishing'),
+            open: () => open(),
+          };
+        }
+
+        it('a recovery claims the command first: the committing mark, held until then, changes nothing', async () => {
+          useFrozenDate();
+          const after = gate();
+          const reached = holdTheWriteAtItsRun(everyPlanConfirmed, after);
+          const harness = makeService();
+
+          const writing = settledOf(harness.service.execute(writeInput()));
+          await within(reached, 'the write reaching its committing mark');
+          jest.setSystemTime(new Date(T0.getTime() + 3 * MINUTE));
+          await expect(harness.service.recoverExpiredCommands()).resolves.toBe(
+            1,
+          );
+          after.open();
+          const written = await within(writing, 'the write');
+
+          expect(written).toEqual({ error: expect.any(ConflictException) });
+          expect((written as { error: Error }).error.message).toBe(
+            'Media write was not fully uploaded',
+          );
+          expect(harness.compensations()).toBe(1);
+          const [row] = await commandRows();
+          expect(row).toMatchObject({ status: 'failed' });
+        });
+
+        it('a recovery claims the command first: the commit, held until then, changes nothing', async () => {
+          useFrozenDate();
+          const after = gate();
+          const reached = holdTheWriteAtItsRun(committing, after);
+          const commit = ownerInsert();
+          const harness = makeService();
+
+          const writing = settledOf(
+            harness.service.execute(writeInput({ commit })),
+          );
+          await within(reached, 'the write reaching its commit');
+          jest.setSystemTime(new Date(T0.getTime() + 3 * MINUTE));
+          await expect(harness.service.recoverExpiredCommands()).resolves.toBe(
+            1,
+          );
+          after.open();
+          const written = await within(writing, 'the write');
+
+          expect(written).toEqual({ error: expect.any(ConflictException) });
+          expect((written as { error: Error }).error.message).toBe(
+            'Media write attempt is no longer owned',
+          );
+          expect(commit).not.toHaveBeenCalled();
+          expect(harness.compensations()).toBe(1);
+          const [row] = await commandRows();
+          expect(row).toMatchObject({ status: 'failed' });
+        });
+
+        it('a failure resolution of the same attempt claims it first: the commit, held until then, changes nothing', async () => {
+          const after = gate();
+          const reached = holdTheWriteAtItsRun(committing, after);
+          const commit = ownerInsert();
+          const harness = makeService();
+          const resolver = harness.service as unknown as Resolver;
+          const input = writeInput({ commit });
+          const failure = new Error('a failure the other caller resolves');
+
+          const writing = settledOf(harness.service.execute(input));
+          const row = await within(reached, 'the write reaching its commit');
+          await expect(
+            resolver.resolveFailure(
+              input,
+              row.attempt_token as string,
+              failure,
+            ),
+          ).rejects.toBe(failure);
+          after.open();
+          const written = await within(writing, 'the write');
+
+          expect(written).toEqual({ error: expect.any(ConflictException) });
+          expect((written as { error: Error }).error.message).toBe(
+            'Media write attempt is no longer owned',
+          );
+          expect(commit).not.toHaveBeenCalled();
+          expect(harness.compensations()).toBe(1);
+          const [after1] = await commandRows();
+          expect(after1).toMatchObject({ status: 'failed' });
+        });
       });
     });
   },

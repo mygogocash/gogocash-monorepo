@@ -1,0 +1,72 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notifications/read",
+    "body": {
+      "keys": [
+        "w:6402a1000000000000000001",
+        "o:6402b2000000000000000001"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "12",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c-3Jqlq/6VYLsUm2fBrHMnupeVmLo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "marked": 2
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [
+      {
+        "op": "inserted",
+        "row": {
+          "read_by_admin_id": "other-admin",
+          "item_key": "o:6402b2000000000000000001",
+          "createdAt": {
+            "$date": "2026-11-15T06:19:00.000Z"
+          },
+          "read_at": {
+            "$date": "2026-11-15T06:19:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:19:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "read_by_admin_id": "other-admin",
+          "item_key": "w:6402a1000000000000000001",
+          "createdAt": {
+            "$date": "2026-11-15T06:19:00.000Z"
+          },
+          "read_at": {
+            "$date": "2026-11-15T06:19:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:19:00.000Z"
+          }
+        }
+      }
+    ],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": [
+      "dropIndexes admin_notification_reads {\"dropIndexes\":\"admin_notification_reads\",\"index\":\"uniq_admin_notification_read_item\"}",
+      "listIndexes admin_notification_reads {\"listIndexes\":\"admin_notification_reads\",\"cursor\":{}}",
+      "update admin_notification_reads {\"update\":\"admin_notification_reads\",\"updates\":[{\"q\":{\"item_key\":\"w:6402a1000000000000000001\",\"read_by_admin_id\":\"other-admin\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"}},\"$setOnInsert\":{\"item_key\":\"w:6402a1000000000000000001\",\"read_by_admin_id\":\"other-admin\",\"read_at\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"__v\":0}},\"upsert\":true},{\"q\":{\"item_key\":\"o:6402b2000000000000000001\",\"read_by_admin_id\":\"other-admin\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"}},\"$setOnInsert\":{\"item_key\":\"o:6402b2000000000000000001\",\"read_by_admin_id\":\"other-admin\",\"read_at\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"__v\":0}},\"upsert\":true}],\"ordered\":false}",
+      "update admin_notification_reads {\"update\":\"admin_notification_reads\",\"updates\":[{\"q\":{\"item_key\":\"w:6402a1000000000000000001\",\"read_by_admin_id\":\"other-admin\"},\"u\":{\"$setOnInsert\":{\"item_key\":\"w:6402a1000000000000000001\",\"read_by_admin_id\":\"other-admin\",\"read_at\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"__v\":0},\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"}}},\"upsert\":true},{\"q\":{\"item_key\":\"o:6402b2000000000000000001\",\"read_by_admin_id\":\"other-admin\"},\"u\":{\"$setOnInsert\":{\"item_key\":\"o:6402b2000000000000000001\",\"read_by_admin_id\":\"other-admin\",\"read_at\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"},\"__v\":0},\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T06:19:00.000Z\"}}},\"upsert\":true}],\"ordered\":false}"
+    ]
+  }
+}

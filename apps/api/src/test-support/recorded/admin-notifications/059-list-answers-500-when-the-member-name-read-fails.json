@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "121",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79-oQpH/KJg6OqZG1TlYZRs1eT/OfQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:59:00.000Z",
+      "path": "/admin/notifications"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "message": "GET /admin/notifications → 500: mongo down"
+      }
+    ],
+    "commands": [
+      "find affiliate_mint_reservations {\"find\":\"affiliate_mint_reservations\",\"filter\":{\"status\":\"provider_started\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_id\":1,\"lease_expires_at\":1},\"limit\":50}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\"},\"sort\":{},\"projection\":{\"_id\":1,\"conversion_id\":1,\"offer_name\":1,\"datetime_conversion\":1},\"limit\":50}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$in\":[\"pending\",\"under_review\"]}},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"status\":1,\"createdAt\":1},\"limit\":50}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"status\":\"pending_review\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"partner_display_name\":1,\"source\":1,\"createdAt\":1},\"limit\":50}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"pending\"},\"sort\":{},\"projection\":{\"_id\":1,\"user_id\":1,\"amount_net\":1,\"currency\":1,\"method\":1,\"createdAt\":1},\"limit\":50}"
+    ]
+  }
+}

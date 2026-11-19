@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/update-coupon",
+    "body": {
+      "name": "Recorded coupon",
+      "offer_id": "655d18ca0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "code_enabled": false,
+      "id": "655d18e00000000000000000"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-yHaRrw5NDiNxkozAiFXd6AGYuPw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/update-coupon"
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /offer/update-coupon -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655d18ca0000000000000000\"}},\"projection\":{\"countries_iso\":1,\"countries\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "transaction": "starts",
+        "command": "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655d18e00000000000000000\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "coupons": [],
+    "offers": [],
+    "admin_activity_events": []
+  }
+}

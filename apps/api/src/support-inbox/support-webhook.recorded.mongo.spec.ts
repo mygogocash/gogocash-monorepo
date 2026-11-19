@@ -59,6 +59,7 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
+import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { SupportInboxService } from './support-inbox.service';
@@ -114,6 +115,7 @@ import { SupportWebhookController } from './support-webhook.controller';
   providers: [
     SUPPORT_INBOX_NOTES_PORT_PROVIDER,
     SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER,
+    SUPPORT_INBOX_LIST_PORT_PROVIDER,
     SupportInboxNotesService,
     SupportInboxService,
   ],
