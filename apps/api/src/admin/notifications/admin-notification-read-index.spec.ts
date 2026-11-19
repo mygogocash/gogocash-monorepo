@@ -2,9 +2,12 @@ import {
   ADMIN_NOTIFICATION_READ_NEW_INDEX,
   ADMIN_NOTIFICATION_READ_OLD_INDEX,
   ensureAdminNotificationReadIndex,
+} from './admin-notification-read-index';
+// #6402 Part 9: the two readers of a MongoDB write error live in the adapter.
+import {
   isAdminNotificationReadDuplicateKey,
   upsertedCountFromBulkWriteError,
-} from './admin-notification-read-index';
+} from './admin-notification.mongo.adapter';
 
 describe('ensureAdminNotificationReadIndex', () => {
   it('is a no-op when only the per-admin index exists', async () => {

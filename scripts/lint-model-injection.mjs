@@ -200,6 +200,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // (Offer and Deeplink) are behind ConversionIngestPort; the injections the
   // later Parts move are exceptions below.
   'involve/conversion-ingest.service.ts',
+  // #6402 Part 9: the admin notification inbox. Withdraw, Offer, User,
+  // Deeplink, Conversion and MissionOrder are owned by other modules and
+  // injected only inside the adapter (#6402 question 2, option A).
+  'admin/notifications',
 ]);
 
 /**

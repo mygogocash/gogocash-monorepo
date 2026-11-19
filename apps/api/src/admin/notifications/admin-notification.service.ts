@@ -1,52 +1,31 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Collection } from 'mongoose';
-import { Model, Types } from 'mongoose';
 
 import type {
   AdminNotificationInboxResponse,
   AdminNotificationItem,
   AdminNotificationUnreadCountResponse,
 } from '@gogocash/contracts';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import {
-  AFFILIATE_MINT_RESERVATION_COLLECTION,
-  type AffiliateMintReservation,
-} from 'src/involve/schemas/affiliate-mint-reservation.schema';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { User } from 'src/user/schemas/user.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 import {
   formatAdminNotificationKey,
   parseAdminNotificationKey,
 } from './admin-notification-key';
 import {
-  ensureAdminNotificationReadIndex,
-  isAdminNotificationReadDuplicateKey,
-  upsertedCountFromBulkWriteError,
-} from './admin-notification-read-index';
-import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
+  AdminNotificationPort,
+  type OnHoldConversionRow,
+  type OpenMissingOrderClaimRow,
+  type PendingReviewOfferRow,
+  type PendingWithdrawalRow,
+  type StuckReservationRow,
+} from './admin-notification.port';
 import {
   HQ_ACCESS,
-  countrySetInClause,
   isEmptyCountryAssignment,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 
 /** Per-bucket read cap. Five buckets, so at most 250 documents are examined. */
 const BUCKET_LIMIT = 50;
-
-/**
- * Claim states still waiting on a person.
- *
- * `approved` and `rejected` are finished work; showing them is exactly the
- * staleness this derived inbox exists to make impossible.
- */
-const OPEN_CLAIM_STATUSES = ['pending', 'under_review'] as const;
 
 /**
  * Kinds only a super admin may see.
@@ -96,45 +75,6 @@ function seesApprovalTierKinds(actor?: { role?: string }): boolean {
 }
 const DEFAULT_LIMIT = 50;
 
-interface WithdrawRow {
-  _id: Types.ObjectId;
-  user_id?: Types.ObjectId;
-  amount_net?: number;
-  currency?: string;
-  method?: string;
-  createdAt?: Date;
-}
-
-interface OfferRow {
-  _id: Types.ObjectId;
-  offer_name?: string;
-  offer_name_display?: string;
-  partner_display_name?: string;
-  source?: string;
-  createdAt?: Date;
-}
-
-interface StuckReservationRow {
-  /** sha256 of the reservation identity — 64 hex, not an ObjectId. */
-  _id: string;
-  offer_id?: number;
-  lease_expires_at?: Date;
-}
-
-interface OnHoldConversionRow {
-  _id: Types.ObjectId;
-  conversion_id?: number | string;
-  offer_name?: string;
-  datetime_conversion?: Date;
-}
-
-interface MissingOrderClaimRow {
-  _id: Types.ObjectId;
-  offer_name?: string;
-  status?: string;
-  createdAt?: Date;
-}
-
 /**
  * The admin notification inbox, DERIVED on read.
  *
@@ -148,28 +88,16 @@ interface MissingOrderClaimRow {
  *
  * Both buckets are capped and indexed (`{status, createdAt}` on each collection),
  * and member display names are fetched with a single `$in` — no N+1.
+ *
+ * #6402 Part 9: every read and write goes through `AdminNotificationPort`
+ * (`MongoAdminNotificationAdapter` on MongoDB). The role filter, the merge,
+ * the read flags, the counts and the wording stay here.
  */
 @Injectable()
 export class AdminNotificationService implements OnModuleInit {
   private readonly logger = new Logger(AdminNotificationService.name);
 
-  constructor(
-    @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(AdminNotificationRead.name)
-    private readonly readModel: Model<AdminNotificationRead>,
-    // Reservations have no registered Mongoose model of their own — the native
-    // collection is reached through `deeplinkModel.db`, the same route
-    // `InvolveService.mintReservationCollection()` and the stuck-reservation
-    // sweep both use.
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrderModel: Model<MissionOrder>,
-  ) {}
+  constructor(private readonly store: AdminNotificationPort) {}
 
   /**
    * Drop the legacy item-only unique index if it is still present. Without this,
@@ -179,9 +107,7 @@ export class AdminNotificationService implements OnModuleInit {
    */
   async onModuleInit(): Promise<void> {
     try {
-      const result = await ensureAdminNotificationReadIndex(
-        this.readModel.collection,
-      );
+      const result = await this.store.ensureReadIndex();
       if (result !== 'ready') {
         this.logger.log(`admin_notification_reads index ensure: ${result}`);
       }
@@ -193,12 +119,6 @@ export class AdminNotificationService implements OnModuleInit {
         }`,
       );
     }
-  }
-
-  private reservations(): Collection<AffiliateMintReservation> {
-    return this.deeplinkModel.db.collection<AffiliateMintReservation>(
-      AFFILIATE_MINT_RESERVATION_COLLECTION,
-    );
   }
 
   /**
@@ -221,18 +141,6 @@ export class AdminNotificationService implements OnModuleInit {
       return { items: [], unreadCount: 0, hasMore: false };
     }
 
-    const withdrawFilter = mergeMarketScope(
-      { status: 'pending' },
-      access.countrySet,
-    );
-    const offerCountry = countrySetInClause(access.countrySet);
-    const offerFilter: Record<string, unknown> = {
-      status: 'pending_review',
-    };
-    if (offerCountry) {
-      Object.assign(offerFilter, offerCountry);
-    }
-
     // One failed bucket must not 500 the whole bell — withdrawals can still
     // render while stuck-reservations or claims are briefly unavailable.
     const [
@@ -242,62 +150,15 @@ export class AdminNotificationService implements OnModuleInit {
       onHoldResult,
       claimResult,
     ] = await Promise.allSettled([
-      this.withdrawModel
-        .find(withdrawFilter)
-        .select({
-          _id: 1,
-          user_id: 1,
-          amount_net: 1,
-          currency: 1,
-          method: 1,
-          createdAt: 1,
-        })
-        .sort({ createdAt: -1 })
-        .limit(BUCKET_LIMIT)
-        .lean() as unknown as Promise<WithdrawRow[]>,
-      this.offerModel
-        .find(offerFilter)
-        .select({
-          _id: 1,
-          offer_name: 1,
-          offer_name_display: 1,
-          partner_display_name: 1,
-          source: 1,
-          createdAt: 1,
-        })
-        .sort({ createdAt: -1 })
-        .limit(BUCKET_LIMIT)
-        .lean() as unknown as Promise<OfferRow[]>,
+      this.store.pendingWithdrawals(access.countrySet, BUCKET_LIMIT),
+      this.store.pendingReviewOffers(access.countrySet, BUCKET_LIMIT),
       // A provider call that started and never reported back. The member is
       // locked out of that brand until a human clears the row.
-      this.reservations()
-        .find({ status: 'provider_started' })
-        .project({ _id: 1, offer_id: 1, lease_expires_at: 1 })
-        .sort({ lease_expires_at: 1 })
-        .limit(BUCKET_LIMIT)
-        .toArray() as unknown as Promise<StuckReservationRow[]>,
+      this.store.stuckReservations(BUCKET_LIMIT),
       // The same freeze reason the daily digest reports, and no other: the
       // other quarantine causes have different fixes and no Release button.
-      this.conversionModel
-        .find({
-          conversion_status: 'quarantined',
-          flag_reason: 'unmatched_attribution',
-        })
-        .select({
-          _id: 1,
-          conversion_id: 1,
-          offer_name: 1,
-          datetime_conversion: 1,
-        })
-        .sort({ datetime_conversion: -1 })
-        .limit(BUCKET_LIMIT)
-        .lean() as unknown as Promise<OnHoldConversionRow[]>,
-      this.missingOrderModel
-        .find({ status: { $in: [...OPEN_CLAIM_STATUSES] } })
-        .select({ _id: 1, offer_name: 1, status: 1, createdAt: 1 })
-        .sort({ createdAt: -1 })
-        .limit(BUCKET_LIMIT)
-        .lean() as unknown as Promise<MissingOrderClaimRow[]>,
+      this.store.onHoldConversions(BUCKET_LIMIT),
+      this.store.openMissingOrderClaims(BUCKET_LIMIT),
     ]);
 
     const withdrawRows = settledRows(
@@ -400,50 +261,19 @@ export class AdminNotificationService implements OnModuleInit {
     if (valid.length === 0) return { marked: 0 };
 
     const now = new Date();
-    const ops = valid.map((item_key) => ({
-      updateOne: {
-        filter: { item_key, read_by_admin_id: adminId },
-        // $setOnInsert only: re-marking must not move this admin's read_at.
-        update: {
-          $setOnInsert: { item_key, read_by_admin_id: adminId, read_at: now },
-        },
-        upsert: true,
-      },
-    }));
-
-    try {
-      const result = await this.readModel.bulkWrite(ops, { ordered: false });
-      // Only genuine inserts count, so "marked" never overstates what changed.
-      return { marked: result.upsertedCount ?? 0 };
-    } catch (error) {
-      if (!isAdminNotificationReadDuplicateKey(error)) throw error;
-
-      // Same-admin race on the compound index is a no-op. Legacy
-      // item_key-only uniqueness is NOT — drop it, then retry once so a second
-      // admin can finally write their personal row.
-      const already = upsertedCountFromBulkWriteError(error);
-      try {
-        await ensureAdminNotificationReadIndex(this.readModel.collection);
-      } catch (ensureError) {
-        this.logger.error(
-          `admin_notification_reads index ensure after E11000 failed: ${
-            ensureError instanceof Error ? ensureError.message : 'unknown error'
-          }`,
-        );
-        return { marked: already };
-      }
-
-      try {
-        const retry = await this.readModel.bulkWrite(ops, { ordered: false });
-        return { marked: (retry.upsertedCount ?? 0) + already };
-      } catch (retryError) {
-        if (!isAdminNotificationReadDuplicateKey(retryError)) throw retryError;
-        // Concurrent same-admin double-click after the index is correct.
-        return {
-          marked: already + upsertedCountFromBulkWriteError(retryError),
-        };
-      }
+    // Only genuine inserts count, so "marked" never overstates what changed.
+    // On E11000 the adapter drops a legacy item-only unique index and writes
+    // once more; when that repair fails it answers the rows written before it.
+    const result = await this.store.markRead(valid, adminId, now);
+    if (result.outcome === 'index_repair_failed') {
+      const ensureError = result.failure;
+      this.logger.error(
+        `admin_notification_reads index ensure after E11000 failed: ${
+          ensureError instanceof Error ? ensureError.message : 'unknown error'
+        }`,
+      );
     }
+    return { marked: result.inserted };
   }
 
   /** Mark every item currently unread FOR THIS ADMIN read. */
@@ -471,23 +301,19 @@ export class AdminNotificationService implements OnModuleInit {
   }
 
   private async resolveUsernames(
-    rows: readonly WithdrawRow[],
+    rows: readonly PendingWithdrawalRow[],
   ): Promise<Map<string, string>> {
     const ids = [
       ...new Set(
         rows
           .map((row) => row.user_id)
-          .filter((id): id is Types.ObjectId => Boolean(id))
-          .map((id) => String(id)),
+          .filter((id): id is string => Boolean(id)),
       ),
     ];
     if (ids.length === 0) return new Map();
 
     // One query for the whole page — never one per row.
-    const users = (await this.userModel
-      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
-      .select({ _id: 1, username: 1 })
-      .lean()) as unknown as { _id: Types.ObjectId; username?: string }[];
+    const users = await this.store.memberNames(ids);
 
     return new Map(
       users.map((user) => [String(user._id), (user.username ?? '').trim()]),
@@ -495,7 +321,7 @@ export class AdminNotificationService implements OnModuleInit {
   }
 
   private toWithdrawItem(
-    row: WithdrawRow,
+    row: PendingWithdrawalRow,
     usernameById: Map<string, string>,
   ): AdminNotificationItem {
     const entityId = String(row._id);
@@ -521,7 +347,7 @@ export class AdminNotificationService implements OnModuleInit {
     };
   }
 
-  private toOfferItem(row: OfferRow): AdminNotificationItem {
+  private toOfferItem(row: PendingReviewOfferRow): AdminNotificationItem {
     const entityId = String(row._id);
     return {
       key: formatAdminNotificationKey('offer_pending_review', entityId),
@@ -591,7 +417,7 @@ export class AdminNotificationService implements OnModuleInit {
    * absence they can see: they asked where their cashback went.
    */
   private toMissingOrderClaimItem(
-    row: MissingOrderClaimRow,
+    row: OpenMissingOrderClaimRow,
   ): AdminNotificationItem {
     const entityId = String(row._id);
     return {
@@ -616,11 +442,7 @@ export class AdminNotificationService implements OnModuleInit {
     // Scoped to the caller: this is the single query that decides read/unread
     // for the whole inbox, so leaving it team-wide would keep the old shared
     // behaviour no matter what the write path does.
-    const rows = (await this.readModel
-      .find({ item_key: { $in: [...keys] }, read_by_admin_id: adminId })
-      .select({ item_key: 1 })
-      .lean()) as unknown as { item_key: string }[];
-    return new Set(rows.map((row) => row.item_key));
+    return new Set(await this.store.readItemKeys(keys, adminId));
   }
 }
 
