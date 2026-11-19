@@ -48,6 +48,7 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
 /**
@@ -311,7 +312,7 @@ describeLocalMongo(
       const ingest = new ConversionIngestService(
         conversions as never,
         offers as never,
-        deeplinks as never,
+        new MongoConversionIngestAdapter(offers as never, deeplinks as never),
         users as never,
         lifecycle,
         undefined,

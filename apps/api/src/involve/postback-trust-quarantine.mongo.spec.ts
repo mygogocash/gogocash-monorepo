@@ -24,6 +24,7 @@ import {
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 import {
   PREDATES_MINT_REASON,
   UNCONFIRMED_FIRST_APPROVAL_REASON,
@@ -101,7 +102,10 @@ describeLocalMongo('postback trust quarantine (local Mongo)', () => {
     ingest = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle,
     );

@@ -1,0 +1,39 @@
+{
+  "call": {
+    "service": "ReferralBonusPendingDigestService",
+    "method": "sweepAndAlert",
+    "now": "default",
+    "clock": "2026-11-20T01:00:00.000Z"
+  },
+  "output": {
+    "listed": 2,
+    "status": "sent"
+  },
+  "effects": {
+    "dispatches": [
+      {
+        "event": "ops.referral.bonus_pending_overdue",
+        "occurrenceId": "referral-bonus-pending:2026-11-20",
+        "vars": {
+          "count": "2",
+          "resyncCount": "2",
+          "networks": "involve: 2"
+        },
+        "table": [
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9001"
+          ],
+          [
+            "referral:bonus:v1:source:legacy:purchase:conversion:involve:default:9002"
+          ]
+        ],
+        "batchSize": 2
+      }
+    ],
+    "logs": [],
+    "commands": [
+      "{\"find\":\"conversions\",\"filter\":{\"offer_name\":\"referral_bonus_conversion\",\"conversion_status\":\"pending\",\"referral_bonus_payout_key\":{\"$type\":\"string\"},\"datetime_conversion\":{\"$lt\":{\"$date\":\"2026-10-06T01:00:00.000Z\"}}},\"sort\":{\"datetime_conversion\":1,\"_id\":1},\"projection\":{\"referral_bonus_payout_key\":1,\"referral_bonus_source_conversion_id\":1}}",
+      "{\"find\":\"conversions\",\"filter\":{\"conversion_id\":{\"$in\":[9001,9002]},\"legacy_point_payout_key\":{\"$in\":[\"legacy:purchase:conversion:involve:default:9001\",\"legacy:purchase:conversion:involve:default:9002\"]}},\"projection\":{\"conversion_id\":1,\"legacy_point_payout_key\":1,\"source\":1,\"conversion_status\":1,\"partner_status\":1,\"partner_paid_at\":1,\"legacy_point_reconciliation_status\":1,\"partner_reversal_open_at\":1}}"
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 import mongoose, { Connection, Model, Types } from 'mongoose';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 import { InvolveService } from './involve.service';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
@@ -110,6 +111,7 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
         offerModel as never,
         {} as never,
         {} as never,
+        involveShopModel as never,
       ),
       new MongoUserReadAdapter({} as never),
     );
@@ -119,7 +121,7 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
     const ingest = new ConversionIngestService(
       {} as never,
       {} as never,
-      deeplinkModel,
+      new MongoConversionIngestAdapter({} as never, deeplinkModel),
       // #1890 market lookup — `hasIssuedMint` never reads users.
       {} as never,
     );

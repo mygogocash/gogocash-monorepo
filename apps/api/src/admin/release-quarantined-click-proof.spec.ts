@@ -1,4 +1,5 @@
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mongo.adapter';
 import type { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 
 import { AdminService } from './admin.service';
@@ -50,7 +51,10 @@ function build(row: Record<string, unknown> = HELD) {
   const ingest = new ConversionIngestService(
     conversionModel as never,
     { findOne: jest.fn() } as never,
-    { find: jest.fn(), findOne: jest.fn() } as never,
+    new MongoConversionIngestAdapter(
+      { findOne: jest.fn() } as never,
+      { find: jest.fn(), findOne: jest.fn() } as never,
+    ),
     { findById: jest.fn() } as never,
     lifecycle as unknown as QuestConversionLifecycleService,
   );

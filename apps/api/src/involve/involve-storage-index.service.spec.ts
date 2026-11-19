@@ -55,7 +55,12 @@ function build(port: Stub): InvolveService {
     {} as never,
     {} as never,
     port as unknown as InvolveStorageIndexPort,
-    new MongoInvolveReadAdapter({} as never, {} as never, {} as never),
+    new MongoInvolveReadAdapter(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     new MongoUserReadAdapter({} as never),
   );
 }

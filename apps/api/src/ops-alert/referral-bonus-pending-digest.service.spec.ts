@@ -1,5 +1,6 @@
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import { ReferralBonusPendingDigestService } from './referral-bonus-pending-digest.service';
+import { MongoReferralDigestsAdapter } from './referral-digests.mongo.adapter';
 
 /*
  * #3484 S2b: the daily ops digest of referral bonuses that have waited more than 45
@@ -66,7 +67,11 @@ function build({
   });
   const dispatch = jest.fn().mockResolvedValue({ status: dispatchStatus });
   const service = new ReferralBonusPendingDigestService(
-    { find } as never,
+    new MongoReferralDigestsAdapter(
+      { find } as never,
+      {} as never,
+      {} as never,
+    ),
     { dispatch } as never,
   );
   return { service, find, dispatch };

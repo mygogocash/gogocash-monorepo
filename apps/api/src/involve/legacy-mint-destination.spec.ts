@@ -2,12 +2,11 @@ import {
   BadRequestException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { Model } from 'mongoose';
 
 import { AFFILIATE_DESTINATION_UNVERIFIED_CODE } from 'src/affiliate/product-deeplink-policy';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import type { Offer } from 'src/offer/schemas/offer.schema';
 
+import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { assertLegacyMintDestination } from './legacy-mint-destination';
 
 const SHOPEE_TH = {
@@ -30,13 +29,23 @@ function project(
   );
 }
 
+/**
+ * #6465 Part 5a: the helper reads through the read port, so `offerModel` here
+ * is the real adapter over the offer model's stand-in. Every expectation below
+ * is the one it had when the helper took the model.
+ */
 function model(offer: Record<string, unknown> | null) {
   const select = jest.fn((fields: string) => ({
     lean: jest.fn().mockResolvedValue(project(offer, fields)),
   }));
   const findOne = jest.fn().mockReturnValue({ select });
   return {
-    offerModel: { findOne } as unknown as Pick<Model<Offer>, 'findOne'>,
+    offerModel: new MongoInvolveReadAdapter(
+      { findOne } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
     findOne,
   };
 }

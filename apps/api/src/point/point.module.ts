@@ -71,6 +71,7 @@ import {
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
 import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
+import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 import {
@@ -162,6 +163,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // quest-task-aggregations.wiring.spec pins that it is listed here.
     QUEST_BRAND_POPULARITY_PORT_PROVIDER,
     QUEST_TASK_ACTIVITY_PORT_PROVIDER,
+    // #6403 Part 2b-1: the points half of the daily points run reads and writes
+    // through this port. TasksService requires it; point.module.spec pins it.
+    DAILY_POINTS_PORT_PROVIDER,
     // #6403: one daily points run at a time (daily-points-run-fence.ts).
     // Injected @Optional() into TasksService; point.module.spec pins it.
     LEASE_PORT_PROVIDER,
