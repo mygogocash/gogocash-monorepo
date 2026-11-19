@@ -13,6 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, matchesGlob, resolve } from 'node:path';
+import { isatty } from 'node:tty';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -294,7 +295,9 @@ function main(argv) {
   }
 
   let files = positional;
-  if (files.length === 0 && !process.stdin.isTTY) {
+  // isatty(0), not process.stdin.isTTY: touching process.stdin makes fd 0 non-blocking, and a
+  // changed-file list longer than the 64 KB pipe buffer then fails with EAGAIN in readFileSync(0).
+  if (files.length === 0 && !isatty(0)) {
     files = readChangedFilesFromStdin();
   }
   if (files.length === 0) {

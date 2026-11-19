@@ -15,7 +15,10 @@ import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapt
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
+import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
 import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import {
   MongoOfferFavoriteAdapter,
   OFFER_FAVORITE_PORT_PROVIDER,
@@ -377,6 +380,13 @@ describe('OfferService', () => {
         OFFER_FAVORITE_PORT_PROVIDER,
         MISSING_ORDER_CLAIM_PORT_PROVIDER,
         OFFER_COUPON_READ_PORT_PROVIDER,
+        // #6463 Part 15: the coupon writes over the stand-in models, and the
+        // transaction port over the coupon model's stand-in connection.
+        OFFER_COUPON_WRITE_PORT_PROVIDER,
+        {
+          provide: TransactionPort,
+          useValue: new MongoTransactionAdapter(couponModel.db as never),
+        },
         BRAND_NAME_LOOKUP_PORT_PROVIDER,
         { provide: UserReadPort, useValue: userRead },
         // Admin reads resolve mintability's provider half through this registry.

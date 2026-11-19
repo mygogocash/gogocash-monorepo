@@ -324,6 +324,7 @@ describeLocalMongo(
           {} as never,
           {} as never,
           {} as never,
+          models.deeplinks as never,
         ),
         new MongoUserReadAdapter({} as never),
       );

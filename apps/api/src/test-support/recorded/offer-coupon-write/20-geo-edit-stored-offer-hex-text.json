@@ -1,0 +1,180 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/offer/update-coupon",
+    "body": {
+      "name": "Recorded coupon",
+      "offer_id": "655d18ca0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "code_enabled": false,
+      "id": "655d18da0000000000000000"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "408",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"198-JkESkdnFrnyz07GKEWP3hSQDOac\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "655d18da0000000000000000",
+      "name": "Recorded coupon",
+      "code": "",
+      "code_enabled": false,
+      "offer_id": "655d18ca0000000000000000",
+      "start_date": "2026-11-01",
+      "end_date": "2026-12-01",
+      "discount": 0,
+      "quantity": 0,
+      "quantity_used": 0,
+      "disabled": false,
+      "createdAt": "2026-11-14T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "description": "",
+      "eligibility": "",
+      "link": "",
+      "min_spend": "",
+      "unlimited_amount_enabled": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655d18ca0000000000000000\"}},\"projection\":{\"countries_iso\":1,\"countries\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "transaction": "starts",
+        "command": "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655d18da0000000000000000\"}},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "in",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655d18ca0000000000000000\"}},\"projection\":{\"countries_iso\":1,\"countries\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "coupons",
+        "transaction": "in",
+        "command": "{\"findAndModify\":\"coupons\",\"query\":{\"_id\":{\"$oid\":\"655d18da0000000000000000\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"offer_id\":{\"$oid\":\"655d18ca0000000000000000\"},\"discount\":0,\"quantity\":0,\"disabled\":false,\"name\":\"Recorded coupon\",\"code\":\"\",\"code_enabled\":false,\"description\":\"\",\"start_date\":\"2026-11-01\",\"end_date\":\"2026-12-01\",\"eligibility\":\"\",\"min_spend\":\"\",\"unlimited_amount_enabled\":true,\"link\":\"\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "transaction": "in",
+        "command": "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"brand_coupon.updated\",\"entity_type\":\"brand_coupon\",\"entity_id\":\"655d18da0000000000000000\",\"summary\":\"discount 10 <U+2192> 0; name Hex text offer coupon <U+2192> Recorded coupon; description (none) <U+2192> (none); eligibility (none) <U+2192> (none); min_spend (none) <U+2192> (none); unlimited_amount_enabled (none) <U+2192> true; link (none) <U+2192> (none)\",\"metadata\":{\"changes\":[{\"field\":\"discount\",\"from\":10,\"to\":0},{\"field\":\"name\",\"from\":\"Hex text offer coupon\",\"to\":\"Recorded coupon\"},{\"field\":\"description\",\"from\":null,\"to\":\"\"},{\"field\":\"eligibility\",\"from\":null,\"to\":\"\"},{\"field\":\"min_spend\",\"from\":null,\"to\":\"\"},{\"field\":\"unlimited_amount_enabled\",\"from\":null,\"to\":true},{\"field\":\"link\",\"from\":null,\"to\":\"\"}]},\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"__v\":0}],\"ordered\":true}"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "coupons": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "655d18da0000000000000000"
+          },
+          "name": "Recorded coupon",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "$oid": "655d18ca0000000000000000"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-01",
+          "discount": 0,
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": false,
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "description": "",
+          "eligibility": "",
+          "link": "",
+          "min_spend": "",
+          "unlimited_amount_enabled": true
+        }
+      }
+    ],
+    "offers": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.updated",
+          "entity_type": "brand_coupon",
+          "entity_id": "655d18da0000000000000000",
+          "summary": "discount 10 <U+2192> 0; name Hex text offer coupon <U+2192> Recorded coupon; description (none) <U+2192> (none); eligibility (none) <U+2192> (none); min_spend (none) <U+2192> (none); unlimited_amount_enabled (none) <U+2192> true; link (none) <U+2192> (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "discount",
+                "from": 10,
+                "to": 0
+              },
+              {
+                "field": "name",
+                "from": "Hex text offer coupon",
+                "to": "Recorded coupon"
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "eligibility",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "min_spend",
+                "from": null,
+                "to": ""
+              },
+              {
+                "field": "unlimited_amount_enabled",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "link",
+                "from": null,
+                "to": ""
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

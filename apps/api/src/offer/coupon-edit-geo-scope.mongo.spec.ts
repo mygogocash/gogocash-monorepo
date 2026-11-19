@@ -15,7 +15,9 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
+import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
 import { Coupon, CouponSchema } from './schemas/coupon.schema';
 import { Offer, OfferSchema } from './schemas/offer.schema';
@@ -105,9 +107,13 @@ suite('Brand coupon edit country scope on a real replica set (#5603)', () => {
     service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);
-    // Property-injected in Nest (offer.service.ts), so set it the same way.
+    // Property-injected in Nest (offer.service.ts), so set them the same way:
+    // the coupon write port over the two models, and the transaction port on
+    // their connection (#6463 Part 15).
     Object.assign(service, {
       adminActivity: new AdminActivityService(activityModel),
+      couponWrites: new MongoOfferCouponWriteAdapter(couponModel, offerModel),
+      transactions: new MongoTransactionAdapter(connection),
     });
   });
 

@@ -1,0 +1,5 @@
+# Pin a read inside a run by changing its row after the run's first read
+
+- Lesson: To prove a read runs in a MongoDB transaction, commit a change to the row it reads, from outside the run, right after the run's first read (a hook on the model call of that first read), and assert the run still saw the old value: the transaction reads one snapshot, taken at its first read, while a read moved out of the run sees the change. A race that only changes a row the run later writes cannot show it, because the write conflicts and the re-run reads the new value either way.
+- Why: On #6463 Part 15 the #5603 race (the coupon moved to Vietnam mid-edit) passed with the stored offer's read taken out of the edit's transaction, since the write conflict re-ran the edit on the moved coupon. Moving the offer to Vietnam after the coupon was read made main's edit commit (it read Thailand from its snapshot) and the mutant refuse it with 403, 5 of 5 runs.
+- Source: #6463 Part 15 (`apps/api/src/offer/coupon-write-transactions.mongo.spec.ts`, the third race)

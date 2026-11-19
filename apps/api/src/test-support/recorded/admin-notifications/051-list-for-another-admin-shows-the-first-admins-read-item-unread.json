@@ -1,0 +1,237 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "5196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"144c-4JXmsKbyQu58bVbMlt7WQBP3ZuQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "key": "w:6402a1000000000000000001",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000001",
+          "title": "New withdrawal request",
+          "primary": "synthetic-member-1",
+          "secondary": "1,234.56 THB",
+          "occurredAt": "2026-11-15T04:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "s:0000000000000000000000000000000000000000000000000000000000000001",
+          "kind": "affiliate_reservation_stuck",
+          "entityId": "0000000000000000000000000000000000000000000000000000000000000001",
+          "title": "Member blocked from a brand",
+          "primary": "Brand #5001",
+          "secondary": "Cannot earn cashback until cleared",
+          "occurredAt": "2026-11-15T02:00:00.000Z",
+          "href": "/stuck-reservations",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000005",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000005",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "250 THB",
+          "occurredAt": "2026-11-15T00:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000001",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000001",
+          "title": "Cashback on hold",
+          "primary": "Synthetic Merchant 1",
+          "secondary": "Conversion 700001",
+          "occurredAt": "2026-11-14T23:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000006",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000006",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "40.4",
+          "occurredAt": "2026-11-14T22:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000004",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000004",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "0.5",
+          "occurredAt": "2026-11-14T19:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "m:6402d4000000000000000001",
+          "kind": "missing_order_claim",
+          "entityId": "6402d4000000000000000001",
+          "title": "Missing cashback claim",
+          "primary": "Synthetic Claim Shop 1",
+          "secondary": "Waiting for review",
+          "occurredAt": "2026-11-14T17:00:00.000Z",
+          "href": "/missing-orders",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000004",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000004",
+          "title": "New brand pending review",
+          "primary": "Untitled offer",
+          "secondary": "involve",
+          "occurredAt": "2026-11-14T14:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000004",
+          "read": false
+        },
+        {
+          "key": "m:6402d4000000000000000002",
+          "kind": "missing_order_claim",
+          "entityId": "6402d4000000000000000002",
+          "title": "Missing cashback claim",
+          "primary": "Synthetic Claim Shop 2",
+          "secondary": "Under review",
+          "occurredAt": "2026-11-14T11:00:00.000Z",
+          "href": "/missing-orders",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000003",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000003",
+          "title": "New brand pending review",
+          "primary": "Synthetic Partner 3",
+          "secondary": "accesstrade",
+          "occurredAt": "2026-11-14T09:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000003",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000003",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000003",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "Amount unavailable",
+          "occurredAt": "2026-11-13T23:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000002",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000002",
+          "title": "Cashback on hold",
+          "primary": "Unknown shop",
+          "secondary": "Awaiting release",
+          "occurredAt": "2026-11-13T17:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000002",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000002",
+          "title": "New withdrawal request",
+          "primary": "Synthetic Member 2",
+          "secondary": "99.99 THB",
+          "occurredAt": "2026-11-13T05:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "m:6402d4000000000000000003",
+          "kind": "missing_order_claim",
+          "entityId": "6402d4000000000000000003",
+          "title": "Missing cashback claim",
+          "primary": "Unknown shop",
+          "secondary": "Waiting for review",
+          "occurredAt": "2026-11-12T17:00:00.000Z",
+          "href": "/missing-orders",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000002",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000002",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 2",
+          "secondary": "unknown source",
+          "occurredAt": "2026-11-12T05:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000002",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000005",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000005",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 5",
+          "secondary": "involve",
+          "occurredAt": "2026-11-11T11:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000005",
+          "read": false
+        },
+        {
+          "key": "s:0000000000000000000000000000000000000000000000000000000000000002",
+          "kind": "affiliate_reservation_stuck",
+          "entityId": "0000000000000000000000000000000000000000000000000000000000000002",
+          "title": "Member blocked from a brand",
+          "primary": "Unknown brand",
+          "secondary": "Cannot earn cashback until cleared",
+          "occurredAt": "2026-11-10T05:00:00.000Z",
+          "href": "/stuck-reservations",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000006",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000006",
+          "title": "Cashback on hold",
+          "primary": "Synthetic Merchant 6",
+          "secondary": "Conversion 700006",
+          "occurredAt": "1970-01-01T00:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        }
+      ],
+      "unreadCount": 18,
+      "hasMore": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": [
+      "find admin_notification_reads {\"find\":\"admin_notification_reads\",\"filter\":{\"item_key\":{\"$in\":[\"w:6402a1000000000000000001\",\"s:0000000000000000000000000000000000000000000000000000000000000001\",\"w:6402a1000000000000000005\",\"c:6402c3000000000000000001\",\"w:6402a1000000000000000006\",\"o:6402b2000000000000000001\",\"w:6402a1000000000000000004\",\"m:6402d4000000000000000001\",\"o:6402b2000000000000000004\",\"m:6402d4000000000000000002\",\"o:6402b2000000000000000003\",\"w:6402a1000000000000000003\",\"c:6402c3000000000000000002\",\"w:6402a1000000000000000002\",\"m:6402d4000000000000000003\",\"o:6402b2000000000000000002\",\"o:6402b2000000000000000005\",\"s:0000000000000000000000000000000000000000000000000000000000000002\",\"c:6402c3000000000000000006\"]},\"read_by_admin_id\":\"other-admin\"},\"projection\":{\"item_key\":1}}",
+      "find affiliate_mint_reservations {\"find\":\"affiliate_mint_reservations\",\"filter\":{\"status\":\"provider_started\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_id\":1,\"lease_expires_at\":1},\"limit\":50}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\"},\"sort\":{},\"projection\":{\"_id\":1,\"conversion_id\":1,\"offer_name\":1,\"datetime_conversion\":1},\"limit\":50}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$in\":[\"pending\",\"under_review\"]}},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"status\":1,\"createdAt\":1},\"limit\":50}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"status\":\"pending_review\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"partner_display_name\":1,\"source\":1,\"createdAt\":1},\"limit\":50}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6402e5000000000000000001\"},{\"$oid\":\"6402e5000000000000000004\"},{\"$oid\":\"6402e5000000000000000005\"},{\"$oid\":\"6402e5000000000000000003\"},{\"$oid\":\"6402e5000000000000000002\"}]}},\"projection\":{\"_id\":1,\"username\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"pending\"},\"sort\":{},\"projection\":{\"_id\":1,\"user_id\":1,\"amount_net\":1,\"currency\":1,\"method\":1,\"createdAt\":1},\"limit\":50}"
+    ]
+  }
+}

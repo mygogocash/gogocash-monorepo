@@ -144,7 +144,11 @@ import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gat
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
-import { InvolveReadPort, type MintOfferRow } from './involve-read.port';
+import {
+  InvolveReadPort,
+  type ExactDestinationRead,
+  type MintOfferRow,
+} from './involve-read.port';
 import { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { UserReadPort } from 'src/user/user-read.port';
 import {
@@ -1048,9 +1052,11 @@ export class InvolveService implements OnModuleInit {
     }
     // #3118: the poll hands back a cached link, so it refuses a programme the
     // partner forbids cashback on, as a new mint does, including the programme
-    // a relinked card wraps. It only reads.
+    // a relinked card wraps. It only reads. #6465 Part 5b: the shared guard
+    // reads through the reader InvolveReadPort hands out, here and at every
+    // other guard call, not through the Offer model.
     await assertInvolveCardAllowsCashback(
-      this.offerModel,
+      this.involveRead.offerCashbackAllowedReads(),
       Number(createInvolveDto.offer_id),
     );
     return this.findExactDestination(
@@ -1075,7 +1081,10 @@ export class InvolveService implements OnModuleInit {
       );
     }
     const identity = this.destinationIdentity(createInvolveDto, userId);
-    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
+    await assertInvolveCardAllowsCashback(
+      this.involveRead.offerCashbackAllowedReads(),
+      identity.offer_id,
+    );
     const exact = await this.findExactDestination(identity);
     if (exact) {
       return {
@@ -1304,7 +1313,7 @@ export class InvolveService implements OnModuleInit {
     // programme's id as offer_id or stores it in provider_offer_id after a
     // relink.
     await assertInvolveWrappedProgrammeAllowsCashback(
-      this.offerModel,
+      this.involveRead.offerCashbackAllowedReads(),
       Number(offer.provider_offer_id),
     );
 
@@ -1432,6 +1441,23 @@ export class InvolveService implements OnModuleInit {
   }
 
   /**
+   * #6465 Part 5b: `destinationHashFilter`'s fields as InvolveReadPort reads
+   * the exact link, the member's id as hex. The adapter sends the same filter
+   * in the same key order; the writes on that row keep the filter above.
+   */
+  private exactDestinationRead(
+    identity: DestinationIdentity,
+  ): ExactDestinationRead {
+    return {
+      source: identity.source,
+      userId: identity.user_id.toHexString(),
+      offerId: identity.offer_id,
+      merchantId: identity.merchant_id,
+      destinationHash: identity.destination_hash,
+    };
+  }
+
+  /**
    * Throwing here is SAFE, unlike the same check in `findLegacyGeneralDestination`.
    * The asymmetry is deliberate — #1556 traced it rather than assuming.
    *
@@ -1470,9 +1496,9 @@ export class InvolveService implements OnModuleInit {
   private async findExactDestination(
     identity: DestinationIdentity,
   ): Promise<DeeplinkCacheRow | null> {
-    const cached = (await this.deeplinkModel.findOne(
-      this.destinationHashFilter(identity),
-    )) as unknown as DeeplinkCacheRow | null;
+    const cached = await this.involveRead.findExactDestination(
+      this.exactDestinationRead(identity),
+    );
     if (!cached) return null;
     this.assertCachedDestinationMatches(cached, identity);
     return cached;
@@ -1538,23 +1564,14 @@ export class InvolveService implements OnModuleInit {
   private async findLegacyGeneralDestination(
     identity: DestinationIdentity,
   ): Promise<DeeplinkCacheRow | null> {
-    const legacy = (await this.deeplinkModel.findOne({
-      user_id: identity.user_id,
-      offer_id: identity.offer_id,
-      merchant_id: identity.merchant_id,
-      destination_hash: { $exists: false },
-      $and: [
-        {
-          $or: [{ source: AFFILIATE_SOURCE }, { source: { $exists: false } }],
-        },
-        {
-          $or: [
-            { destination_url: '' },
-            { destination_url: { $exists: false } },
-          ],
-        },
-      ],
-    })) as unknown as DeeplinkCacheRow | null;
+    // #6465 Part 5b: the hashless Involve row with no destination, read by
+    // InvolveReadPort with the filter this read sent. The trust check and its
+    // warning stay here.
+    const legacy = await this.involveRead.findLegacyGeneralDestination({
+      userId: identity.user_id.toHexString(),
+      offerId: identity.offer_id,
+      merchantId: identity.merchant_id,
+    });
     if (!legacy) return null;
 
     /**
@@ -1988,8 +2005,10 @@ export class InvolveService implements OnModuleInit {
     attemptToken: string,
   ): Promise<AffiliateMintReservation | null> {
     if (!(await this.hasDestinationIdentityIndex())) return null;
-    const cached = await this.deeplinkModel.findOne(
-      this.destinationHashFilter(identity),
+    // #6465 Part 5b: the same exact-link read, through InvolveReadPort. Only
+    // whether a row is there is used; the reclaim below is unchanged.
+    const cached = await this.involveRead.findExactDestination(
+      this.exactDestinationRead(identity),
     );
     if (cached) return null;
 
@@ -2734,7 +2753,10 @@ export class InvolveService implements OnModuleInit {
     // provider_offer_id (runOwnedMintAttempt, liveInvolveGenerateIds), so that
     // programme's own "No" refuses the card too, even when the card's row is
     // unflagged.
-    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
+    await assertInvolveCardAllowsCashback(
+      this.involveRead.offerCashbackAllowedReads(),
+      identity.offer_id,
+    );
     const cached = await this.findExactDestination(identity);
     if (cached) {
       // A matching row is only a unique durable authority while the exact
@@ -3308,7 +3330,7 @@ export class InvolveService implements OnModuleInit {
     let replacementForbidsCashback: boolean;
     try {
       replacementForbidsCashback = await involveProgrammeForbidsCashback(
-        this.offerModel,
+        this.involveRead.offerCashbackAllowedReads(),
         built.provider_offer_id,
       );
     } catch (error) {

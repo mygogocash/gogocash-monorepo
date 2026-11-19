@@ -6,7 +6,9 @@ import {
   HQ_ACCESS,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
+import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
 
 /*
@@ -113,8 +115,17 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
     const service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);
-    // Property-injected in Nest (offer.service.ts), so set it the same way.
-    Object.assign(service, { adminActivity: { append, appendRequired } });
+    // Property-injected in Nest (offer.service.ts), so set them the same way:
+    // the coupon write port over the stand-in models, and the transaction port
+    // over a connection whose session is the stand-in one (#6463 Part 15).
+    Object.assign(service, {
+      adminActivity: { append, appendRequired },
+      couponWrites: new MongoOfferCouponWriteAdapter(
+        coupons as never,
+        offers as never,
+      ),
+      transactions: new MongoTransactionAdapter({ startSession } as never),
+    });
     return { service, coupons, offers, couponRead, saved };
   }
 
@@ -275,9 +286,10 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
         discount: 20,
       });
 
+      // The port answers the saved coupon as a plain row (#6463 Part 15).
       await expect(
         service.updateCoupon(editBody(TH_OFFER) as never, REGION_ACCESS, actor),
-      ).resolves.toBe(saved);
+      ).resolves.toEqual(saved?.toObject());
 
       expect(coupons.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(appendRequired).toHaveBeenCalledTimes(1);
@@ -309,9 +321,10 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
       discount: 10,
     });
 
+    // The port answers the saved coupon as a plain row (#6463 Part 15).
     await expect(
       service.updateCoupon(editBody(TH_OFFER_2) as never, TH_ACCESS, actor),
-    ).resolves.toBe(saved);
+    ).resolves.toEqual(saved?.toObject());
 
     expect(offerReads.map((read) => read.id)).toEqual([
       TH_OFFER_2.toHexString(),
@@ -347,9 +360,10 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
       discount: 50,
     });
 
+    // The port answers the saved coupon as a plain row (#6463 Part 15).
     await expect(
       service.updateCoupon(editBody(TH_OFFER) as never, HQ_ACCESS, actor),
-    ).resolves.toBe(saved);
+    ).resolves.toEqual(saved?.toObject());
 
     expect(offerReads).toHaveLength(0);
     expect(coupons.findByIdAndUpdate).toHaveBeenCalledTimes(1);

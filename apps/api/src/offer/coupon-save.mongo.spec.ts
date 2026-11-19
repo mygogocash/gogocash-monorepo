@@ -9,7 +9,9 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
+import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
 import { Coupon, CouponSchema } from './schemas/coupon.schema';
 
@@ -64,8 +66,14 @@ function offerServiceOver(
     {} as never,
     {} as never,
   );
-  // Property-injected in Nest (offer.service.ts), so set it the same way.
-  Object.assign(service, { adminActivity: activity });
+  // Property-injected in Nest (offer.service.ts), so set them the same way:
+  // the coupon write port over the coupon model (no offer is read here), and
+  // the transaction port on the coupon model's connection (#6463 Part 15).
+  Object.assign(service, {
+    adminActivity: activity,
+    couponWrites: new MongoOfferCouponWriteAdapter(couponModel, {} as never),
+    transactions: new MongoTransactionAdapter(couponModel.db),
+  });
   return service;
 }
 
@@ -139,7 +147,10 @@ suite('Brand coupon saves on a real replica set (#3960)', () => {
     };
   }
 
-  /** A coupon saved through the create path, so an edit diffs one field. */
+  /**
+   * A coupon saved through the create path, so an edit diffs one field. It is
+   * a plain row since #6463 Part 15, with no `id` virtual: read `_id`.
+   */
   function seedCoupon(name: string, discount: number) {
     return service.updateCoupon(
       couponBody(name, String(discount)) as never,
@@ -185,7 +196,7 @@ suite('Brand coupon saves on a real replica set (#3960)', () => {
 
   it('keeps the old discount when the edit event is lost, and records the discount before and after when it is not', async () => {
     const coupon = await seedCoupon('EDITOFF', 10);
-    const edit = { ...couponBody('EDITOFF', '15'), id: coupon.id };
+    const edit = { ...couponBody('EDITOFF', '15'), id: String(coupon._id) };
     loseTheNextEvent();
 
     await expect(
@@ -195,14 +206,14 @@ suite('Brand coupon saves on a real replica set (#3960)', () => {
       couponModel.findById(coupon._id).lean().exec(),
     ).resolves.toMatchObject({ discount: 10 });
     await expect(
-      eventsFor('brand_coupon.updated', coupon.id),
+      eventsFor('brand_coupon.updated', String(coupon._id)),
     ).resolves.toHaveLength(0);
 
     await service.updateCoupon(edit as never, undefined, ACTOR);
     await expect(
       couponModel.findById(coupon._id).lean().exec(),
     ).resolves.toMatchObject({ discount: 15 });
-    const events = await eventsFor('brand_coupon.updated', coupon.id);
+    const events = await eventsFor('brand_coupon.updated', String(coupon._id));
     expect(events).toHaveLength(1);
     expect(events[0].metadata).toEqual({
       changes: [{ field: 'discount', from: 10, to: 15 }],
@@ -213,24 +224,26 @@ suite('Brand coupon saves on a real replica set (#3960)', () => {
     const coupon = await seedCoupon('SPAREOFF', 5);
     loseTheNextEvent();
 
-    await expect(service.archiveCoupon(coupon.id, ARCHIVER)).rejects.toThrow(
-      'activity insert failed',
-    );
+    await expect(
+      service.archiveCoupon(String(coupon._id), ARCHIVER),
+    ).rejects.toThrow('activity insert failed');
     const kept = await couponModel.findById(coupon._id).lean().exec();
     expect(kept?.archived_at).toBeUndefined();
     expect(kept?.disabled).toBe(false);
 
-    await expect(service.archiveCoupon(coupon.id, ARCHIVER)).resolves.toEqual({
+    await expect(
+      service.archiveCoupon(String(coupon._id), ARCHIVER),
+    ).resolves.toEqual({
       alreadyArchived: false,
       archived: true,
-      id: coupon.id,
+      id: String(coupon._id),
       message: 'Coupon deleted successfully.',
     });
     const archived = await couponModel.findById(coupon._id).lean().exec();
     expect(archived?.archived_at).toBeInstanceOf(Date);
     expect(archived?.disabled).toBe(true);
     await expect(
-      eventsFor('brand_coupon.archived', coupon.id),
+      eventsFor('brand_coupon.archived', String(coupon._id)),
     ).resolves.toHaveLength(1);
   });
 });

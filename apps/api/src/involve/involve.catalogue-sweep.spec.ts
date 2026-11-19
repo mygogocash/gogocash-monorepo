@@ -97,6 +97,7 @@ function setup(input: {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     ),
     new MongoUserReadAdapter({} as never),
     opsAlerts as never,

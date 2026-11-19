@@ -1,0 +1,732 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications?limit=100"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16753",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4171-4hvNNiEO+ffVZE1aJ8H4vkOLLkU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "key": "w:6402a1000000000000000001",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000001",
+          "title": "New withdrawal request",
+          "primary": "synthetic-member-1",
+          "secondary": "1,234.56 THB",
+          "occurredAt": "2026-11-15T04:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "s:0000000000000000000000000000000000000000000000000000000000000001",
+          "kind": "affiliate_reservation_stuck",
+          "entityId": "0000000000000000000000000000000000000000000000000000000000000001",
+          "title": "Member blocked from a brand",
+          "primary": "Brand #5001",
+          "secondary": "Cannot earn cashback until cleared",
+          "occurredAt": "2026-11-15T02:00:00.000Z",
+          "href": "/stuck-reservations",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000005",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000005",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "250 THB",
+          "occurredAt": "2026-11-15T00:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000001",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000001",
+          "title": "Cashback on hold",
+          "primary": "Synthetic Merchant 1",
+          "secondary": "Conversion 700001",
+          "occurredAt": "2026-11-14T23:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000006",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000006",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "40.4",
+          "occurredAt": "2026-11-14T22:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000001",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000001",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 1",
+          "secondary": "involve",
+          "occurredAt": "2026-11-14T21:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000001",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000004",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000004",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "0.5",
+          "occurredAt": "2026-11-14T19:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "m:6402d4000000000000000001",
+          "kind": "missing_order_claim",
+          "entityId": "6402d4000000000000000001",
+          "title": "Missing cashback claim",
+          "primary": "Synthetic Claim Shop 1",
+          "secondary": "Waiting for review",
+          "occurredAt": "2026-11-14T17:00:00.000Z",
+          "href": "/missing-orders",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000004",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000004",
+          "title": "New brand pending review",
+          "primary": "Untitled offer",
+          "secondary": "involve",
+          "occurredAt": "2026-11-14T14:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000004",
+          "read": false
+        },
+        {
+          "key": "m:6402d4000000000000000002",
+          "kind": "missing_order_claim",
+          "entityId": "6402d4000000000000000002",
+          "title": "Missing cashback claim",
+          "primary": "Synthetic Claim Shop 2",
+          "secondary": "Under review",
+          "occurredAt": "2026-11-14T11:00:00.000Z",
+          "href": "/missing-orders",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000003",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000003",
+          "title": "New brand pending review",
+          "primary": "Synthetic Partner 3",
+          "secondary": "accesstrade",
+          "occurredAt": "2026-11-14T09:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000003",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000003",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000003",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "Amount unavailable",
+          "occurredAt": "2026-11-13T23:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000002",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000002",
+          "title": "Cashback on hold",
+          "primary": "Unknown shop",
+          "secondary": "Awaiting release",
+          "occurredAt": "2026-11-13T17:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000002",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000002",
+          "title": "New withdrawal request",
+          "primary": "Synthetic Member 2",
+          "secondary": "99.99 THB",
+          "occurredAt": "2026-11-13T05:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "m:6402d4000000000000000003",
+          "kind": "missing_order_claim",
+          "entityId": "6402d4000000000000000003",
+          "title": "Missing cashback claim",
+          "primary": "Unknown shop",
+          "secondary": "Waiting for review",
+          "occurredAt": "2026-11-12T17:00:00.000Z",
+          "href": "/missing-orders",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000002",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000002",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 2",
+          "secondary": "unknown source",
+          "occurredAt": "2026-11-12T05:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000002",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000005",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000005",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 5",
+          "secondary": "involve",
+          "occurredAt": "2026-11-11T11:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000005",
+          "read": false
+        },
+        {
+          "key": "s:0000000000000000000000000000000000000000000000000000000000000002",
+          "kind": "affiliate_reservation_stuck",
+          "entityId": "0000000000000000000000000000000000000000000000000000000000000002",
+          "title": "Member blocked from a brand",
+          "primary": "Unknown brand",
+          "secondary": "Cannot earn cashback until cleared",
+          "occurredAt": "2026-11-10T05:00:00.000Z",
+          "href": "/stuck-reservations",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000100",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000100",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "10 THB",
+          "occurredAt": "2026-11-06T21:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000101",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000101",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "11 THB",
+          "occurredAt": "2026-11-06T20:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000102",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000102",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "12 THB",
+          "occurredAt": "2026-11-06T19:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000103",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000103",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "13 THB",
+          "occurredAt": "2026-11-06T18:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000104",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000104",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "14 THB",
+          "occurredAt": "2026-11-06T17:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000105",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000105",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "15 THB",
+          "occurredAt": "2026-11-06T16:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000106",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000106",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "16 THB",
+          "occurredAt": "2026-11-06T15:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000107",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000107",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "17 THB",
+          "occurredAt": "2026-11-06T14:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000108",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000108",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "18 THB",
+          "occurredAt": "2026-11-06T13:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000109",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000109",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "19 THB",
+          "occurredAt": "2026-11-06T12:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000110",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000110",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "20 THB",
+          "occurredAt": "2026-11-06T11:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000111",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000111",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "21 THB",
+          "occurredAt": "2026-11-06T10:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000112",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000112",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "22 THB",
+          "occurredAt": "2026-11-06T09:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000113",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000113",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "23 THB",
+          "occurredAt": "2026-11-06T08:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000114",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000114",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "24 THB",
+          "occurredAt": "2026-11-06T07:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000115",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000115",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "25 THB",
+          "occurredAt": "2026-11-06T06:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000116",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000116",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "26 THB",
+          "occurredAt": "2026-11-06T05:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000117",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000117",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "27 THB",
+          "occurredAt": "2026-11-06T04:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000118",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000118",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "28 THB",
+          "occurredAt": "2026-11-06T03:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000119",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000119",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "29 THB",
+          "occurredAt": "2026-11-06T02:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000120",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000120",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "30 THB",
+          "occurredAt": "2026-11-06T01:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000121",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000121",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "31 THB",
+          "occurredAt": "2026-11-06T00:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000122",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000122",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "32 THB",
+          "occurredAt": "2026-11-05T23:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000123",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000123",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "33 THB",
+          "occurredAt": "2026-11-05T22:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000124",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000124",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "34 THB",
+          "occurredAt": "2026-11-05T21:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000125",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000125",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "35 THB",
+          "occurredAt": "2026-11-05T20:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000126",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000126",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "36 THB",
+          "occurredAt": "2026-11-05T19:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000127",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000127",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "37 THB",
+          "occurredAt": "2026-11-05T18:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000128",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000128",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "38 THB",
+          "occurredAt": "2026-11-05T17:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000129",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000129",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "39 THB",
+          "occurredAt": "2026-11-05T16:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000130",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000130",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "40 THB",
+          "occurredAt": "2026-11-05T15:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000131",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000131",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "41 THB",
+          "occurredAt": "2026-11-05T14:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000132",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000132",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "42 THB",
+          "occurredAt": "2026-11-05T13:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000133",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000133",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "43 THB",
+          "occurredAt": "2026-11-05T12:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000134",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000134",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "44 THB",
+          "occurredAt": "2026-11-05T11:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000135",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000135",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "45 THB",
+          "occurredAt": "2026-11-05T10:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000136",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000136",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "46 THB",
+          "occurredAt": "2026-11-05T09:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000137",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000137",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "47 THB",
+          "occurredAt": "2026-11-05T08:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000138",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000138",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "48 THB",
+          "occurredAt": "2026-11-05T07:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000139",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000139",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "49 THB",
+          "occurredAt": "2026-11-05T06:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000140",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000140",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "50 THB",
+          "occurredAt": "2026-11-05T05:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000141",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000141",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "51 THB",
+          "occurredAt": "2026-11-05T04:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000142",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000142",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "52 THB",
+          "occurredAt": "2026-11-05T03:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "w:6402a1000000000000000143",
+          "kind": "withdrawal_pending",
+          "entityId": "6402a1000000000000000143",
+          "title": "New withdrawal request",
+          "primary": "Unknown member",
+          "secondary": "53 THB",
+          "occurredAt": "2026-11-05T02:00:00.000Z",
+          "href": "/withdraw",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000006",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000006",
+          "title": "Cashback on hold",
+          "primary": "Synthetic Merchant 6",
+          "secondary": "Conversion 700006",
+          "occurredAt": "1970-01-01T00:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        }
+      ],
+      "unreadCount": 63,
+      "hasMore": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": [
+      "find admin_notification_reads {\"find\":\"admin_notification_reads\",\"filter\":{\"item_key\":{\"$in\":[\"w:6402a1000000000000000001\",\"s:0000000000000000000000000000000000000000000000000000000000000001\",\"w:6402a1000000000000000005\",\"c:6402c3000000000000000001\",\"w:6402a1000000000000000006\",\"o:6402b2000000000000000001\",\"w:6402a1000000000000000004\",\"m:6402d4000000000000000001\",\"o:6402b2000000000000000004\",\"m:6402d4000000000000000002\",\"o:6402b2000000000000000003\",\"w:6402a1000000000000000003\",\"c:6402c3000000000000000002\",\"w:6402a1000000000000000002\",\"m:6402d4000000000000000003\",\"o:6402b2000000000000000002\",\"o:6402b2000000000000000005\",\"s:0000000000000000000000000000000000000000000000000000000000000002\",\"w:6402a1000000000000000100\",\"w:6402a1000000000000000101\",\"w:6402a1000000000000000102\",\"w:6402a1000000000000000103\",\"w:6402a1000000000000000104\",\"w:6402a1000000000000000105\",\"w:6402a1000000000000000106\",\"w:6402a1000000000000000107\",\"w:6402a1000000000000000108\",\"w:6402a1000000000000000109\",\"w:6402a1000000000000000110\",\"w:6402a1000000000000000111\",\"w:6402a1000000000000000112\",\"w:6402a1000000000000000113\",\"w:6402a1000000000000000114\",\"w:6402a1000000000000000115\",\"w:6402a1000000000000000116\",\"w:6402a1000000000000000117\",\"w:6402a1000000000000000118\",\"w:6402a1000000000000000119\",\"w:6402a1000000000000000120\",\"w:6402a1000000000000000121\",\"w:6402a1000000000000000122\",\"w:6402a1000000000000000123\",\"w:6402a1000000000000000124\",\"w:6402a1000000000000000125\",\"w:6402a1000000000000000126\",\"w:6402a1000000000000000127\",\"w:6402a1000000000000000128\",\"w:6402a1000000000000000129\",\"w:6402a1000000000000000130\",\"w:6402a1000000000000000131\",\"w:6402a1000000000000000132\",\"w:6402a1000000000000000133\",\"w:6402a1000000000000000134\",\"w:6402a1000000000000000135\",\"w:6402a1000000000000000136\",\"w:6402a1000000000000000137\",\"w:6402a1000000000000000138\",\"w:6402a1000000000000000139\",\"w:6402a1000000000000000140\",\"w:6402a1000000000000000141\",\"w:6402a1000000000000000142\",\"w:6402a1000000000000000143\",\"c:6402c3000000000000000006\"]},\"read_by_admin_id\":\"recorder-admin\"},\"projection\":{\"item_key\":1}}",
+      "find affiliate_mint_reservations {\"find\":\"affiliate_mint_reservations\",\"filter\":{\"status\":\"provider_started\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_id\":1,\"lease_expires_at\":1},\"limit\":50}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\"},\"sort\":{},\"projection\":{\"_id\":1,\"conversion_id\":1,\"offer_name\":1,\"datetime_conversion\":1},\"limit\":50}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$in\":[\"pending\",\"under_review\"]}},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"status\":1,\"createdAt\":1},\"limit\":50}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"status\":\"pending_review\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"partner_display_name\":1,\"source\":1,\"createdAt\":1},\"limit\":50}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6402e5000000000000000001\"},{\"$oid\":\"6402e5000000000000000004\"},{\"$oid\":\"6402e5000000000000000005\"},{\"$oid\":\"6402e5000000000000000003\"},{\"$oid\":\"6402e5000000000000000002\"}]}},\"projection\":{\"_id\":1,\"username\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"pending\"},\"sort\":{},\"projection\":{\"_id\":1,\"user_id\":1,\"amount_net\":1,\"currency\":1,\"method\":1,\"createdAt\":1},\"limit\":50}"
+    ]
+  }
+}

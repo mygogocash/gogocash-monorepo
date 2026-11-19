@@ -16,21 +16,25 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { describeOfferCashbackAllowedPortContract } from '../offer/offer-cashback-allowed.port.contract';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import {
+  describeCachedDestinationContract,
   describeClickPreflightContract,
   describeInvolveReadPortContract,
   describeMemberConversionContract,
+  type CachedDestinationContractHarness,
   type ClickPreflightContractHarness,
   type MemberConversionContractHarness,
   type SeedRow,
 } from './involve-read.port.contract';
+import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
 /**
- * #6465 Parts 4 and 5a: the read port on a real MongoDB replica set. Skipped
- * unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
+ * #6465 Parts 4, 5a and 5b: the read port on a real MongoDB replica set.
+ * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  *
- * The broken port runs on a second database whose four collections are
+ * The broken port runs on a second database whose five collections are
  * views that fail when read, so the adapter meets a real store refusal and
  * not a stub.
  */
@@ -42,10 +46,11 @@ const COLLECTIONS = [
   'feerates',
   'conversions',
   'involve_shops',
+  'deeplinks',
 ] as const;
 
 describeLocalMongo(
-  'MongoInvolveReadAdapter on a real MongoDB (#6465 Parts 4 and 5a)',
+  'MongoInvolveReadAdapter on a real MongoDB (#6465 Parts 4, 5a and 5b)',
   () => {
     jest.setTimeout(120_000);
     // A database name holds at most 63 characters; `_failing` is added below.
@@ -71,21 +76,25 @@ describeLocalMongo(
       const conversions = connection.model(Conversion.name, ConversionSchema);
       const feeRates = connection.model(FeeRate.name, FeeRateSchema);
       const shops = connection.model(InvolveShop.name, InvolveShopSchema);
+      const deeplinks = connection.model(Deeplink.name, DeeplinkSchema);
       expect(offers.collection.name).toBe('offers');
       expect(conversions.collection.name).toBe('conversions');
       expect(feeRates.collection.name).toBe('feerates');
       expect(shops.collection.name).toBe('involve_shops');
+      expect(deeplinks.collection.name).toBe('deeplinks');
       adapter = new MongoInvolveReadAdapter(
         offers,
         conversions,
         feeRates,
         shops,
+        deeplinks,
       );
       brokenAdapter = new MongoInvolveReadAdapter(
         failingDb.model(Offer.name, OfferSchema),
         failingDb.model(Conversion.name, ConversionSchema),
         failingDb.model(FeeRate.name, FeeRateSchema),
         failingDb.model(InvolveShop.name, InvolveShopSchema),
+        failingDb.model(Deeplink.name, DeeplinkSchema),
       );
     });
 
@@ -113,7 +122,8 @@ describeLocalMongo(
     };
 
     function harness(): MemberConversionContractHarness &
-      ClickPreflightContractHarness {
+      ClickPreflightContractHarness &
+      CachedDestinationContractHarness {
       return {
         port: () => adapter,
         brokenPort: () => brokenAdapter,
@@ -138,12 +148,36 @@ describeLocalMongo(
                 : entry,
             ),
           ),
+        seedDeeplinks: (rows) => insert('deeplinks', rows),
       };
     }
 
     describeInvolveReadPortContract('MongoDB', harness);
     describeClickPreflightContract('MongoDB', harness);
     describeMemberConversionContract('MongoDB', harness);
+    describeCachedDestinationContract('MongoDB', harness);
+
+    describe('the cashback reader InvolveReadPort hands out, on MongoDB', () => {
+      const offers = () => connection.db!.collection('offers');
+
+      describeOfferCashbackAllowedPortContract(
+        'InvolveReadPort.offerCashbackAllowedReads (MongoDB)',
+        () => ({
+          port: () => adapter.offerCashbackAllowedReads(),
+          reset: async () => {
+            await offers().deleteMany({});
+          },
+          insertOffer: async (doc) => {
+            await offers().insertOne({ ...doc });
+          },
+          storedOffers: () =>
+            offers()
+              .find({}, { projection: { _id: 0, __v: 0 } })
+              .toArray(),
+          brokenPort: () => brokenAdapter.offerCashbackAllowedReads(),
+        }),
+      );
+    });
 
     describe('what only a plain read shows (the click preflight reads rows as stored)', () => {
       beforeEach(async () => {
