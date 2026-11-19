@@ -4,9 +4,6 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { PointService } from './point.service';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { rateCurrencyUSD } from 'src/utils/helper';
 import {
   PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
@@ -15,11 +12,15 @@ import {
   type PurchasePayoutRepairMode,
 } from './purchase-payout-repair';
 import { classifyOwedPurchase } from './purchase-points-owed';
-import { Point } from './schemas/point.schema';
-import { conversionConfiguredMaxCap } from 'src/withdraw/conversion-offer-identity.util';
-import { purchaseTermsFieldsOf } from 'src/withdraw/withdraw-conversion-cap';
+import {
+  conversionConfiguredMaxCap,
+  type ConversionCapIdentity,
+} from 'src/withdraw/conversion-offer-identity.util';
+import {
+  purchaseTermsFieldsOf,
+  type PurchaseTermsFields,
+} from 'src/withdraw/withdraw-conversion-cap';
 import { referralFriendOf } from 'src/withdraw/conversion-user-id.util';
-import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
 import type { buildReferralBonusHook } from './referral-bonus-hook';
@@ -27,19 +28,12 @@ import { DailyPointsPort } from './daily-points.port';
 import {
   planReferralBonusSweep,
   referralDispatchErrorKind,
-  unsettledBonusFilter,
-  REFERRAL_DISPATCH_SWEEP_LIMIT,
 } from './referral-bonus-sweep';
 import {
   referralBonusSettleMode,
-  settleReferralBonuses,
   type ReferralBonusSettleMode,
 } from './referral-bonus-settle';
-import {
-  clawBackReferralBonuses,
-  referralBonusClawbackMode,
-} from './referral-bonus-clawback';
-import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { referralBonusClawbackMode } from './referral-bonus-clawback';
 import { LeasePort } from 'src/data-access/lease.port';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
@@ -61,20 +55,17 @@ export class TasksService {
 
   constructor(
     private readonly pointService: PointService,
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(Point.name) private pointModel: Model<Point>,
-    @InjectModel(ReferralPayout.name)
-    private referralPayoutModel: Model<ReferralPayout>,
     private readonly notifications: NotificationService,
     private readonly analytics: AnalyticsService,
     /*
-     * #6403 Part 2b-1: the points half of the run reads and writes only
-     * through this port: the payout repair's read and stamp, and the purchase
-     * award's scan, its offer caps, the inviter's bonus and its rate, and the
-     * award itself (handed to the purchase writer with the port's own models).
-     * Required: a composition without it fails at boot rather than running the
-     * night on nothing. The sweep, the settle step and the clawback still use
-     * the models above until Part 2b-2.
+     * #6403 Parts 2b-1 and 2b-2: the run reads and writes only through this
+     * port. The points half: the payout repair's read and stamp, and the
+     * purchase award's scan, its offer caps, the inviter's bonus and its rate,
+     * and the award itself. The cash half: the sweep's read of the bonuses
+     * still owed and its record of each attempt, the settle step and the
+     * clawback (each helper is handed the port's own models). Required: a
+     * composition without it fails at boot rather than running the night on
+     * nothing.
      */
     private readonly store: DailyPointsPort,
     /**
@@ -92,17 +83,8 @@ export class TasksService {
     @Optional()
     private readonly referralProgramme?: ReferralProgrammeService,
     /*
-     * 18B (#4812): where the clawback step writes the inviters' take-back and
-     * give-back lines. @Optional() and LAST like the two above;
-     * point.module.spec.ts pins the registration and the injection, because
-     * without them the step only logs that it is not wired.
-     */
-    @Optional()
-    @InjectModel(WalletAdjustment.name)
-    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
-    /*
      * #6403: the lease that lets one daily points run go at a time
-     * (daily-points-run-fence.ts). @Optional() and LAST like the three above,
+     * (daily-points-run-fence.ts). @Optional() and LAST like the two above,
      * but never silent: with DAILY_POINTS_FENCE_ENABLED=1 and no lease store,
      * the run is refused with a logged error rather than run unfenced.
      * point.module.spec.ts pins the registration and the injection.
@@ -116,7 +98,7 @@ export class TasksService {
 
   /**
    * One offers read per batch, never one per purchase. The rows are the
-   * award's (the port's, as stored) or the sweep's (the model's, lean).
+   * award's or the sweep's, each as the port read them, as stored.
    */
   private offerMaxCapsFor(rows: readonly object[]) {
     return this.store.offerMaxCaps(
@@ -319,8 +301,9 @@ export class TasksService {
      * `off` reproduces the original scan: the shopping-date window, from ten
      * local days back on a fresh clock read, taken here as it always was, not
      * from the run's `now`. The repaired scan reads the approval window
-     * instead. The filters are the port's (daily-points.port.ts); in both, a
-     * purchase held for its member (#5602) is found whatever its dates.
+     * instead. The filters are the adapter's (daily-points.mongo.adapter.ts),
+     * documented in the port; in both, a purchase held for its member (#5602)
+     * is found whatever its dates.
      */
     const filterApproved = await this.store.purchasesDueForPoints(
       repairMode === 'off'
@@ -451,10 +434,8 @@ export class TasksService {
         ? 'clear'
         : await this.referralBonusSettleHold(configuredSettleMode);
     const settleMode = settleHold === 'clear' ? configuredSettleMode : 'off';
-    const settle = await settleReferralBonuses(
+    const settle = await this.store.settleReferralBonuses(
       {
-        conversionModel: this.conversionModel,
-        referralPayoutModel: this.referralPayoutModel,
         notify: buildReferralBonusNotifyHook(this.notifications),
         analytics: buildReferralSignupAttributedHook(this.analytics),
         logger: this.logger,
@@ -480,23 +461,19 @@ export class TasksService {
       cronEnabled: isLegacyCronEnabled(),
       setting: process.env.REFERRAL_BONUS_CLAWBACK_ENABLED,
     });
-    if (clawbackMode !== 'off' && !this.walletAdjustmentModel) {
+    if (clawbackMode !== 'off' && !this.store.clawbackWired()) {
       this.logger.warn(
         `Referral bonus clawback (${clawbackMode}) skipped: the wallet adjustment store is not wired.`,
       );
     }
-    const clawbackRuns =
-      clawbackMode !== 'off' && Boolean(this.walletAdjustmentModel);
+    const clawbackRuns = clawbackMode !== 'off' && this.store.clawbackWired();
     const clawbackHold = clawbackRuns
       ? await this.payoutsHoldFor(`Referral bonus clawback (${clawbackMode})`)
       : 'clear';
     let clawbackFailed = 0;
     if (clawbackRuns && clawbackHold === 'clear') {
-      const clawback = await clawBackReferralBonuses(
+      const clawback = await this.store.clawBackReferralBonuses(
         {
-          conversionModel: this.conversionModel,
-          referralPayoutModel: this.referralPayoutModel,
-          walletAdjustmentModel: this.walletAdjustmentModel as never,
           logger: this.logger,
           notify: buildReferralBonusClawbackNotifyHook(this.notifications),
         },
@@ -594,11 +571,7 @@ export class TasksService {
     triedThisPass: ReadonlySet<string>,
     run: DailyPointsRun,
   ): Promise<void> {
-    const owed = await this.conversionModel
-      .find(unsettledBonusFilter(now, triedThisPass), null, {
-        limit: REFERRAL_DISPATCH_SWEEP_LIMIT,
-      })
-      .lean();
+    const owed = await this.store.owedReferralBonuses(now, triedThisPass);
     if (!owed?.length) return;
     const offerMaxCaps = await this.offerMaxCapsFor(owed);
 
@@ -627,13 +600,19 @@ export class TasksService {
           sourceRawPayout: Number((row as { payout?: unknown }).payout ?? 0),
           // Lazy: a failed offers read must not fail a purchase while payouts
           // are off or paused — that answers 'disabled' and spends no attempt.
-          sourceMaxCap: () => conversionConfiguredMaxCap(row, offerMaxCaps),
+          sourceMaxCap: () =>
+            conversionConfiguredMaxCap(
+              row as unknown as ConversionCapIdentity,
+              offerMaxCaps,
+            ),
           sourceDatetimeConversion: (
             row as { datetime_conversion?: Date | string | null }
           ).datetime_conversion,
           sourceFirstStoredAt: (row as { createdAt?: Date | string | null })
             .createdAt,
-          sourcePurchaseTerms: purchaseTermsFieldsOf(row),
+          sourcePurchaseTerms: purchaseTermsFieldsOf(
+            row as unknown as PurchaseTermsFields,
+          ),
           sourceCurrency: String(
             (row as { currency?: unknown }).currency ?? 'THB',
           ),
@@ -673,8 +652,8 @@ export class TasksService {
         });
       }
       try {
-        await this.conversionModel.updateOne(
-          { _id: (row as { _id?: unknown })._id },
+        await this.store.recordReferralBonusAttempt(
+          (row as { _id?: unknown })._id,
           plan,
         );
       } catch (error) {

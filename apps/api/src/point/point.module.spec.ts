@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -12,12 +15,12 @@ import { LeasePort } from 'src/data-access/lease.port';
 import { QuestProvisionalScoreLease } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
+import {
+  DAILY_POINTS_PORT_PROVIDER,
+  MongoDailyPointsAdapter,
+} from './daily-points.mongo.adapter';
 import { DailyPointsPort } from './daily-points.port';
 import { PointModule } from './point.module';
-import { Point } from './schemas/point.schema';
-import { ReferralPayout } from './schemas/referral-payout.schema';
 import { TasksService } from './tasksService';
 
 describe('PointModule wiring', () => {
@@ -52,8 +55,9 @@ describe('PointModule wiring', () => {
 
   /**
    * 18B (#4812): the nightly clawback writes through the WalletAdjustment
-   * model, injected @Optional() and last into TasksService. A dropped
-   * registration or a dropped @InjectModel would only log "not wired".
+   * model, injected @Optional() into the daily points adapter (#6403 Part
+   * 2b-2; into TasksService before). A dropped registration or a dropped
+   * @InjectModel would only log "not wired".
    */
   it('registers the WalletAdjustment model for the referral bonus clawback', () => {
     const tokens = (
@@ -96,14 +100,22 @@ describe('PointModule wiring', () => {
     ]).toEqual([LeasePort, true]);
   });
 
-  it('injects the WalletAdjustment model into TasksService', () => {
+  // #6403 Part 2b-2: the clawback's model moved with the clawback, from
+  // TasksService into the daily points adapter, still optional.
+  it('injects the WalletAdjustment model into the daily points adapter, as an optional argument', () => {
     const declared = (Reflect.getMetadata(
       SELF_DECLARED_DEPS_METADATA,
-      TasksService,
-    ) ?? []) as Array<{ param?: unknown }>;
-    expect(declared.map((entry) => entry.param)).toContain(
-      getModelToken(WalletAdjustment.name),
+      MongoDailyPointsAdapter,
+    ) ?? []) as Array<{ index: number; param?: unknown }>;
+    const optional = (Reflect.getMetadata(
+      OPTIONAL_DEPS_METADATA,
+      MongoDailyPointsAdapter,
+    ) ?? []) as number[];
+    const wallet = declared.find(
+      (entry) => entry.param === getModelToken(WalletAdjustment.name),
     );
+    expect(wallet).toBeDefined();
+    expect(optional).toContain(wallet!.index);
   });
 
   /**
@@ -130,18 +142,33 @@ describe('PointModule wiring', () => {
     expect([at >= 0, optional.includes(at)]).toEqual([true, false]);
   });
 
-  it('injects into TasksService only the models its steps not yet behind the port use', () => {
+  /**
+   * #6403 Part 2b-2: the file is on the data-access layer's lint list alone,
+   * so a model injected into TasksService again fails `lint:ci`. Read as the
+   * stage-1 audit reads the list (`audit/stage-1-modules.ts`).
+   */
+  it("lists TasksService's file alone on the data-access layer's lint list", () => {
+    const lint = readFileSync(
+      path.join(__dirname, '../../../../scripts/lint-model-injection.mjs'),
+      'utf8',
+    );
+    const list =
+      /MODULES_BEHIND_THE_LAYER\s*=\s*Object\.freeze\(\[([^\]]*)\]/.exec(
+        lint,
+      )?.[1] ?? '';
+    const entries = [
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(entries).toContain('point/tasksService.ts');
+    expect(entries).not.toContain('point');
+  });
+
+  // #6403 Part 2b-2: the cash half moved too, so no step is left on a model.
+  it('injects no model into TasksService: every step reads and writes through the port', () => {
     const declared = (Reflect.getMetadata(
       SELF_DECLARED_DEPS_METADATA,
       TasksService,
     ) ?? []) as Array<{ param?: unknown }>;
-    expect(declared.map((entry) => entry.param).sort()).toEqual(
-      [
-        getModelToken(Conversion.name),
-        getModelToken(Point.name),
-        getModelToken(ReferralPayout.name),
-        getModelToken(WalletAdjustment.name),
-      ].sort(),
-    );
+    expect(declared.map((entry) => entry.param)).toEqual([]);
   });
 });

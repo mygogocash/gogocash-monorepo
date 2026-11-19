@@ -1,0 +1,188 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/rules/240200000000000000000001",
+    "body": {
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-OO1jseDdM/k109lP6/OJr50oJUU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:59:00.000Z",
+      "path": "/admin/search/rules/240200000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "240100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "is_active": false,
+            "updatedAt": {
+              "$date": "2026-11-15T11:59:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:59:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_rule.updated",
+          "entity_type": "search_rule",
+          "entity_id": "240200000000000000000001",
+          "summary": "is_active true <U+2192> false",
+          "metadata": {
+            "changes": [
+              {
+                "field": "is_active",
+                "from": true,
+                "to": false
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240200000000000000000001"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-01T06:00:00.000Z"
+            },
+            "is_active": false,
+            "keywords": [
+              " Hotel ",
+              "HOTEL",
+              "travel"
+            ],
+            "offer_id": "240100000000000000000001",
+            "treatment": "pinned",
+            "updatedAt": {
+              "$date": "2026-11-15T11:59:00.000Z"
+            },
+            "weight": 5
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af99e840204060402000001"
+            },
+            "action": "search_rule.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "240200000000000000000001",
+            "entity_type": "search_rule",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "is_active",
+                  "from": true,
+                  "to": false
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T11:59:00.000Z"
+            },
+            "summary": "is_active true <U+2192> false"
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/rules/240200000000000000000001 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,264 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/save-points"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "conversions": [],
+    "referralpayouts": [],
+    "walletadjustments": [],
+    "payout_records": [],
+    "referralprogrammes": [],
+    "PointService": [],
+    "delegates": [],
+    "logs": [
+      [
+        "Purchase payout award: paid=0 points=0 skipped=none failed=0"
+      ]
+    ],
+    "warnings": [
+      [
+        "Referral bonus settle (apply) skipped: payouts are on hold."
+      ],
+      [
+        "Referral bonus clawback (apply) skipped: payouts are on hold."
+      ]
+    ],
+    "errors": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "datetime_conversion": {
+                    "$gte": {
+                      "$date": "2026-11-05T05:00:00.000Z"
+                    },
+                    "$lt": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "purchase_points_held_at": {
+                    "$exists": true
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "user_id": {
+                "$exists": true,
+                "$ne": null
+              }
+            },
+            {
+              "aff_sub1": {
+                "$regex": "^user_id:"
+              }
+            }
+          ],
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": {
+            "$ne": true
+          },
+          "payout": {
+            "$gt": 0
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": {
+            "$type": "string",
+            "$gt": ""
+          },
+          "quest_synthetic_reward": {
+            "$ne": true
+          },
+          "offer_name": {
+            "$nin": [
+              "reward_conversion_quest",
+              "referral_bonus_conversion"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$lt": 8
+                  }
+                },
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": true,
+          "legacy_point_reconciliation_status": "completed",
+          "referral_bonus_dispatch_status": {
+            "$in": [
+              "pending",
+              "failed"
+            ]
+          }
+        },
+        "limit": 200,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "referral_bonus_percent": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralpayouts",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "payout_records",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

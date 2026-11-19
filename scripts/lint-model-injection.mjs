@@ -200,6 +200,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // (Offer and Deeplink) are behind ConversionIngestPort; the injections the
   // later Parts move are exceptions below.
   'involve/conversion-ingest.service.ts',
+  // #6403 Part 2b-2: one file. The daily points run (TasksService) reads and
+  // writes only through DailyPointsPort; the rest of point/ has not moved.
+  'point/tasksService.ts',
 ]);
 
 /**

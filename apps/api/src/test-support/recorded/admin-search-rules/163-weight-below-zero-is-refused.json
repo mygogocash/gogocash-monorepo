@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/rules/240200000000000000000002",
+    "body": {
+      "weight": -1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-KBZrvoxCGgTjaiLkKsy8qweMP8E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "weight must not be less than 0",
+      "timestamp": "2026-11-15T07:43:00.000Z",
+      "path": "/admin/search/rules/240200000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/rules/240200000000000000000002 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

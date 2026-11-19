@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/rules/not-an-id",
+    "body": {
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-frYxSu2CHhNy/hp546F855CLK38\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The search rule id you provided is not valid.",
+      "timestamp": "2026-11-15T07:40:00.000Z",
+      "path": "/admin/search/rules/not-an-id"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/rules/not-an-id -> 400: The search rule id you provided is not valid.",
+          "BadRequestException: The search rule id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

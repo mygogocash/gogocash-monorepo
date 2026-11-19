@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/boost-rules",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "boost_weight": 4
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-iCMhAhoov23qmKIGZJ4v315gVLQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T12:09:00.000Z",
+      "path": "/admin/search/boost-rules"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/boost-rules -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist",
+    "body": {
+      "term": "synthetic fresh",
+      "reason": 5
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-YME86LudbpqyRbb/ujCYNymeETA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "reason must be a string",
+      "timestamp": "2026-11-15T07:47:00.000Z",
+      "path": "/admin/search/blacklist"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/blacklist -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

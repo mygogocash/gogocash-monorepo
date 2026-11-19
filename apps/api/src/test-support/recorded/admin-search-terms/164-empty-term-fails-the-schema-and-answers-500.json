@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist",
+    "body": {
+      "term": ""
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-r87CAZwmULMPUk/JH2ONHqDi9uA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T07:44:00.000Z",
+      "path": "/admin/search/blacklist"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/blacklist -> 500: SearchBlacklist validation failed: term: Path `term` is required.",
+          "ValidationError: SearchBlacklist validation failed: term: Path `term` is required."
+        ]
+      }
+    ]
+  }
+}

@@ -8,14 +8,26 @@ import type {
 } from 'src/tasks/tasks.port';
 import type { OfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.util';
 
+import type {
+  ReferralBonusClawbackDeps,
+  ReferralBonusClawbackMode,
+  ReferralBonusClawbackReport,
+} from './referral-bonus-clawback';
+import type {
+  ReferralBonusSettleDeps,
+  ReferralBonusSettleMode,
+  ReferralBonusSettleReport,
+} from './referral-bonus-settle';
+import type { ReferralSweepPlan } from './referral-bonus-sweep';
+
 /**
- * The points half of the daily points run (#6403 Part 2b-1), as a port of the
- * data-access layer: the payout repair, which stamps approved purchases
- * payable, and the purchase award, which pays them. `TasksService`
- * (`point/tasksService.ts`) reads and writes both only through it. The
- * unsettled-bonus sweep, the settle step and the clawback still use their
- * models directly, until Part 2b-2. `MongoDailyPointsAdapter` is the MongoDB
- * side, and every adapter runs `daily-points.port.contract.ts`.
+ * The daily points run (#6403 Parts 2b-1 and 2b-2), as a port of the
+ * data-access layer. The points half: the payout repair, which stamps
+ * approved purchases payable, and the purchase award, which pays them. The
+ * cash half: the sweep of inviter bonuses still owed, the settle step and the
+ * clawback. `TasksService` (`point/tasksService.ts`) reads and writes all of
+ * them only through it. `MongoDailyPointsAdapter` is the MongoDB side, and
+ * every adapter runs `daily-points.port.contract.ts`.
  *
  * A conversion comes back as it is stored: every field the row has, with its
  * values as stored. The repair computes the purchase's payout key from that
@@ -24,19 +36,22 @@ import type { OfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.ut
  * conversion's id is its stored `_id`, and it goes back to the port as it
  * came.
  *
- * Three helpers outside this module's own files read and write the store for
- * the award: the purchase writer (`tasks/legacy-purchase-writer.ts`), the
- * referral bonus hook (`point/referral-bonus-hook.ts`) and the offer cap index
- * (`withdraw/conversion-offer-identity.util.ts`). The adapter hands them its
- * own stores, and the caller hands it everything else they take. Who moves
- * them behind a port is still open (#6403 Plan step 2b, question 1). The
- * shapes they share with the tasks module's purchase points are that port's
- * own (`tasks/tasks.port.ts`, #6401 Part 10b).
+ * Five helpers outside this module's own files read and write the store: the
+ * purchase writer (`tasks/legacy-purchase-writer.ts`), the referral bonus hook
+ * (`point/referral-bonus-hook.ts`), the offer cap index
+ * (`withdraw/conversion-offer-identity.util.ts`), the settle step
+ * (`point/referral-bonus-settle.ts`) and the clawback
+ * (`point/referral-bonus-clawback.ts`). The adapter hands them its own stores,
+ * and the caller hands it everything else they take. Who moves them behind a
+ * port is still open (#6403 Plan step 2b, question 1). The shapes they share
+ * with the tasks module's purchase points are that port's own
+ * (`tasks/tasks.port.ts`, #6401 Part 10b).
  *
  * A store failure throws the store's own error. No read answers an empty list
- * for a database that is down, and no write resolves when it failed; the one
- * exception is `offerMaxCaps`, which the batch survives (see there). Nothing
- * here runs in a transaction.
+ * for a database that is down, and no write resolves when it failed. The
+ * exceptions are `offerMaxCaps`, which the batch survives, and the settle step
+ * and the clawback, which count and log a failure by its kind and go on (see
+ * each). Nothing here runs in a transaction.
  */
 
 /**
@@ -69,6 +84,40 @@ export type PurchasePayableStamp = Readonly<Record<string, unknown>>;
 export type PurchasePointsScan =
   | { window: 'purchase_date'; from: Date; until: Date }
   | ({ window: 'approval' } & PurchaseAwardWindow);
+
+/**
+ * What the bonus sweep writes onto an owed purchase after one attempt
+ * (`planReferralBonusSweep`): the fields to set and, after a failure, the
+ * attempt count to raise. Written as given.
+ */
+export type ReferralBonusAttempt = ReferralSweepPlan;
+
+/** One settle step: its mode (`off` reads and writes nothing) and the run's clock. */
+export type ReferralBonusSettleRun = {
+  mode: ReferralBonusSettleMode;
+  now: Date;
+};
+
+/**
+ * The caller's half of the settle step: the inviter's credit notice and the
+ * analytics event, each sent once per promoted bonus, and the logger.
+ */
+export type ReferralBonusSettleCallbacks = Pick<
+  ReferralBonusSettleDeps,
+  'notify' | 'analytics' | 'logger'
+>;
+
+/** One clawback: its mode and the run's clock. */
+export type ReferralBonusClawbackRun = {
+  mode: ReferralBonusClawbackMode;
+  now: Date;
+};
+
+/** The caller's half of the clawback: the logger and the inviter's notice of a line. */
+export type ReferralBonusClawbackCallbacks = Pick<
+  ReferralBonusClawbackDeps,
+  'logger' | 'notify'
+>;
 
 export abstract class DailyPointsPort {
   /**
@@ -157,4 +206,70 @@ export abstract class DailyPointsPort {
     conversion: StoredConversion,
     collaborators: PurchasePointsCollaborators,
   ): Promise<PurchasePointsOutcome>;
+
+  /**
+   * The purchases whose inviter bonus is still owed and due another attempt:
+   * its status is exactly `approved` or `paid` (a padded or other-case
+   * spelling is absent); `add_point` is `true`; its legacy point
+   * reconciliation is exactly `completed`; its bonus dispatch is `pending` or
+   * `failed`; it has spent fewer than eight attempts
+   * (`REFERRAL_DISPATCH_MAX_ATTEMPTS`) or has no attempt count at all; its next
+   * attempt is at or before `now`, or it has none at all (a null count or a
+   * null next attempt is neither); and its id, as text, is not one of
+   * `tried`. At most 200 (`REFERRAL_DISPATCH_SWEEP_LIMIT`), in no promised
+   * order. Each row as stored.
+   */
+  abstract owedReferralBonuses(
+    now: Date,
+    tried: ReadonlySet<string>,
+  ): Promise<StoredConversion[]>;
+
+  /**
+   * Writes `attempt` onto the conversion with this id, whatever its state:
+   * its fields to set and, where it has one, its count to raise (a row with
+   * no count starts from 0). Writes those fields and, where the store keeps
+   * one, the row's update stamp; no other field changes, and no other row.
+   * An id no row has writes nothing: no row is created.
+   */
+  abstract recordReferralBonusAttempt(
+    id: unknown,
+    attempt: ReferralBonusAttempt,
+  ): Promise<void>;
+
+  /**
+   * One settle step over this store's pending inviter bonuses, their friend
+   * orders and their payout rows, by the settle helper
+   * (`point/referral-bonus-settle.ts`), with the caller's callbacks: a bonus
+   * whose friend order is partner-paid and approved is promoted (the notice
+   * and the analytics event once each), one whose order was rejected is voided
+   * and its slot freed, and the rest wait. Answers the helper's report. `off`
+   * reads and writes nothing. A store failure does not throw: it is counted in
+   * `failed` and logged by its kind, and the step goes on.
+   */
+  abstract settleReferralBonuses(
+    callbacks: ReferralBonusSettleCallbacks,
+    run: ReferralBonusSettleRun,
+  ): Promise<ReferralBonusSettleReport>;
+
+  /**
+   * Whether this store keeps the inviters' wallet lines, which the clawback
+   * writes. The clawback is asked to run only when this answers true.
+   */
+  abstract clawbackWired(): boolean;
+
+  /**
+   * One clawback over this store's paid inviter bonuses, their friend orders,
+   * payout rows and the inviters' wallet lines, by the clawback helper
+   * (`point/referral-bonus-clawback.ts`), with the caller's callbacks: a bonus
+   * whose friend order ended rejected or carries an open partner reversal is
+   * taken back with a debit line (`apply` only), and one whose reversal was
+   * restored is given back with a credit line (every mode but `dry-run`).
+   * Answers the helper's report. A store failure does not throw: it is counted
+   * in `failed` and logged by its kind, and the clawback goes on. Ask it only
+   * when `clawbackWired()` answers true.
+   */
+  abstract clawBackReferralBonuses(
+    callbacks: ReferralBonusClawbackCallbacks,
+    run: ReferralBonusClawbackRun,
+  ): Promise<ReferralBonusClawbackReport>;
 }

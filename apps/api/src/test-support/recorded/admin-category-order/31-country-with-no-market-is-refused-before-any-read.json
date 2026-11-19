@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/category-order",
+    "body": {
+      "order": [
+        "240500000000000000000008",
+        "240500000000000000000003",
+        "240500000000000000000001",
+        "240500000000000000000002",
+        "240500000000000000000007",
+        "240500000000000000000004"
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-KbMmK+DiG35KSrAZyiwac1d64y0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T05:31:00.000Z",
+      "path": "/admin/category-order"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/category-order -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ]
+  }
+}

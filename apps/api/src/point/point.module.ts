@@ -163,7 +163,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // quest-task-aggregations.wiring.spec pins that it is listed here.
     QUEST_BRAND_POPULARITY_PORT_PROVIDER,
     QUEST_TASK_ACTIVITY_PORT_PROVIDER,
-    // #6403 Part 2b-1: the points half of the daily points run reads and writes
+    // #6403 Parts 2b-1 and 2b-2: the daily points run reads and writes only
     // through this port. TasksService requires it; point.module.spec pins it.
     DAILY_POINTS_PORT_PROVIDER,
     // #6403: one daily points run at a time (daily-points-run-fence.ts).

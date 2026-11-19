@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-q/+96Zqted3s32xZBb6V4UWne0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "all": 2,
+          "waiting": 0,
+          "in_app": 1,
+          "line_oa": 1,
+          "messenger": 0
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T05:00:00.000Z"
+      },
+      "in_app_enabled": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{}},{\"$match\":{\"gogocash_user_id\":{\"$ne\":null}}},{\"$lookup\":{\"from\":\"users\",\"localField\":\"gogocash_user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"_id\":0,\"market\":1}}],\"as\":\"_scope_user\"}},{\"$match\":{\"_scope_user\":{\"$elemMatch\":{\"market\":{\"$in\":[\"VN\"]}}}}},{\"$project\":{\"_scope_user\":0}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"status\":{\"$in\":[\"open\",\"awaiting_draft\",\"draft_ready\"]}}},{\"$match\":{\"gogocash_user_id\":{\"$ne\":null}}},{\"$lookup\":{\"from\":\"users\",\"localField\":\"gogocash_user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"_id\":0,\"market\":1}}],\"as\":\"_scope_user\"}},{\"$match\":{\"_scope_user\":{\"$elemMatch\":{\"market\":{\"$in\":[\"VN\"]}}}}},{\"$project\":{\"_scope_user\":0}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"in_app\"}},{\"$match\":{\"gogocash_user_id\":{\"$ne\":null}}},{\"$lookup\":{\"from\":\"users\",\"localField\":\"gogocash_user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"_id\":0,\"market\":1}}],\"as\":\"_scope_user\"}},{\"$match\":{\"_scope_user\":{\"$elemMatch\":{\"market\":{\"$in\":[\"VN\"]}}}}},{\"$project\":{\"_scope_user\":0}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"line_oa\"}},{\"$match\":{\"gogocash_user_id\":{\"$ne\":null}}},{\"$lookup\":{\"from\":\"users\",\"localField\":\"gogocash_user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"_id\":0,\"market\":1}}],\"as\":\"_scope_user\"}},{\"$match\":{\"_scope_user\":{\"$elemMatch\":{\"market\":{\"$in\":[\"VN\"]}}}}},{\"$project\":{\"_scope_user\":0}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"messenger\"}},{\"$match\":{\"gogocash_user_id\":{\"$ne\":null}}},{\"$lookup\":{\"from\":\"users\",\"localField\":\"gogocash_user_id\",\"foreignField\":\"_id\",\"pipeline\":[{\"$project\":{\"_id\":0,\"market\":1}}],\"as\":\"_scope_user\"}},{\"$match\":{\"_scope_user\":{\"$elemMatch\":{\"market\":{\"$in\":[\"VN\"]}}}}},{\"$project\":{\"_scope_user\":0}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ]
+  }
+}

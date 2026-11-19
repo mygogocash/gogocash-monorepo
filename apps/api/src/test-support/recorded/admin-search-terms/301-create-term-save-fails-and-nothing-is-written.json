@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/featured-terms",
+    "body": {
+      "term": "synthetic new"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-Vp2qtqQsoFd6g0MIZxpvrNVJb70\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:01:00.000Z",
+      "path": "/admin/search/featured-terms"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/featured-terms -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -2,6 +2,7 @@ import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -31,28 +32,49 @@ import {
   type PurchaseAwardWindow,
   type PurchasePayableStamp,
   type PurchasePointsScan,
+  type ReferralBonusAttempt,
+  type ReferralBonusClawbackCallbacks,
+  type ReferralBonusClawbackRun,
+  type ReferralBonusSettleCallbacks,
+  type ReferralBonusSettleRun,
 } from './daily-points.port';
 import { purchaseAwardWindow } from './purchase-payout-repair';
+import {
+  clawBackReferralBonuses,
+  type ReferralBonusClawbackReport,
+} from './referral-bonus-clawback';
 import {
   buildReferralBonusHook,
   liveReferralBonusPercent,
 } from './referral-bonus-hook';
+import {
+  settleReferralBonuses,
+  type ReferralBonusSettleReport,
+} from './referral-bonus-settle';
+import {
+  REFERRAL_DISPATCH_SWEEP_LIMIT,
+  unsettledBonusFilter,
+} from './referral-bonus-sweep';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 
 /**
- * `DailyPointsPort` on MongoDB (#6403 Part 2b-1). The commands are the ones
- * `TasksService` sent before the move, call for call: the same filters, in
- * the same key order, the same update and no options, lean reads, no sort,
- * no limit, no `maxTimeMS` and no `.exec()`. A conversion comes back as the
- * lean row, so the purchase the repair stamps and the writer pays is the
- * stored row it was before, ObjectIds and all, and an id goes back into a
- * filter as it came. The stamp is written through the model, so the schema's
- * timestamps still stamp `updatedAt`. The purchase writer, the referral bonus
- * hook and the offer cap index get this adapter's own models, in the slots
- * the service filled before: never a wrapper, because the hook's payout record
- * reads the conversions model's native database (`model.db.db`) and stops in
- * silence without it. A store error reaches the caller as it came, except
- * where the offer cap index catches it, as it always did.
+ * `DailyPointsPort` on MongoDB (#6403 Parts 2b-1 and 2b-2). The commands are
+ * the ones `TasksService` sent before the move, call for call: the same
+ * filters, in the same key order, the same updates, lean reads, no sort, no
+ * `maxTimeMS` and no `.exec()`, no options but the sweep's limit of 200, and
+ * the sweep's tried ids handed to Mongoose as text, which casts them to the
+ * ObjectIds MongoDB sees. A conversion comes back as the lean row, so the
+ * purchase the repair stamps and the writer pays is the stored row it was
+ * before, ObjectIds and all, and an id goes back into a filter as it came.
+ * The stamp and the sweep's record of an attempt are written through the
+ * model, so the schema's timestamps still stamp `updatedAt`. The purchase
+ * writer, the referral bonus hook, the offer cap index, the settle step and
+ * the clawback get this adapter's own models, in the slots the service filled
+ * before, and the caller's callbacks and input as they came: never a wrapper,
+ * because the payout record reads the conversions model's native database
+ * (`model.db.db`) and stops in silence without it. A store error reaches the
+ * caller as it came, except where the offer cap index, the settle step and
+ * the clawback catch it, as they always did.
  */
 @Injectable()
 export class MongoDailyPointsAdapter extends DailyPointsPort {
@@ -74,6 +96,14 @@ export class MongoDailyPointsAdapter extends DailyPointsPort {
     @Optional()
     @InjectModel(Offer.name)
     private readonly offerModel?: Model<Offer>,
+    /*
+     * 18B (#4812): where the clawback writes the inviters' take-back and
+     * give-back lines. @Optional(), as it was on the service: without it the
+     * clawback is not wired, and the service only logs that it is not.
+     */
+    @Optional()
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
   ) {
     super();
   }
@@ -214,6 +244,60 @@ export class MongoDailyPointsAdapter extends DailyPointsPort {
       referralBonusPercent: collaborators.referralBonusPercent,
       offerMaxCaps: collaborators.offerMaxCaps,
     });
+  }
+
+  async owedReferralBonuses(
+    now: Date,
+    tried: ReadonlySet<string>,
+  ): Promise<StoredConversion[]> {
+    return (await this.conversionModel
+      .find(unsettledBonusFilter(now, tried), null, {
+        limit: REFERRAL_DISPATCH_SWEEP_LIMIT,
+      })
+      .lean()) as unknown as StoredConversion[];
+  }
+
+  async recordReferralBonusAttempt(
+    id: unknown,
+    attempt: ReferralBonusAttempt,
+  ): Promise<void> {
+    await this.conversionModel.updateOne({ _id: id }, attempt);
+  }
+
+  async settleReferralBonuses(
+    callbacks: ReferralBonusSettleCallbacks,
+    run: ReferralBonusSettleRun,
+  ): Promise<ReferralBonusSettleReport> {
+    return await settleReferralBonuses(
+      {
+        conversionModel: this.conversionModel,
+        referralPayoutModel: this.referralPayoutModel,
+        notify: callbacks.notify,
+        analytics: callbacks.analytics,
+        logger: callbacks.logger,
+      },
+      run,
+    );
+  }
+
+  clawbackWired(): boolean {
+    return Boolean(this.walletAdjustmentModel);
+  }
+
+  async clawBackReferralBonuses(
+    callbacks: ReferralBonusClawbackCallbacks,
+    run: ReferralBonusClawbackRun,
+  ): Promise<ReferralBonusClawbackReport> {
+    return await clawBackReferralBonuses(
+      {
+        conversionModel: this.conversionModel,
+        referralPayoutModel: this.referralPayoutModel,
+        walletAdjustmentModel: this.walletAdjustmentModel as never,
+        logger: callbacks.logger,
+        notify: callbacks.notify,
+      },
+      run,
+    );
   }
 }
 

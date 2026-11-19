@@ -1,0 +1,5 @@
+# A race that only counts rows cannot see a replay that overwrites them
+
+- Lesson: In a "two callers at once" race on an upsert keyed by an idempotency key, counting the rows (one bonus row, one payout row) proves only the key. Snapshot the rows the first caller minted between the two releases, and after the second caller assert each row is unchanged apart from Mongoose's `updatedAt` (and the first caller's own fields, such as its mint time). Then run the mutant that turns `$setOnInsert` into `$set`: with the snapshot it fails; with counts alone it passes.
+- Why: In #6403 Part 2b-2 the first sweep race asserted one bonus row and one payout row. The pre-push review showed that an upsert writing `$set` instead of `$setOnInsert` would let the later sweep overwrite the bonus row's `datetime_conversion` with its own mint time and still pass (a Medium). With the snapshot, that mutant fails the race in 5 of 5 runs on main and after the move (`datetime_conversion` T1 became T2).
+- Source: #6817 (#6403 Part 2b-2: `apps/api/src/point/daily-points-cash-half.money.mongo.spec.ts`, pre-push review)

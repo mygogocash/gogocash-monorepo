@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/summary?status=closed&unanswered=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-t4jD77Oqvw2SQ6EncRUT9vTcOfg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "all": 9,
+          "waiting": 0,
+          "in_app": 0,
+          "line_oa": 0,
+          "messenger": 0
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T05:00:00.000Z"
+      },
+      "in_app_enabled": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"status\":{\"$in\":[]}}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"in_app\",\"status\":{\"$in\":[]}}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"line_oa\",\"status\":{\"$in\":[]}}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"channel\":\"messenger\",\"status\":{\"$in\":[]}}},{\"$count\":\"threads\"}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ]
+  }
+}
