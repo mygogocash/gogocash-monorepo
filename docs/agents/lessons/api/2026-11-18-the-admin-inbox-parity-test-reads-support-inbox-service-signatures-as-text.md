@@ -1,0 +1,5 @@
+# The admin inbox parity test reads support-inbox service signatures as text
+
+- Lesson: `apps/admin/src/app/api/mock/adminV2SettingsInboxStore.contract-parity.test.ts` finds blocks of `apps/api/src/support-inbox/support-inbox.service.ts` by their exact text: `serializeThread`'s whole signature (`row: ThreadRow,` and its two defaulted parameters, Q5), the prefixes of `serializeLastMessage(`, `serializeBlock(`, `serializeMessage(row: MessageRow)` and `sendResult(`, and the first `return {` block of `listThreadsPaged`, `getThreadPaged` and `snapshotForThread` (Q10). A move that renames a parameter type or reshapes one of these breaks the admin suite, which an API-only run never starts. Keep the names and widen the type instead, and run that one admin test after the move.
+- Why: In #6468 Part 7a the serializer's row type was first renamed to a union of the port's row and the stored row; Q5 failed with "is not in the API source". Widening `ThreadRow` itself (ids `ObjectId | string`, the block narrowed to what the list shows) kept the text and passed.
+- Source: #6468 Part 7a

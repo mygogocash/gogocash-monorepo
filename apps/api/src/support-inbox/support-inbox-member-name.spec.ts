@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { adminV2MemberName } from '@gogocash/contracts';
 
 import { SupportInboxService } from './support-inbox.service';
+import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 
 /**
@@ -160,6 +161,7 @@ function makeService(seed?: {
       messageModel as never,
       userModel as never,
     ),
+    new MongoSupportInboxListAdapter(threadModel as never, userModel as never),
   );
   return { service };
 }

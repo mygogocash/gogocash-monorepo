@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications?limit=1.5"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-JzFH+smEs9POKkHr7pbOLwcxgjM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must be an integer number",
+      "timestamp": "2026-11-15T05:11:00.000Z",
+      "path": "/admin/notifications?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [
+      {
+        "level": "error",
+        "message": "GET /admin/notifications?limit=[redacted] → 400: Bad Request Exception"
+      }
+    ],
+    "commands": []
+  }
+}

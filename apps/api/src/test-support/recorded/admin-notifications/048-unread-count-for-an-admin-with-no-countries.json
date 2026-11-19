@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications/unread-count"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "33",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"21-I+wZVY+HEvRUEO5blavldPgmHIU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "unreadCount": 0,
+      "hasMore": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": []
+  }
+}
