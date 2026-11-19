@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/240300000000000000000001",
+    "body": {
+      "colour": "red"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-3JERoVXGlI1l4dVpRAoOhGBE2Hk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property colour should not exist",
+      "timestamp": "2026-11-15T07:02:00.000Z",
+      "path": "/admin/search/featured-terms/240300000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/featured-terms/240300000000000000000001 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

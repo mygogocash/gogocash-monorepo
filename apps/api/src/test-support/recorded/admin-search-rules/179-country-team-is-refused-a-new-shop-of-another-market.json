@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/rules/240200000000000000000001",
+    "body": {
+      "offer_id": "240100000000000000000002"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-aBaKKx3lAhQd0cQo/nyv4VLEUJI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T07:59:00.000Z",
+      "path": "/admin/search/rules/240200000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "240100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/rules/240200000000000000000001 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

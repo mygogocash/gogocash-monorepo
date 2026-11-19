@@ -2,4 +2,4 @@
 
 - Lesson: When the service always passes one value for a port argument (the repair window's 90 days), a contract that only ever passes that value cannot see an adapter that ignores the argument and hard-codes the constant. For each argument the port promises to honour, add a test with a second value that changes the answer (1.9 days and 0 days both count as one whole day, so a row a day and a millisecond old drops out). Check every method that takes the argument, not only the first one you wrote the test for.
 - Why: In #6403 Part 2b-1 the repair read had the whole-day tests but the award's approval scan was only ever called with `windowDays: 90`: in the contract, the adapter spec, the service and every recording. The pre-push review showed that an adapter hard-coding 90 passed every spec (a Medium); the new tests kill that mutant on the fake and on MongoDB.
-- Source: #6403 Part 2b-1 (`apps/api/src/point/daily-points.port.contract.ts`, pre-push review)
+- Source: #6800 (#6403 Part 2b-1: `apps/api/src/point/daily-points.port.contract.ts`, pre-push review)

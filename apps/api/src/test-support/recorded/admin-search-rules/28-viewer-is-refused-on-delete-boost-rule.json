@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/boost-rules/240200000000000000000002"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "213",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d5-jPKLMq173/7+zIbuSPluoKdPllk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:28:00.000Z",
+      "path": "/admin/search/boost-rules/240200000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/boost-rules/240200000000000000000002 -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

@@ -42,6 +42,17 @@ import {
  * against the whole stored row. A conversion id is a number here; the numeric
  * text the admin paths pass, and text that is no number, are checked in the
  * MongoDB spec, because only a real MongoDB casts them.
+ *
+ * The stamps (Part 6) answer nothing, so each is checked by the rows it leaves
+ * behind, read back outside the port: the row it writes holds the stamp and
+ * every field it held before, and every other row is exactly as it was stored,
+ * its `updatedAt` included. A stamped row is compared without `updatedAt`,
+ * which a store may set on the row it writes (Mongoose's timestamps do); the
+ * MongoDB spec pins that it moves there and nowhere else. Every predicate of a
+ * stamp's rule has a decoy row stored alone and again before the wanted row
+ * (an update writes the first row it finds), every branch of an either-or has
+ * a row only it matches, two rows that both qualify show that one is written,
+ * and two stamps at once, over fresh rounds, leave one whole outcome.
  */
 const UNBUILT_PORT_SENTINEL = 'conversion-ingest port is not built';
 
@@ -66,7 +77,12 @@ export interface ConversionIngestContractHarness {
    * conversion id, as they may in the collection.
    */
   storeConversions(rows: Row[]): Promise<void>;
-  /** A port over a store whose every read fails. */
+  /**
+   * Every stored conversion row, read outside the port, as the store keeps it
+   * (ids in the store's own id kind), in no promised order (#6466 Part 6).
+   */
+  storedConversions(): Promise<Row[]>;
+  /** A port over a store whose every read and write fails. */
   brokenPort(): ConversionIngestPort;
 }
 
@@ -492,6 +508,72 @@ const ANY_SOURCE_ROWS: Decoy[] = [
   ['a row with no source field', {}, ['source']],
 ];
 
+// ---- the partner-state stamps (Part 6) ---------------------------------------
+
+/** The hex text of a conversion's `_id`: a fixture's own text, or the text of the id a store read back. */
+const idOf = (stored: Row): string => idText(stored._id) as string;
+
+/** `stored` without `key`. */
+function without(stored: Row, key: string): Row {
+  const copy: Row = { ...stored };
+  delete copy[key];
+  return copy;
+}
+
+/** A row out of its hold: `conv(n)` with a pending status and no partner word or stamp yet. */
+const openConv = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  conv(n, { conversion_status: 'pending', ...over }, omit);
+
+/** `decoyConv(n)` out of its hold. */
+const openDecoy = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  decoyConv(n, { conversion_status: 'pending', ...over }, omit);
+
+/** A row in approved: `conv(n)` with an approved status and no approval time yet. */
+const approvedConv = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  conv(n, { conversion_status: 'approved', ...over }, omit);
+
+/** `decoyConv(n)` in approved. */
+const approvedDecoy = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  decoyConv(n, { conversion_status: 'approved', ...over }, omit);
+
+/** The networks a stamp is checked for besides Involve, each with a sibling network whose row it must leave alone. */
+const STAMP_NETWORKS: [string, string][] = [
+  ['optimise', 'accesstrade'],
+  ['impact', 'optimise'],
+];
+
+/** The networks whose rows never count as an Involve row, as decoys. */
+const SIBLING_NETWORK_DECOYS: Decoy[] = NON_INVOLVE_SOURCES.map((source) => [
+  `an ${source} row`,
+  { source },
+  [],
+]);
+
+/** A refusal a reviewed release records, and a second one that differs in every member. */
+const REFUSAL = {
+  at: new Date('2026-11-09T05:00:00.000Z'),
+  reason: 'lifecycle_rejected',
+  by: 'Synthetic Reviewer',
+};
+const OTHER_REFUSAL = {
+  at: new Date('2026-11-10T05:00:00.000Z'),
+  reason: 'lifecycle_quarantined',
+  by: 'Another Reviewer',
+};
+
+/** `stored` with `refusal` set on its `raw`, every other member of `raw` kept, and a `raw` made when it had none. */
+function refused(stored: Row, refusal: typeof REFUSAL): Row {
+  return {
+    ...stored,
+    raw: {
+      ...((stored.raw as Row | undefined) ?? {}),
+      release_refused_at: refusal.at.toISOString(),
+      release_refused_reason: refusal.reason,
+      release_refused_by: refusal.by,
+    },
+  };
+}
+
 export function describeConversionIngestPortContract(
   name: string,
   harness: () => ConversionIngestContractHarness,
@@ -502,6 +584,45 @@ export function describeConversionIngestPortContract(
       h = harness();
       await h.reset();
     });
+
+    /** The stored conversion whose `_id` is the hex text `id`, read outside the port. */
+    const storedRow = async (id: string): Promise<Row> => {
+      const found = (await h.storedConversions()).find(
+        (stored) => idText(stored._id) === id,
+      );
+      expect(found).toBeDefined();
+      return found as Row;
+    };
+
+    /**
+     * The stored conversions are `expected`, row for row by `_id`, with no row
+     * made or lost. A row named in `stamped` is compared without `updatedAt`,
+     * which a store may set on the row it writes; every other row must be
+     * exactly as stored, `updatedAt` included. Keys, and the members of `raw`,
+     * are compared exactly.
+     */
+    const expectStored = async (
+      expected: Row[],
+      stamped: readonly string[] = [],
+    ): Promise<void> => {
+      const rows = await h.storedConversions();
+      expect(rows.map((stored) => idText(stored._id)).sort()).toEqual(
+        expected.map(idOf).sort(),
+      );
+      for (const want of expected) {
+        const found = rows.find((stored) => idText(stored._id) === idOf(want));
+        const written = stamped.includes(idOf(want));
+        const actual = written ? without(found as Row, 'updatedAt') : found;
+        const wanted = written ? without(want, 'updatedAt') : want;
+        expect(Object.keys(actual as Row).sort()).toEqual(
+          Object.keys(wanted).sort(),
+        );
+        expect(
+          Object.keys(((actual as Row).raw as Row | undefined) ?? {}).sort(),
+        ).toEqual(Object.keys((wanted.raw as Row | undefined) ?? {}).sort());
+        expect(withIdText(actual as Row)).toEqual(withIdText(wanted));
+      }
+    };
 
     describe('involveOfferMerchant', () => {
       it('returns the merchant id of the Involve row for the offer and nothing else: no store id, name, partner id or cap', async () => {
@@ -1900,6 +2021,731 @@ export function describeConversionIngestPortContract(
       });
     });
 
+    describe('stampPartnerStatus', () => {
+      it('sets the word on the row and changes no other field of it', async () => {
+        const wanted = openConv(1);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampPartnerStatus(7001, 'involve', 'paid');
+
+        await expectStored(
+          [{ ...wanted, partner_status: 'paid' }],
+          [idOf(wanted)],
+        );
+      });
+
+      describe('for involve', () => {
+        const DECOYS: Decoy[] = [
+          ['a row under another conversion id', { conversion_id: 7002 }, []],
+          ...SIBLING_NETWORK_DECOYS,
+          ['a held row', { conversion_status: 'quarantined' }, []],
+          ['a row that holds the word already', { partner_status: 'paid' }, []],
+        ];
+        const BRANCHES: Decoy[] = [
+          ...INVOLVE_ROW_BRANCHES,
+          ['an approved row', { conversion_status: 'approved' }, []],
+          ['a rejected row', { conversion_status: 'rejected' }, []],
+          ['a row with no status field', {}, ['conversion_status']],
+          ['a row whose status is null', { conversion_status: null }, []],
+          ['a row whose word is null', { partner_status: null }, []],
+          ['a row with another word', { partner_status: 'approved' }, []],
+        ];
+
+        it.each(DECOYS)(
+          'leaves %s as it was: it meets every other condition',
+          async (_label, over, omit) => {
+            const decoy = openDecoy(1, over, omit);
+            await h.storeConversions([decoy]);
+
+            await h.port().stampPartnerStatus(7001, 'involve', 'paid');
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it.each(BRANCHES)('writes %s', async (_label, over, omit) => {
+          const wanted = openConv(1, over, omit);
+          await h.storeConversions([wanted]);
+
+          await h.port().stampPartnerStatus(7001, 'involve', 'paid');
+
+          await expectStored(
+            [{ ...wanted, partner_status: 'paid' }],
+            [idOf(wanted)],
+          );
+        });
+
+        it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          const decoys = DECOYS.map(([, over, omit], i) =>
+            openDecoy(1, { _id: hex(740 + i), ...over }, omit),
+          );
+          const wanted = openConv(1);
+          await h.storeConversions([...decoys, wanted]);
+
+          await h.port().stampPartnerStatus(7001, 'involve', 'paid');
+
+          await expectStored(
+            [...decoys, { ...wanted, partner_status: 'paid' }],
+            [idOf(wanted)],
+          );
+        });
+      });
+
+      describe.each(STAMP_NETWORKS)('for %s', (network, sibling) => {
+        const DECOYS: Decoy[] = [
+          ['a row under another conversion id', { conversion_id: 7002 }, []],
+          ['an involve row', { source: 'involve' }, []],
+          [`a ${sibling} row`, { source: sibling }, []],
+          ['a row with no source field', {}, ['source']],
+          ['a row whose source is null', { source: null }, []],
+          ['a held row', { conversion_status: 'quarantined' }, []],
+          [
+            'a row that holds the word already',
+            { partner_status: 'approved' },
+            [],
+          ],
+        ];
+
+        it('sets the word on the row of that network', async () => {
+          const wanted = openConv(1, { source: network });
+          await h.storeConversions([wanted]);
+
+          await h.port().stampPartnerStatus(7001, network, 'approved');
+
+          await expectStored(
+            [{ ...wanted, partner_status: 'approved' }],
+            [idOf(wanted)],
+          );
+        });
+
+        it.each(DECOYS)(
+          'leaves %s as it was: it meets every other condition',
+          async (_label, over, omit) => {
+            const decoy = openDecoy(1, { source: network, ...over }, omit);
+            await h.storeConversions([decoy]);
+
+            await h.port().stampPartnerStatus(7001, network, 'approved');
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          const decoys = DECOYS.map(([, over, omit], i) =>
+            openDecoy(1, { _id: hex(750 + i), source: network, ...over }, omit),
+          );
+          const wanted = openConv(1, { source: network });
+          await h.storeConversions([...decoys, wanted]);
+
+          await h.port().stampPartnerStatus(7001, network, 'approved');
+
+          await expectStored(
+            [...decoys, { ...wanted, partner_status: 'approved' }],
+            [idOf(wanted)],
+          );
+        });
+      });
+
+      it('writes one row when two qualify, and leaves the other as it was', async () => {
+        const involveRow = openConv(1);
+        const legacyRow = openConv(1, { _id: hex(731), source: null });
+        await h.storeConversions([involveRow, legacyRow]);
+
+        await h.port().stampPartnerStatus(7001, 'involve', 'paid');
+
+        const written = (await h.storedConversions())
+          .filter((stored) => stored.partner_status === 'paid')
+          .map((stored) => idText(stored._id) as string);
+        expect(written).toHaveLength(1);
+        await expectStored(
+          [involveRow, legacyRow].map((stored) =>
+            idOf(stored) === written[0]
+              ? { ...stored, partner_status: 'paid' }
+              : stored,
+          ),
+          written,
+        );
+      });
+
+      it('two stamps at once with two words leave one of them whole, over fresh rounds', async () => {
+        for (let round = 0; round < 12; round += 1) {
+          await h.reset();
+          const decoy = openDecoy(2);
+          const wanted = openConv(1);
+          await h.storeConversions([decoy, wanted]);
+
+          await Promise.all([
+            h.port().stampPartnerStatus(7001, 'involve', 'paid'),
+            h.port().stampPartnerStatus(7001, 'involve', 'approved'),
+          ]);
+
+          const word = (await storedRow(idOf(wanted))).partner_status;
+          expect(['paid', 'approved']).toContain(word);
+          await expectStored(
+            [decoy, { ...wanted, partner_status: word }],
+            [idOf(wanted)],
+          );
+        }
+      });
+    });
+
+    describe('stampPartnerPaidTime', () => {
+      const AT = day(9);
+
+      it('sets the paid time to the time given and changes no other field of the row', async () => {
+        const wanted = openConv(1);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampPartnerPaidTime(7001, AT);
+
+        await expectStored(
+          [{ ...wanted, partner_paid_at: AT }],
+          [idOf(wanted)],
+        );
+      });
+
+      const DECOYS: Decoy[] = [
+        ['a row under another conversion id', { conversion_id: 7002 }, []],
+        ...SIBLING_NETWORK_DECOYS,
+        ['a held row', { conversion_status: 'quarantined' }, []],
+        ['a row that holds a paid time', { partner_paid_at: day(8) }, []],
+      ];
+      const BRANCHES: Decoy[] = [
+        ...INVOLVE_ROW_BRANCHES,
+        ['a row whose paid time is null', { partner_paid_at: null }, []],
+        ['an approved row', { conversion_status: 'approved' }, []],
+        ['a row with no status field', {}, ['conversion_status']],
+        ['a row whose status is null', { conversion_status: null }, []],
+      ];
+
+      it.each(DECOYS)(
+        'leaves %s as it was: it meets every other condition',
+        async (_label, over, omit) => {
+          const decoy = openDecoy(1, over, omit);
+          await h.storeConversions([decoy]);
+
+          await h.port().stampPartnerPaidTime(7001, AT);
+
+          await expectStored([decoy]);
+        },
+      );
+
+      it.each(BRANCHES)('writes %s', async (_label, over, omit) => {
+        const wanted = openConv(1, over, omit);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampPartnerPaidTime(7001, AT);
+
+        await expectStored(
+          [{ ...wanted, partner_paid_at: AT }],
+          [idOf(wanted)],
+        );
+      });
+
+      it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+        const decoys = DECOYS.map(([, over, omit], i) =>
+          openDecoy(1, { _id: hex(740 + i), ...over }, omit),
+        );
+        const wanted = openConv(1);
+        await h.storeConversions([...decoys, wanted]);
+
+        await h.port().stampPartnerPaidTime(7001, AT);
+
+        await expectStored(
+          [...decoys, { ...wanted, partner_paid_at: AT }],
+          [idOf(wanted)],
+        );
+      });
+
+      it('keeps the first paid time: a later stamp does not move it', async () => {
+        const wanted = openConv(1);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampPartnerPaidTime(7001, AT);
+        const first = await storedRow(idOf(wanted));
+        await h.port().stampPartnerPaidTime(7001, day(10));
+
+        await expectStored([first]);
+      });
+
+      it('writes one row when two qualify, and leaves the other as it was', async () => {
+        const involveRow = openConv(1);
+        const legacyRow = openConv(1, { _id: hex(731) }, ['source']);
+        await h.storeConversions([involveRow, legacyRow]);
+
+        await h.port().stampPartnerPaidTime(7001, AT);
+
+        const written = (await h.storedConversions())
+          .filter((stored) => stored.partner_paid_at instanceof Date)
+          .map((stored) => idText(stored._id) as string);
+        expect(written).toHaveLength(1);
+        await expectStored(
+          [involveRow, legacyRow].map((stored) =>
+            idOf(stored) === written[0]
+              ? { ...stored, partner_paid_at: AT }
+              : stored,
+          ),
+          written,
+        );
+      });
+
+      it('two stamps at once store one of their times, and a later stamp moves it no more, over fresh rounds', async () => {
+        for (let round = 0; round < 12; round += 1) {
+          await h.reset();
+          const decoy = openDecoy(2);
+          const wanted = openConv(1);
+          await h.storeConversions([decoy, wanted]);
+          const times = [day(10), day(9)];
+
+          await Promise.all(
+            times.map((time) => h.port().stampPartnerPaidTime(7001, time)),
+          );
+
+          const stamped = await storedRow(idOf(wanted));
+          expect(times).toContainEqual(stamped.partner_paid_at);
+          await expectStored(
+            [decoy, { ...wanted, partner_paid_at: stamped.partner_paid_at }],
+            [idOf(wanted)],
+          );
+          await h.port().stampPartnerPaidTime(7001, day(11));
+          await expectStored([decoy, stamped]);
+        }
+      });
+    });
+
+    describe('stampApprovedTime', () => {
+      const AT = day(9);
+
+      it('sets the approval time to the time given and changes no other field of the row', async () => {
+        const wanted = approvedConv(1);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampApprovedTime(7001, 'involve', AT, null);
+
+        await expectStored(
+          [{ ...wanted, partner_approved_at: AT }],
+          [idOf(wanted)],
+        );
+      });
+
+      describe('for involve, with no creation bound', () => {
+        const DECOYS: Decoy[] = [
+          ['a row under another conversion id', { conversion_id: 7002 }, []],
+          ...SIBLING_NETWORK_DECOYS,
+          ['a pending row', { conversion_status: 'pending' }, []],
+          ['a rejected row', { conversion_status: 'rejected' }, []],
+          ['a held row', { conversion_status: 'quarantined' }, []],
+          ['a row with no status field', {}, ['conversion_status']],
+          ['a row whose status is null', { conversion_status: null }, []],
+          [
+            'a row that holds an approval time',
+            { partner_approved_at: day(8) },
+            [],
+          ],
+        ];
+        const BRANCHES: Decoy[] = [
+          ...INVOLVE_ROW_BRANCHES,
+          ['a row stored as paid', { conversion_status: 'paid' }, []],
+          [
+            'a row whose approval time is null',
+            { partner_approved_at: null },
+            [],
+          ],
+          ['a row created long before', { createdAt: day(1) }, []],
+          ['a row with no creation time', {}, ['createdAt']],
+        ];
+
+        it.each(DECOYS)(
+          'leaves %s as it was: it meets every other condition',
+          async (_label, over, omit) => {
+            const decoy = approvedDecoy(1, over, omit);
+            await h.storeConversions([decoy]);
+
+            await h.port().stampApprovedTime(7001, 'involve', AT, null);
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it.each(BRANCHES)('writes %s', async (_label, over, omit) => {
+          const wanted = approvedConv(1, over, omit);
+          await h.storeConversions([wanted]);
+
+          await h.port().stampApprovedTime(7001, 'involve', AT, null);
+
+          await expectStored(
+            [{ ...wanted, partner_approved_at: AT }],
+            [idOf(wanted)],
+          );
+        });
+
+        it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          const decoys = DECOYS.map(([, over, omit], i) =>
+            approvedDecoy(1, { _id: hex(740 + i), ...over }, omit),
+          );
+          const wanted = approvedConv(1);
+          await h.storeConversions([...decoys, wanted]);
+
+          await h.port().stampApprovedTime(7001, 'involve', AT, null);
+
+          await expectStored(
+            [...decoys, { ...wanted, partner_approved_at: AT }],
+            [idOf(wanted)],
+          );
+        });
+      });
+
+      describe.each(STAMP_NETWORKS)(
+        'for %s, with no creation bound',
+        (network, sibling) => {
+          const DECOYS: Decoy[] = [
+            ['a row under another conversion id', { conversion_id: 7002 }, []],
+            ['an involve row', { source: 'involve' }, []],
+            [`a ${sibling} row`, { source: sibling }, []],
+            ['a row with no source field', {}, ['source']],
+            ['a row whose source is null', { source: null }, []],
+            ['a pending row', { conversion_status: 'pending' }, []],
+            [
+              'a row that holds an approval time',
+              { partner_approved_at: day(8) },
+              [],
+            ],
+          ];
+
+          it('sets the approval time on the row of that network', async () => {
+            const wanted = approvedConv(1, { source: network });
+            await h.storeConversions([wanted]);
+
+            await h.port().stampApprovedTime(7001, network, AT, null);
+
+            await expectStored(
+              [{ ...wanted, partner_approved_at: AT }],
+              [idOf(wanted)],
+            );
+          });
+
+          it.each(DECOYS)(
+            'leaves %s as it was: it meets every other condition',
+            async (_label, over, omit) => {
+              const decoy = approvedDecoy(
+                1,
+                { source: network, ...over },
+                omit,
+              );
+              await h.storeConversions([decoy]);
+
+              await h.port().stampApprovedTime(7001, network, AT, null);
+
+              await expectStored([decoy]);
+            },
+          );
+
+          it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+            const decoys = DECOYS.map(([, over, omit], i) =>
+              approvedDecoy(
+                1,
+                { _id: hex(750 + i), source: network, ...over },
+                omit,
+              ),
+            );
+            const wanted = approvedConv(1, { source: network });
+            await h.storeConversions([...decoys, wanted]);
+
+            await h.port().stampApprovedTime(7001, network, AT, null);
+
+            await expectStored(
+              [...decoys, { ...wanted, partner_approved_at: AT }],
+              [idOf(wanted)],
+            );
+          });
+        },
+      );
+
+      describe('with a creation bound', () => {
+        const FROM = day(5);
+        const BOUND_DECOYS: Decoy[] = [
+          ['a row created before the bound', { createdAt: day(4) }, []],
+          ['a row with no creation time', {}, ['createdAt']],
+          ['a row whose creation time is null', { createdAt: null }, []],
+          [
+            'a row whose creation time is text after the bound',
+            { createdAt: '2026-11-06T05:00:00.000Z' },
+            [],
+          ],
+        ];
+        const BOUND_BRANCHES: Decoy[] = [
+          ['a row created at the bound', { createdAt: day(5) }, []],
+          ['a row created after the bound', { createdAt: day(6) }, []],
+        ];
+
+        it.each(BOUND_DECOYS)(
+          'leaves %s as it was: it meets every other condition',
+          async (_label, over, omit) => {
+            const decoy = approvedDecoy(1, over, omit);
+            await h.storeConversions([decoy]);
+
+            await h.port().stampApprovedTime(7001, 'involve', AT, FROM);
+
+            await expectStored([decoy]);
+          },
+        );
+
+        it.each(BOUND_BRANCHES)('writes %s', async (_label, over, omit) => {
+          const wanted = approvedConv(1, over, omit);
+          await h.storeConversions([wanted]);
+
+          await h.port().stampApprovedTime(7001, 'involve', AT, FROM);
+
+          await expectStored(
+            [{ ...wanted, partner_approved_at: AT }],
+            [idOf(wanted)],
+          );
+        });
+
+        it('still reads the rest of the rule: leaves a pending row and another network row created after the bound', async () => {
+          const pending = approvedDecoy(1, {
+            conversion_status: 'pending',
+            createdAt: day(6),
+          });
+          const sibling = approvedDecoy(1, {
+            _id: hex(741),
+            source: 'optimise',
+            createdAt: day(6),
+          });
+          await h.storeConversions([pending, sibling]);
+
+          await h.port().stampApprovedTime(7001, 'involve', AT, FROM);
+
+          await expectStored([pending, sibling]);
+        });
+
+        it('writes the wanted row of another network when a row created before the bound is stored before it', async () => {
+          const early = approvedDecoy(1, {
+            source: 'impact',
+            createdAt: day(4),
+          });
+          const wanted = approvedConv(1, {
+            _id: hex(741),
+            source: 'impact',
+            createdAt: day(6),
+          });
+          await h.storeConversions([early, wanted]);
+
+          await h.port().stampApprovedTime(7001, 'impact', AT, FROM);
+
+          await expectStored(
+            [early, { ...wanted, partner_approved_at: AT }],
+            [idOf(wanted)],
+          );
+        });
+
+        it('writes the wanted row when a decoy of each kind is stored before it, and leaves every decoy as it was', async () => {
+          const decoys = BOUND_DECOYS.map(([, over, omit], i) =>
+            approvedDecoy(1, { _id: hex(740 + i), ...over }, omit),
+          );
+          const wanted = approvedConv(1, { createdAt: day(6) });
+          await h.storeConversions([...decoys, wanted]);
+
+          await h.port().stampApprovedTime(7001, 'involve', AT, FROM);
+
+          await expectStored(
+            [...decoys, { ...wanted, partner_approved_at: AT }],
+            [idOf(wanted)],
+          );
+        });
+      });
+
+      it('keeps the first approval time: a later stamp does not move it', async () => {
+        const wanted = approvedConv(1);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampApprovedTime(7001, 'involve', AT, null);
+        const first = await storedRow(idOf(wanted));
+        await h.port().stampApprovedTime(7001, 'involve', day(10), null);
+
+        await expectStored([first]);
+      });
+
+      it('writes one row when two qualify, and leaves the other as it was', async () => {
+        const involveRow = approvedConv(1);
+        const legacyRow = approvedConv(1, { _id: hex(731), source: null });
+        await h.storeConversions([involveRow, legacyRow]);
+
+        await h.port().stampApprovedTime(7001, 'involve', AT, null);
+
+        const written = (await h.storedConversions())
+          .filter((stored) => stored.partner_approved_at instanceof Date)
+          .map((stored) => idText(stored._id) as string);
+        expect(written).toHaveLength(1);
+        await expectStored(
+          [involveRow, legacyRow].map((stored) =>
+            idOf(stored) === written[0]
+              ? { ...stored, partner_approved_at: AT }
+              : stored,
+          ),
+          written,
+        );
+      });
+
+      it('two stamps at once store one of their times, and a later stamp moves it no more, over fresh rounds', async () => {
+        for (let round = 0; round < 12; round += 1) {
+          await h.reset();
+          const decoy = approvedDecoy(2);
+          const wanted = approvedConv(1);
+          await h.storeConversions([decoy, wanted]);
+          const times = [day(10), day(9)];
+
+          await Promise.all(
+            times.map((time) =>
+              h.port().stampApprovedTime(7001, 'involve', time, null),
+            ),
+          );
+
+          const stamped = await storedRow(idOf(wanted));
+          expect(times).toContainEqual(stamped.partner_approved_at);
+          await expectStored(
+            [
+              decoy,
+              { ...wanted, partner_approved_at: stamped.partner_approved_at },
+            ],
+            [idOf(wanted)],
+          );
+          await h.port().stampApprovedTime(7001, 'involve', day(11), null);
+          await expectStored([decoy, stamped]);
+        }
+      });
+    });
+
+    describe('stampReleaseRefusal', () => {
+      it('sets the three refusal members of `raw`, as the ISO text of the time, and keeps every other member of `raw` and every other field', async () => {
+        const wanted = conv(1);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+        await expectStored([refused(wanted, REFUSAL)], [idOf(wanted)]);
+        expect((await storedRow(idOf(wanted))).raw).toMatchObject({
+          release_refused_at: '2026-11-09T05:00:00.000Z',
+        });
+      });
+
+      it.each(ANY_SOURCE_ROWS)(
+        'writes %s, as the stamp names no network',
+        async (_label, over, omit) => {
+          const wanted = conv(1, over, omit);
+          await h.storeConversions([wanted]);
+
+          await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+          await expectStored([refused(wanted, REFUSAL)], [idOf(wanted)]);
+        },
+      );
+
+      it.each<Decoy>([
+        ['a held row', { conversion_status: 'quarantined' }, []],
+        ['an approved row', { conversion_status: 'approved' }, []],
+        ['a rejected row', { conversion_status: 'rejected' }, []],
+        ['a row with no status field', {}, ['conversion_status']],
+      ])(
+        'writes %s: nothing but the conversion id guards it',
+        async (_label, over, omit) => {
+          const wanted = conv(1, over, omit);
+          await h.storeConversions([wanted]);
+
+          await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+          await expectStored([refused(wanted, REFUSAL)], [idOf(wanted)]);
+        },
+      );
+
+      it('replaces an earlier refusal on the row with the new one', async () => {
+        const wanted = refused(conv(1), OTHER_REFUSAL);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+        await expectStored([refused(wanted, REFUSAL)], [idOf(wanted)]);
+      });
+
+      it('gives a row with no `raw` a `raw` that holds the three members only', async () => {
+        const wanted = conv(1, {}, ['raw']);
+        await h.storeConversions([wanted]);
+
+        await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+        await expectStored([refused(wanted, REFUSAL)], [idOf(wanted)]);
+        expect(
+          Object.keys((await storedRow(idOf(wanted))).raw as Row).sort(),
+        ).toEqual([
+          'release_refused_at',
+          'release_refused_by',
+          'release_refused_reason',
+        ]);
+      });
+
+      it('leaves a row under another conversion id as it was', async () => {
+        const decoy = decoyConv(2);
+        await h.storeConversions([decoy]);
+
+        await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+        await expectStored([decoy]);
+      });
+
+      it('writes the wanted row when a row under another conversion id is stored before it, and leaves that row as it was', async () => {
+        const decoy = decoyConv(2);
+        const wanted = conv(1);
+        await h.storeConversions([decoy, wanted]);
+
+        await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+        await expectStored([decoy, refused(wanted, REFUSAL)], [idOf(wanted)]);
+      });
+
+      it('writes one row when two carry the id, and leaves the other as it was', async () => {
+        const first = conv(1);
+        const second = conv(1, { _id: hex(731), source: 'optimise' });
+        await h.storeConversions([first, second]);
+
+        await h.port().stampReleaseRefusal(7001, REFUSAL);
+
+        const written = (await h.storedConversions())
+          .filter(
+            (stored) =>
+              (stored.raw as Row | undefined)?.release_refused_at !== undefined,
+          )
+          .map((stored) => idText(stored._id) as string);
+        expect(written).toHaveLength(1);
+        await expectStored(
+          [first, second].map((stored) =>
+            idOf(stored) === written[0] ? refused(stored, REFUSAL) : stored,
+          ),
+          written,
+        );
+      });
+
+      it('two refusals at once leave one of them whole, never a mix of the two, over fresh rounds', async () => {
+        for (let round = 0; round < 12; round += 1) {
+          await h.reset();
+          const decoy = decoyConv(2);
+          const wanted = conv(1);
+          await h.storeConversions([decoy, wanted]);
+
+          await Promise.all([
+            h.port().stampReleaseRefusal(7001, OTHER_REFUSAL),
+            h.port().stampReleaseRefusal(7001, REFUSAL),
+          ]);
+
+          const raw = (await storedRow(idOf(wanted))).raw as Row;
+          const winner =
+            raw.release_refused_reason === REFUSAL.reason
+              ? REFUSAL
+              : OTHER_REFUSAL;
+          await expectStored([decoy, refused(wanted, winner)], [idOf(wanted)]);
+        }
+      });
+    });
+
     describe('a member id that is not the text of a store id', () => {
       it.each<[string, (port: ConversionIngestPort) => Promise<unknown>]>([
         ['hasMint', (p) => p.hasMint('not-a-member-id', 'involve', DIRECT)],
@@ -1962,6 +2808,24 @@ export function describeConversionIngestPortContract(
         ['involveConversionRow', (p) => p.involveConversionRow(7001)],
         ['conversionRowCount', (p) => p.conversionRowCount(7001)],
         ['claimAttachRow', (p) => p.claimAttachRow(7001)],
+        [
+          'stampPartnerStatus for involve',
+          (p) => p.stampPartnerStatus(7001, 'involve', 'paid'),
+        ],
+        [
+          'stampPartnerStatus for another network',
+          (p) => p.stampPartnerStatus(7001, 'optimise', 'approved'),
+        ],
+        ['stampPartnerPaidTime', (p) => p.stampPartnerPaidTime(7001, day(9))],
+        [
+          'stampApprovedTime with no creation bound',
+          (p) => p.stampApprovedTime(7001, 'involve', day(9), null),
+        ],
+        [
+          'stampApprovedTime with a creation bound',
+          (p) => p.stampApprovedTime(7001, 'optimise', day(9), day(5)),
+        ],
+        ['stampReleaseRefusal', (p) => p.stampReleaseRefusal(7001, REFUSAL)],
       ])(
         'rejects from %s and never answers null, false, zero or empty',
         async (_name, call) => {

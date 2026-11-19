@@ -1,0 +1,49 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  AdminActivityEvent,
+  AdminActivityEventSchema,
+} from 'src/admin/activity/schemas/admin-activity-event.schema';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+
+import { SearchController } from '../search.controller';
+import { SearchService } from '../search.service';
+import {
+  SearchBlacklist,
+  SearchBlacklistSchema,
+} from '../schemas/blacklist.schema';
+import {
+  SearchBoostRule,
+  SearchBoostRuleSchema,
+} from '../schemas/boost-rule.schema';
+import {
+  FeaturedSearchTerm,
+  FeaturedSearchTermSchema,
+} from '../schemas/featured-term.schema';
+
+/**
+ * #6402 Part 24: the controller and the service of `admin/search` are listed
+ * in `AdminModule` and have no module of their own, so this small module wires
+ * exactly them, the real `AdminScopeModule` (the controller requires its
+ * `AdminScopeService`), the audit service and the five models the service
+ * injects. Test-only: no production file imports it.
+ */
+@Module({
+  imports: [
+    AdminScopeModule,
+    MongooseModule.forFeature([
+      { name: FeaturedSearchTerm.name, schema: FeaturedSearchTermSchema },
+      { name: SearchBoostRule.name, schema: SearchBoostRuleSchema },
+      { name: SearchBlacklist.name, schema: SearchBlacklistSchema },
+      { name: Offer.name, schema: OfferSchema },
+      { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
+    ]),
+  ],
+  controllers: [SearchController],
+  providers: [SearchService, AdminActivityService, RolesGuard],
+})
+export class SearchRecordedModule {}

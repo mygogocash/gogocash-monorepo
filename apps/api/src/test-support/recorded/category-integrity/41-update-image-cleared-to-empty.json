@@ -1,0 +1,331 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "updateLegacyCategoryMetadata",
+    "args": [
+      "646280000000000000000011",
+      {
+        "image": ""
+      }
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "_id": "646280000000000000000011",
+        "lifecycle_status": "active",
+        "revision": 4,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "name": "Travel Deals",
+        "name_normalized": "travel deals",
+        "image": "",
+        "banner": "https://media.example/categories/old-banner.png",
+        "media_cleanup_pending": true,
+        "media_cleanup_request_key": "legacy-category-media:646280000000000000000011:v1"
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "banner": "https://media.example/categories/old-banner.png",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "image": "",
+          "lifecycle_status": "active",
+          "name": "Travel Deals",
+          "name_normalized": "travel deals",
+          "revision": 4,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646280000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 2,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "cleanups": [
+      {
+        "op": "inserted",
+        "row": {
+          "asset": {
+            "object_key": "legacy-reference/e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4",
+            "original_name": "legacy-reference-e7c09a2968a014ec",
+            "ownership": "legacy-unverified",
+            "provider": "legacy-unverified",
+            "sha256": "e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4",
+            "url": "https://media.example/categories/old-icon.png"
+          },
+          "attempt_token": "legacy-category-media:646280000000000000000011:v1",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+          "owner_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "owner_type": "category",
+          "payload_hash": "370a5cc777746ce208c91c1c65fc5059e74ef43644ac5918eeecb2ca32bd8271",
+          "reason": "legacy-category-replaced",
+          "reconciliation_required": true,
+          "request_key": "legacy-category-media:646280000000000000000011:v1",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active",
+          "revision": 3
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$unset": {
+            "image_asset": 1
+          },
+          "$set": {
+            "image": "",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "legacy-category-media:646280000000000000000011:v1"
+          },
+          "payload_hash": {
+            "$eq": "370a5cc777746ce208c91c1c65fc5059e74ef43644ac5918eeecb2ca32bd8271"
+          },
+          "attempt_token": {
+            "$eq": "legacy-category-media:646280000000000000000011:v1"
+          },
+          "reason": {
+            "$eq": "legacy-category-replaced"
+          },
+          "asset.object_key": {
+            "$eq": "legacy-reference/e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "category",
+            "owner_id": {
+              "$oid": "646280000000000000000011"
+            },
+            "category_id": {
+              "$oid": "646280000000000000000011"
+            },
+            "request_key": "legacy-category-media:646280000000000000000011:v1",
+            "payload_hash": "370a5cc777746ce208c91c1c65fc5059e74ef43644ac5918eeecb2ca32bd8271",
+            "attempt_token": "legacy-category-media:646280000000000000000011:v1",
+            "reason": "legacy-category-replaced",
+            "asset": {
+              "provider": "legacy-unverified",
+              "ownership": "legacy-unverified",
+              "url": "https://media.example/categories/old-icon.png",
+              "object_key": "legacy-reference/e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4",
+              "sha256": "e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4",
+              "original_name": "legacy-reference-e7c09a2968a014ec"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "legacy-category-media:646280000000000000000011:v1"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "_id": {
+            "$oid": "generated-1"
+          },
+          "request_key": "legacy-category-media:646280000000000000000011:v1",
+          "payload_hash": "370a5cc777746ce208c91c1c65fc5059e74ef43644ac5918eeecb2ca32bd8271",
+          "attempt_token": "legacy-category-media:646280000000000000000011:v1",
+          "reason": "legacy-category-replaced",
+          "status": "pending",
+          "asset.object_key": "legacy-reference/e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4",
+          "asset.url": "https://media.example/categories/old-icon.png",
+          "asset.sha256": "e7c09a2968a014ec7d418d71dcd0be1d017fe3b85229924e4de5abded8a9f2b4"
+        },
+        "update": {
+          "$unset": {
+            "worker_token": 1,
+            "lease_expires_at": 1
+          },
+          "$inc": {
+            "attempts": 1
+          },
+          "$set": {
+            "reconciliation_required": true,
+            "last_error": "Legacy/unverified media is retained for explicit reconciliation; automatic deletion is forbidden",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

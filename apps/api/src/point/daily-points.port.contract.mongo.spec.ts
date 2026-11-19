@@ -1,5 +1,9 @@
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   localMongoDatabaseUri,
@@ -24,7 +28,9 @@ import {
 } from './schemas/referral-payout.schema';
 
 /**
- * #6403 Part 2b-1: the daily points port on a real MongoDB replica set.
+ * #6403 Parts 2b-1 and 2b-2: the daily points port on a real MongoDB replica
+ * set. The clawback's cases run here only: the fake store cannot run its
+ * aggregation pipelines.
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  * Every collection is made with its production indexes, so the unique keys a
  * seed must obey are the server's own. The payout records' unique origin
@@ -61,6 +67,7 @@ function modelsOn(on: Connection) {
     feeRate: on.model(FeeRate.name, FeeRateSchema),
     referralPayout: on.model(ReferralPayout.name, ReferralPayoutSchema),
     offer: on.model(Offer.name, OfferSchema),
+    walletAdjustment: on.model(WalletAdjustment.name, WalletAdjustmentSchema),
   };
 }
 
@@ -78,16 +85,24 @@ describeLocalMongo('MongoDailyPointsAdapter on a real MongoDB (#6403)', () => {
     'feerates',
     'referralpayouts',
     'offers',
+    'walletadjustments',
   ];
 
-  /** The five models, in the adapter's constructor order. */
-  const adapterOver = (on: Connection, withOffers = true) =>
+  /** The six models, in the adapter's constructor order. */
+  const adapterOver = (
+    on: Connection,
+    withOffers = true,
+    withWalletLines = true,
+  ) =>
     new MongoDailyPointsAdapter(
       on.model(Conversion.name, ConversionSchema) as never,
       on.model(User.name, UserSchema) as never,
       on.model(FeeRate.name, FeeRateSchema) as never,
       on.model(ReferralPayout.name, ReferralPayoutSchema) as never,
       withOffers ? (on.model(Offer.name, OfferSchema) as never) : undefined,
+      withWalletLines
+        ? (on.model(WalletAdjustment.name, WalletAdjustmentSchema) as never)
+        : undefined,
     );
 
   beforeAll(async () => {
@@ -131,6 +146,7 @@ describeLocalMongo('MongoDailyPointsAdapter on a real MongoDB (#6403)', () => {
   const harness = (): DailyPointsContractHarness => ({
     port: () => adapterOver(connection),
     portWithoutOffers: () => adapterOver(connection, false),
+    portWithoutWalletLines: () => adapterOver(connection, true, false),
     reset: async () => {
       for (const name of COLLECTIONS) await collection(name).deleteMany({});
       // The records go with their index: a test that needs it builds it.
@@ -189,6 +205,14 @@ describeLocalMongo('MongoDailyPointsAdapter on a real MongoDB (#6403)', () => {
     brokenPort: () => adapterOver(brokenConnection),
     // The server's own refusal of a failing view's read or write.
     isStoreFailure: (error) => error instanceof mongoose.mongo.MongoServerError,
+    storeFailureKind: 'MongoServerError',
+    storeReferralPayouts: (rows) =>
+      insert(
+        'referralpayouts',
+        rows.map((row) => stored(row, ['referrer_id', 'referee_id'])),
+      ),
+    storedWalletLines: async () =>
+      (await collection('walletadjustments').find({}).toArray()) as Row[],
   });
 
   describeDailyPointsPortContract('MongoDB', harness);
@@ -217,6 +241,7 @@ describeLocalMongo('MongoDailyPointsAdapter on a real MongoDB (#6403)', () => {
         feeRate: 'feerates',
         referralPayout: 'referralpayouts',
         offer: 'offers',
+        walletAdjustment: 'walletadjustments',
       });
     });
 

@@ -134,7 +134,6 @@ import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
-  approvedConversionStatusMongoMatch,
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
@@ -3657,28 +3656,23 @@ export class ConversionIngestService {
    * the first time an Involve word reads `paid`. Runs only after a write that
    * kept the notice (applied, legacy_applied, duplicate). The conversion_status
    * guard means a held row takes no word until it is released. The paid time is
-   * written only while absent or null, so no later read can move it. A bare
-   * `null` filter matches a missing or a null field, as Mongo does.
+   * written only while absent or null, so no later read can move it. Both
+   * writes go through the port (`stampPartnerStatus`, `stampPartnerPaidTime`,
+   * #6466 Part 6), which keeps those guards.
    */
   private async recordPartnerStatus(
     stored: Record<string, unknown>,
     partner: PartnerStatusReceipt,
   ): Promise<void> {
     const involve = partner.network === 'involve';
-    const identity = {
-      conversion_id: stored.conversion_id,
-      source: involve ? { $in: ['involve', null] } : partner.network,
-      conversion_status: { $ne: QUARANTINE_STATUS },
-    };
-    await this.conversionModel.updateOne(
-      { ...identity, partner_status: { $ne: partner.word } } as never,
-      { $set: { partner_status: partner.word } },
+    const conversionId = stored.conversion_id;
+    await this.store.stampPartnerStatus(
+      conversionId,
+      partner.network,
+      partner.word,
     );
     if (involve && partner.word === 'paid') {
-      await this.conversionModel.updateOne(
-        { ...identity, partner_paid_at: null } as never,
-        { $set: { partner_paid_at: new Date() } },
-      );
+      await this.store.stampPartnerPaidTime(conversionId, new Date());
     }
   }
 
@@ -3694,25 +3688,19 @@ export class ConversionIngestService {
    * ingest first stored (the rule `stampPurchaseTerms` uses).
    * Known limit: a pre-v2 pending row whose very first v2 write is its approval
    * gets no stamp and falls back to the purchase-time rule in
-   * `isConfirmedConversion`.
+   * `isConfirmedConversion`. The write goes through the port
+   * (`stampApprovedTime`, #6466 Part 6).
    */
   private async recordApprovedTime(
     stored: Record<string, unknown>,
     partner: PartnerStatusReceipt,
     firstStoredFrom?: Date,
   ): Promise<void> {
-    await this.conversionModel.updateOne(
-      {
-        conversion_id: stored.conversion_id,
-        source:
-          partner.network === 'involve'
-            ? { $in: ['involve', null] }
-            : partner.network,
-        conversion_status: approvedConversionStatusMongoMatch(),
-        partner_approved_at: null,
-        ...(firstStoredFrom ? { createdAt: { $gte: firstStoredFrom } } : {}),
-      } as never,
-      { $set: { partner_approved_at: new Date() } },
+    await this.store.stampApprovedTime(
+      stored.conversion_id,
+      partner.network,
+      new Date(),
+      firstStoredFrom ?? null,
     );
   }
 
@@ -5510,6 +5498,8 @@ export class ConversionIngestService {
    * Stamp only the refusals that are about THIS row: a network-rejected
    * original, or a lifecycle fence that will fail the same way on retry.
    * Caller-input / not-found / already-released answers are not persisted.
+   * The write goes through the port (`stampReleaseRefusal`, #6466 Part 6),
+   * guarded by the conversion id alone, as it always was.
    */
   private async persistReleaseRefusal(
     conversionId: string,
@@ -5523,15 +5513,10 @@ export class ConversionIngestService {
       now: Date;
     },
   ): Promise<void> {
-    await this.conversionModel.updateOne(
-      { conversion_id: conversionId } as never,
-      {
-        $set: {
-          'raw.release_refused_at': refusal.now.toISOString(),
-          'raw.release_refused_reason': refusal.reason,
-          'raw.release_refused_by': refusal.reviewedBy,
-        },
-      } as never,
-    );
+    await this.store.stampReleaseRefusal(conversionId, {
+      at: refusal.now,
+      reason: refusal.reason,
+      by: refusal.reviewedBy,
+    });
   }
 }

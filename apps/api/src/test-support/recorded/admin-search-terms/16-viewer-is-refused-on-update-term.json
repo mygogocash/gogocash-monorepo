@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/240300000000000000000001",
+    "body": {
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "216",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d8-r07i+DeXVb/r5aKu7Ei9Ubc6GFI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:16:00.000Z",
+      "path": "/admin/search/featured-terms/240300000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/search/featured-terms/240300000000000000000001 -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

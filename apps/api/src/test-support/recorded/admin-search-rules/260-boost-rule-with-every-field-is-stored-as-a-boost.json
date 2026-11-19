@@ -1,0 +1,85 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/boost-rules",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "boost_weight": 4,
+      "reason": "Synthetic reason",
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "266",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10a-featO586tnZE4Xcj2+Rr9MtSwDU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "boost",
+      "keywords": [],
+      "weight": 4,
+      "boost_weight": 4,
+      "reason": "Synthetic reason",
+      "is_active": false,
+      "_id": "6af979400204060402000001",
+      "createdAt": "2026-11-15T09:20:00.000Z",
+      "updatedAt": "2026-11-15T09:20:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchboostrules",
+        "document": {
+          "offer_id": "240100000000000000000001",
+          "treatment": "boost",
+          "keywords": [],
+          "weight": 4,
+          "boost_weight": 4,
+          "reason": "Synthetic reason",
+          "is_active": false,
+          "createdAt": {
+            "$date": "2026-11-15T09:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T09:20:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af979400204060402000001"
+            },
+            "boost_weight": 4,
+            "createdAt": {
+              "$date": "2026-11-15T09:20:00.000Z"
+            },
+            "is_active": false,
+            "keywords": [],
+            "offer_id": "240100000000000000000001",
+            "reason": "Synthetic reason",
+            "treatment": "boost",
+            "updatedAt": {
+              "$date": "2026-11-15T09:20:00.000Z"
+            },
+            "weight": 4
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

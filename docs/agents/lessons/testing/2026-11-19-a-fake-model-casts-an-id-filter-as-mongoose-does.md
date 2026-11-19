@@ -1,0 +1,5 @@
+# A fake model casts an `_id` filter as Mongoose does, and nothing else
+
+- Lesson: A fake that stands in for a Mongoose model (so the real adapter runs over it) must cast a filter's `_id` the way Mongoose casts it by the schema: hex text to an ObjectId, alone or inside `$in`, `$nin`, `$ne` and `$eq`, at the top level and in `$and`/`$or`. It must still cast nothing else (a Mixed path such as `user_id` stays as given, per `2026-11-15-a-fake-store-must-not-cast-and-must-run-the-port-contract.md`), and a native-driver stand-in (`model.db.db`) casts nothing at all.
+- Why: In #6403 Part 2b-2 the bonus sweep names the purchases it tried this pass by their ids as text (`_id: { $nin: [...] }`); Mongoose casts them, so MongoDB sees `$oid`s and leaves those rows out. A fake that did not cast would have read every tried row again, and the contract's "leaves out the purchases tried in this pass" case would have failed on the fake only, for a reason production never has.
+- Source: #6817 (#6403 Part 2b-2: `apps/api/src/point/daily-points.port.contract.fake.spec.ts`)

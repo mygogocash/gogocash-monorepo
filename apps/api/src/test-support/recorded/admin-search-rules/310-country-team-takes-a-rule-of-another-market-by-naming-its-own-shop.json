@@ -1,0 +1,101 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/boost-rules/240200000000000000000002",
+    "body": {
+      "offer_id": "240100000000000000000001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "236",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ec-K1aN8CkMGOeQFuSlTOabmAm+sVw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "240200000000000000000002",
+      "offer_id": "240100000000000000000001",
+      "createdAt": "2026-11-01T07:00:00.000Z",
+      "updatedAt": "2026-11-15T10:10:00.000Z",
+      "treatment": "boost",
+      "keywords": [
+        "hotel"
+      ],
+      "weight": 3,
+      "boost_weight": 1,
+      "is_active": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "240100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "240200000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "offer_id": "240100000000000000000001",
+            "updatedAt": {
+              "$date": "2026-11-15T10:10:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchboostrules": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "240200000000000000000002"
+            },
+            "boost_weight": 1,
+            "createdAt": {
+              "$date": "2026-11-01T07:00:00.000Z"
+            },
+            "is_active": true,
+            "keywords": [
+              "hotel"
+            ],
+            "offer_id": "240100000000000000000001",
+            "treatment": "boost",
+            "updatedAt": {
+              "$date": "2026-11-15T10:10:00.000Z"
+            },
+            "weight": 3
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}
