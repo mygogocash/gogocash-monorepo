@@ -1,0 +1,5 @@
+# A recordings Part has a path budget: check:links reads every tracked path through a 1 MiB buffer
+
+- Lesson: `npm run check:links` (pre-push and CI) runs `git ls-files -z` through `execFileSync` with no `maxBuffer` (`scripts/check-markdown-links.mjs`), so Node's 1 MiB default applies to the whole listing of the repository. Every recording is a tracked path of about 90 to 100 bytes, and its step name is part of it. Before planning a recordings Part, measure the room with `git ls-files -z | wc -c` against 1,048,576, keep step names short, and count again after each folder is staged (a new path counts only once it is in the index).
+- Why: On 18 Nov 2026 `origin/main` (`1f060c99d1`) stood at 1,023,145 bytes, about 25 KB below the limit, so about 250 recordings of that length. #6402 Part 29 adds 276 recordings in five folders and its head stands at 1,047,857 bytes, 719 below the limit, because step names were cut to about 30 characters and near-duplicate steps were left out.
+- Source: #6402 Part 29

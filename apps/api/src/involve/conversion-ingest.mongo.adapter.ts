@@ -2,8 +2,11 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
+import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
+import { CLAIM_ATTACH_RAW_FIELDS } from './claim-attach-unattributed';
 import {
   type CatalogueIdentity,
   type CatalogueMerchant,
@@ -11,7 +14,15 @@ import {
   type FirstMint,
   type MintIdentity,
   type MintNetwork,
+  RELEASE_RECORD_FIELDS,
+  type StoredConversionRow,
 } from './conversion-ingest.port';
+import { HOLD_KEEP_FIELD } from './hold-keep-record';
+import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
+import {
+  CAP_CURRENCY_HOLD_FIELD,
+  PROGRAMME_HOLD_FIELD,
+} from './postback-attribution';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 
 type StoredRow = Record<string, unknown>;
@@ -51,15 +62,40 @@ function mintSourceFilter(network: MintNetwork): Record<string, unknown> {
 }
 
 /**
- * `ConversionIngestPort` on MongoDB (#6466 Part 4). The commands are the ones
+ * What the postback's trust checks read of a stored row: the status and flag
+ * reason, the member and tag, the release receipt and the keep record, the
+ * programme and cap-currency hold times, the members of `raw` the holds read,
+ * and the order fields the order-number key builder reads (#3114 round 3).
+ * The lists are the ones the hold code owns, so the selection and the readers
+ * cannot drift apart.
+ */
+const POSTBACK_PREDECESSOR_SELECTION = `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${HOLD_KEEP_FIELD} raw.hold_kept_at ${PROGRAMME_HOLD_FIELD} ${CAP_CURRENCY_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`;
+
+/** What a manual-offer order's stored attribution reads: the member and tag, the activation, and the catalogue policy the order was stored under. */
+const MANUAL_ATTRIBUTION_SELECTION =
+  'offer_id merchant_id user_id aff_sub1 activation_event_id attribution_source catalog_offer_id catalog_offer_source catalog_max_cap catalog_currency catalog_policy_version';
+
+/** What a claim-attach reads of a stored row: who it is attributed to, and the forensic copy of the attach on `raw`. */
+const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FIELDS.map((field) => `raw.${field}`).join(' ')}`;
+
+/**
+ * `ConversionIngestPort` on MongoDB (#6466 Parts 4 and 5). The commands are the ones
  * `ConversionIngestService` sent before the move, call for call: the same
  * filters in the same key order, the same selections, the one sort, `lean`
- * on every read, `exists` where the service used it, no `.exec()`, no
- * `maxTimeMS` and no `hint`. The links read is an unindexed lookup on the
+ * on every read, `exists` where the service used it, no `.exec()` on those
+ * reads, no `maxTimeMS` and no `hint`. The links read is an unindexed lookup on the
  * postback path, as it was (see `hasIssuedMint` in the service). The member
  * id becomes an ObjectId here, where the service made it, so text that is
  * not one throws before any command. A store error reaches the caller as it
  * came.
+ *
+ * The conversion reads (Part 5) are the same: `lean` on every one, `.exec()`
+ * on the pinned-rate read alone, no sort, no `maxTimeMS`, no `hint`, and the
+ * stored row handed back as the read gave it. The conversion id goes to the
+ * store as the caller held it, never cast here, so a numeric text still reads
+ * as the number Mongoose casts it to and a text that is no number rejects, as
+ * it did in the service. The count is `countDocuments`, which the driver sends
+ * as an `aggregate`.
  */
 @Injectable()
 export class MongoConversionIngestAdapter extends ConversionIngestPort {
@@ -67,6 +103,8 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Deeplink.name)
     private readonly deeplinkModel: Model<Deeplink>,
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<Conversion>,
   ) {
     super();
   }
@@ -195,6 +233,108 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
       .select('_id')
       .lean<StoredRow[]>();
     return links.map((link) => String(link._id));
+  }
+
+  async networkOrderRow(
+    source: string,
+    providerConversionId: string,
+    candidateIds: readonly number[],
+  ): Promise<StoredConversionRow | null> {
+    return this.conversionModel
+      .findOne({
+        conversion_id: { $in: [...candidateIds] },
+        source,
+        provider_conversion_id: providerConversionId,
+      } as never)
+      .select('conversion_id')
+      .lean<StoredConversionRow | null>();
+  }
+
+  async postbackPredecessor(
+    conversionId: unknown,
+    source: string,
+    providerConversionId: string | null,
+  ): Promise<StoredConversionRow | null> {
+    return this.conversionModel
+      .findOne({
+        conversion_id: conversionId,
+        source: source === 'involve' ? { $in: ['involve', null] } : source,
+        ...(providerConversionId !== null
+          ? { provider_conversion_id: providerConversionId }
+          : {}),
+      } as never)
+      .select(POSTBACK_PREDECESSOR_SELECTION)
+      .lean<StoredConversionRow | null>();
+  }
+
+  async pinnedFxRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null> {
+    return (await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never, {
+        ingest_fx_rate: 1,
+        original_currency: 1,
+        ingest_fx_pending: 1,
+        flagged: 1,
+        flag_reason: 1,
+        // #3106: the stored USD amounts, so a re-pull at the pinned rate keeps
+        // what an earlier ingest stored (no re-pricing).
+        payout: 1,
+        sale_amount: 1,
+        base_payout: 1,
+        bonus_payout: 1,
+      })
+      .lean()
+      .exec()) as StoredConversionRow | null;
+  }
+
+  async manualAttributionRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null> {
+    return this.conversionModel
+      .findOne({
+        conversion_id: conversionId,
+        $or: [{ source: 'involve' }, { source: { $exists: false } }],
+      } as never)
+      .select(MANUAL_ATTRIBUTION_SELECTION)
+      .lean<StoredConversionRow | null>();
+  }
+
+  async conversionRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null> {
+    return this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean<StoredConversionRow | null>();
+  }
+
+  async involveConversionRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null> {
+    return this.conversionModel
+      .findOne({
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+      } as never)
+      .lean<StoredConversionRow | null>();
+  }
+
+  async conversionRowCount(conversionId: unknown): Promise<number> {
+    return this.conversionModel.countDocuments({
+      conversion_id: conversionId,
+    } as never);
+  }
+
+  async claimAttachRow(
+    conversionId: unknown,
+  ): Promise<StoredConversionRow | null> {
+    return this.conversionModel
+      .findOne({
+        conversion_id: conversionId,
+        source: { $in: ['involve', null] },
+      } as never)
+      .select(CLAIM_ATTACH_SELECTION)
+      .lean<StoredConversionRow | null>();
   }
 }
 

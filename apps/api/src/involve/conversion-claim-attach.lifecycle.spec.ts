@@ -167,6 +167,7 @@ function build() {
     new MongoConversionIngestAdapter(
       offerModel as never,
       { exists: jest.fn().mockResolvedValue(null) } as never,
+      store.model as never,
     ),
     {
       findById: jest.fn((id: unknown) =>

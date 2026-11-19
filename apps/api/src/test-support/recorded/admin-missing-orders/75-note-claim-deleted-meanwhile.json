@@ -1,0 +1,141 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/missing-orders/66a530000000000000000011/notes",
+    "body": {
+      "text": "x"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-btD2fzKQbpP4X6JHYru525VC0EM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Missing order 66a530000000000000000011 not found",
+      "timestamp": "2026-11-15T06:17:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000011/notes"
+    }
+  },
+  "effects": {
+    "claims": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "66a530000000000000000011"
+          },
+          "user_id": {
+            "$oid": "66a510000000000000000009"
+          },
+          "offer_id": {
+            "$oid": "66a520000000000000000007"
+          },
+          "customer_snapshot": {
+            "name": "Synthetic Member 11",
+            "email": "synthetic-11@example.invalid",
+            "phone": "0000000000"
+          },
+          "offer_snapshot": {
+            "source": "involve",
+            "provider_offer_id": 6107,
+            "name": ""
+          },
+          "order_id": "ORD-1011",
+          "purchase_date": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "order_amount": 1011,
+          "currency": "THB",
+          "remarks": "Synthetic remark 11",
+          "evidence_refs": [],
+          "notes": [],
+          "status": "pending",
+          "schema_version": 2,
+          "createdAt": {
+            "$date": "2026-11-05T01:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000011"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "66a510000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000011"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:17:00.000Z"
+            }
+          },
+          "$push": {
+            "notes": {
+              "admin_id": "recorder-admin",
+              "admin_name": "recorder@gogocash.co",
+              "text": "x",
+              "created_at": {
+                "$date": "2026-11-15T06:17:00.000Z"
+              }
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/missing-orders/66a530000000000000000011/notes U+2192 404: Missing order 66a530000000000000000011 not found",
+          "NotFoundException: Missing order 66a530000000000000000011 not found"
+        ]
+      }
+    ]
+  }
+}

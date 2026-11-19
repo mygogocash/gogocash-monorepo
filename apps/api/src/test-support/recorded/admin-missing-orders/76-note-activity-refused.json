@@ -1,0 +1,123 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/missing-orders/66a530000000000000000012/notes",
+    "body": {
+      "text": "x"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-6eFwHuTcd6vYdA6hmnShhJfYl7g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:18:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000012/notes"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000012"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000012"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:18:00.000Z"
+            }
+          },
+          "$push": {
+            "notes": {
+              "admin_id": "recorder-admin",
+              "admin_name": "recorder@gogocash.co",
+              "text": "x",
+              "created_at": {
+                "$date": "2026-11-15T06:18:00.000Z"
+              }
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:18:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "missing_order.note_added",
+          "entity_type": "missing_order",
+          "entity_id": "66a530000000000000000012",
+          "summary": "Added a note to missing-order claim 66a530000000000000000012",
+          "metadata": {
+            "market": "TH",
+            "subject_ids": [
+              "66a510000000000000000001"
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/missing-orders/66a530000000000000000012/notes U+2192 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

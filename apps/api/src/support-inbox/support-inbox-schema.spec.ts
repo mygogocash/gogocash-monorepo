@@ -185,6 +185,7 @@ describe('support thread chat state survives the Mongoose cast (#4273)', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     await run(inbox, String(id));
     expect(sent).toHaveLength(1);

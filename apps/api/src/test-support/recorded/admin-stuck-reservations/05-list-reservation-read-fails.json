@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/affiliate/stuck-reservations"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-fTT+QHUQe/BAmqkf89mjwImF0iM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:05:00.000Z",
+      "path": "/admin/affiliate/stuck-reservations"
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": []
+  }
+}

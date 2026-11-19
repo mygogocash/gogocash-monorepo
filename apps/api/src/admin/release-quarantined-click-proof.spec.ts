@@ -54,6 +54,7 @@ function build(row: Record<string, unknown> = HELD) {
     new MongoConversionIngestAdapter(
       { findOne: jest.fn() } as never,
       { find: jest.fn(), findOne: jest.fn() } as never,
+      conversionModel as never,
     ),
     { findById: jest.fn() } as never,
     lifecycle as unknown as QuestConversionLifecycleService,

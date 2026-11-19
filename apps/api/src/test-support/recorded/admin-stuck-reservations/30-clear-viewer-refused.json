@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        "fake-reservation-0001"
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "204",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cc-/ww4ElCj5H0xaxTCGHeFsUMarK0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:30:00.000Z",
+      "path": "/admin/affiliate/stuck-reservations/clear"
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": []
+  }
+}

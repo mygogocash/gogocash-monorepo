@@ -55,7 +55,12 @@ export function exactCommandLog(
   };
 }
 
-function exact(value: unknown): unknown {
+/**
+ * A command value as JSON keeps it exactly: dates, ids, patterns and maps in
+ * a tagged form, `undefined` as a marker. `transaction-command-log.ts` uses it
+ * for the wire form (#6463 Part 15).
+ */
+export function exact(value: unknown): unknown {
   if (value === undefined) return { $undefined: true };
   if (value instanceof Date) return { $date: value.toISOString() };
   if (value instanceof RegExp) {

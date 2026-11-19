@@ -106,7 +106,11 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
     return new ConversionIngestService(
       conversionModel as never,
       offers as never,
-      new MongoConversionIngestAdapter(offers as never, deeplinkModel as never),
+      new MongoConversionIngestAdapter(
+        offers as never,
+        deeplinkModel as never,
+        conversionModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,
@@ -800,6 +804,7 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
         new MongoConversionIngestAdapter(
           offers as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         (withLifecycle ? lifecycle : undefined) as never,

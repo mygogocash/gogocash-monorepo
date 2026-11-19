@@ -152,6 +152,7 @@ describeLocalMongo(
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycle,

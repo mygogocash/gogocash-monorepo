@@ -95,6 +95,7 @@ function build(
     new MongoConversionIngestAdapter(
       { findOne: jest.fn() } as never,
       { exists: jest.fn() } as never,
+      conversionModel as never,
     ),
     userModel as never,
     options.lifecycle === false ? undefined : (lifecycle as never),
@@ -822,6 +823,7 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
         {
           exists: jest.fn().mockResolvedValue(mintExists ? { _id: 'm' } : null),
         } as never,
+        conversionModel as never,
       ),
       { findById: jest.fn(() => queryReturning(null)) } as never,
       lifecycle as never,

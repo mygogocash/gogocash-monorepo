@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/missing-orders/66a530000000000000000999/submit"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-bd72Sr/orG15TMVfb7VIMWlTIt0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Missing order 66a530000000000000000999 not found",
+      "timestamp": "2026-11-15T05:59:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000999/submit"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000999"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/missing-orders/66a530000000000000000999/submit U+2192 404: Missing order 66a530000000000000000999 not found",
+          "NotFoundException: Missing order 66a530000000000000000999 not found"
+        ]
+      }
+    ]
+  }
+}

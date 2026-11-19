@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import",
+    "body": {
+      "country": "SG",
+      "plan_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "confirm": true
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-WsMu/m8/YRyBhh4RdEsxDKVWoCk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T06:24:00.000Z",
+      "path": "/admin/shop-links/xtra-import"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links/xtra-import U+2192 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

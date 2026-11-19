@@ -1,0 +1,5 @@
+# A model stand-in that returns an already-rejected promise crashes the Jest worker when a mutant chains a call it lacks
+
+- Lesson: Make a model stand-in's read lazy, as a Mongoose query is: return a `PromiseLike` whose `then` asks the fake store only when the read is awaited, and give it the chained calls the service never sends (`lean`, `exec`, `select`) as methods that throw. A stand-in that returns `Promise.reject(error)` at call time leaves that promise unhandled when a mutant chains `.lean()` on it, because the `TypeError` comes first. The unhandled rejection kills the Jest worker, the suite reports "Test suite failed to run", and the specs written to catch that mutant say nothing about it.
+- Why: In #6465 Part 5b the two "read lean" mutants (X9, G12) crashed the workers of `involve-read.port.contract.fake.spec.ts` and `involve-read.mongo.adapter.spec.ts`, four times each. Named tests in other specs still killed them. With lazy stand-ins, both specs fail them by name.
+- Source: #6465 (Part 5b)

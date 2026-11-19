@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept/preview",
+    "body": {}
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "289",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"121-fK5C512//BkovYWEANb4WAaVCrs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "source": "optimise",
+      "partner": "Optimise",
+      "last_good_count": 500,
+      "last_good_at": "2026-11-10T00:00:00.000Z",
+      "minimum_count": 400,
+      "refused": {
+        "count": 0,
+        "at": "2026-11-12T00:00:00.000Z",
+        "why": "short_list"
+      },
+      "can_accept": false,
+      "cannot_accept_reason": "empty_list",
+      "last_accepted": null,
+      "accept": null
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

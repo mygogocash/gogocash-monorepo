@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "841",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"349-qkdeMHNLYBA/fT/6vU2NI3n7xo4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "key": "c:6402c3000000000000000001",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000001",
+          "title": "Cashback on hold",
+          "primary": "Synthetic Merchant 1",
+          "secondary": "Conversion 700001",
+          "occurredAt": "2026-11-14T23:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000002",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000002",
+          "title": "Cashback on hold",
+          "primary": "Unknown shop",
+          "secondary": "Awaiting release",
+          "occurredAt": "2026-11-13T17:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        },
+        {
+          "key": "c:6402c3000000000000000006",
+          "kind": "conversion_on_hold",
+          "entityId": "6402c3000000000000000006",
+          "title": "Cashback on hold",
+          "primary": "Synthetic Merchant 6",
+          "secondary": "Conversion 700006",
+          "occurredAt": "1970-01-01T00:00:00.000Z",
+          "href": "/conversion",
+          "read": false
+        }
+      ],
+      "unreadCount": 3,
+      "hasMore": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": [
+      "find admin_notification_reads {\"find\":\"admin_notification_reads\",\"filter\":{\"item_key\":{\"$in\":[\"c:6402c3000000000000000001\",\"c:6402c3000000000000000002\",\"c:6402c3000000000000000006\"]},\"read_by_admin_id\":\"recorder-admin\"},\"projection\":{\"item_key\":1}}",
+      "find affiliate_mint_reservations {\"find\":\"affiliate_mint_reservations\",\"filter\":{\"status\":\"provider_started\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_id\":1,\"lease_expires_at\":1},\"limit\":50}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\"},\"sort\":{},\"projection\":{\"_id\":1,\"conversion_id\":1,\"offer_name\":1,\"datetime_conversion\":1},\"limit\":50}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$in\":[\"pending\",\"under_review\"]}},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"status\":1,\"createdAt\":1},\"limit\":50}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"status\":\"pending_review\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"partner_display_name\":1,\"source\":1,\"createdAt\":1},\"limit\":50}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"pending\"},\"sort\":{},\"projection\":{\"_id\":1,\"user_id\":1,\"amount_net\":1,\"currency\":1,\"method\":1,\"createdAt\":1},\"limit\":50}"
+    ]
+  }
+}

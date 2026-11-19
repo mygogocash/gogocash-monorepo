@@ -86,7 +86,10 @@ function productionAggregateCandidates(): string[] {
           )) ||
         // The physical cleanup writes only through its ports (#6462 Part 5),
         // so its strict delete call is what marks it.
-        /\bdeleteCommandOwnedStrict\s*\(/.test(value)
+        /\bdeleteCommandOwnedStrict\s*\(/.test(value) ||
+        // So does the durable media write (#6462 Part 7): its command-owned
+        // Put of a media object is what marks it.
+        /\bputCommandOwned\s*\(/.test(value)
       );
     })
     .map(relative)

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links?search=synthetic-3"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-upQps0ZKRoBVMCMti+SVhBao/wk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:27:00.000Z",
+      "path": "/admin/tracking-links?search=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept",
+    "body": {
+      "reason": " Checked with the partner: the smaller list is real ",
+      "confirm": false,
+      "refused_at": "2026-11-12T00:00:00.000Z",
+      "refused_count": 300
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-R0GqIEfr4zGgDEki5TMEzhs1Lg0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "confirm must be equal to true",
+      "timestamp": "2026-11-15T05:17:00.000Z",
+      "path": "/admin/partner-lists/optimise/accept"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": []
+  }
+}

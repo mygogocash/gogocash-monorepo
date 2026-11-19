@@ -30,6 +30,7 @@ describe('SupportInboxService.facebookVerifyChallenge (#5899 review I2)', () => 
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
   }
 

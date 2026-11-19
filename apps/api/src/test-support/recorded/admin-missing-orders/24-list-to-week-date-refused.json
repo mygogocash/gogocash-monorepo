@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders?to=2026-W46-4"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-uD5BBoLR2gvnD1Tsxk+kJupLfg4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The to date is not valid.",
+      "timestamp": "2026-11-15T05:26:00.000Z",
+      "path": "/admin/missing-orders?to=[redacted]"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/missing-orders?to=[redacted] U+2192 400: The to date is not valid.",
+          "BadRequestException: The to date is not valid."
+        ]
+      }
+    ]
+  }
+}

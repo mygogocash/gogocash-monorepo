@@ -46,6 +46,7 @@ import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapt
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
 import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
+import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
 import { OFFER_FAVORITE_PORT_PROVIDER } from './offer-favorite.mongo.adapter';
 import { OFFER_STORAGE_PORT_PROVIDER } from './offer-storage.mongo.adapter';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
@@ -99,9 +100,14 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 
 @Module({
   imports: [
+    // The pool the transaction port needs when DATA_STORE=postgres (#6463
+    // Part 15); a module that registers the port imports it.
+    DataAccessModule,
     CacheModule.register(),
     MediaModule,
     CategoryIntegrityModule,
@@ -187,6 +193,10 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     // country scope, a shop's public coupons, the browse and the brand card
     // tags' coupons (#6463 Part 13).
     OFFER_COUPON_READ_PORT_PROVIDER,
+    // The coupon create, edit and archive, each in one transaction with its
+    // Platform activity event (#6463 Part 15, #3960).
+    OFFER_COUPON_WRITE_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     LandingRailMarketIndexReporter,
     SpecificPageBannerMarketIndexReporter,
     // The coupon insights: the public view and copy facts, a confirmed

@@ -49,6 +49,7 @@ describe('conversion ingest > rejection reason type (#3131)', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links?userId=not-an-id"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-7Cc4reqU5nnimqJdxOURc7o6j6k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "userId must be a mongodb id",
+      "timestamp": "2026-11-15T05:14:00.000Z",
+      "path": "/admin/tracking-links?userId=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000010",
+    "body": {
+      "shop_name": "Synthetic Xtra Three B"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-DYarr0pGCfc0GYgIX7DJpnNf674\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Shop not found.",
+      "timestamp": "2026-11-15T06:14:00.000Z",
+      "path": "/admin/shop-links/66a420000000000000000010"
+    }
+  },
+  "effects": {
+    "shops": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "66a420000000000000000010"
+          },
+          "marketplace": "shopee",
+          "country": "TH",
+          "offer_id": {
+            "$oid": "66a410000000000000000001"
+          },
+          "cashback_rate": 1.5,
+          "logo_url": null,
+          "source": "involve_xtra",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "admin_edited_at": {
+            "$date": "2026-11-05T00:00:00.000Z"
+          },
+          "imported_at": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "created_by": "admin-seed",
+          "updated_by": "admin-seed",
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "shop_name": "Synthetic Xtra Three",
+          "involve_shop_id": 7003,
+          "shop_url": "https://shopee.co.th/synthetic-xtra-3",
+          "shop_key": "shopee.co.th/synthetic-xtra-3"
+        }
+      }
+    ],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000010"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000010"
+          }
+        },
+        "update": {
+          "$set": {
+            "updated_by": "recorder-admin",
+            "shop_name": "Synthetic Xtra Three B",
+            "admin_edited_at": {
+              "$date": "2026-11-15T06:14:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T06:14:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/shop-links/66a420000000000000000010 U+2192 404: Shop not found.",
+          "NotFoundException: Shop not found."
+        ]
+      }
+    ]
+  }
+}

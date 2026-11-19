@@ -367,6 +367,7 @@ describe('InvolveService', () => {
         conversionModel as never,
         feeRateModel as never,
         involveShopModel as never,
+        deeplinkModel as never,
       ),
       new MongoUserReadAdapter(userModel as never),
     );
@@ -943,6 +944,7 @@ describe('InvolveService', () => {
           conversionModel as never,
           feeRateModel as never,
           involveShopModel as never,
+          deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
         undefined,
@@ -997,6 +999,7 @@ describe('InvolveService', () => {
           conversionModel as never,
           feeRateModel as never,
           involveShopModel as never,
+          deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
         undefined,
@@ -1120,8 +1123,10 @@ describe('InvolveService', () => {
       });
       expect(deeplinkModel.findOne).toHaveBeenCalledTimes(2);
       // Only the tap time is appended; the row keeps its legacy identity.
+      // #6465 Part 5b: the row comes through InvolveReadPort, so its id is
+      // hex; Mongoose casts it to the same ObjectId on the real store.
       expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
-        { _id: legacyId, destination_hash: { $exists: false } },
+        { _id: legacyId.toHexString(), destination_hash: { $exists: false } },
         { $push: { click_date: expect.any(Date) } },
       );
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -1421,6 +1426,7 @@ describe('InvolveService', () => {
           conversionModel as never,
           feeRateModel as never,
           involveShopModel as never,
+          deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
         undefined,
@@ -3783,9 +3789,10 @@ describe('InvolveService', () => {
         .spyOn((service as any).logger, 'warn')
         .mockImplementation(() => undefined);
 
+      // #6465 Part 5b: the port hands out a plain copy of the row.
       await expect(
         service.createAffiliate(dto, user._id.toString()),
-      ).resolves.toBe(cached);
+      ).resolves.toStrictEqual(cached);
 
       expect(reservation.status).toBe('provider_succeeded');
       expect(reservationCollection.updateOne).not.toHaveBeenCalled();
@@ -4551,7 +4558,8 @@ describe('InvolveService', () => {
         'a@x.co',
       );
 
-      expect(result).toBe(existing);
+      // #6465 Part 5b: the port hands out a plain copy of the row.
+      expect(result).toStrictEqual(existing);
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 

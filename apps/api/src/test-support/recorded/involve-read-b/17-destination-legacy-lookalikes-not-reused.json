@@ -1,0 +1,102 @@
+{
+  "call": "readCachedDestinationForUser:legacy-lookalikes",
+  "output": {
+    "ok": true,
+    "value": null,
+    "json": "null"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "source": "involve"
+                },
+                {
+                  "source": {
+                    "$exists": false
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "destination_url": ""
+                },
+                {
+                  "destination_url": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "destination_hash": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"distinct\":\"offers\",\"key\":\"provider_offer_id\",\"query\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]}}}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"source\":\"involve\",\"user_id\":{\"$oid\":\"0fa100000000000000000001\"},\"offer_id\":7001,\"merchant_id\":8001,\"destination_hash\":\"b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"$and\":[{\"$or\":[{\"source\":\"involve\"},{\"source\":{\"$exists\":false}}]},{\"$or\":[{\"destination_url\":\"\"},{\"destination_url\":{\"$exists\":false}}]}],\"user_id\":{\"$oid\":\"0fa100000000000000000001\"},\"offer_id\":7001,\"merchant_id\":8001,\"destination_hash\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": []
+  }
+}

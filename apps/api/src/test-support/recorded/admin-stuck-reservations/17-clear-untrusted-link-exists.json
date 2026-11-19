@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        "fake-reservation-0008"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "104",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"68-IrA3rRzsBDDJ9GDIMjEHysudnWM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cleared": 0,
+      "refused": [
+        {
+          "reservation_id": "fake-reservation-0008",
+          "reason": "deeplink_review_required"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0008"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0008",
+          "status": "provider_started",
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000008"
+          },
+          "offer_id": 5008,
+          "merchant_id": 8,
+          "destination_hash": "00f6adc269c8acd29715dc6e2c2cb122fc8600e5cd81b20424f8c8d0139a1508",
+          "destination_url": "https://example.invalid/deal-8",
+          "lease_expires_at": {
+            "$date": "2026-11-15T02:17:00.000Z"
+          },
+          "provider_status_code": {
+            "$exists": false
+          },
+          "tracked_deeplink": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000008"
+          },
+          "offer_id": 5008,
+          "merchant_id": 8,
+          "destination_hash": "00f6adc269c8acd29715dc6e2c2cb122fc8600e5cd81b20424f8c8d0139a1508"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

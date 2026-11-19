@@ -1,0 +1,190 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links",
+    "body": {
+      "shop_name": "Synthetic New Lazada",
+      "marketplace": "lazada",
+      "country": "TH",
+      "shop_url": "https://www.lazada.co.th/shop/Synthetic-New-Lazada/",
+      "cashback_rate": 0,
+      "offer_id": "66a410000000000000000003"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "470",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1d6-bKzGhbz/G0J+gxi/V0KdKhF9i2c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af945b00604000409000001",
+      "shop_name": "Synthetic New Lazada",
+      "marketplace": "lazada",
+      "country": "TH",
+      "shop_url": "https://www.lazada.co.th/shop/Synthetic-New-Lazada",
+      "cashback_rate": 0,
+      "logo_url": null,
+      "programme": {
+        "offer_id": "66a410000000000000000003",
+        "name": "Synthetic Lazada TH",
+        "partner": "Involve Asia"
+      },
+      "source": "admin",
+      "xtra_valid_from": null,
+      "xtra_valid_until": null,
+      "enabled": false,
+      "created_at": "2026-11-15T05:40:00.000Z",
+      "updated_at": "2026-11-15T05:40:00.000Z"
+    }
+  },
+  "effects": {
+    "shops": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af945b00604000409000001"
+          },
+          "shop_name": "Synthetic New Lazada",
+          "marketplace": "lazada",
+          "country": "TH",
+          "shop_url": "https://www.lazada.co.th/shop/Synthetic-New-Lazada",
+          "shop_key": "lazada.co.th/shop/synthetic-new-lazada",
+          "offer_id": {
+            "$oid": "66a410000000000000000003"
+          },
+          "cashback_rate": 0,
+          "logo_url": null,
+          "source": "admin",
+          "involve_shop_id": null,
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "admin_edited_at": null,
+          "imported_at": null,
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:40:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:40:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:40:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.created",
+          "entity_type": "shop_link",
+          "entity_id": "6af945b00604000409000001",
+          "summary": "Added shop Synthetic New Lazada (lazada TH), off",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "offer_id": "66a410000000000000000003",
+            "cashback_rate": 0,
+            "enabled": false
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "shop_links",
+        "document": {
+          "shop_name": "Synthetic New Lazada",
+          "marketplace": "lazada",
+          "country": "TH",
+          "shop_url": "https://www.lazada.co.th/shop/Synthetic-New-Lazada",
+          "shop_key": "lazada.co.th/shop/synthetic-new-lazada",
+          "offer_id": {
+            "$oid": "66a410000000000000000003"
+          },
+          "cashback_rate": 0,
+          "logo_url": null,
+          "source": "admin",
+          "involve_shop_id": null,
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "admin_edited_at": null,
+          "imported_at": null,
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-15T05:40:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:40:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:40:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.created",
+          "entity_type": "shop_link",
+          "entity_id": "6af945b00604000409000001",
+          "summary": "Added shop Synthetic New Lazada (lazada TH), off",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "offer_id": "66a410000000000000000003",
+            "cashback_rate": 0,
+            "enabled": false
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

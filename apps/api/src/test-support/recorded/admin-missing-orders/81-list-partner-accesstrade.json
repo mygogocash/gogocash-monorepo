@@ -1,0 +1,132 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders?partner=accesstrade"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "65",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41-PuAl8XlFYhGM1VminSK+xkr0/8Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:23:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "missing_order.list_viewed",
+          "entity_type": "missing_order",
+          "summary": "Viewed missing order claims",
+          "metadata": {
+            "result_count": 0,
+            "page": 1,
+            "limit": 20,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T06:23:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "missionorders",
+        "pipeline": [
+          {
+            "$match": {
+              "offer_snapshot.source": "accesstrade"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "offer_snapshot.source": "accesstrade"
+        },
+        "limit": 20,
+        "sort": {
+          "createdAt": -1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "system": 1,
+          "max_cap": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:23:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "missing_order.list_viewed",
+          "entity_type": "missing_order",
+          "summary": "Viewed missing order claims",
+          "metadata": {
+            "result_count": 0,
+            "page": 1,
+            "limit": 20,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T06:23:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

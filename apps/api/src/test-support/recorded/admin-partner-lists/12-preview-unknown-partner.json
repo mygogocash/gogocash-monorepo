@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/accesstrade/accept/preview",
+    "body": {}
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-7rUOKVvPWo3zRAUFhE3FADrv7bA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "This partner has no short-list guard.",
+      "timestamp": "2026-11-15T05:12:00.000Z",
+      "path": "/admin/partner-lists/accesstrade/accept/preview"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": []
+  }
+}

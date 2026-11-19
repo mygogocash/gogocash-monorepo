@@ -1,0 +1,337 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/missing-orders/66a530000000000000000015/submit"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-ab045qMREGyfZLCBd3mv3Ur6iRM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Only a New claim can be submitted.",
+      "timestamp": "2026-11-15T06:06:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000015/submit"
+    }
+  },
+  "effects": {
+    "claims": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66a530000000000000000015"
+          },
+          "user_id": "66a510000000000000000001",
+          "offer_snapshot": {
+            "source": "involve",
+            "provider_offer_id": 6101,
+            "name": ""
+          },
+          "orderId": "ORD-1015",
+          "purchaseDate": "2026-11-01T00:00:00.000Z",
+          "amount": 1015,
+          "attachments": [
+            "https://example.invalid/proof-1015.png"
+          ],
+          "note": "Synthetic legacy note",
+          "assigned_to": "admin-legacy",
+          "resolved_by": "admin-legacy",
+          "notes": "not a list",
+          "status": "under_review",
+          "created_at": {
+            "$date": "2026-10-15T01:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$or": [
+            {
+              "adv_sub1": {
+                "$regex": "(^|\\|)\\s*ORD-1015\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub2": {
+                "$regex": "(^|\\|)\\s*ORD-1015\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub3": {
+                "$regex": "(^|\\|)\\s*ORD-1015\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub4": {
+                "$regex": "(^|\\|)\\s*ORD-1015\\s*(\\||$)",
+                "$options": "i"
+              }
+            },
+            {
+              "adv_sub5": {
+                "$regex": "(^|\\|)\\s*ORD-1015\\s*(\\||$)",
+                "$options": "i"
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "datetime_conversion": -1
+        },
+        "projection": {
+          "merchant_id": 1,
+          "offer_name": 1,
+          "adv_sub1": 1,
+          "adv_sub2": 1,
+          "adv_sub3": 1,
+          "adv_sub4": 1,
+          "adv_sub5": 1,
+          "conversion_id": 1,
+          "provider_conversion_id": 1,
+          "quest_synthetic_reward": 1,
+          "reward_idempotency_key": 1,
+          "quest_payout_key": 1,
+          "conversion_status": 1,
+          "datetime_conversion": 1,
+          "payout": 1,
+          "currency": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "locked_cashback": 1,
+          "createdAt": 1,
+          "updatedAt": 1,
+          "lifecycle_occurred_at": 1,
+          "flagged": 1,
+          "ingest_fx_pending": 1,
+          "catalog_max_cap": 1,
+          "catalog_offer_source": 1,
+          "catalog_offer_id": 1,
+          "attribution_source": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "source": 1,
+          "partner_status": 1,
+          "partner_paid_at": 1,
+          "partner_approved_at": 1,
+          "partner_reversal_open_at": 1,
+          "raw.status": 1,
+          "raw.conversion_status": 1,
+          "raw.partner_payment_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "$or": [
+            {
+              "click_date": {
+                "$elemMatch": {
+                  "$gte": {
+                    "$date": "2026-10-01T17:00:00.000Z"
+                  },
+                  "$lt": {
+                    "$date": "2026-11-01T17:00:00.000Z"
+                  }
+                }
+              }
+            },
+            {
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-10-01T17:00:00.000Z"
+                },
+                "$lt": {
+                  "$date": "2026-11-01T17:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "user_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "click_date": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "user_id": "66a510000000000000000001",
+          "createdAt": {
+            "$gte": {
+              "$date": "2026-10-01T17:00:00.000Z"
+            },
+            "$lt": {
+              "$date": "2026-11-01T17:00:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "catalog_offer_id": 1,
+          "catalog_offer_source": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "tracking_taps",
+        "filter": {
+          "user_id": {
+            "$oid": "66a510000000000000000001"
+          },
+          "result": "failure",
+          "occurred_at": {
+            "$gte": {
+              "$date": "2026-10-01T17:00:00.000Z"
+            },
+            "$lt": {
+              "$date": "2026-11-01T17:00:00.000Z"
+            }
+          }
+        },
+        "limit": 200,
+        "sort": {
+          "occurred_at": -1
+        },
+        "projection": {
+          "partner": 1,
+          "offer_id": 1,
+          "failure_code": 1,
+          "occurred_at": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              6101,
+              6102,
+              6103,
+              6106,
+              6107,
+              6105
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "source": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "provider_offer_id": 1,
+          "affiliate_network_id": 1,
+          "brand_id": 1,
+          "tracking_period_mode": 1,
+          "tracking_mode": 1,
+          "tracking_days": 1,
+          "validation_terms": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000015"
+          },
+          "status": "pending"
+        },
+        "update": {
+          "$set": {
+            "status": "under_review",
+            "partner_submitted_at": {
+              "$date": "2026-11-15T06:06:00.000Z"
+            },
+            "partner_submitted_by": "recorder-admin",
+            "partner_submitted_by_name": "recorder@gogocash.co",
+            "partner_submitted_to": "Involve Asia",
+            "updatedAt": {
+              "$date": "2026-11-15T06:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/missing-orders/66a530000000000000000015/submit U+2192 409: Only a New claim can be submitted.",
+          "ConflictException: Only a New claim can be submitted."
+        ]
+      }
+    ]
+  }
+}

@@ -254,7 +254,11 @@ function build(
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
-    new MongoConversionIngestAdapter(offerModel as never, deeplinks as never),
+    new MongoConversionIngestAdapter(
+      offerModel as never,
+      deeplinks as never,
+      store.model as never,
+    ),
     { findById: findMember } as never,
     lifecycle,
   );

@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links",
+    "body": {
+      "shop_name": " Synthetic New Shop ",
+      "marketplace": "shopee",
+      "country": "th",
+      "shop_url": " https://www.shopee.co.th/Synthetic-New-Shop/?utm_source=x ",
+      "cashback_rate": 2.5,
+      "offer_id": "abc",
+      "logo_url": " https://example.invalid/logo.png ",
+      "xtra_valid_from": "2026-11-01T00:00:00.000Z",
+      "xtra_valid_until": "2026-12-31T00:00:00.000Z",
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-6ulICobx/p++l0E5Ub1ZDZCL93c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Pick the programme this shop goes through.",
+      "timestamp": "2026-11-15T06:30:00.000Z",
+      "path": "/admin/shop-links"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links U+2192 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

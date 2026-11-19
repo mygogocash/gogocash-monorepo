@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links?page=abc"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-K240lXQyVKpBNIkqRnqGXc+jGCk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must be a number string",
+      "timestamp": "2026-11-15T05:07:00.000Z",
+      "path": "/admin/tracking-links?page=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "commands": []
+  }
+}

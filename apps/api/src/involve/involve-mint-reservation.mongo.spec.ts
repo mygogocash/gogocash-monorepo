@@ -99,6 +99,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
         {} as never,
         {} as never,
         {} as never,
+        deeplinkModel,
       ),
       new MongoUserReadAdapter(userModel as never),
     );

@@ -109,6 +109,7 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
@@ -396,6 +397,7 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,

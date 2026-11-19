@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/offer/coupons/655d18d40000000000000000"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "114",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"72-EWy+4kkZxf6XdAZzjFpvVjI65HY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "alreadyArchived": false,
+      "archived": true,
+      "id": "655d18d40000000000000000",
+      "message": "Coupon deleted successfully."
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "coupons",
+        "transaction": "none",
+        "command": "{\"find\":\"coupons\",\"filter\":{\"_id\":{\"$oid\":\"655d18d40000000000000000\"}},\"projection\":{\"offer_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "transaction": "none",
+        "command": "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$oid\":\"655d18ca0000000000000000\"}},\"projection\":{\"countries_iso\":1,\"countries\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "coupons",
+        "transaction": "starts",
+        "command": "{\"findAndModify\":\"coupons\",\"query\":{\"_id\":{\"$oid\":\"655d18d40000000000000000\"},\"archived_at\":{\"$exists\":false}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"archived_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"archived_by_admin_id\":\"recorder-admin\",\"archived_by_admin_email\":\"recorder@gogocash.co\",\"disabled\":true,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "transaction": "in",
+        "command": "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@gogocash.co\",\"action\":\"brand_coupon.archived\",\"entity_type\":\"brand_coupon\",\"entity_id\":\"655d18d40000000000000000\",\"summary\":\"Archived brand coupon\",\"metadata\":{\"changes\":[{\"field\":\"archived_at\",\"from\":null,\"to\":\"2026-11-15T05:00:00.000Z\"}]},\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"__v\":0}],\"ordered\":true}"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "coupons": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "655d18d40000000000000000"
+          },
+          "name": "Thai coupon",
+          "code": "",
+          "code_enabled": false,
+          "offer_id": {
+            "$oid": "655d18ca0000000000000000"
+          },
+          "start_date": "2026-11-01",
+          "end_date": "2026-12-01",
+          "discount": 10,
+          "quantity": 0,
+          "quantity_used": 0,
+          "disabled": true,
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "archived_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "archived_by_admin_email": "recorder@gogocash.co",
+          "archived_by_admin_id": "recorder-admin"
+        }
+      }
+    ],
+    "offers": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "brand_coupon.archived",
+          "entity_type": "brand_coupon",
+          "entity_id": "655d18d40000000000000000",
+          "summary": "Archived brand coupon",
+          "metadata": {
+            "changes": [
+              {
+                "field": "archived_at",
+                "from": null,
+                "to": "2026-11-15T05:00:00.000Z"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

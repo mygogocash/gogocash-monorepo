@@ -1,24 +1,33 @@
 import { Types } from 'mongoose';
 
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
+import {
+  programmeDistinct,
+  programmeRows,
+} from 'src/test-support/offer-programme-rows';
 import { projectFields } from 'src/test-support/project-fields';
 
+import { describeOfferCashbackAllowedPortContract } from '../offer/offer-cashback-allowed.port.contract';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import {
+  describeCachedDestinationContract,
   describeClickPreflightContract,
   describeInvolveReadPortContract,
+  type CachedDestinationContractHarness,
   type ClickPreflightContractHarness,
   type SeedRow,
 } from './involve-read.port.contract';
 
 /**
- * The read port contract on an in-memory fake (#6465 Parts 4 and 5a). CI runs
- * this file. `involve-read.port.contract.mongo.spec.ts` runs the same suites on
- * a real MongoDB, with the member-conversion contract, and skips in CI.
+ * The read port contract on an in-memory fake (#6465 Parts 4, 5a and 5b). CI
+ * runs this file. `involve-read.port.contract.mongo.spec.ts` runs the same
+ * suites on a real MongoDB, with the member-conversion contract, and skips in
+ * CI.
  *
- * The real adapter runs over four models. A fake can host the category
- * list, the duplicate check, the fee rate and the seven click preflight reads.
- * It cannot host the member's conversion list, whose nine-stage pipeline needs
+ * The real adapter runs over five models. A fake can host the category
+ * list, the duplicate check, the fee rate, the seven click preflight reads,
+ * a member's two cached links and the cashback guard's three reads. It
+ * cannot host the member's conversion list, whose nine-stage pipeline needs
  * a real store, so the conversion model refuses every call here.
  *
  * What each model does, the way MongoDB does it, because a contract test
@@ -44,6 +53,16 @@ import {
  *   does not send. `exec`, a sort or a limit is not on the chain.
  * - `InvolveShop.findOne` takes a filter and `'trackingLink shopName'`, and
  *   `lean` answers the first shop that matches, cut to that projection.
+ * - `Deeplink.findOne` takes the filter alone and is awaited as it is: it
+ *   answers the first link that matches as a document, or `null`. The
+ *   document hides its fields; `toObject()` shows every stored one, with the
+ *   schema's defaults (`source` `'involve'`, `click_date` `[]`) where the row
+ *   lacks them, as a hydrated read does. `lean`, `exec`, `select` and a
+ *   projection are refused. The store keeps `_id` and `user_id` as ids.
+ * - `Offer.exists` takes the filter alone and `Offer.distinct` the field and
+ *   the filter, read by the matcher the offer module's fake uses
+ *   (`programmeRows`, `programmeDistinct`). An option added to either call
+ *   is refused.
  *
  * Refusing what the service never sent means a changed call fails a named
  * test here, and not only on a real store.
@@ -137,14 +156,92 @@ function firstMatch(docs: Doc[], filter: unknown, projection: string) {
   return hit ? projectFields(hit, inclusion(projection)) : null;
 }
 
-type FakeStore = { offers: Doc[]; feeRates: Doc[]; shops: Doc[] };
+type FakeStore = {
+  offers: Doc[];
+  feeRates: Doc[];
+  shops: Doc[];
+  deeplinks: Doc[];
+};
+
+/** The defaults the link schema gives a path a stored row lacks. */
+const DEEPLINK_DEFAULTS: Readonly<Doc> = { source: 'involve', click_date: [] };
+
+/**
+ * A link read as a document. Its fields are not properties: `toObject()`
+ * hands them out, the schema's defaults first where the row lacks them, then
+ * every stored field, declared or not, as a hydrated read's `toObject()` does.
+ */
+class FakeDeeplinkDocument {
+  readonly #stored: Doc;
+
+  constructor(stored: Doc) {
+    this.#stored = stored;
+  }
+
+  toObject(): Doc {
+    const defaults = Object.fromEntries(
+      Object.entries(DEEPLINK_DEFAULTS)
+        .filter(([key]) => !(key in this.#stored))
+        .map(([key, value]) => [key, structuredClone(value)]),
+    );
+    return { ...defaults, ...this.#stored };
+  }
+}
+
+/**
+ * A link read awaited as it is. Like a Mongoose query, it asks the store only
+ * when it is awaited, so a chained call the service never sends (`lean`,
+ * `exec`, `select`) fails on its own and leaves no refused read unhandled.
+ */
+class AwaitedRead<T> implements PromiseLike<T> {
+  constructor(private readonly read: () => Promise<T>) {}
+
+  then<A = T, B = never>(
+    onFulfilled?: ((value: T) => A | PromiseLike<A>) | null,
+    onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): PromiseLike<A | B> {
+    return this.read().then(onFulfilled, onRejected);
+  }
+
+  lean(): never {
+    return refuse('a lean read of the links');
+  }
+
+  exec(): never {
+    return refuse('exec on a link read');
+  }
+
+  select(): never {
+    return refuse('a select on the links');
+  }
+}
 
 /** The models of one store: the rows of a fake database, or one that is down. */
 function models(store: FakeStore, down: boolean) {
   const answer = <T>(read: () => T): Promise<T> =>
     down ? Promise.reject(new Error(STORE_DOWN)) : Promise.resolve().then(read);
+  const flaggedRow = programmeRows(store.offers);
+  const wrappedIds = programmeDistinct(store.offers);
   return {
     offer: {
+      exists(...args: unknown[]) {
+        if (args.length !== 1 || !isObject(args[0])) {
+          return refuse('an exists with an option or no filter');
+        }
+        const filter = args[0];
+        return answer(() => flaggedRow(filter));
+      },
+      distinct(...args: unknown[]) {
+        if (
+          args.length !== 2 ||
+          typeof args[0] !== 'string' ||
+          !isObject(args[1])
+        ) {
+          return refuse('a distinct with an option or no filter');
+        }
+        const [field, filter] = args as [string, Doc];
+        return answer(() => wrappedIds(field, filter));
+      },
       findOne(filter: unknown, projection?: unknown) {
         if (projection === undefined) {
           return {
@@ -225,6 +322,21 @@ function models(store: FakeStore, down: boolean) {
     conversion: {
       aggregate: () => refuse('a conversion aggregation'),
     },
+    deeplink: {
+      findOne(...args: unknown[]) {
+        if (args.length !== 1) return refuse('a projection on the links');
+        const filter = args[0];
+        if (!isObject(filter)) return refuse('a filter that is not an object');
+        return new AwaitedRead(() =>
+          answer(() => {
+            const hit = store.deeplinks.find((doc) =>
+              mongoFilterMatches(doc, filter),
+            );
+            return hit ? new FakeDeeplinkDocument(hit) : null;
+          }),
+        );
+      },
+    },
   };
 }
 
@@ -235,11 +347,29 @@ function adapterOver(store: FakeStore, down: boolean) {
     fake.conversion as never,
     fake.feeRate as never,
     fake.involveShop as never,
+    fake.deeplink as never,
   );
 }
 
-function fakeHarness(): ClickPreflightContractHarness {
-  const store: FakeStore = { offers: [], feeRates: [], shops: [] };
+const emptyStore = (): FakeStore => ({
+  offers: [],
+  feeRates: [],
+  shops: [],
+  deeplinks: [],
+});
+
+/** An offer row, refused as the real `{ source, offer_id }` unique index refuses it. */
+function insertOfferRow(rows: Doc[], doc: Doc): void {
+  const key = (row: Doc) => `${String(row.source ?? null)}:${row.offer_id}`;
+  if (rows.some((row) => key(row) === key(doc))) {
+    throw new Error(`E11000 duplicate { source, offer_id }: ${key(doc)}`);
+  }
+  rows.push({ ...doc });
+}
+
+function fakeHarness(): ClickPreflightContractHarness &
+  CachedDestinationContractHarness {
+  const store = emptyStore();
   const stored = ({ id, ...fields }: SeedRow): Doc => ({ _id: id, ...fields });
   return {
     port: () => adapterOver(store, false),
@@ -248,6 +378,19 @@ function fakeHarness(): ClickPreflightContractHarness {
       store.offers.length = 0;
       store.feeRates.length = 0;
       store.shops.length = 0;
+      store.deeplinks.length = 0;
+    },
+    // A store keeps a link's id and its member's id as the id type.
+    seedDeeplinks: async (rows) => {
+      store.deeplinks.push(
+        ...rows.map(({ id, ...fields }) => ({
+          _id: new Types.ObjectId(id),
+          ...fields,
+          ...(typeof fields.user_id === 'string'
+            ? { user_id: new Types.ObjectId(fields.user_id) }
+            : {}),
+        })),
+      );
     },
     seedOffers: async (rows) => {
       store.offers.push(...rows.map(stored));
@@ -271,6 +414,26 @@ function fakeHarness(): ClickPreflightContractHarness {
 
 describeInvolveReadPortContract('in-memory fake', fakeHarness);
 describeClickPreflightContract('in-memory fake', fakeHarness);
+describeCachedDestinationContract('in-memory fake', fakeHarness);
+
+describe('the cashback reader InvolveReadPort hands out, on the in-memory fake', () => {
+  const store = emptyStore();
+
+  describeOfferCashbackAllowedPortContract(
+    'InvolveReadPort.offerCashbackAllowedReads (in-memory fake)',
+    () => ({
+      port: () => adapterOver(store, false).offerCashbackAllowedReads(),
+      reset: async () => {
+        store.offers.length = 0;
+      },
+      insertOffer: async (doc) => {
+        insertOfferRow(store.offers, doc);
+      },
+      storedOffers: async () => store.offers.map((row) => ({ ...row })),
+      brokenPort: () => adapterOver(store, true).offerCashbackAllowedReads(),
+    }),
+  );
+});
 
 type FakeModels = ReturnType<typeof models>;
 
@@ -332,6 +495,45 @@ const REFUSED: Array<[string, (fake: FakeModels) => unknown]> = [
     'an operator the services never send',
     (fake) => fake.offer.findOne({ offer_id: { $size: 1 } }, '_id').lean(),
   ],
+  [
+    'a projection on the links',
+    (fake) =>
+      (
+        fake.deeplink.findOne as unknown as (
+          filter: unknown,
+          projection: unknown,
+        ) => unknown
+      )({}, 'deeplink'),
+  ],
+  [
+    'a lean read of the links',
+    (fake) => (fake.deeplink.findOne({}) as unknown as { lean(): void }).lean(),
+  ],
+  [
+    'exec on a link read',
+    (fake) => (fake.deeplink.findOne({}) as unknown as { exec(): void }).exec(),
+  ],
+  [
+    'an option on exists',
+    (fake) =>
+      (
+        fake.offer.exists as unknown as (
+          filter: unknown,
+          options: unknown,
+        ) => unknown
+      )({}, { lean: true }),
+  ],
+  [
+    'an option on distinct',
+    (fake) =>
+      (
+        fake.offer.distinct as unknown as (
+          field: string,
+          filter: unknown,
+          options: unknown,
+        ) => unknown
+      )('provider_offer_id', {}, { maxTimeMS: 1 }),
+  ],
 ];
 
 describe('the fake store itself', () => {
@@ -339,7 +541,12 @@ describe('the fake store itself', () => {
     // One offer is stored, so a filter is read against a row: an operator the
     // matcher does not know throws when it meets one.
     const fake = models(
-      { offers: [{ _id: 'a', offer_id: 7 }], feeRates: [], shops: [] },
+      {
+        offers: [{ _id: 'a', offer_id: 7 }],
+        feeRates: [],
+        shops: [],
+        deeplinks: [],
+      },
       false,
     );
 

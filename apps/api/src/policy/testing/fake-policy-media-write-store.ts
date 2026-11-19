@@ -12,8 +12,12 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  * ObjectId matches only an equal ObjectId, a string only an equal string, a
  * Date only an equal Date. A request key is unique, as the collection's
  * `request_key_1` index makes it: a second insert of one fails with a store
- * error coded 11000, as MongoDB's does. It knows `$set` in an update;
- * anything else throws, so a write it cannot model fails loud.
+ * error coded 11000, as MongoDB's does. It knows `$set` of a field or of
+ * `<list>.$[<id>].<field>` over the elements its array filter matches, and
+ * `$unset` of a field (#6462 Part 7); anything else throws, so a write it
+ * cannot model fails loud. A filter may hold `{ <list>: { $elemMatch } }`
+ * and `{ <list>: { $not: { $elemMatch } } }`, read as MongoDB reads them;
+ * every other condition goes to the shared `mongoFilterMatches`.
  *
  * A transaction is a session from `connection().startSession()`, driven by
  * the real `MongoTransactionAdapter`. Transactions run one at a time. A write
@@ -42,16 +46,111 @@ function clone<T>(value: T): T {
   return value;
 }
 
-function applyUpdate(row: Row, update: Row): void {
+/**
+ * Whether `list` holds an element that `query` matches. As in MongoDB, only
+ * an element that is a document can match, and a missing field or one that
+ * is not a list holds none.
+ */
+function someElementMatches(list: unknown, query: Row): boolean {
+  return (
+    Array.isArray(list) &&
+    list.some(
+      (element) => isPlainObject(element) && mongoFilterMatches(element, query),
+    )
+  );
+}
+
+/** `{ $elemMatch: query }` alone: its query. */
+function elemMatchOf(condition: unknown): Row | undefined {
+  if (!isPlainObject(condition) || Object.keys(condition).length !== 1) {
+    return undefined;
+  }
+  return isPlainObject(condition.$elemMatch) ? condition.$elemMatch : undefined;
+}
+
+/**
+ * A command filter. `{ list: { $elemMatch } }` and `{ list: { $not:
+ * { $elemMatch } } }` are read here; every other condition goes to the
+ * shared `mongoFilterMatches`, which throws on an operator it does not read.
+ */
+function rowMatches(row: Row, filter: Row): boolean {
+  const rest: Row = {};
+  for (const [key, condition] of Object.entries(filter)) {
+    const matchOne = elemMatchOf(condition);
+    if (matchOne) {
+      if (!someElementMatches(row[key], matchOne)) return false;
+      continue;
+    }
+    const matchNone =
+      isPlainObject(condition) && Object.keys(condition).length === 1
+        ? elemMatchOf(condition.$not)
+        : undefined;
+    if (matchNone) {
+      if (someElementMatches(row[key], matchNone)) return false;
+      continue;
+    }
+    rest[key] = condition;
+  }
+  return mongoFilterMatches(row, rest);
+}
+
+/** `<list>.$[<id>].<field>`, the only dotted path an update may set. */
+const FILTERED_ELEMENT =
+  /^([A-Za-z_][A-Za-z0-9_]*)\.\$\[([a-z][A-Za-z0-9]*)\]\.([A-Za-z_][A-Za-z0-9_]*)$/;
+
+/** The array filter for `<id>`, as a filter on one element. */
+function elementFilter(identifier: string, arrayFilters: Row[]): Row {
+  const prefix = `${identifier}.`;
+  const found = arrayFilters.find((candidate) =>
+    Object.keys(candidate).every((key) => key.startsWith(prefix)),
+  );
+  if (!found) {
+    throw new Error(
+      `fake media write store: no array filter for ${identifier}`,
+    );
+  }
+  return Object.fromEntries(
+    Object.entries(found).map(([key, value]) => [
+      key.slice(prefix.length),
+      value,
+    ]),
+  );
+}
+
+function applyUpdate(row: Row, update: Row, arrayFilters: Row[] = []): void {
   for (const [operator, fields] of Object.entries(update)) {
+    if (operator === '$unset') {
+      for (const path of Object.keys(fields as Row)) {
+        if (path.includes('.')) {
+          throw new Error(`fake media write store: dotted $unset ${path}`);
+        }
+        delete row[path];
+      }
+      continue;
+    }
     if (operator !== '$set') {
       throw new Error(`fake media write store: update ${operator}`);
     }
     for (const [path, value] of Object.entries(fields as Row)) {
-      if (path.includes('.')) {
+      if (!path.includes('.')) {
+        row[path] = clone(value);
+        continue;
+      }
+      const filtered = FILTERED_ELEMENT.exec(path);
+      if (!filtered) {
         throw new Error(`fake media write store: dotted $set ${path}`);
       }
-      row[path] = clone(value);
+      const [, listField, identifier, field] = filtered;
+      const filter = elementFilter(identifier, arrayFilters);
+      const list = row[listField];
+      if (!Array.isArray(list)) {
+        throw new Error(`fake media write store: ${listField} is not a list`);
+      }
+      for (const element of list) {
+        if (isPlainObject(element) && mongoFilterMatches(element, filter)) {
+          element[field] = clone(value);
+        }
+      }
     }
   }
 }
@@ -134,14 +233,14 @@ class FakeCommandModel {
 
   find(filter: Row): FakeQuery<Row[]> {
     return new FakeQuery((max) => {
-      const found = this.rows.filter((row) => mongoFilterMatches(row, filter));
+      const found = this.rows.filter((row) => rowMatches(row, filter));
       return (max === undefined ? found : found.slice(0, max)).map(clone);
     });
   }
 
   findOne(filter: Row): FakeQuery<Row | null> {
     return new FakeQuery(() => {
-      const found = this.rows.find((row) => mongoFilterMatches(row, filter));
+      const found = this.rows.find((row) => rowMatches(row, filter));
       return found ? clone(found) : null;
     });
   }
@@ -149,15 +248,15 @@ class FakeCommandModel {
   findOneAndUpdate(
     filter: Row,
     update: Row,
-    options: { session?: unknown } = {},
+    options: { session?: unknown; arrayFilters?: Row[] } = {},
   ): FakeQuery<Row | null> {
     return new FakeQuery(() => {
       const session =
         options.session instanceof FakeSession ? options.session : undefined;
-      const found = this.rows.find((row) => mongoFilterMatches(row, filter));
+      const found = this.rows.find((row) => rowMatches(row, filter));
       if (!found) return null;
       const before = clone(found);
-      applyUpdate(found, update);
+      applyUpdate(found, update, options.arrayFilters);
       // Restored in place, so a later write's undo still finds the row.
       session?.remember(() => {
         for (const key of Object.keys(found)) delete found[key];

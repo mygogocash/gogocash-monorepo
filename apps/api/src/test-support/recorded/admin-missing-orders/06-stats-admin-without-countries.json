@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "240",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f0-91PK100sl3JDTueo+IFIm0GPbjo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "byStatus": {},
+      "totalOpen": 0,
+      "pendingReview": 0,
+      "approvedWeek": 0,
+      "rejectedWeek": 0,
+      "avgResolutionHours": null,
+      "oldestPendingAt": null,
+      "byStage": {
+        "toSend": 0,
+        "submitted": 0,
+        "approved": 0,
+        "paid": 0,
+        "rejected": 0,
+        "noAnswer": 0
+      },
+      "stageCountCapped": false
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "market": {
+            "$in": []
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { OfferCashbackAllowedPort } from 'src/offer/offer-cashback-allowed.port';
 import type { UserReadPort } from 'src/user/user-read.port';
 
 import type {
@@ -25,9 +26,11 @@ import { InvolveService } from './involve.service';
  * `UserReadPort` (the member check of `createAffiliate`), with a stub for each
  * port.
  *
- * Every model the service holds throws on first touch, except the one the
- * unmoved #3118 guard reads in `activateManualOffer`, and the click row's
- * write. So a method that bypassed a port would fail here by name.
+ * Every model the service holds throws on first touch, except the click row's
+ * write. So a method that bypassed a port would fail here by name. Since
+ * #6465 Part 5b the #3118 guard of `activateManualOffer` reads through the
+ * reader the read port hands out, which finds no flagged programme here, so
+ * the offer model is never touched either.
  */
 
 const USER = '68bf99fed9667685c1637607';
@@ -44,6 +47,25 @@ const untouchable = (name: string) =>
   );
 
 type Calls = string[];
+
+/** The cashback guard's reads, answering that no programme forbids cashback. */
+class NothingFlagged extends OfferCashbackAllowedPort {
+  async existsFlaggedInvolveProgramme(): Promise<boolean> {
+    return false;
+  }
+
+  async distinctInvolveProviderOfferIds(): Promise<readonly unknown[]> {
+    return [];
+  }
+
+  async existsInvolveProgrammeForbidden(): Promise<boolean> {
+    return false;
+  }
+
+  async existsProgrammeForbiddenForSource(): Promise<boolean> {
+    throw new Error('the Involve guard never reads a programme by network');
+  }
+}
 
 function build(
   options: {
@@ -87,6 +109,7 @@ function build(
       calls.push('rowExists');
       return options.rowExists ?? false;
     }),
+    offerCashbackAllowedReads: jest.fn(() => new NothingFlagged()),
   };
   const userRead = {
     existsById: jest.fn(async (..._args: unknown[]) => {
@@ -99,12 +122,9 @@ function build(
     updateOne: jest.fn().mockResolvedValue({}),
     db: { collection: jest.fn(() => receipts) },
   };
-  // The #3118 guard of `activateManualOffer` is not moved: it asks the offer
-  // model, which finds no flagged programme.
-  const offerModel = {
-    exists: jest.fn(async () => null),
-    distinct: jest.fn(async () => []),
-  };
+  // Since #6465 Part 5b the #3118 guard of `activateManualOffer` reads
+  // through the read port's reader, so the offer model is never touched.
+  const offerModel = untouchable('the offer model');
   const storageIndex = {
     ensureManualActivationRetentionIndex: jest.fn(async () => undefined),
     ensureManualProviderIdentityIndex: jest.fn(async () => undefined),
@@ -129,7 +149,6 @@ function build(
     userRead,
     deeplinkModel,
     receipts,
-    offerModel,
     calls,
   };
 }

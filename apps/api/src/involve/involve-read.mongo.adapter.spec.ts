@@ -6,11 +6,12 @@ import { Types } from 'mongoose';
 import { captureEveryLog } from 'src/test-support/capture-every-log';
 import { summarizeMongoCommand } from 'src/test-support/recorded-service-call';
 
+import { OfferCashbackAllowedPort } from '../offer/offer-cashback-allowed.port';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import type { MemberConversionRead } from './involve-read.port';
 
 /**
- * #6465 Parts 4 and 5a: the commands `MongoInvolveReadAdapter` sends, pinned
+ * #6465 Parts 4, 5a and 5b: the commands `MongoInvolveReadAdapter` sends, pinned
  * without a database. CI runs this file. The contract (`involve-read.port.contract.*`)
  * pins what each read answers; this file pins what it sends, which no answer
  * can show: a stage that changes no row of a small fixture, a projection a
@@ -67,12 +68,14 @@ const adapterOf = (models: {
   conversion?: unknown;
   feeRate?: unknown;
   involveShop?: unknown;
+  deeplink?: unknown;
 }) =>
   new MongoInvolveReadAdapter(
     (models.offer ?? {}) as never,
     (models.conversion ?? {}) as never,
     (models.feeRate ?? {}) as never,
     (models.involveShop ?? {}) as never,
+    (models.deeplink ?? {}) as never,
   );
 
 describe('MongoInvolveReadAdapter commands (#6465 Part 4)', () => {
@@ -896,6 +899,358 @@ describe('MongoInvolveReadAdapter click preflight commands (#6465 Part 5a)', () 
         await broken.findFeeMaxCap().catch(() => undefined);
         await broken.findMintOffer(1).catch(() => undefined);
         await broken.involveOfferRowExists(1).catch(() => undefined);
+
+        expect(capture.calls).toEqual([]);
+        expect(capture.writes).toEqual([]);
+        expect(capture.dump()).not.toContain(MEMBER_TEXT);
+        expect(capture.dump()).toBe('');
+      } finally {
+        capture.restore();
+      }
+    });
+  });
+});
+
+/**
+ * A link model whose `findOne` is awaited as it is and answers `stored` as a
+ * document: an object with `toObject()` and no field of its own. A chained
+ * `lean`, `exec` or `select` is recorded too, so a test sees the call the
+ * service never sent.
+ */
+function documents(stored: Record<string, unknown> | null) {
+  const calls: unknown[][] = [];
+  const document =
+    stored === null
+      ? null
+      : {
+          toObject: () => {
+            calls.push(['toObject']);
+            return { ...stored };
+          },
+        };
+  const model = {
+    findOne: (...args: unknown[]) => {
+      calls.push(['findOne', ...args]);
+      const read = Promise.resolve(document);
+      return Object.assign(read, {
+        lean: () => {
+          calls.push(['lean']);
+          return Promise.resolve(stored);
+        },
+        exec: () => {
+          calls.push(['exec']);
+          return read;
+        },
+        select: (fields: unknown) => {
+          calls.push(['select', fields]);
+          return read;
+        },
+      });
+    },
+  };
+  return { model, calls };
+}
+
+/** A query that runs only when it is awaited, as a Mongoose query does. */
+class LazyQuery<T> implements PromiseLike<T> {
+  constructor(private readonly run: () => Promise<T>) {}
+
+  then<A = T, B = never>(
+    onFulfilled?: ((value: T) => A | PromiseLike<A>) | null,
+    onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): PromiseLike<A | B> {
+    return this.run().then(onFulfilled, onRejected);
+  }
+}
+
+/** An offer model for the cashback reader: each call is recorded, nothing is flagged. */
+function cashbackOffers() {
+  const calls: unknown[][] = [];
+  const model = {
+    exists: (...args: unknown[]) => {
+      calls.push(['exists', ...args]);
+      return Promise.resolve(null);
+    },
+    distinct: (...args: unknown[]) => {
+      calls.push(['distinct', ...args]);
+      return Promise.resolve([]);
+    },
+  };
+  return { model, calls };
+}
+
+const LINK_MEMBER = '0fa100000000000000000001';
+const LINK_ID = new Types.ObjectId('0fd100000000000000000001');
+const HASH = 'a'.repeat(64);
+const STAMP = new Date('2026-11-18T05:00:00.000Z');
+const EXACT_READ = {
+  source: 'involve',
+  userId: LINK_MEMBER,
+  offerId: 7001,
+  merchantId: 8001,
+  destinationHash: HASH,
+};
+const LEGACY_READ = { userId: LINK_MEMBER, offerId: 7001, merchantId: 8001 };
+
+/** A link document as `toObject()` gives it: the default first, then the row as stored. */
+const STORED_LINK = {
+  click_date: [],
+  _id: LINK_ID,
+  offer_id: 7001,
+  merchant_id: 8001,
+  user_id: new Types.ObjectId(LINK_MEMBER),
+  deeplink: 'https://invol.co/cached-1',
+  source: 'involve',
+  destination_url: 'https://shop.example.test/p/1',
+  destination_hash: HASH,
+  createdAt: STAMP,
+  updatedAt: STAMP,
+  __v: 0,
+  legacy_note: 'kept from an older writer',
+};
+
+describe('MongoInvolveReadAdapter cached-destination and cashback-reader commands (#6465 Part 5b)', () => {
+  describe('findExactDestination', () => {
+    it('sends findOne with source, user_id as an ObjectId, offer_id, merchant_id and destination_hash in this key order and no projection, awaits it with no lean and no exec, and reads the document through toObject', async () => {
+      const { model, calls } = documents(STORED_LINK);
+
+      await adapterOf({ deeplink: model }).findExactDestination(EXACT_READ);
+
+      expectSent(calls, [
+        [
+          'findOne',
+          {
+            source: 'involve',
+            user_id: new Types.ObjectId(LINK_MEMBER),
+            offer_id: 7001,
+            merchant_id: 8001,
+            destination_hash: HASH,
+          },
+        ],
+        ['toObject'],
+      ]);
+    });
+
+    it('answers the document whole, in the order toObject gives, with every id as hex and every date as a date', async () => {
+      const found = await adapterOf({
+        deeplink: documents(STORED_LINK).model,
+      }).findExactDestination(EXACT_READ);
+
+      expect(found).toStrictEqual({
+        ...STORED_LINK,
+        _id: LINK_ID.toHexString(),
+        user_id: LINK_MEMBER,
+      });
+      expect(Object.keys(found!)).toEqual(Object.keys(STORED_LINK));
+      expect(found?.createdAt).toBeInstanceOf(Date);
+    });
+
+    it('answers null when no row matches, and reads no document', async () => {
+      const { model, calls } = documents(null);
+
+      await expect(
+        adapterOf({ deeplink: model }).findExactDestination(EXACT_READ),
+      ).resolves.toBeNull();
+      expect(calls.map(([name]) => name)).toEqual(['findOne']);
+    });
+
+    it('throws for a member id that is not an ObjectId, before any command', async () => {
+      const { model, calls } = documents(STORED_LINK);
+
+      await expect(
+        adapterOf({ deeplink: model }).findExactDestination({
+          ...EXACT_READ,
+          userId: 'not-a-member-id',
+        }),
+      ).rejects.toThrow();
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe('findLegacyGeneralDestination', () => {
+    it('sends findOne with user_id as an ObjectId, offer_id, merchant_id, no destination_hash and the $and of the source and destination $ors in this key order, no projection, awaited with no lean and no exec, and reads the document through toObject', async () => {
+      const { model, calls } = documents(STORED_LINK);
+
+      await adapterOf({ deeplink: model }).findLegacyGeneralDestination(
+        LEGACY_READ,
+      );
+
+      expectSent(calls, [
+        [
+          'findOne',
+          {
+            user_id: new Types.ObjectId(LINK_MEMBER),
+            offer_id: 7001,
+            merchant_id: 8001,
+            destination_hash: { $exists: false },
+            $and: [
+              {
+                $or: [{ source: 'involve' }, { source: { $exists: false } }],
+              },
+              {
+                $or: [
+                  { destination_url: '' },
+                  { destination_url: { $exists: false } },
+                ],
+              },
+            ],
+          },
+        ],
+        ['toObject'],
+      ]);
+    });
+
+    it('answers the document whole, with every id as hex', async () => {
+      const found = await adapterOf({
+        deeplink: documents(STORED_LINK).model,
+      }).findLegacyGeneralDestination(LEGACY_READ);
+
+      expect(found).toStrictEqual({
+        ...STORED_LINK,
+        _id: LINK_ID.toHexString(),
+        user_id: LINK_MEMBER,
+      });
+    });
+
+    it('answers null when no row matches, and reads no document', async () => {
+      const { model, calls } = documents(null);
+
+      await expect(
+        adapterOf({ deeplink: model }).findLegacyGeneralDestination(
+          LEGACY_READ,
+        ),
+      ).resolves.toBeNull();
+      expect(calls.map(([name]) => name)).toEqual(['findOne']);
+    });
+
+    it('throws for a member id that is not an ObjectId, before any command', async () => {
+      const { model, calls } = documents(STORED_LINK);
+
+      await expect(
+        adapterOf({ deeplink: model }).findLegacyGeneralDestination({
+          ...LEGACY_READ,
+          userId: 'not-a-member-id',
+        }),
+      ).rejects.toThrow();
+      expect(calls).toEqual([]);
+    });
+  });
+
+  it('takes a link row a stand-in answers plain as it is, with its ids as hex', async () => {
+    const plain = {
+      findOne: jest.fn(async () => ({
+        _id: LINK_ID,
+        user_id: new Types.ObjectId(LINK_MEMBER),
+        deeplink: 'https://invol.co/plain',
+      })),
+    };
+    const adapter = adapterOf({ deeplink: plain });
+
+    await expect(adapter.findExactDestination(EXACT_READ)).resolves.toEqual({
+      _id: LINK_ID.toHexString(),
+      user_id: LINK_MEMBER,
+      deeplink: 'https://invol.co/plain',
+    });
+    await expect(
+      adapter.findLegacyGeneralDestination(LEGACY_READ),
+    ).resolves.toEqual({
+      _id: LINK_ID.toHexString(),
+      user_id: LINK_MEMBER,
+      deeplink: 'https://invol.co/plain',
+    });
+  });
+
+  describe('offerCashbackAllowedReads', () => {
+    it('hands out one OfferCashbackAllowedPort on the offer model it injects, and builds it without a read', () => {
+      const { model, calls } = cashbackOffers();
+      const adapter = adapterOf({ offer: model });
+
+      const reads = adapter.offerCashbackAllowedReads();
+
+      expect(reads).toBeInstanceOf(OfferCashbackAllowedPort);
+      expect(adapter.offerCashbackAllowedReads()).toBe(reads);
+      expect(calls).toEqual([]);
+    });
+
+    it('sends, on that offer model, the three commands the guard sent before: two exists and one distinct, with their filters in this key order', async () => {
+      const { model, calls } = cashbackOffers();
+      const reads = adapterOf({ offer: model }).offerCashbackAllowedReads();
+
+      await reads.existsFlaggedInvolveProgramme(1001);
+      await reads.distinctInvolveProviderOfferIds(2001);
+      await reads.existsInvolveProgrammeForbidden(9100);
+
+      expectSent(calls, [
+        [
+          'exists',
+          {
+            offer_id: 1001,
+            source: { $in: ['involve', null] },
+            cashback_allowed: false,
+          },
+        ],
+        [
+          'distinct',
+          'provider_offer_id',
+          { offer_id: 2001, source: { $in: ['involve', null] } },
+        ],
+        [
+          'exists',
+          {
+            source: { $in: ['involve', null] },
+            cashback_allowed: false,
+            $or: [{ offer_id: 9100 }, { provider_offer_id: 9100 }],
+          },
+        ],
+      ]);
+    });
+  });
+
+  describe('store failures and logging', () => {
+    const MEMBER_TEXT = 'member text that must never be logged';
+    const down = new Error(`store down ${MEMBER_TEXT}`);
+    // Each read is refused only when it is awaited, as a lazy Mongoose query
+    // is, so a mutant that chains a call the model lacks fails by name and
+    // leaves no refused promise unhandled.
+    const refusing = () => ({
+      findOne: () => new LazyQuery(() => Promise.reject(down)),
+      exists: () => new LazyQuery(() => Promise.reject(down)),
+      distinct: () => new LazyQuery(() => Promise.reject(down)),
+    });
+
+    it('rethrows the store error of each read unchanged, and answers no null, no false and no empty list', async () => {
+      const adapter = adapterOf({ offer: refusing(), deeplink: refusing() });
+      const reads = adapter.offerCashbackAllowedReads();
+
+      await expect(adapter.findExactDestination(EXACT_READ)).rejects.toBe(down);
+      await expect(
+        adapter.findLegacyGeneralDestination(LEGACY_READ),
+      ).rejects.toBe(down);
+      await expect(reads.existsFlaggedInvolveProgramme(1)).rejects.toBe(down);
+      await expect(reads.distinctInvolveProviderOfferIds(1)).rejects.toBe(down);
+      await expect(reads.existsInvolveProgrammeForbidden(1)).rejects.toBe(down);
+    });
+
+    it('logs nothing at any level, on any channel, whether a read works or fails', async () => {
+      const capture = captureEveryLog();
+      try {
+        const withText = { ...STORED_LINK, deeplink: MEMBER_TEXT };
+        const ok = adapterOf({
+          offer: cashbackOffers().model,
+          deeplink: documents(withText).model,
+        });
+        await ok.findExactDestination(EXACT_READ);
+        await ok.findLegacyGeneralDestination(LEGACY_READ);
+        await ok.offerCashbackAllowedReads().existsFlaggedInvolveProgramme(1);
+        const broken = adapterOf({ offer: refusing(), deeplink: refusing() });
+        await broken.findExactDestination(EXACT_READ).catch(() => undefined);
+        await broken
+          .findLegacyGeneralDestination(LEGACY_READ)
+          .catch(() => undefined);
+        await broken
+          .offerCashbackAllowedReads()
+          .existsInvolveProgrammeForbidden(1)
+          .catch(() => undefined);
 
         expect(capture.calls).toEqual([]);
         expect(capture.writes).toEqual([]);
