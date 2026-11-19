@@ -1,0 +1,201 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        "fake-reservation-0011"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "26",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1a-OdwAXxUhw8wm4UHRZwMOnvZY9fQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "cleared": 1,
+      "refused": []
+    }
+  },
+  "effects": {
+    "reservations": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "fake-reservation-0011",
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000011"
+          },
+          "offer_id": 5011,
+          "merchant_id": 11,
+          "destination_url": "",
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "status": "provider_rejected",
+          "owner_token": "owner-11",
+          "attempt_token": "attempt-11",
+          "lease_expires_at": {
+            "$date": "2026-11-15T02:20:00.000Z"
+          },
+          "provider_started_at": {
+            "$date": "2026-11-15T01:20:00.000Z"
+          },
+          "created_at": {
+            "$date": "2026-11-15T00:20:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-11-15T05:20:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:20:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "affiliate.stuck_reservation.cleared",
+          "entity_type": "affiliate_mint_reservation",
+          "entity_id": "fake-reservation-0011",
+          "summary": "Cleared stuck mint reservation for offer 5011 merchant 11",
+          "metadata": {
+            "offer_id": 5011,
+            "merchant_id": 11
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0011"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0011",
+          "status": "provider_started",
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000011"
+          },
+          "offer_id": 5011,
+          "merchant_id": 11,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "destination_url": "",
+          "lease_expires_at": {
+            "$date": "2026-11-15T02:20:00.000Z"
+          },
+          "provider_status_code": {
+            "$exists": false
+          },
+          "tracked_deeplink": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000011"
+          },
+          "offer_id": 5011,
+          "merchant_id": 11,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0011",
+          "status": "provider_started",
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000011"
+          },
+          "offer_id": 5011,
+          "merchant_id": 11,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7",
+          "destination_url": "",
+          "lease_expires_at": {
+            "$date": "2026-11-15T02:20:00.000Z"
+          },
+          "provider_status_code": {
+            "$exists": false
+          },
+          "tracked_deeplink": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "provider_rejected",
+            "updated_at": {
+              "$date": "2026-11-15T05:20:00.000Z"
+            }
+          },
+          "$unset": {
+            "ops_alerted_at": ""
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:20:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "affiliate.stuck_reservation.cleared",
+          "entity_type": "affiliate_mint_reservation",
+          "entity_id": "fake-reservation-0011",
+          "summary": "Cleared stuck mint reservation for offer 5011 merchant 11",
+          "metadata": {
+            "offer_id": 5011,
+            "merchant_id": 11
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

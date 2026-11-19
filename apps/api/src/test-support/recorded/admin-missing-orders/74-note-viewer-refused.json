@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/missing-orders/66a530000000000000000003/notes",
+    "body": {
+      "text": "x"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "215",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d7-3/JC1owVLPxw0BdhpZDJPCu4xOQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T06:16:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000003/notes"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/missing-orders/66a530000000000000000003/notes U+2192 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

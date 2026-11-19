@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders/66a530000000000000000011"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-KyF3JSH3kvhI9EneB2gB5D4l/II\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:54:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000011"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000011"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "66a510000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/missing-orders/66a530000000000000000011 U+2192 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

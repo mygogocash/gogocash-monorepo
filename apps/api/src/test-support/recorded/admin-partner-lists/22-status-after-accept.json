@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/partner-lists"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "551",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"227-yQDp7fk9c65tg/yccj3Wj5qUWCw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "source": "involve",
+          "partner": "Involve",
+          "last_good_count": 1000,
+          "last_good_at": "2026-11-10T00:00:00.000Z",
+          "minimum_count": 800,
+          "refused": null,
+          "can_accept": false,
+          "cannot_accept_reason": "nothing_refused",
+          "last_accepted": null
+        },
+        {
+          "source": "optimise",
+          "partner": "Optimise",
+          "last_good_count": 300,
+          "last_good_at": "2026-11-12T00:00:00.000Z",
+          "minimum_count": 240,
+          "refused": null,
+          "can_accept": false,
+          "cannot_accept_reason": "nothing_refused",
+          "last_accepted": {
+            "count": 300,
+            "previous_count": 500,
+            "at": "2026-11-15T05:20:00.000Z",
+            "by_label": "recorder@gogocash.co"
+          }
+        }
+      ]
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": {
+            "$in": [
+              "involve",
+              "optimise"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

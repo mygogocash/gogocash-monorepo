@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links/66a420000000000000000999"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-mSRr1TvQFHrMONJ1XJ/76ZRK0JY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Shop not found.",
+      "timestamp": "2026-11-15T05:27:00.000Z",
+      "path": "/admin/shop-links/66a420000000000000000999"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000999"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/shop-links/66a420000000000000000999 U+2192 404: Shop not found.",
+          "NotFoundException: Shop not found."
+        ]
+      }
+    ]
+  }
+}

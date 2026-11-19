@@ -6,10 +6,10 @@
     "unresolved": "A site where no model and no raw collection is visible in the transaction's work (the callback, a hook, or a function of the same file passed by name), nor, one step on, in a method or function of the same file that the work hands the session to. `sessionPassedTo` names real destinations only: a call that is given the session; a function passed as the work; `name (work passed in)` for work the enclosing function received as a parameter; and `callee (no session)` for a call the work makes when it never uses the session itself. In a `TransactionPort.run` callback a call on a port with the token is read through the same method of the port's MongoDB adapter (the one `*.mongo.adapter.ts` class that extends the port and imports it from the same file as the service); `Port.method (no adapter found)`, `Port.method (more than one adapter)` and `Port.method (no adapter method found)` say why one is not, and list no models. A receiver is read from its own class or function; one with no declaration there (a call result, an alias, a subclass type) is not followed."
   },
   "counts": {
-    "opening": 55,
-    "wrapper": 45,
+    "opening": 58,
+    "wrapper": 42,
     "wrapper-caller": 92,
-    "unresolved": 56
+    "unresolved": 58
   },
   "wrappers": [
     {
@@ -135,11 +135,6 @@
     {
       "name": "upsertWithAttributionReceipt",
       "file": "involve/conversion-ingest.service.ts",
-      "reach": "private"
-    },
-    {
-      "name": "inCouponTransaction",
-      "file": "offer/offer.service.ts",
       "reach": "private"
     },
     {
@@ -2077,10 +2072,10 @@
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.updateCoupon",
-      "via": "inCouponTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "couponModel",
@@ -2088,51 +2083,44 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "activity.appendRequired",
+        "OfferCouponWritePort.findCouponInRun",
+        "OfferCouponWritePort.findOfferCountries",
+        "OfferCouponWritePort.updateCoupon",
+        "this.appendCouponActivity",
         "this.assertStoredCouponOfferWritable"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.updateCoupon",
-      "via": "inCouponTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 2,
       "models": [
         "couponModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "activity.appendRequired"
+        "OfferCouponWritePort.createCoupon",
+        "this.appendCouponActivity"
       ],
       "unresolved": false
     },
     {
-      "kind": "wrapper",
-      "file": "offer/offer.service.ts",
-      "enclosing": "OfferService.inCouponTransaction",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
-      "collections": [],
-      "sessionPassedTo": [
-        "work"
-      ],
-      "unresolved": true
-    },
-    {
-      "kind": "wrapper-caller",
+      "kind": "opening",
       "file": "offer/offer.service.ts",
       "enclosing": "OfferService.archiveCoupon",
-      "via": "inCouponTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "couponModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "activity.appendRequired"
+        "OfferCouponWritePort.archiveIfLive",
+        "OfferCouponWritePort.couponExists",
+        "this.appendCouponActivity"
       ],
       "unresolved": false
     },
@@ -2718,38 +2706,51 @@
       "kind": "wrapper",
       "file": "policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.execute",
-      "via": "withIntegrityMutation",
-      "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "policy/policy-media-write.service.ts",
-      "enclosing": "PolicyMediaWriteService.execute",
-      "via": "withIntegrityMutation",
-      "ordinal": 2,
-      "models": [
-        "commandModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "policy/policy-media-write.service.ts",
-      "enclosing": "PolicyMediaWriteService.execute",
       "via": "commit",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "(the wrapper's own work)"
+        "input.commit"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.executeWithTx",
+      "via": "commit",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "input.commit"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.uploadAndMark",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.commands.confirmUpload"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "policy/policy-media-write.service.ts",
+      "enclosing": "PolicyMediaWriteService.uploadAndMark",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.commands.markCommitting"
       ],
       "unresolved": true
     },
@@ -2787,16 +2788,18 @@
       "kind": "wrapper",
       "file": "policy/policy-media-write.service.ts",
       "enclosing": "PolicyMediaWriteService.commit",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "commandModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "input.commit",
+        "PolicyMediaWritePort.committingCommand",
+        "PolicyMediaWritePort.markCommitted",
+        "ownerCommit",
         "this.integrityFence.fenceReady",
-        "this.registry.touchAttachInSession"
+        "this.registry.touchAttach"
       ],
       "unresolved": false
     },

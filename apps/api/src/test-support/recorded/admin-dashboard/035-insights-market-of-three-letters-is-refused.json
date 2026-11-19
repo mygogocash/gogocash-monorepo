@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/insights?market=THA"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-Lsqyd8t4lfIbovjgMg7CYhyo/l4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be a two-letter ISO 3166-1 alpha-2 code",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/dashboard/insights?market=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [],
+    "warnings": [],
+    "failedCalls": [],
+    "commands": []
+  }
+}

@@ -208,10 +208,12 @@ function realShopRule(
     (this: unknown, ...args: unknown[]) => Promise<unknown>
   >;
   const self: Record<string, unknown> = {
-    // #6466 Part 4: the ingest reads offers and links through its port.
+    // #6466 Part 4: the ingest reads offers and links through its port. These
+    // two reads touch no conversion, so its Conversion model is an empty stub.
     store: new MongoConversionIngestAdapter(
       fakeModel(offers) as never,
       fakeModel(deeplinks) as never,
+      {} as never,
     ),
     relinkedInvolveMintIdentity: (...args: unknown[]) =>
       ingest.relinkedInvolveMintIdentity.apply(self, args),

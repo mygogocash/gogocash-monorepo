@@ -1,0 +1,98 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import/preview",
+    "body": {
+      "country": "SG"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "426",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1aa-+UMXUUOsufgz5V1NvwRvqTkHh4M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "country": "SG",
+      "counts": {
+        "create": 0,
+        "update": 0,
+        "skip": 1
+      },
+      "skipped_by_reason": {
+        "invalid_link": 1
+      },
+      "create": [],
+      "update": [],
+      "skip": [
+        {
+          "involve_shop_id": 8094,
+          "shop_name": "Synthetic Feed 8094",
+          "reason": "invalid_link",
+          "detail": "A Shopee SG shop link must be on shopee.sg. Use the shop's page on shopee.sg, not a short or share link."
+        }
+      ],
+      "truncated": false,
+      "plan_hash": "09b6207e419d577dae1f68b70c03cebe5c77278884f5aafc1652a0f54d99987a"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "active": true,
+          "country": {
+            "$regex": "^(sg|singapore)$",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "cashbackRate": 1,
+          "periodStart": 1,
+          "periodEnd": 1,
+          "offerId": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "marketplace": "shopee",
+          "country": "SG"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "involve_shop_id": 1,
+          "shop_key": 1,
+          "shop_name": 1,
+          "shop_url": 1,
+          "offer_id": 1,
+          "cashback_rate": 1,
+          "logo_url": 1,
+          "xtra_valid_from": 1,
+          "xtra_valid_until": 1,
+          "admin_edited_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

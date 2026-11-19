@@ -1,0 +1,428 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "5070",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13ce-1XkTHdNOwUfRTG6Np1mZ2QV5iaw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "66a420000000000000000001",
+          "shop_name": "Synthetic Shop A",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-shop-a",
+          "cashback_rate": 2.5,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": true,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        },
+        {
+          "id": "66a420000000000000000002",
+          "shop_name": "Synthetic Shop B",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/shop/1000001",
+          "cashback_rate": 3,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "admin",
+          "xtra_valid_from": "2026-10-01T00:00:00.000Z",
+          "xtra_valid_until": null,
+          "enabled": true,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": 2,
+          "same_shop_orders_30d": 1
+        },
+        {
+          "id": "66a420000000000000000004",
+          "shop_name": "Synthetic Shop C21",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-shop-c21",
+          "cashback_rate": 2,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": true,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        },
+        {
+          "id": "66a420000000000000000006",
+          "shop_name": "Synthetic Shop E",
+          "marketplace": "lazada",
+          "country": "TH",
+          "shop_url": "https://www.lazada.co.th/shop/synthetic-shop-e",
+          "cashback_rate": 2,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000003",
+            "name": "Synthetic Lazada TH",
+            "partner": "Involve Asia"
+          },
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": true,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        },
+        {
+          "id": "66a420000000000000000003",
+          "shop_name": "Synthetic Shop C.1",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/shop/1000002",
+          "cashback_rate": 2,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": 0,
+          "same_shop_orders_30d": 0
+        },
+        {
+          "id": "66a420000000000000000007",
+          "shop_name": "Synthetic Shop F",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-shop-f",
+          "cashback_rate": 2,
+          "logo_url": null,
+          "programme": null,
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        },
+        {
+          "id": "66a420000000000000000011",
+          "shop_name": "Synthetic Xtra Four",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-xtra-4",
+          "cashback_rate": 1.5,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "involve_xtra",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        },
+        {
+          "id": "66a420000000000000000008",
+          "shop_name": "Synthetic Xtra One",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-xtra-1",
+          "cashback_rate": 1.5,
+          "logo_url": "https://example.invalid/xtra-old.png",
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "involve_xtra",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        },
+        {
+          "id": "66a420000000000000000010",
+          "shop_name": "Synthetic Xtra Three",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-xtra-3",
+          "cashback_rate": 1.5,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "involve_xtra",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        },
+        {
+          "id": "66a420000000000000000009",
+          "shop_name": "Synthetic Xtra Two",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-xtra-2",
+          "cashback_rate": 1.5,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "involve_xtra",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": null,
+          "same_shop_orders_30d": null
+        }
+      ],
+      "total": 10,
+      "on": 4,
+      "page": 1,
+      "limit": 20,
+      "totalPages": 1
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {
+              "country": {
+                "$in": [
+                  "TH"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {
+              "country": {
+                "$in": [
+                  "TH"
+                ]
+              },
+              "enabled": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "country": {
+            "$in": [
+              "TH"
+            ]
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "enabled": -1,
+          "shop_name": 1,
+          "_id": 1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000001"
+              },
+              {
+                "$oid": "66a410000000000000000003"
+              },
+              {
+                "$oid": "66a410000000000000000099"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "provider_shop_id": {
+                "$in": [
+                  "1000001",
+                  "1000002"
+                ]
+              },
+              "datetime_conversion": {
+                "$gte": {
+                  "$date": "2026-10-16T05:11:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": {
+                "shop": "$provider_shop_id",
+                "order": {
+                  "$cond": [
+                    {
+                      "$and": [
+                        {
+                          "$eq": [
+                            {
+                              "$type": "$adv_sub1"
+                            },
+                            "string"
+                          ]
+                        },
+                        {
+                          "$ne": [
+                            "$adv_sub1",
+                            ""
+                          ]
+                        }
+                      ]
+                    },
+                    "$adv_sub1",
+                    "$conversion_id"
+                  ]
+                }
+              },
+              "same_shop": {
+                "$max": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$provider_same_shop",
+                        true
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$_id.shop",
+              "orders": {
+                "$sum": 1
+              },
+              "same_shop_orders": {
+                "$sum": "$same_shop"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

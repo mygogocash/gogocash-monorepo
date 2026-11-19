@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept",
+    "body": {
+      "reason": " Checked with the partner: the smaller list is real ",
+      "confirm": true,
+      "refused_at": "2026-11-12T00:00:00.000Z",
+      "refused_count": 300
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "188",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bc-h0QUYFpPDXjhqdsgBtN111u1WlY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Accepting a partner list is HQ-only: it changes what every market hides.",
+      "timestamp": "2026-11-15T05:30:00.000Z",
+      "path": "/admin/partner-lists/optimise/accept"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": []
+  }
+}

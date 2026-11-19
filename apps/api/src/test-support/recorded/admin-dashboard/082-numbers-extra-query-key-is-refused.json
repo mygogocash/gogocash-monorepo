@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/numbers?include=share"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-Lr1Os07gkD/I0EnySwJUmsuBdAE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property include should not exist",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/dashboard/numbers?include=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [],
+    "warnings": [],
+    "failedCalls": [],
+    "commands": []
+  }
+}

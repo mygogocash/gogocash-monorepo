@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/stuck-reservations/clear",
+    "body": {
+      "reservation_ids": [
+        "fake-reservation-0001"
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-HlnMXb+eq/j6u7p5VW+dgQzCdZU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:32:00.000Z",
+      "path": "/admin/affiliate/stuck-reservations/clear"
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "_id": "fake-reservation-0001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

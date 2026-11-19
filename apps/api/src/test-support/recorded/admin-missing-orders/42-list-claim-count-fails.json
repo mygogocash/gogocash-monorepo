@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/missing-orders?search=ORD-1001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-rX5dLPGW9gP91ra4j+XiAosJ5hw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:44:00.000Z",
+      "path": "/admin/missing-orders?search=[redacted]"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "$or": [
+            {
+              "order_id": {
+                "$regex": "ORD-1001",
+                "$options": "i"
+              }
+            },
+            {
+              "customer_snapshot.name": {
+                "$regex": "ORD-1001",
+                "$options": "i"
+              }
+            },
+            {
+              "customer_snapshot.email": {
+                "$regex": "ORD-1001",
+                "$options": "i"
+              }
+            },
+            {
+              "offer_snapshot.name": {
+                "$regex": "ORD-1001",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 20,
+        "sort": {
+          "createdAt": -1
+        },
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/missing-orders?search=[redacted] U+2192 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

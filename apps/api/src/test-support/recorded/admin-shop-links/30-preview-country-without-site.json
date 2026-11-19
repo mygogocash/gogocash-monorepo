@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import/preview",
+    "body": {
+      "country": "XX"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-pGPv+EJq/oTcSvd+9zx6moFajwE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Shopee has no site for XX.",
+      "timestamp": "2026-11-15T05:30:00.000Z",
+      "path": "/admin/shop-links/xtra-import/preview"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links/xtra-import/preview U+2192 400: Shopee has no site for XX.",
+          "BadRequestException: Shopee has no site for XX."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,289 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/tracking-links"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2890",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4a-9uQYlzv3awpn50wpD9eCVxk4Eak\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "66a220000000000000000002",
+          "user_id": "66a210000000000000000001",
+          "email": "synthetic-1@example.invalid",
+          "source": "optimise",
+          "offer_id": 5002,
+          "offer_name": "",
+          "deeplink": "https://example.invalid/t/2",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-14T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000004",
+          "user_id": "66a210000000000000000002",
+          "email": "synthetic-2@example.invalid",
+          "source": "involve",
+          "offer_id": 5099,
+          "offer_name": "",
+          "deeplink": "https://example.invalid/t/4",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-13T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000001",
+          "user_id": "66a210000000000000000001",
+          "email": "synthetic-1@example.invalid",
+          "source": "involve",
+          "offer_id": 5001,
+          "offer_name": "Synthetic Offer 5001",
+          "deeplink": "https://example.invalid/t/1",
+          "clicks": 2,
+          "last_click_at": "2026-11-10T01:00:00.000Z",
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-12T02:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000006",
+          "user_id": "66a210000000000000000004",
+          "email": "synthetic-4@example.invalid",
+          "source": "involve",
+          "offer_id": null,
+          "offer_name": "",
+          "deeplink": "https://example.invalid/t/6",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-11T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000008",
+          "user_id": "66a210000000000000000001",
+          "email": "synthetic-1@example.invalid",
+          "source": "involve_xtra_click",
+          "offer_id": 5001,
+          "offer_name": "Synthetic Offer 5001",
+          "deeplink": "https://example.invalid/t/8",
+          "clicks": 1,
+          "last_click_at": "2026-11-10T03:00:00.000Z",
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-10T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000005",
+          "user_id": "66a210000000000000000003",
+          "email": "synthetic-3@example.invalid",
+          "source": "accesstrade",
+          "offer_id": 5001,
+          "offer_name": "Synthetic Offer 5001",
+          "deeplink": "https://example.invalid/t/5",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-09T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000003",
+          "user_id": "66a210000000000000000002",
+          "email": "synthetic-2@example.invalid",
+          "source": "involve",
+          "offer_id": 5001,
+          "offer_name": "Synthetic Offer 5001",
+          "deeplink": "https://example.invalid/t/3",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-08T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000007",
+          "user_id": "",
+          "email": "",
+          "source": "involve",
+          "offer_id": 5002,
+          "offer_name": "",
+          "deeplink": "https://example.invalid/t/7",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": "2026-11-01T00:00:00.000Z",
+          "updatedAt": "2026-11-07T00:00:00.000Z"
+        },
+        {
+          "_id": "66a220000000000000000009",
+          "user_id": "66a210000000000000000002",
+          "email": "synthetic-2@example.invalid",
+          "source": "involve",
+          "offer_id": 5002,
+          "offer_name": "",
+          "deeplink": "",
+          "clicks": 0,
+          "last_click_at": null,
+          "createdAt": null,
+          "updatedAt": null
+        }
+      ],
+      "meta": {
+        "total": 9,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member tracking links",
+          "metadata": {
+            "result_count": 9,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "66a210000000000000000001",
+              "66a210000000000000000002",
+              "66a210000000000000000004",
+              "66a210000000000000000003"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:01:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "deeplinks",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {},
+        "limit": 20,
+        "sort": {
+          "updatedAt": -1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a210000000000000000001"
+              },
+              {
+                "$oid": "66a210000000000000000002"
+              },
+              {
+                "$oid": "66a210000000000000000004"
+              },
+              {
+                "$oid": "66a210000000000000000003"
+              },
+              {
+                "$oid": "66a210000000000000000009"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              5002,
+              5099,
+              5001
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:01:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "tracking_link.list_viewed",
+          "entity_type": "tracking_link",
+          "summary": "Viewed member tracking links",
+          "metadata": {
+            "result_count": 9,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "66a210000000000000000001",
+              "66a210000000000000000002",
+              "66a210000000000000000004",
+              "66a210000000000000000003"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:01:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ]
+  }
+}

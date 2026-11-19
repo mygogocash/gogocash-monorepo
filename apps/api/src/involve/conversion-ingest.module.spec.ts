@@ -3,7 +3,12 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import {
+  legacyNetworkConversionId,
+  networkConversionId,
+} from 'src/affiliate/network-conversion-id';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
@@ -16,12 +21,25 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolveModule } from './involve.module';
 import { Deeplink } from './schemas/deeplink.schema';
 
+// The exchange-rate lookup is the one call that leaves the process (an
+// exchange-rate website), and CI must never reach it: the stub-port case below
+// prices a JPY row. It answers a fixed rate for one unit; the rest of
+// `utils/helper` is real.
+jest.mock('src/utils/helper', () => ({
+  ...jest.requireActual('src/utils/helper'),
+  convertToUSDWithSource: async () => ({
+    usdAmount: 0.0067,
+    exchangeRate: 0.0067,
+  }),
+}));
+
 /**
- * #6466 Part 4: InvolveModule provides the port that ConversionIngestService
- * injects, non-optionally, for its catalogue and mint-evidence reads. CI boots
- * no Nest app against a database, so the wiring is pinned here.
+ * #6466 Part 4 and Part 5: InvolveModule provides the port that
+ * ConversionIngestService injects, non-optionally, for its catalogue,
+ * mint-evidence and stored-conversion reads. CI boots no Nest app against a
+ * database, so the wiring is pinned here.
  */
-describe('ConversionIngestPort wiring (#6466 Part 4)', () => {
+describe('ConversionIngestPort wiring (#6466 Parts 4 and 5)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, InvolveModule) as unknown[] | undefined) ?? [];
 
@@ -35,7 +53,7 @@ describe('ConversionIngestPort wiring (#6466 Part 4)', () => {
     });
   });
 
-  it('registers the two models the adapter injects', () => {
+  it('registers the three models the adapter injects', () => {
     const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
       (imported) =>
         (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
@@ -44,6 +62,7 @@ describe('ConversionIngestPort wiring (#6466 Part 4)', () => {
     );
     expect(tokens).toContain(getModelToken(Offer.name));
     expect(tokens).toContain(getModelToken(Deeplink.name));
+    expect(tokens).toContain(getModelToken(Conversion.name));
   });
 
   describe('ConversionIngestService resolved with the real adapter over one stub per model', () => {
@@ -60,12 +79,24 @@ describe('ConversionIngestPort wiring (#6466 Part 4)', () => {
       return query;
     };
 
+    /** A stored Involve row claim-attached to MEMBER, as the preview reads it. */
+    const ATTACHED_ROW = {
+      conversion_id: 7001,
+      attribution_source: 'member_claim',
+      user_id: MEMBER,
+    };
+
     const stubs = () => ({
       offers: {
         findOne: jest.fn(() => leanQuery({ merchant_id: 77 })),
       },
       deeplinks: {
         exists: jest.fn(async () => ({ _id: 'link' })),
+      },
+      conversions: {
+        who: 'conversion',
+        findOne: jest.fn(() => leanQuery(ATTACHED_ROW)),
+        countDocuments: jest.fn(async () => 2),
       },
     });
 
@@ -76,11 +107,11 @@ describe('ConversionIngestPort wiring (#6466 Part 4)', () => {
           CONVERSION_INGEST_PORT_PROVIDER,
           { provide: getModelToken(Offer.name), useValue: models.offers },
           { provide: getModelToken(Deeplink.name), useValue: models.deeplinks },
-          // A distinct stub for every other model the service injects, so a
-          // token crossed with one of the two above fails a test by name.
+          // A distinct stub for every model the service and the adapter inject,
+          // so a token crossed with another fails a test by name.
           {
             provide: getModelToken(Conversion.name),
-            useValue: { who: 'conversion' },
+            useValue: models.conversions,
           },
           { provide: getModelToken(User.name), useValue: { who: 'user' } },
         ],
@@ -157,6 +188,285 @@ describe('ConversionIngestPort wiring (#6466 Part 4)', () => {
         expect(models.offers.findOne).not.toHaveBeenCalled();
       } finally {
         await moduleRef.close();
+      }
+    });
+
+    it('reads a stored Involve conversion on the Conversion model and on no other', async () => {
+      const models = stubs();
+      const moduleRef = await resolve(models);
+      try {
+        await expect(
+          moduleRef
+            .get(ConversionIngestService)
+            .previewClaimAttach('7001', MEMBER),
+        ).resolves.toMatchObject({
+          attachable: false,
+          reason: 'already_attached',
+          user_id: MEMBER,
+        });
+
+        expect(models.conversions.findOne.mock.calls).toEqual([
+          [{ conversion_id: '7001', source: { $in: ['involve', null] } }],
+        ]);
+        expect(models.offers.findOne).not.toHaveBeenCalled();
+        expect(models.deeplinks.exists).not.toHaveBeenCalled();
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('counts the rows that share a conversion id on the Conversion model and on no other', async () => {
+      const models = stubs();
+      models.conversions.findOne.mockImplementation(() =>
+        leanQuery({ conversion_id: 7001, attribution_source: 'gototrack' }),
+      );
+      const moduleRef = await resolve(models);
+      try {
+        await expect(
+          moduleRef
+            .get(ConversionIngestService)
+            .previewClaimAttach('7001', MEMBER),
+        ).resolves.toMatchObject({
+          attachable: false,
+          reason: 'ambiguous_conversion_id',
+        });
+
+        expect(models.conversions.countDocuments.mock.calls).toEqual([
+          [{ conversion_id: '7001' }],
+        ]);
+        expect(models.offers.findOne).not.toHaveBeenCalled();
+        expect(models.deeplinks.exists).not.toHaveBeenCalled();
+      } finally {
+        await moduleRef.close();
+      }
+    });
+  });
+
+  // The contract shows what the adapter sends; this shows that each of the nine
+  // reads the service used to send itself now asks the port, with the same
+  // arguments, and nothing else. The Conversion model is a stub that fails if
+  // the service reads it directly, so a read that bypasses the port fails here.
+  describe('ConversionIngestService on a stub port: each stored-state read asks the port', () => {
+    const DERIVED = networkConversionId('optimise', 'OPT-1');
+    const LEGACY = legacyNetworkConversionId('optimise', 'OPT-1');
+    const IMPACT = networkConversionId('impact', 'IMP-1');
+
+    const portStub = () => ({
+      networkOrderRow: jest.fn(async () => null as unknown),
+      postbackPredecessor: jest.fn(async () => null as unknown),
+      pinnedFxRow: jest.fn(async () => null as unknown),
+      manualAttributionRow: jest.fn(async () => null as unknown),
+      conversionRow: jest.fn(async () => null as unknown),
+      involveConversionRow: jest.fn(async () => null as unknown),
+      conversionRowCount: jest.fn(async () => 0 as unknown),
+      claimAttachRow: jest.fn(async () => null as unknown),
+    });
+    type PortStub = ReturnType<typeof portStub>;
+
+    async function resolve(port: PortStub) {
+      const conversionModel = {
+        findOne: jest.fn(() => {
+          throw new Error('the service read conversions without the port');
+        }),
+        countDocuments: jest.fn(() => {
+          throw new Error('the service counted conversions without the port');
+        }),
+      };
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          ConversionIngestService,
+          { provide: ConversionIngestPort, useValue: port },
+          { provide: getModelToken(Offer.name), useValue: { who: 'offer' } },
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: conversionModel,
+          },
+          { provide: getModelToken(User.name), useValue: { who: 'user' } },
+          // `releaseQuarantinedAttribution` answers before any read without it.
+          {
+            provide: QuestConversionLifecycleService,
+            useValue: { who: 'lifecycle' },
+          },
+        ],
+      }).compile();
+      return {
+        moduleRef,
+        conversionModel,
+        service: moduleRef.get(ConversionIngestService) as unknown as Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        >,
+      };
+    }
+
+    const READS: [
+      string,
+      keyof PortStub,
+      unknown[],
+      (
+        service: Record<string, (...args: unknown[]) => Promise<unknown>>,
+      ) => Promise<unknown>,
+    ][] = [
+      [
+        'storedNetworkConversionId, a network with a legacy id',
+        'networkOrderRow',
+        ['optimise', 'OPT-1', [DERIVED, LEGACY]],
+        (s) =>
+          s.storedNetworkConversionId(
+            { provider_conversion_id: 'OPT-1', conversion_id: 555 },
+            'optimise',
+          ),
+      ],
+      [
+        'storedNetworkConversionId, a network with no legacy id',
+        'networkOrderRow',
+        ['impact', 'IMP-1', [IMPACT]],
+        (s) =>
+          s.storedNetworkConversionId(
+            { provider_conversion_id: 'IMP-1', conversion_id: 556 },
+            'impact',
+          ),
+      ],
+      [
+        'findPostbackPredecessor for involve leaves the partner order id out',
+        'postbackPredecessor',
+        [7001, 'involve', null],
+        (s) =>
+          s.findPostbackPredecessor(
+            { conversion_id: 7001, provider_conversion_id: 'IGNORED' },
+            'involve',
+          ),
+      ],
+      [
+        'findPostbackPredecessor for another network passes the partner order id as text',
+        'postbackPredecessor',
+        [7001, 'optimise', '12345'],
+        (s) =>
+          s.findPostbackPredecessor(
+            { conversion_id: 7001, provider_conversion_id: 12345 },
+            'optimise',
+          ),
+      ],
+      [
+        'findPostbackPredecessor for another network with none passes null',
+        'postbackPredecessor',
+        [7001, 'impact', null],
+        (s) => s.findPostbackPredecessor({ conversion_id: 7001 }, 'impact'),
+      ],
+      [
+        'priceConversionForLedger, for a currency the ledger does not use',
+        'pinnedFxRow',
+        [7001],
+        (s) =>
+          s.priceConversionForLedger(
+            { currency: 'JPY', payout: 1, sale_amount: 1 },
+            7001,
+            'authoritative_pull',
+          ),
+      ],
+      [
+        'recoverPersistedManualAttribution',
+        'manualAttributionRow',
+        [7001],
+        (s) => s.recoverPersistedManualAttribution({ conversion_id: 7001 }),
+      ],
+      [
+        'releaseQuarantinedAttribution',
+        'conversionRow',
+        ['7001'],
+        (s) => s.releaseQuarantinedAttribution('7001', { reviewedBy: 'R' }),
+      ],
+      [
+        'releaseLostRaceAnswer',
+        'conversionRow',
+        ['7001'],
+        (s) => s.releaseLostRaceAnswer('7001'),
+      ],
+      [
+        'loadClaimAttachRow',
+        'involveConversionRow',
+        ['7001'],
+        (s) => s.loadClaimAttachRow('7001'),
+      ],
+      [
+        'conversionIdIsAmbiguous',
+        'conversionRowCount',
+        ['7001'],
+        (s) => s.conversionIdIsAmbiguous('7001'),
+      ],
+      [
+        'findMemberClaimAttachment',
+        'claimAttachRow',
+        [7001],
+        (s) => s.findMemberClaimAttachment(7001, null),
+      ],
+    ];
+
+    it.each(READS)(
+      '%s asks the port once, with these arguments, and reads nothing else',
+      async (_name, method, args, run) => {
+        const port = portStub();
+        const { moduleRef, conversionModel, service } = await resolve(port);
+        try {
+          await run(service);
+
+          expect(port[method]).toHaveBeenCalledTimes(1);
+          expect(port[method].mock.calls[0]).toEqual(args);
+          for (const other of Object.keys(port) as (keyof PortStub)[]) {
+            if (other !== method) expect(port[other]).not.toHaveBeenCalled();
+          }
+          expect(conversionModel.findOne).not.toHaveBeenCalled();
+          expect(conversionModel.countDocuments).not.toHaveBeenCalled();
+        } finally {
+          await moduleRef.close();
+        }
+      },
+    );
+
+    it('reads two rows or more under one conversion id as ambiguous, and one or none as not', async () => {
+      const answers: [number, boolean][] = [
+        [0, false],
+        [1, false],
+        [2, true],
+        [3, true],
+      ];
+      for (const [count, ambiguous] of answers) {
+        const port = portStub();
+        port.conversionRowCount.mockResolvedValue(count);
+        const { moduleRef, service } = await resolve(port);
+        try {
+          await expect(service.conversionIdIsAmbiguous('7001')).resolves.toBe(
+            ambiguous,
+          );
+        } finally {
+          await moduleRef.close();
+        }
+      }
+    });
+
+    it('answers the stored id a network order is saved under, and the derived id when no row or no usable id is stored', async () => {
+      const answers: [unknown, number][] = [
+        [{ _id: 'row', conversion_id: LEGACY }, LEGACY],
+        [{ _id: 'row', conversion_id: DERIVED }, DERIVED],
+        [{ _id: 'row', conversion_id: String(LEGACY) }, DERIVED],
+        [{ _id: 'row', conversion_id: Number.MAX_VALUE }, DERIVED],
+        [{ _id: 'row' }, DERIVED],
+        [null, DERIVED],
+      ];
+      for (const [row, expected] of answers) {
+        const port = portStub();
+        port.networkOrderRow.mockResolvedValue(row);
+        const { moduleRef, service } = await resolve(port);
+        try {
+          await expect(
+            service.storedNetworkConversionId(
+              { provider_conversion_id: 'OPT-1', conversion_id: 555 },
+              'optimise',
+            ),
+          ).resolves.toBe(expected);
+        } finally {
+          await moduleRef.close();
+        }
       }
     });
   });

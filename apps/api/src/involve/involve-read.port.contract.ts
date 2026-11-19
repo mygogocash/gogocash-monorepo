@@ -1,15 +1,26 @@
-import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
+import {
+  expectExactPortRow,
+  expectPlainRow,
+} from 'src/test-support/mongo-port-contract';
 
+import {
+  assertInvolveCardAllowsCashback,
+  assertInvolveWrappedProgrammeAllowsCashback,
+  involveProgrammeForbidsCashback,
+} from '../offer/cashback-allowed';
+import { OfferCashbackAllowedPort } from '../offer/offer-cashback-allowed.port';
 import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from './brand-mint-circuit';
 import type {
+  ExactDestinationRead,
   InvolveReadPort,
+  LegacyGeneralDestinationRead,
   MemberConversionRead,
   MemberConversionRow,
 } from './involve-read.port';
 
 /**
- * The contract every `InvolveReadPort` adapter keeps (#6465 Parts 4 and 5a).
- * The MongoDB adapter runs it now. A later store runs the same suite.
+ * The contract every `InvolveReadPort` adapter keeps (#6465 Parts 4, 5a and
+ * 5b). The MongoDB adapter runs it now. A later store runs the same suite.
  *
  * `describeInvolveReadPortContract` covers the three reads a fake store can
  * host: the category list, the duplicate check and the fee rate.
@@ -21,6 +32,16 @@ import type {
  * makes (Part 5a): the legacy mint offer, the Xtra offer and shop, the manual
  * offer, the fee rate's Max cap, and the two reads of a mint attempt. A fake
  * store hosts them all, because each is one `findOne`.
+ *
+ * `describeCachedDestinationContract` covers Part 5b: a member's exact and
+ * legacy general tracking links, read as documents (the schema's defaults
+ * in, every stored field kept, ids as hex), and the reader the shared
+ * cashback guard reads through. The reader's own reads run the offer
+ * module's `describeOfferCashbackAllowedPortContract` in each spec file.
+ *
+ * Every `source` decoy of the Involve offer reads has a row of the sibling
+ * `manual` network too (#6799 G4), so a store, and not only the command
+ * spec, refuses a filter that lets another network in.
  *
  * Each filter predicate has its own decoy: a row that matches every other
  * condition and differs in that one alone. Each `$in` and `$or` branch has a
@@ -56,6 +77,14 @@ export interface ClickPreflightContractHarness extends InvolveReadContractHarnes
    * as the id type the shops use.
    */
   seedInvolveShops(rows: readonly SeedRow[]): Promise<void>;
+}
+
+export interface CachedDestinationContractHarness extends InvolveReadContractHarness {
+  /**
+   * `user_id` holds a member's id as 24 hex digits; the store keeps it as the
+   * id type the links use. A date is stored as a date.
+   */
+  seedDeeplinks(rows: readonly SeedRow[]): Promise<void>;
 }
 
 export interface MemberConversionContractHarness extends InvolveReadContractHarness {
@@ -390,6 +419,7 @@ export function describeClickPreflightContract(
 
       it.each([
         ['a row of another network', { source: 'optimise' }],
+        ['a row of the manual network', { source: 'manual' }],
         ['a row whose source is stored as null', { source: null }],
       ])('does not find %s', async (_label, fields) => {
         await h.seedOffers([live(1, fields)]);
@@ -488,6 +518,7 @@ export function describeClickPreflightContract(
       it.each([
         ['another offer_id', { offer_id: 7002 }],
         ['another network', { source: 'optimise' }],
+        ['the manual network', { source: 'manual' }],
         ['no source, as a legacy row has none', { source: undefined }],
         ['a source stored as null', { source: null }],
       ])('does not find a row with %s', async (_label, fields) => {
@@ -859,6 +890,7 @@ export function describeClickPreflightContract(
       > = [
         ['another offer_id', { offer_id: 7002 }],
         ['another network', { source: 'optimise' }],
+        ['the manual network', { source: 'manual' }],
         ...NOT_LIVE,
       ];
 
@@ -972,6 +1004,7 @@ export function describeClickPreflightContract(
       it.each([
         ['another offer_id', { offer_id: 7002 }],
         ['another network', { source: 'optimise' }],
+        ['the manual network', { source: 'manual' }],
       ])('answers false for a row with %s', async (_label, fields) => {
         await h.seedOffers([live(1, fields)]);
 
@@ -990,6 +1023,362 @@ export function describeClickPreflightContract(
       it('throws when the store refuses the read, and answers no false', async () => {
         await expect(
           h.brokenPort().involveOfferRowExists(OFFER),
+        ).rejects.toThrow();
+      });
+    });
+  });
+}
+
+const LINK_MEMBER = id('a1', 11);
+const LINK_OTHER_MEMBER = id('a1', 12);
+const LINK_OFFER = 7001;
+const LINK_MERCHANT = 8001;
+const LINK_TARGET = 'https://shop.example.test/p/1';
+/** Destination hashes: the contract does not hash, so any 64 hex digits do. */
+const HASH = 'a'.repeat(64);
+const OTHER_HASH = 'b'.repeat(64);
+const STAMP = new Date('2026-11-18T05:00:00.000Z');
+
+/** A member's link for one exact destination, with every field a mint stores. */
+const exactLink = (n: number, fields: Record<string, unknown> = {}): SeedRow =>
+  row({
+    id: id('d1', n),
+    offer_id: LINK_OFFER,
+    merchant_id: LINK_MERCHANT,
+    user_id: LINK_MEMBER,
+    deeplink: `https://invol.co/contract-${n}`,
+    click_date: [STAMP],
+    source: 'involve',
+    destination_url: LINK_TARGET,
+    destination_hash: HASH,
+    createdAt: STAMP,
+    updatedAt: STAMP,
+    ...fields,
+  });
+
+/** A hashless legacy general link: Involve, no destination, no hash. */
+const legacyLink = (n: number, fields: Record<string, unknown> = {}): SeedRow =>
+  row({
+    id: id('d2', n),
+    offer_id: LINK_OFFER,
+    merchant_id: LINK_MERCHANT,
+    user_id: LINK_MEMBER,
+    deeplink: `https://invol.co/legacy-${n}`,
+    click_date: [STAMP],
+    source: 'involve',
+    destination_url: '',
+    createdAt: STAMP,
+    updatedAt: STAMP,
+    ...fields,
+  });
+
+const exactRead = (
+  fields: Partial<ExactDestinationRead> = {},
+): ExactDestinationRead => ({
+  source: 'involve',
+  userId: LINK_MEMBER,
+  offerId: LINK_OFFER,
+  merchantId: LINK_MERCHANT,
+  destinationHash: HASH,
+  ...fields,
+});
+
+const legacyRead = (
+  fields: Partial<LegacyGeneralDestinationRead> = {},
+): LegacyGeneralDestinationRead => ({
+  userId: LINK_MEMBER,
+  offerId: LINK_OFFER,
+  merchantId: LINK_MERCHANT,
+  ...fields,
+});
+
+/** The 422 the shared guard answers for a programme that forbids cashback. */
+const CASHBACK_REFUSAL = {
+  statusCode: 422,
+  code: 'CASHBACK_NOT_ALLOWED',
+  message:
+    'This cashback program is not available right now. Please try another shop.',
+};
+
+/** What a rejected guard call answered: the response of an HTTP error, or its message. */
+async function refusalOf(call: Promise<unknown>): Promise<unknown> {
+  try {
+    await call;
+  } catch (error) {
+    const http = error as { getResponse?: () => unknown; message?: string };
+    return typeof http.getResponse === 'function'
+      ? http.getResponse()
+      : { message: http.message };
+  }
+  return 'allowed';
+}
+
+export function describeCachedDestinationContract(
+  name: string,
+  harness: () => CachedDestinationContractHarness,
+): void {
+  describe(`InvolveReadPort cached destinations (${name})`, () => {
+    let h: CachedDestinationContractHarness;
+
+    beforeEach(async () => {
+      h = harness();
+      await h.reset();
+    });
+
+    describe('findExactDestination', () => {
+      const find = (fields: Partial<ExactDestinationRead> = {}) =>
+        h.port().findExactDestination(exactRead(fields));
+
+      it('answers null when no link is stored', async () => {
+        await expect(find()).resolves.toBeNull();
+      });
+
+      it('answers the stored row whole, a field the schema does not declare too, with its ids as hex and its dates as dates', async () => {
+        await h.seedDeeplinks([
+          exactLink(1, { __v: 0, legacy_note: 'kept from an older writer' }),
+        ]);
+
+        const found = await find();
+
+        expectExactPortRow(found, [
+          '_id',
+          'offer_id',
+          'merchant_id',
+          'user_id',
+          'deeplink',
+          'click_date',
+          'source',
+          'destination_url',
+          'destination_hash',
+          'createdAt',
+          'updatedAt',
+          '__v',
+          'legacy_note',
+        ]);
+        expect(found).toEqual({
+          _id: id('d1', 1),
+          offer_id: LINK_OFFER,
+          merchant_id: LINK_MERCHANT,
+          user_id: LINK_MEMBER,
+          deeplink: 'https://invol.co/contract-1',
+          click_date: [STAMP],
+          source: 'involve',
+          destination_url: LINK_TARGET,
+          destination_hash: HASH,
+          createdAt: STAMP,
+          updatedAt: STAMP,
+          __v: 0,
+          legacy_note: 'kept from an older writer',
+        });
+      });
+
+      it('fills click_date with an empty list for a row that has none, as a document read does', async () => {
+        await h.seedDeeplinks([exactLink(1, { click_date: undefined })]);
+
+        const found = await find();
+
+        expect(found?.click_date).toEqual([]);
+        expectPlainRow(found);
+      });
+
+      it('reads the network it is asked for', async () => {
+        await h.seedDeeplinks([exactLink(1, { source: 'optimise' })]);
+
+        expect((await find({ source: 'optimise' }))?._id).toBe(id('d1', 1));
+        await expect(find()).resolves.toBeNull();
+      });
+
+      it.each([
+        ['another member', { user_id: LINK_OTHER_MEMBER }],
+        ['another offer_id', { offer_id: LINK_OFFER + 1 }],
+        ['another merchant_id', { merchant_id: LINK_MERCHANT + 1 }],
+        ['another destination', { destination_hash: OTHER_HASH }],
+        ['another network', { source: 'optimise' }],
+        ['an Xtra click row', { source: 'involve_xtra_click' }],
+      ])('does not find a row of %s', async (_label, fields) => {
+        await h.seedDeeplinks([exactLink(1, fields)]);
+
+        await expect(find()).resolves.toBeNull();
+      });
+
+      it('throws when the store refuses the read, and answers no null', async () => {
+        await expect(
+          h.brokenPort().findExactDestination(exactRead()),
+        ).rejects.toThrow();
+      });
+
+      it('throws for a member id that is not an ObjectId', async () => {
+        await h.seedDeeplinks([exactLink(1)]);
+
+        await expect(find({ userId: 'not-a-member-id' })).rejects.toThrow();
+      });
+    });
+
+    describe('findLegacyGeneralDestination', () => {
+      const find = (fields: Partial<LegacyGeneralDestinationRead> = {}) =>
+        h.port().findLegacyGeneralDestination(legacyRead(fields));
+
+      it('answers null when no link is stored', async () => {
+        await expect(find()).resolves.toBeNull();
+      });
+
+      it('answers the stored row whole, a field the schema does not declare too, with its ids as hex', async () => {
+        await h.seedDeeplinks([
+          legacyLink(1, { legacy_note: 'kept from an older writer' }),
+        ]);
+
+        const found = await find();
+
+        expectExactPortRow(found, [
+          '_id',
+          'offer_id',
+          'merchant_id',
+          'user_id',
+          'deeplink',
+          'click_date',
+          'source',
+          'destination_url',
+          'createdAt',
+          'updatedAt',
+          'legacy_note',
+        ]);
+        expect(found).toEqual({
+          _id: id('d2', 1),
+          offer_id: LINK_OFFER,
+          merchant_id: LINK_MERCHANT,
+          user_id: LINK_MEMBER,
+          deeplink: 'https://invol.co/legacy-1',
+          click_date: [STAMP],
+          source: 'involve',
+          destination_url: '',
+          createdAt: STAMP,
+          updatedAt: STAMP,
+          legacy_note: 'kept from an older writer',
+        });
+      });
+
+      it("fills source with 'involve' and click_date with an empty list for a row that stores neither, as a document read does", async () => {
+        await h.seedDeeplinks([
+          legacyLink(1, {
+            source: undefined,
+            click_date: undefined,
+            destination_url: undefined,
+          }),
+        ]);
+
+        const found = await find();
+
+        expectExactPortRow(found, [
+          '_id',
+          'offer_id',
+          'merchant_id',
+          'user_id',
+          'deeplink',
+          'click_date',
+          'source',
+          'createdAt',
+          'updatedAt',
+        ]);
+        expect(found?.source).toBe('involve');
+        expect(found?.click_date).toEqual([]);
+      });
+
+      it.each([
+        ['a row of the Involve network', { source: 'involve' }],
+        ['a row with no source', { source: undefined }],
+        ['a row whose destination is empty', { destination_url: '' }],
+        ['a row with no destination', { destination_url: undefined }],
+      ])('finds %s, through its own branch', async (_label, fields) => {
+        await h.seedDeeplinks([legacyLink(1, fields)]);
+
+        expect((await find())?._id).toBe(id('d2', 1));
+      });
+
+      it.each([
+        ['another member', { user_id: LINK_OTHER_MEMBER }],
+        ['another offer_id', { offer_id: LINK_OFFER + 1 }],
+        ['another merchant_id', { merchant_id: LINK_MERCHANT + 1 }],
+        ['a destination hash', { destination_hash: HASH }],
+        ['another network', { source: 'optimise' }],
+        ['an Xtra click row', { source: 'involve_xtra_click' }],
+        ['a source stored as null', { source: null }],
+        ['a destination', { destination_url: LINK_TARGET }],
+        ['a destination stored as null', { destination_url: null }],
+      ])('does not find a row with %s', async (_label, fields) => {
+        await h.seedDeeplinks([legacyLink(1, fields)]);
+
+        await expect(find()).resolves.toBeNull();
+      });
+
+      it('answers one plain row when two rows match', async () => {
+        await h.seedDeeplinks([legacyLink(1), legacyLink(2)]);
+
+        const found = await find();
+
+        expectPlainRow(found);
+        expect([id('d2', 1), id('d2', 2)]).toContain(found?._id);
+      });
+
+      it('throws when the store refuses the read, and answers no null', async () => {
+        await expect(
+          h.brokenPort().findLegacyGeneralDestination(legacyRead()),
+        ).rejects.toThrow();
+      });
+
+      it('throws for a member id that is not an ObjectId', async () => {
+        await h.seedDeeplinks([legacyLink(1)]);
+
+        await expect(find({ userId: 'not-a-member-id' })).rejects.toThrow();
+      });
+    });
+
+    describe('offerCashbackAllowedReads', () => {
+      it('hands out an OfferCashbackAllowedPort, the reader the shared guard reads through', () => {
+        expect(h.port().offerCashbackAllowedReads()).toBeInstanceOf(
+          OfferCashbackAllowedPort,
+        );
+      });
+
+      it('lets the shared guard refuse a flagged card, a card that wraps a flagged programme and a flagged wrapped programme, and allow the rest', async () => {
+        await h.seedOffers([
+          offer(1, { offer_id: 7101, cashback_allowed: false }),
+          offer(2, { offer_id: 7102, provider_offer_id: 7103 }),
+          offer(3, { offer_id: 7103, cashback_allowed: false }),
+          offer(4, { offer_id: 7104, cashback_allowed: true }),
+        ]);
+        const reads = h.port().offerCashbackAllowedReads();
+
+        await expect(
+          refusalOf(assertInvolveCardAllowsCashback(reads, 7101)),
+        ).resolves.toEqual(CASHBACK_REFUSAL);
+        await expect(
+          refusalOf(assertInvolveCardAllowsCashback(reads, 7102)),
+        ).resolves.toEqual(CASHBACK_REFUSAL);
+        await expect(
+          refusalOf(assertInvolveWrappedProgrammeAllowsCashback(reads, 7103)),
+        ).resolves.toEqual(CASHBACK_REFUSAL);
+        await expect(
+          refusalOf(assertInvolveCardAllowsCashback(reads, 7104)),
+        ).resolves.toBe('allowed');
+        await expect(
+          involveProgrammeForbidsCashback(reads, 7103),
+        ).resolves.toBe(true);
+        await expect(
+          involveProgrammeForbidsCashback(reads, 7104),
+        ).resolves.toBe(false);
+      });
+
+      it('makes the shared guard reject, and never allow, when the store refuses the read', async () => {
+        const reads = h.brokenPort().offerCashbackAllowedReads();
+
+        const answer = await refusalOf(
+          assertInvolveCardAllowsCashback(reads, 7104),
+        );
+
+        expect(answer).not.toBe('allowed');
+        expect(answer).not.toEqual(CASHBACK_REFUSAL);
+        await expect(
+          involveProgrammeForbidsCashback(reads, 7104),
         ).rejects.toThrow();
       });
     });

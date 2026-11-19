@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000001",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-gi55TBshrCSaI3Pw0Np2EaT0wFU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Nothing to save.",
+      "timestamp": "2026-11-15T06:07:00.000Z",
+      "path": "/admin/shop-links/66a420000000000000000001"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/shop-links/66a420000000000000000001 U+2192 400: Nothing to save.",
+          "BadRequestException: Nothing to save."
+        ]
+      }
+    ]
+  }
+}

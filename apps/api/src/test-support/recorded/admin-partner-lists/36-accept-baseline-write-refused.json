@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept",
+    "body": {
+      "reason": " Checked with the partner: the smaller list is real ",
+      "confirm": true,
+      "refused_at": "2026-11-12T00:00:00.000Z",
+      "refused_count": 300
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-s2oRBYziVXbUDXcYedB9dviZAmQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:36:00.000Z",
+      "path": "/admin/partner-lists/optimise/accept"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "_id": "optimise"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "update",
+        "collection": "partner_feed_baselines",
+        "filter": {
+          "$or": [
+            {
+              "last_good_at": null
+            },
+            {
+              "last_good_at": {
+                "$lt": {
+                  "$date": "2026-11-12T00:00:00.000Z"
+                }
+              }
+            }
+          ],
+          "_id": "optimise",
+          "last_refused_at": {
+            "$date": "2026-11-12T00:00:00.000Z"
+          },
+          "last_refused_count": 300,
+          "last_refused_why": "short_list"
+        },
+        "update": {
+          "$set": {
+            "last_good_count": 300,
+            "last_good_at": {
+              "$date": "2026-11-12T00:00:00.000Z"
+            },
+            "accepted_count": 300,
+            "accepted_previous_count": 500,
+            "accepted_refused_at": {
+              "$date": "2026-11-12T00:00:00.000Z"
+            },
+            "accepted_at": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            },
+            "accepted_by_id": "recorder-admin",
+            "accepted_by_label": "recorder@gogocash.co",
+            "accepted_reason": "Checked with the partner: the smaller list is real",
+            "updatedAt": {
+              "$date": "2026-11-15T05:36:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

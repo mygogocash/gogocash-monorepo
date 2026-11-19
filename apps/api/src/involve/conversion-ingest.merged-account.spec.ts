@@ -55,6 +55,7 @@ describe('conversion ingest > orders for a merged account (#4336 slice C)', () =
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
@@ -338,6 +339,7 @@ describe('conversion ingest > a re-pull of an order the merge moved (#4336 revie
       new MongoConversionIngestAdapter(
         offerModel as never,
         deeplinkModel as never,
+        conversionModel as never,
       ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,

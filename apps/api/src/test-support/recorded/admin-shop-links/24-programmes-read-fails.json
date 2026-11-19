@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links/programmes?marketplace=shopee&country=TH"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-YpdudhECF+vnOLThmm1nS9JSGys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:24:00.000Z",
+      "path": "/admin/shop-links/programmes?marketplace=[redacted]&country=[redacted]"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/shop-links/programmes?marketplace=[redacted]&country=[redacted] U+2192 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

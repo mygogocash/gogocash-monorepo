@@ -467,7 +467,11 @@ describeLocalMongo(
       const ingest = new ConversionIngestService(
         conversions as never,
         offers as never,
-        new MongoConversionIngestAdapter(offers as never, deeplinks as never),
+        new MongoConversionIngestAdapter(
+          offers as never,
+          deeplinks as never,
+          conversions as never,
+        ),
         users as never,
         lifecycle,
         undefined,

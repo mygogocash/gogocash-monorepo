@@ -414,6 +414,7 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         {} as never,
         {} as never,
         {} as never,
+        {} as never,
       ),
       new MongoUserReadAdapter({} as never),
       {

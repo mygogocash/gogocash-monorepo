@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000001",
+    "body": {
+      "shop_name": "X"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "228",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e4-HGo7zEasRkfgF08m5NE3xvIrL2c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Shops cannot be saved yet: the duplicate check is not set up. Run npm run migrate:shop-link-indexes first.",
+      "timestamp": "2026-11-15T05:36:00.000Z",
+      "path": "/admin/shop-links/66a420000000000000000001"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "shop_links",
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/shop-links/66a420000000000000000001 U+2192 503: Shops cannot be saved yet: the duplicate check is not set up. Run npm run migrate:shop-link-indexes first.",
+          "ServiceUnavailableException: Shops cannot be saved yet: the duplicate check is not set up. Run npm run migrate:shop-link-indexes first."
+        ]
+      }
+    ]
+  }
+}

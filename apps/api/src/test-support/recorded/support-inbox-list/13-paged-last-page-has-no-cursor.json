@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox?paged=1&limit=2&cursor=MTc5NDcwMDgwMDAwMDo2NGYxMDAwMDAwMDAwMDAwMDAwMDAwMDU"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "743",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e7-XLS/Gv+T/Jicb6uPDhkQmjNd4QU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "64f100000000000000000006",
+          "channel": "in_app",
+          "channelUserId": "64f000000000000000000005",
+          "gogocashUserId": "64f000000000000000000005",
+          "linked": true,
+          "linkedHow": "app_session",
+          "status": "draft_ready",
+          "lastInboundAt": "2026-11-14T23:00:00.000Z",
+          "messagingWindowEndsAt": null,
+          "lastMessageAt": "2026-11-14T23:00:00.000Z",
+          "memberLastReadAt": null,
+          "staffLastReadAt": "2026-11-15T04:55:00.000Z",
+          "closedAt": null,
+          "resolvedVia": null,
+          "csat": null,
+          "supportBlockedUntil": "2026-11-16T05:00:00.000Z",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "lastMessage": null,
+          "topic": null,
+          "unread": true,
+          "following": true,
+          "alertsMuted": true,
+          "block": {
+            "reason": "made up block reason",
+            "at": "2026-11-15T04:52:00.000Z",
+            "byLabel": "made-up admin"
+          }
+        }
+      ],
+      "next_cursor": null
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-13",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_list_viewed",
+          "entity_type": "support_thread",
+          "summary": "Viewed the customer inbox thread list",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "64f000000000000000000005"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"last_message_at\":{\"$ne\":null},\"$or\":[{\"last_message_at\":{\"$lt\":{\"$date\":\"2026-11-15T00:00:00.000Z\"}}},{\"last_message_at\":{\"$date\":\"2026-11-15T00:00:00.000Z\"},\"_id\":{\"$lt\":{\"$oid\":\"64f100000000000000000005\"}}}]}},{\"$sort\":{\"last_message_at\":-1,\"_id\":-1}},{\"$limit\":3},{\"$unionWith\":{\"coll\":\"support_threads\",\"pipeline\":[{\"$match\":{\"last_message_at\":null,\"$or\":[{\"last_inbound_at\":{\"$lt\":{\"$date\":\"2026-11-15T00:00:00.000Z\"}}},{\"last_inbound_at\":{\"$date\":\"2026-11-15T00:00:00.000Z\"},\"_id\":{\"$lt\":{\"$oid\":\"64f100000000000000000005\"}}}]}},{\"$sort\":{\"last_inbound_at\":-1,\"_id\":-1}},{\"$limit\":3}]}},{\"$addFields\":{\"sort_at\":{\"$ifNull\":[\"$last_message_at\",\"$last_inbound_at\"]}}},{\"$sort\":{\"sort_at\":-1,\"_id\":-1}},{\"$limit\":3}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000006\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000006\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"direction\":\"inbound\",\"kind\":\"topic\",\"topic\":{\"$ne\":null}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64f000000000000000000005\"}]}},\"projection\":{\"username\":1}}"
+    ]
+  }
+}

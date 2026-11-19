@@ -1,0 +1,5 @@
+# A hydrated row that a route answers whole moves behind a port as `toObject()`, ids made hex in place and every stored field kept
+
+- Lesson: When a hydrated read's document can be the response body (the `create-affiliate` answer can be the cached `Deeplink` row), hand it out as `toObject()` and turn each `ObjectId` into its hex in place (`offer/offer-plain-rows.ts`), keeping every key. `toJSON()` and `toObject()` build the object the same way: the schema's defaults first (a missing `click_date` comes out as `[]` ahead of `_id`), then the stored fields in their stored order, undeclared ones included. An `ObjectId` serialises to the same hex, so the JSON bytes, and so the route's `etag`, stay the same. This is the opposite case to the 2026-11-18 lesson on fields the schema does not declare: there the service read fields; here a caller serialises the row, so nothing may be cut.
+- Why: In #6465 Part 5b the 109 recorded mint routes, which pin each answer's `etag`, replayed unedited after the move. The new `involve-read-b` step 01 records the answer as JSON text, with an undeclared stored field and the `click_date: []` default first.
+- Source: #6465 (Part 5b)

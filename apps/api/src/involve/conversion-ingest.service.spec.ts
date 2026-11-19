@@ -226,6 +226,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -260,6 +261,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -287,6 +289,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -322,6 +325,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -353,6 +357,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -822,6 +827,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -947,6 +953,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         undefined,
@@ -2055,6 +2062,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         undefined,
@@ -2122,6 +2130,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         undefined,
@@ -2160,6 +2169,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         lifecycleStub as never,
@@ -2191,12 +2201,13 @@ describe('ConversionIngestService', () => {
         enabledForIngestion: jest.fn().mockReturnValue(true),
         enqueuePersistedConversion: jest.fn(),
       };
+      const inlineConversionModel = {
+        findOne: jest.fn(() => queryReturning(null)),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+        findOneAndUpdate: jest.fn(),
+      };
       const localService = new ConversionIngestService(
-        {
-          findOne: jest.fn(() => queryReturning(null)),
-          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
-          findOneAndUpdate: jest.fn(),
-        } as never,
+        inlineConversionModel as never,
         {
           findOne: () => ({
             select: () => ({
@@ -2213,6 +2224,7 @@ describe('ConversionIngestService', () => {
             }),
           } as never,
           { exists: jest.fn().mockResolvedValue({ _id: 'issued' }) } as never,
+          inlineConversionModel as never,
         ),
         userModel as never,
         lifecycleStub as never,
@@ -2366,6 +2378,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          conversionModel as never,
         ),
         userModel as never,
         undefined,
@@ -2993,6 +3006,7 @@ describe('ConversionIngestService', () => {
         new MongoConversionIngestAdapter(
           localOfferModel as never,
           localDeeplinkModel as never,
+          localConversionModel as never,
         ),
         userModel as never,
         undefined,
@@ -3034,6 +3048,7 @@ describe('ConversionIngestService', () => {
           new MongoConversionIngestAdapter(
             offerModel as never,
             deeplinkModel as never,
+            conversionModel as never,
           ),
           userModel as never,
           lifecycle as never,
@@ -3460,18 +3475,20 @@ describe('ConversionIngestService', () => {
         enqueuePersistedConversion: jest.fn().mockResolvedValue(1),
       };
       const sponsor = { observeConversion: jest.fn() };
+      const rowsConversionModel = {
+        findOne: jest.fn((filter: { conversion_id?: unknown }) =>
+          queryReturning(rows.get(String(filter?.conversion_id)) ?? null),
+        ),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+        findOneAndUpdate: jest.fn(),
+      };
       const lifecycleService = new ConversionIngestService(
-        {
-          findOne: jest.fn((filter: { conversion_id?: unknown }) =>
-            queryReturning(rows.get(String(filter?.conversion_id)) ?? null),
-          ),
-          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
-          findOneAndUpdate: jest.fn(),
-        } as never,
+        rowsConversionModel as never,
         offerModel as never,
         new MongoConversionIngestAdapter(
           offerModel as never,
           deeplinkModel as never,
+          rowsConversionModel as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -3779,7 +3796,11 @@ describe('ConversionIngestService', () => {
       const ingest = new ConversionIngestService(
         conversions as never,
         offers as never,
-        new MongoConversionIngestAdapter(offers as never, deeplinks as never),
+        new MongoConversionIngestAdapter(
+          offers as never,
+          deeplinks as never,
+          conversions as never,
+        ),
         users as never,
       );
       return { ingest, persisted, users };
@@ -3911,12 +3932,13 @@ describe('ConversionIngestService', () => {
           lean: () => ({ exec: () => Promise.resolve({ market: 'VN' }) }),
         })),
       };
+      const inlineConversionModel = {
+        findOne: jest.fn(() => queryReturning(null)),
+        updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+        findOneAndUpdate: jest.fn(),
+      };
       const ingest = new ConversionIngestService(
-        {
-          findOne: jest.fn(() => queryReturning(null)),
-          updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
-          findOneAndUpdate: jest.fn(),
-        } as never,
+        inlineConversionModel as never,
         {
           findOne: () => ({
             select: () => ({
@@ -3933,6 +3955,7 @@ describe('ConversionIngestService', () => {
             }),
           } as never,
           { exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }) } as never,
+          inlineConversionModel as never,
         ),
         users as never,
         lifecycle as never,

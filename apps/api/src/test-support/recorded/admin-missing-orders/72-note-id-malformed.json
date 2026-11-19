@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/missing-orders/not-an-id/notes",
+    "body": {
+      "text": "x"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-zeFGoFX/LW0Ht9EcuJJ5iJINK9I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The missing order id you provided is not valid.",
+      "timestamp": "2026-11-15T06:14:00.000Z",
+      "path": "/admin/missing-orders/not-an-id/notes"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/missing-orders/not-an-id/notes U+2192 400: The missing order id you provided is not valid.",
+          "BadRequestException: The missing order id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

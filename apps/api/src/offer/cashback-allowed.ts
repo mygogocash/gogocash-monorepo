@@ -4,18 +4,24 @@ import {
 } from '@nestjs/common';
 import type { Model } from 'mongoose';
 import { MongoOfferCashbackAllowedAdapter } from './offer-cashback-allowed.mongo.adapter';
-import type { OfferCashbackAllowedPort } from './offer-cashback-allowed.port';
+import { OfferCashbackAllowedPort } from './offer-cashback-allowed.port';
 import type { Offer, OfferSource } from './schemas/offer.schema';
 
 /**
  * The reads below go through `OfferCashbackAllowedPort`. Callers outside the
- * offer module still pass the model they already hold (#6398, #6403). Building
- * the adapter does not read; an invalid id still returns before that.
+ * offer module still pass the model they already hold (#6398, #6403), and it
+ * is wrapped here. A caller behind the data-access layer passes a ready-made
+ * reader instead, which is used as it is: `InvolveService` passes the one its
+ * own read port hands out (#6465 Part 5b). Either way the reads and the rule
+ * below are the same. Building the adapter does not read; an invalid id still
+ * returns before that.
  */
 function cashbackReads(
-  offerModel: Pick<Model<Offer>, 'exists'>,
+  offerModel: Pick<Model<Offer>, 'exists'> | OfferCashbackAllowedPort,
 ): OfferCashbackAllowedPort {
-  return new MongoOfferCashbackAllowedAdapter(offerModel as Model<Offer>);
+  return offerModel instanceof OfferCashbackAllowedPort
+    ? offerModel
+    : new MongoOfferCashbackAllowedAdapter(offerModel as Model<Offer>);
 }
 
 /**
@@ -95,7 +101,7 @@ const CASHBACK_NOT_ALLOWED = 'CASHBACK_NOT_ALLOWED';
  * the 06:00 ops report read it to tell a flag refusal from a partner outage.
  */
 export async function assertInvolveProgrammeAllowsCashback(
-  offerModel: Pick<Model<Offer>, 'exists'>,
+  offerModel: Pick<Model<Offer>, 'exists'> | OfferCashbackAllowedPort,
   offerId: number,
 ): Promise<void> {
   if (await cashbackReads(offerModel).existsFlaggedInvolveProgramme(offerId)) {
@@ -118,7 +124,8 @@ export async function assertInvolveProgrammeAllowsCashback(
  * read them.
  */
 export async function assertInvolveCardAllowsCashback(
-  offerModel: Pick<Model<Offer>, 'exists' | 'distinct'>,
+  offerModel:
+    Pick<Model<Offer>, 'exists' | 'distinct'> | OfferCashbackAllowedPort,
   offerId: number,
 ): Promise<void> {
   await assertInvolveProgrammeAllowsCashback(offerModel, offerId);
@@ -153,7 +160,7 @@ function wrappedProgrammeIds(
  * manual-link check and the in-mint relink read it (#3118).
  */
 export async function involveProgrammeForbidsCashback(
-  offerModel: Pick<Model<Offer>, 'exists'>,
+  offerModel: Pick<Model<Offer>, 'exists'> | OfferCashbackAllowedPort,
   programmeId: number,
 ): Promise<boolean> {
   return cashbackReads(offerModel).existsInvolveProgrammeForbidden(programmeId);
@@ -168,7 +175,7 @@ export async function involveProgrammeForbidsCashback(
  * no-source rows that say No.
  */
 export async function assertInvolveWrappedProgrammeAllowsCashback(
-  offerModel: Pick<Model<Offer>, 'exists'>,
+  offerModel: Pick<Model<Offer>, 'exists'> | OfferCashbackAllowedPort,
   providerOfferId: number,
 ): Promise<void> {
   if (await involveProgrammeForbidsCashback(offerModel, providerOfferId)) {

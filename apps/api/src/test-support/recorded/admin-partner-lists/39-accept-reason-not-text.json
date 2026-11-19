@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/partner-lists/optimise/accept",
+    "body": {
+      "reason": 12345678901,
+      "confirm": true,
+      "refused_at": "2026-11-12T00:00:00.000Z",
+      "refused_count": 300
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "249",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f9-zGjb9hpzlPJB3OhVzcVr685YsZY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "reason must be shorter than or equal to 500 characters, reason must be longer than or equal to 10 characters, reason must be a string",
+      "timestamp": "2026-11-15T05:39:00.000Z",
+      "path": "/admin/partner-lists/optimise/accept"
+    }
+  },
+  "effects": {
+    "baselines": [],
+    "activity": [],
+    "commands": []
+  }
+}

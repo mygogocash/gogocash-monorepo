@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/missing-orders/66a530000000000000000012/notes",
+    "body": {
+      "text": "x"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-DK50uTgMmW39V+Td0dvs6lkVkbM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:19:00.000Z",
+      "path": "/admin/missing-orders/66a530000000000000000012/notes"
+    }
+  },
+  "effects": {
+    "claims": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000012"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "66a510000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "missionorders",
+        "filter": {
+          "_id": {
+            "$oid": "66a530000000000000000012"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:19:00.000Z"
+            }
+          },
+          "$push": {
+            "notes": {
+              "admin_id": "recorder-admin",
+              "admin_name": "recorder@gogocash.co",
+              "text": "x",
+              "created_at": {
+                "$date": "2026-11-15T06:19:00.000Z"
+              }
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/missing-orders/66a530000000000000000012/notes U+2192 500: Plan executor error during findAndModify :: caused by :: Document failed validation",
+          "MongoServerError: Plan executor error during findAndModify :: caused by :: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

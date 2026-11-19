@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000002",
+    "body": {
+      "shop_url": "https://shopee.co.th/synthetic-shop-a"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-jUxf1Gy2RD8JI9S7xyZgUrVHJDY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This shop is already on the list.",
+      "timestamp": "2026-11-15T06:08:00.000Z",
+      "path": "/admin/shop-links/66a420000000000000000002"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "updated_by": "recorder-admin",
+            "shop_url": "https://shopee.co.th/synthetic-shop-a",
+            "shop_key": "shopee.co.th/synthetic-shop-a",
+            "updatedAt": {
+              "$date": "2026-11-15T06:08:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/shop-links/66a420000000000000000002 U+2192 409: This shop is already on the list.",
+          "ConflictException: This shop is already on the list."
+        ]
+      }
+    ]
+  }
+}

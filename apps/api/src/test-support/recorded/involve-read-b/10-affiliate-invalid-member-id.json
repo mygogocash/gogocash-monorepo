@@ -1,0 +1,23 @@
+{
+  "call": "readCachedAffiliateForUser:bad-member",
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "Invalid user_id: expected a 24-character hexadecimal ObjectId",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [],
+    "exact": [],
+    "offerRows": [],
+    "deeplinkRows": []
+  }
+}

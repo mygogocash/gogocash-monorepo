@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox?paged=1"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-xxuwR4sL/POP2xgNeUW5DRF/cNI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox?paged=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox?paged=[redacted] → 500: the message join is down"
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"last_message_at\":{\"$ne\":null}}},{\"$sort\":{\"last_message_at\":-1,\"_id\":-1}},{\"$limit\":31},{\"$unionWith\":{\"coll\":\"support_threads\",\"pipeline\":[{\"$match\":{\"last_message_at\":null}},{\"$sort\":{\"last_inbound_at\":-1,\"_id\":-1}},{\"$limit\":31}]}},{\"$addFields\":{\"sort_at\":{\"$ifNull\":[\"$last_message_at\",\"$last_inbound_at\"]}}},{\"$sort\":{\"sort_at\":-1,\"_id\":-1}},{\"$limit\":31}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000002\"},{\"$oid\":\"64f100000000000000000001\"},{\"$oid\":\"64f100000000000000000009\"},{\"$oid\":\"64f100000000000000000008\"},{\"$oid\":\"64f100000000000000000007\"},{\"$oid\":\"64f100000000000000000003\"},{\"$oid\":\"64f100000000000000000004\"},{\"$oid\":\"64f100000000000000000005\"},{\"$oid\":\"64f100000000000000000006\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000001\"},{\"$oid\":\"64f100000000000000000009\"},{\"$oid\":\"64f100000000000000000004\"},{\"$oid\":\"64f100000000000000000006\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"direction\":\"inbound\",\"kind\":\"topic\",\"topic\":{\"$ne\":null}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64f000000000000000000002\"},{\"$oid\":\"64f000000000000000000001\"},{\"$oid\":\"64f000000000000000000006\"},{\"$oid\":\"64f000000000000000000003\"},{\"$oid\":\"64f000000000000000000004\"},{\"$oid\":\"64f000000000000000000005\"}]}},\"projection\":{\"username\":1}}"
+    ]
+  }
+}

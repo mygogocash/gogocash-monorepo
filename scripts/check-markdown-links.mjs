@@ -25,7 +25,12 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { findRelativeLinks } from './knowledge/links.mjs';
 
-const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+// maxBuffer: the tracked-file list passed execFileSync's 1 MiB default and crashed the check with
+// ENOBUFS (#6402 Part 35). It is a cap, not an allocation: nothing is reserved up front.
+const files = execFileSync('git', ['ls-files', '-z'], {
+  encoding: 'utf8',
+  maxBuffer: 256 * 1024 * 1024,
+})
   .split('\0')
   .filter((file) => file.endsWith('.md'))
   // The index keeps a file until its deletion is committed; skip the ghosts

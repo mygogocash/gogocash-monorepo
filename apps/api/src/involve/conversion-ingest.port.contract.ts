@@ -1,18 +1,28 @@
+import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
 import {
   expectExactPortRow,
   expectPlainRow,
 } from 'src/test-support/mongo-port-contract';
 
-import type {
-  ConversionIngestPort,
-  MintIdentity,
-  MintNetwork,
+import { CLAIM_ATTACH_RAW_FIELDS } from './claim-attach-unattributed';
+import {
+  RELEASE_RECORD_FIELDS,
+  type ConversionIngestPort,
+  type MintIdentity,
+  type MintNetwork,
 } from './conversion-ingest.port';
+import { HOLD_KEEP_FIELD } from './hold-keep-record';
+import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
+import {
+  CAP_CURRENCY_HOLD_FIELD,
+  PROGRAMME_HOLD_FIELD,
+} from './postback-attribution';
 
 /**
- * The contract every `ConversionIngestPort` adapter keeps (#6466 Part 4). The
- * MongoDB adapter runs it on a real replica set and on the in-memory fake; a
- * Postgres adapter runs the same suite.
+ * The contract every `ConversionIngestPort` adapter keeps (#6466 Part 4, and
+ * Part 5 for the conversion reads). The MongoDB adapter runs it on a real
+ * replica set and on the in-memory fake; a Postgres adapter runs the same
+ * suite.
  *
  * Every filter predicate of every read has a decoy: a row that meets every
  * other condition and differs in that one alone. Every branch of an either-or
@@ -24,6 +34,14 @@ import type {
  * by its exact keys. A store failure rejects with an error whose message is
  * not the unfinished-port sentinel, so the red run, which points the port at a
  * stub that throws it, fails on the assertion. Data is synthetic.
+ *
+ * The conversion reads (Part 5) answer stored rows, so each is also checked by
+ * what it leaves out: the stored rows hold every field any read selects and
+ * several that none does, so a read whose selection widens, or drops a field,
+ * fails on its exact keys, `raw` members included. A whole-row read is checked
+ * against the whole stored row. A conversion id is a number here; the numeric
+ * text the admin paths pass, and text that is no number, are checked in the
+ * MongoDB spec, because only a real MongoDB casts them.
  */
 const UNBUILT_PORT_SENTINEL = 'conversion-ingest port is not built';
 
@@ -40,6 +58,14 @@ export interface ConversionIngestContractHarness {
   storeOffers(rows: Row[]): Promise<void>;
   /** Tracking links, written outside the port. `_id` and `user_id` are hex text, stored as the store's own id kind. */
   storeLinks(rows: Row[]): Promise<void>;
+  /**
+   * Conversion rows, written outside the port. `_id`, `user_id` and
+   * `activation_event_id` are hex text, stored as the store's own id kind; a
+   * key a row lacks is absent and a key set to null is stored as null. No
+   * unique index is built, so rows of different networks may share a
+   * conversion id, as they may in the collection.
+   */
+  storeConversions(rows: Row[]): Promise<void>;
   /** A port over a store whose every read fails. */
   brokenPort(): ConversionIngestPort;
 }
@@ -223,6 +249,248 @@ const otherNetworkDecoys = (network: MintNetwork): Decoy[] => [
 ];
 
 const sortedIds = (ids: string[]): string[] => [...ids].sort();
+
+// ---- the stored conversions (Part 5) --------------------------------------------
+
+/**
+ * Stored conversion `n`: conversion id 7000 + n, row id `hex(700 + n)`, an
+ * Involve order of MEMBER, with every field any conversion read selects and
+ * several that none does (the amounts, the dates, `offer_id`, and the
+ * partner's own payload in `raw`), so a read that widens or drops a field
+ * shows in its exact keys.
+ */
+const conv = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  row(
+    {
+      _id: hex(700 + n),
+      conversion_id: 7000 + n,
+      source: 'involve',
+      provider_conversion_id: `ORDER-${n}`,
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+      // Stored as false: this file is not a spec, so the #5305 drift guard reads
+      // it as source and refuses a row written with the flag set.
+      flagged: false,
+      user_id: MEMBER,
+      aff_sub1: `user_id:${MEMBER}`,
+      offer_id: 10,
+      merchant_id: 77,
+      offer_name: 'Synthetic Shop',
+      adv_sub1: `ADV1-${n}`,
+      adv_sub2: `ADV2-${n}`,
+      adv_sub3: `ADV3-${n}`,
+      adv_sub4: `ADV4-${n}`,
+      adv_sub5: `ADV5-${n}`,
+      quest_synthetic_reward: false,
+      reward_idempotency_key: `reward-key-${n}`,
+      quest_payout_key: `payout-key-${n}`,
+      [HOLD_RELEASE_FIELD]: {
+        at: day(3),
+        by: 'Synthetic Reviewer',
+        reason: 'unmatched_attribution',
+      },
+      [HOLD_KEEP_FIELD]: {
+        at: day(4),
+        by: 'Synthetic Keeper',
+        note: 'synthetic keep note',
+      },
+      [PROGRAMME_HOLD_FIELD]: day(5),
+      [CAP_CURRENCY_HOLD_FIELD]: day(6),
+      ingest_fx_rate: 0.03,
+      original_currency: 'JPY',
+      ingest_fx_pending: false,
+      payout: 37.5,
+      sale_amount: 1250.5,
+      base_payout: 30,
+      bonus_payout: 7.5,
+      currency: 'THB',
+      activation_event_id: hex(800 + n),
+      attribution_source: 'gototrack',
+      catalog_offer_id: 10,
+      catalog_offer_source: 'manual',
+      catalog_max_cap: 50,
+      catalog_currency: 'THB',
+      catalog_policy_version: 3,
+      datetime_conversion: day(2),
+      createdAt: day(2),
+      updatedAt: day(2),
+      raw: {
+        hold_kept_at: '2026-11-04T05:00:00.000Z',
+        hold_kept_by: 'Synthetic Keeper',
+        hold_kept_note: 'synthetic keep note',
+        released_at: '2026-11-03T05:00:00.000Z',
+        released_by: 'Synthetic Reviewer',
+        released_from_status: 'quarantined',
+        release_note: 'synthetic release note',
+        compensation_adjustment_id: `adjustment-${n}`,
+        compensated_at: '2026-11-07T05:00:00.000Z',
+        claim_attached_at: '2026-11-08T05:00:00.000Z',
+        claim_attached_by: 'Synthetic Reviewer',
+        claim_attached_user_id: MEMBER,
+        claim_attach_order_id: `ORDER-${n}`,
+        claim_attach_reason: 'synthetic claim reason',
+        claim_attach_idempotency_key: `claim-key-${n}`,
+        original_conversion_status: 'pending',
+        partner_field: 'synthetic partner payload',
+      },
+    },
+    over,
+    omit,
+  );
+
+/**
+ * A conversion the wanted row's decoy: `conv(n)` with another member, another
+ * shop name and other amounts, and `over` and `omit` on top, so an answer from
+ * the wrong row shows in its fields and not only in its keys.
+ */
+const decoyConv = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  conv(
+    n,
+    {
+      user_id: OTHER_MEMBER,
+      aff_sub1: `user_id:${OTHER_MEMBER}`,
+      offer_name: 'Decoy Shop',
+      payout: 1,
+      ...over,
+    },
+    omit,
+  );
+
+/** Every field name a stored conversion carries that holds a store id. */
+const CONVERSION_ID_FIELDS = ['_id', 'user_id', 'activation_event_id'];
+
+/** The text of a store id, and any other value as it is. */
+function idText(value: unknown): unknown {
+  return value !== null &&
+    typeof value === 'object' &&
+    typeof (value as { toHexString?: unknown }).toHexString === 'function'
+    ? (value as { toHexString(): string }).toHexString()
+    : value;
+}
+
+/** A conversion with each id field as its text, so a stored row and an answer compare whatever id kind the store uses. */
+function withIdText(stored: Row): Row {
+  const copy: Row = { ...stored };
+  for (const field of CONVERSION_ID_FIELDS) {
+    if (field in copy) copy[field] = idText(copy[field]);
+  }
+  return copy;
+}
+
+/**
+ * What a read that selects `paths` answers for `stored`: the row's `_id` and
+ * each path the row has. A path under `raw` keeps `raw` an object that holds
+ * only the selected members, empty when the row's `raw` holds none of them,
+ * and absent when the row has no `raw`.
+ */
+function selecting(stored: Row, paths: readonly string[]): Row {
+  const answer: Row = { _id: stored._id };
+  for (const path of paths) {
+    const [head, member] = path.split('.');
+    if (member === undefined) {
+      if (path in stored) answer[path] = stored[path];
+      continue;
+    }
+    const nested = stored[head];
+    if (
+      nested !== null &&
+      typeof nested === 'object' &&
+      !Array.isArray(nested)
+    ) {
+      const target = (answer[head] ??= {}) as Row;
+      if (member in (nested as Row)) target[member] = (nested as Row)[member];
+    }
+  }
+  return answer;
+}
+
+/**
+ * A stored row an answer must equal field for field, by its exact keys, and by
+ * the exact members of its `raw`: nothing more and nothing less. A row that
+ * is no plain object, or that holds a store type behind its id, fails.
+ */
+function expectStoredRow(found: unknown, expected: Row): void {
+  expect(found).not.toBeNull();
+  expectPlainRow(found);
+  const answer = found as Row;
+  expect(Object.keys(answer).sort()).toEqual(Object.keys(expected).sort());
+  expect(Object.keys((answer.raw as Row | undefined) ?? {}).sort()).toEqual(
+    Object.keys((expected.raw as Row | undefined) ?? {}).sort(),
+  );
+  expect(withIdText(answer)).toEqual(withIdText(expected));
+}
+
+/** The fields `postbackPredecessor` selects: the order fields are the key builder's own list. */
+const PREDECESSOR_PATHS: readonly string[] = [
+  'conversion_status',
+  'flag_reason',
+  'user_id',
+  'aff_sub1',
+  HOLD_RELEASE_FIELD,
+  HOLD_KEEP_FIELD,
+  'raw.hold_kept_at',
+  PROGRAMME_HOLD_FIELD,
+  CAP_CURRENCY_HOLD_FIELD,
+  ...RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`),
+  'raw.compensation_adjustment_id',
+  'raw.compensated_at',
+  ...ORDER_NUMBER_KEY_FIELDS,
+];
+
+/** The fields `pinnedFxRow` selects. */
+const PINNED_FX_PATHS: readonly string[] = [
+  'ingest_fx_rate',
+  'original_currency',
+  'ingest_fx_pending',
+  'flagged',
+  'flag_reason',
+  'payout',
+  'sale_amount',
+  'base_payout',
+  'bonus_payout',
+];
+
+/** The fields `manualAttributionRow` selects. */
+const MANUAL_ATTRIBUTION_PATHS: readonly string[] = [
+  'offer_id',
+  'merchant_id',
+  'user_id',
+  'aff_sub1',
+  'activation_event_id',
+  'attribution_source',
+  'catalog_offer_id',
+  'catalog_offer_source',
+  'catalog_max_cap',
+  'catalog_currency',
+  'catalog_policy_version',
+];
+
+/** The fields `claimAttachRow` selects. */
+const CLAIM_ATTACH_PATHS: readonly string[] = [
+  'attribution_source',
+  'user_id',
+  ...CLAIM_ATTACH_RAW_FIELDS.map((field) => `raw.${field}`),
+];
+
+/** Each way an Involve conversion row is stored, a row only that way matches. */
+const INVOLVE_ROW_BRANCHES: Decoy[] = [
+  ['an involve row', { source: 'involve' }, []],
+  ['a legacy row whose source is null', { source: null }, []],
+  ['a legacy row with no source field', {}, ['source']],
+];
+
+/** The networks whose rows are never an Involve row. */
+const NON_INVOLVE_SOURCES = ['optimise', 'accesstrade', 'impact'] as const;
+
+/** Every way a row's source can be stored, none of them excluded by a read that names no network. */
+const ANY_SOURCE_ROWS: Decoy[] = [
+  ['an involve row', { source: 'involve' }, []],
+  ['an optimise row', { source: 'optimise' }, []],
+  ['an accesstrade row', { source: 'accesstrade' }, []],
+  ['an impact row', { source: 'impact' }, []],
+  ['a row whose source is null', { source: null }, []],
+  ['a row with no source field', {}, ['source']],
+];
 
 export function describeConversionIngestPortContract(
   name: string,
@@ -883,6 +1151,755 @@ export function describeConversionIngestPortContract(
       });
     });
 
+    // ---- the conversion reads (Part 5) ---------------------------------------
+
+    describe('networkOrderRow', () => {
+      /** The id an Optimise order derives to, and the 31-bit id it was stored under before #3110. */
+      const DERIVED = 4503599627370501;
+      const LEGACY = 31000001;
+      const order = (over: Row = {}, omit: string[] = []): Row =>
+        conv(
+          1,
+          {
+            source: 'optimise',
+            provider_conversion_id: 'OPT-1',
+            conversion_id: DERIVED,
+            ...over,
+          },
+          omit,
+        );
+      const ask = (ids: number[] = [DERIVED, LEGACY]) =>
+        h.port().networkOrderRow('optimise', 'OPT-1', ids);
+
+      it('returns the row stored under the derived id, cut down to its conversion id: `_id` and `conversion_id` and nothing else', async () => {
+        await h.storeConversions([order()]);
+
+        expectStoredRow(
+          await ask([DERIVED]),
+          selecting(order(), ['conversion_id']),
+        );
+      });
+
+      const IDS: [string, number, number][] = [
+        ['the derived id', DERIVED, LEGACY],
+        ['the legacy id', LEGACY, DERIVED],
+      ];
+
+      it.each(IDS)(
+        'finds the row stored under %s when both ids are asked for',
+        async (_label, stored) => {
+          await h.storeConversions([order({ conversion_id: stored })]);
+
+          expectStoredRow(
+            await ask(),
+            selecting(order({ conversion_id: stored }), ['conversion_id']),
+          );
+        },
+      );
+
+      it.each(IDS)(
+        'does not find the row stored under %s when only the other id is asked for',
+        async (_label, stored, other) => {
+          await h.storeConversions([order({ conversion_id: stored })]);
+
+          await expect(ask([other])).resolves.toBeNull();
+        },
+      );
+
+      const DECOYS: Decoy[] = [
+        [
+          'a row under an id that was not asked for',
+          { conversion_id: DERIVED + 1 },
+          [],
+        ],
+        ['an accesstrade row', { source: 'accesstrade' }, []],
+        ['an involve row', { source: 'involve' }, []],
+        ['a row with no source field', {}, ['source']],
+        ['a row whose source is null', { source: null }, []],
+        [
+          'a row of another partner order',
+          { provider_conversion_id: 'OPT-2' },
+          [],
+        ],
+        ['a row with no partner order id', {}, ['provider_conversion_id']],
+      ];
+
+      it.each(DECOYS)(
+        'does not find %s, which meets every other condition',
+        async (_label, over, omit) => {
+          await h.storeConversions([
+            decoyConv(1, { conversion_id: DERIVED, ...over }, omit),
+          ]);
+
+          await expect(ask([DERIVED])).resolves.toBeNull();
+        },
+      );
+
+      it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        await h.storeConversions([
+          ...DECOYS.map(([, over, omit], i) =>
+            decoyConv(
+              10 + i,
+              {
+                source: 'optimise',
+                provider_conversion_id: 'OPT-1',
+                conversion_id: DERIVED,
+                ...over,
+              },
+              omit,
+            ),
+          ),
+          order(),
+        ]);
+
+        expectStoredRow(
+          await ask([DERIVED]),
+          selecting(order(), ['conversion_id']),
+        );
+      });
+
+      it('answers null when no row is stored', async () => {
+        await expect(ask()).resolves.toBeNull();
+      });
+    });
+
+    describe('postbackPredecessor', () => {
+      it('returns the trust-state fields of the row and nothing else: not the amounts, the dates, the offer or the rest of `raw`', async () => {
+        await h.storeConversions([conv(1)]);
+
+        expectStoredRow(
+          await h.port().postbackPredecessor(7001, 'involve', null),
+          selecting(conv(1), PREDECESSOR_PATHS),
+        );
+      });
+
+      it('answers a `raw` that holds none of the selected members as an empty object, and a row with no `raw` as a row with none', async () => {
+        await h.storeConversions([
+          conv(1, { raw: { partner_field: 'only partner text' } }),
+          conv(2, {}, ['raw']),
+        ]);
+
+        const holdsNone = await h
+          .port()
+          .postbackPredecessor(7001, 'involve', null);
+        const hasNone = await h
+          .port()
+          .postbackPredecessor(7002, 'involve', null);
+
+        expectStoredRow(
+          holdsNone,
+          selecting(
+            conv(1, { raw: { partner_field: 'x' } }),
+            PREDECESSOR_PATHS,
+          ),
+        );
+        expect((holdsNone as Row).raw).toEqual({});
+        expectStoredRow(
+          hasNone,
+          selecting(conv(2, {}, ['raw']), PREDECESSOR_PATHS),
+        );
+        expect('raw' in (hasNone as Row)).toBe(false);
+      });
+
+      it('answers a field the row lacks as absent, and one stored as null as null', async () => {
+        await h.storeConversions([
+          conv(1, { flag_reason: null }, ['user_id', HOLD_KEEP_FIELD]),
+        ]);
+
+        const found = (await h
+          .port()
+          .postbackPredecessor(7001, 'involve', null)) as Row;
+
+        expect('user_id' in found).toBe(false);
+        expect(HOLD_KEEP_FIELD in found).toBe(false);
+        expect(found.flag_reason).toBeNull();
+      });
+
+      describe('for involve', () => {
+        it.each(INVOLVE_ROW_BRANCHES)(
+          'finds %s',
+          async (_label, over, omit) => {
+            await h.storeConversions([conv(1, over, omit)]);
+
+            expectStoredRow(
+              await h.port().postbackPredecessor(7001, 'involve', null),
+              selecting(conv(1, over, omit), PREDECESSOR_PATHS),
+            );
+          },
+        );
+
+        it.each(NON_INVOLVE_SOURCES)(
+          'does not find an %s row with the same conversion id',
+          async (source) => {
+            await h.storeConversions([decoyConv(1, { source })]);
+
+            await expect(
+              h.port().postbackPredecessor(7001, 'involve', null),
+            ).resolves.toBeNull();
+          },
+        );
+
+        it('does not find a row under another conversion id', async () => {
+          await h.storeConversions([decoyConv(2)]);
+
+          await expect(
+            h.port().postbackPredecessor(7001, 'involve', null),
+          ).resolves.toBeNull();
+        });
+
+        it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+          await h.storeConversions([
+            decoyConv(1, { _id: hex(740), source: 'optimise' }),
+            decoyConv(1, { _id: hex(741), source: 'accesstrade' }),
+            decoyConv(1, { _id: hex(742), source: 'impact' }),
+            decoyConv(2, { _id: hex(743) }),
+            conv(1),
+          ]);
+
+          expectStoredRow(
+            await h.port().postbackPredecessor(7001, 'involve', null),
+            selecting(conv(1), PREDECESSOR_PATHS),
+          );
+        });
+
+        it('answers null when no row is stored', async () => {
+          await expect(
+            h.port().postbackPredecessor(7001, 'involve', null),
+          ).resolves.toBeNull();
+        });
+      });
+
+      describe.each(['optimise', 'impact'])('for %s', (network) => {
+        const order = (over: Row = {}, omit: string[] = []): Row =>
+          conv(1, { source: network, ...over }, omit);
+
+        it('finds the row of that network with the partner order id', async () => {
+          await h.storeConversions([order()]);
+
+          expectStoredRow(
+            await h.port().postbackPredecessor(7001, network, 'ORDER-1'),
+            selecting(order(), PREDECESSOR_PATHS),
+          );
+        });
+
+        const DECOYS: Decoy[] = [
+          ['a row under another conversion id', { conversion_id: 7002 }, []],
+          ['an involve row', { source: 'involve' }, []],
+          [
+            'a row of another network',
+            { source: network === 'optimise' ? 'accesstrade' : 'optimise' },
+            [],
+          ],
+          ['a row with no source field', {}, ['source']],
+          ['a row whose source is null', { source: null }, []],
+          [
+            'a row of another partner order',
+            { provider_conversion_id: 'ORDER-9' },
+            [],
+          ],
+          ['a row with no partner order id', {}, ['provider_conversion_id']],
+        ];
+
+        it.each(DECOYS)(
+          'does not find %s, which meets every other condition',
+          async (_label, over, omit) => {
+            await h.storeConversions([
+              decoyConv(1, { source: network, ...over }, omit),
+            ]);
+
+            await expect(
+              h.port().postbackPredecessor(7001, network, 'ORDER-1'),
+            ).resolves.toBeNull();
+          },
+        );
+
+        it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+          await h.storeConversions([
+            ...DECOYS.map(([, over, omit], i) =>
+              decoyConv(
+                1,
+                { _id: hex(750 + i), source: network, ...over },
+                omit,
+              ),
+            ),
+            order(),
+          ]);
+
+          expectStoredRow(
+            await h.port().postbackPredecessor(7001, network, 'ORDER-1'),
+            selecting(order(), PREDECESSOR_PATHS),
+          );
+        });
+
+        it.each<[string, Row, string[]]>([
+          ['another partner order', { provider_conversion_id: 'ORDER-9' }, []],
+          ['no partner order id', {}, ['provider_conversion_id']],
+        ])(
+          'leaves the partner order id out of the match when it is null: finds a row with %s',
+          async (_label, over, omit) => {
+            await h.storeConversions([order(over, omit)]);
+
+            expectStoredRow(
+              await h.port().postbackPredecessor(7001, network, null),
+              selecting(order(over, omit), PREDECESSOR_PATHS),
+            );
+          },
+        );
+
+        it('reads the empty text as a partner order id: it finds a row with that empty id and not one with another', async () => {
+          await h.storeConversions([
+            order({ _id: hex(790), provider_conversion_id: '' }),
+          ]);
+          await expect(
+            h.port().postbackPredecessor(7001, network, 'ORDER-1'),
+          ).resolves.toBeNull();
+          expectStoredRow(
+            await h.port().postbackPredecessor(7001, network, ''),
+            selecting(
+              order({ _id: hex(790), provider_conversion_id: '' }),
+              PREDECESSOR_PATHS,
+            ),
+          );
+
+          await h.reset();
+          await h.storeConversions([order()]);
+          await expect(
+            h.port().postbackPredecessor(7001, network, ''),
+          ).resolves.toBeNull();
+        });
+
+        it('answers null when no row is stored', async () => {
+          await expect(
+            h.port().postbackPredecessor(7001, network, 'ORDER-1'),
+          ).resolves.toBeNull();
+        });
+      });
+    });
+
+    describe('the legacy forms of source, stored together on their own ids', () => {
+      // Row 1 is an involve row, row 2 has a null source and row 3 has no source
+      // field; each id also holds a decoy of another network. A read that takes
+      // `$in: ['involve', null]` finds all three, and `manualAttributionRow`
+      // (`$exists: false`) finds rows 1 and 3 and not row 2.
+      const INVOLVE = conv(1);
+      const NULL_SOURCE = conv(2, { source: null });
+      const NO_SOURCE = conv(3, {}, ['source']);
+      const seed = () =>
+        h.storeConversions([
+          INVOLVE,
+          NULL_SOURCE,
+          NO_SOURCE,
+          decoyConv(1, { _id: hex(741), source: 'optimise' }),
+          decoyConv(2, { _id: hex(742), source: 'accesstrade' }),
+          decoyConv(3, { _id: hex(743), source: 'impact' }),
+        ]);
+      const WANTED: [number, Row][] = [
+        [7001, INVOLVE],
+        [7002, NULL_SOURCE],
+        [7003, NO_SOURCE],
+      ];
+
+      it.each(WANTED)(
+        'postbackPredecessor for involve finds the row of conversion id %s, not its decoy',
+        async (id, wanted) => {
+          await seed();
+
+          expectStoredRow(
+            await h.port().postbackPredecessor(id, 'involve', null),
+            selecting(wanted, PREDECESSOR_PATHS),
+          );
+        },
+      );
+
+      it.each(WANTED)(
+        'involveConversionRow finds the row of conversion id %s, not its decoy',
+        async (id, wanted) => {
+          await seed();
+
+          expectStoredRow(await h.port().involveConversionRow(id), wanted);
+        },
+      );
+
+      it.each(WANTED)(
+        'claimAttachRow finds the row of conversion id %s, not its decoy',
+        async (id, wanted) => {
+          await seed();
+
+          expectStoredRow(
+            await h.port().claimAttachRow(id),
+            selecting(wanted, CLAIM_ATTACH_PATHS),
+          );
+        },
+      );
+
+      it('manualAttributionRow finds the involve row and the row with no source field, and not the row whose source is null', async () => {
+        await seed();
+
+        expectStoredRow(
+          await h.port().manualAttributionRow(7001),
+          selecting(INVOLVE, MANUAL_ATTRIBUTION_PATHS),
+        );
+        await expect(h.port().manualAttributionRow(7002)).resolves.toBeNull();
+        expectStoredRow(
+          await h.port().manualAttributionRow(7003),
+          selecting(NO_SOURCE, MANUAL_ATTRIBUTION_PATHS),
+        );
+      });
+    });
+
+    describe('pinnedFxRow', () => {
+      it('returns the pinned-rate fields of the row and nothing else: not the member, the offer, the dates or `raw`', async () => {
+        await h.storeConversions([conv(1)]);
+
+        expectStoredRow(
+          await h.port().pinnedFxRow(7001),
+          selecting(conv(1), PINNED_FX_PATHS),
+        );
+      });
+
+      it.each(ANY_SOURCE_ROWS)(
+        'finds %s, as the read names no network',
+        async (_label, over, omit) => {
+          await h.storeConversions([conv(1, over, omit)]);
+
+          expectStoredRow(
+            await h.port().pinnedFxRow(7001),
+            selecting(conv(1, over, omit), PINNED_FX_PATHS),
+          );
+        },
+      );
+
+      it('does not find a row under another conversion id', async () => {
+        await h.storeConversions([decoyConv(2)]);
+
+        await expect(h.port().pinnedFxRow(7001)).resolves.toBeNull();
+      });
+
+      it('answers the wanted row when a row under another id is stored before it', async () => {
+        await h.storeConversions([decoyConv(2), decoyConv(3), conv(1)]);
+
+        expectStoredRow(
+          await h.port().pinnedFxRow(7001),
+          selecting(conv(1), PINNED_FX_PATHS),
+        );
+      });
+
+      it('answers a field the row lacks as absent', async () => {
+        await h.storeConversions([
+          conv(1, {}, ['ingest_fx_rate', 'ingest_fx_pending', 'base_payout']),
+        ]);
+
+        expectStoredRow(
+          await h.port().pinnedFxRow(7001),
+          selecting(
+            conv(1, {}, ['ingest_fx_rate', 'ingest_fx_pending', 'base_payout']),
+            PINNED_FX_PATHS,
+          ),
+        );
+      });
+
+      it('answers null when no row is stored', async () => {
+        await expect(h.port().pinnedFxRow(7001)).resolves.toBeNull();
+      });
+    });
+
+    describe('manualAttributionRow', () => {
+      it('returns the attribution and catalogue-policy fields of the row and nothing else', async () => {
+        await h.storeConversions([conv(1)]);
+
+        expectStoredRow(
+          await h.port().manualAttributionRow(7001),
+          selecting(conv(1), MANUAL_ATTRIBUTION_PATHS),
+        );
+      });
+
+      const BRANCHES: Decoy[] = [
+        ['an involve row', { source: 'involve' }, []],
+        ['a legacy row with no source field', {}, ['source']],
+      ];
+
+      it.each(BRANCHES)('finds %s', async (_label, over, omit) => {
+        await h.storeConversions([conv(1, over, omit)]);
+
+        expectStoredRow(
+          await h.port().manualAttributionRow(7001),
+          selecting(conv(1, over, omit), MANUAL_ATTRIBUTION_PATHS),
+        );
+      });
+
+      // `source: null` has the field, and "no source field" is the only legacy
+      // form this read takes (`$exists: false`): the three reads that take
+      // `$in: ['involve', null]` find such a row, and this one does not.
+      const DECOYS: Decoy[] = [
+        ['a row whose source is null', { source: null }, []],
+        ['an optimise row', { source: 'optimise' }, []],
+        ['an accesstrade row', { source: 'accesstrade' }, []],
+        ['an impact row', { source: 'impact' }, []],
+        ['a row under another conversion id', { conversion_id: 7002 }, []],
+      ];
+
+      it.each(DECOYS)(
+        'does not find %s, which meets every other condition',
+        async (_label, over, omit) => {
+          await h.storeConversions([decoyConv(1, over, omit)]);
+
+          await expect(h.port().manualAttributionRow(7001)).resolves.toBeNull();
+        },
+      );
+
+      it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        await h.storeConversions([
+          ...DECOYS.map(([, over, omit], i) =>
+            decoyConv(1, { _id: hex(760 + i), ...over }, omit),
+          ),
+          conv(1),
+        ]);
+
+        expectStoredRow(
+          await h.port().manualAttributionRow(7001),
+          selecting(conv(1), MANUAL_ATTRIBUTION_PATHS),
+        );
+      });
+
+      it('answers a field the row lacks as absent', async () => {
+        await h.storeConversions([
+          conv(1, {}, ['activation_event_id', 'catalog_max_cap']),
+        ]);
+
+        expectStoredRow(
+          await h.port().manualAttributionRow(7001),
+          selecting(
+            conv(1, {}, ['activation_event_id', 'catalog_max_cap']),
+            MANUAL_ATTRIBUTION_PATHS,
+          ),
+        );
+      });
+
+      it('answers null when no row is stored', async () => {
+        await expect(h.port().manualAttributionRow(7001)).resolves.toBeNull();
+      });
+    });
+
+    describe('conversionRow', () => {
+      it('returns the whole stored row, every field it has, and its `raw` whole', async () => {
+        await h.storeConversions([conv(1)]);
+
+        expectStoredRow(await h.port().conversionRow(7001), conv(1));
+      });
+
+      it.each(ANY_SOURCE_ROWS)(
+        'finds %s, as the read names no network',
+        async (_label, over, omit) => {
+          await h.storeConversions([conv(1, over, omit)]);
+
+          expectStoredRow(
+            await h.port().conversionRow(7001),
+            conv(1, over, omit),
+          );
+        },
+      );
+
+      it('returns a row that holds only some fields as those fields', async () => {
+        const sparse = conv(1, {}, [
+          'raw',
+          HOLD_RELEASE_FIELD,
+          'payout',
+          'activation_event_id',
+        ]);
+        await h.storeConversions([sparse]);
+
+        expectStoredRow(await h.port().conversionRow(7001), sparse);
+      });
+
+      it('does not find a row under another conversion id', async () => {
+        await h.storeConversions([decoyConv(2)]);
+
+        await expect(h.port().conversionRow(7001)).resolves.toBeNull();
+      });
+
+      it('answers the wanted row when rows under other ids are stored before it', async () => {
+        await h.storeConversions([decoyConv(2), decoyConv(3), conv(1)]);
+
+        expectStoredRow(await h.port().conversionRow(7001), conv(1));
+      });
+
+      it('answers null when no row is stored', async () => {
+        await expect(h.port().conversionRow(7001)).resolves.toBeNull();
+      });
+    });
+
+    describe('involveConversionRow', () => {
+      it('returns the whole stored row, every field it has, and its `raw` whole', async () => {
+        await h.storeConversions([conv(1)]);
+
+        expectStoredRow(await h.port().involveConversionRow(7001), conv(1));
+      });
+
+      it.each(INVOLVE_ROW_BRANCHES)('finds %s', async (_label, over, omit) => {
+        await h.storeConversions([conv(1, over, omit)]);
+
+        expectStoredRow(
+          await h.port().involveConversionRow(7001),
+          conv(1, over, omit),
+        );
+      });
+
+      it.each(NON_INVOLVE_SOURCES)(
+        'does not find an %s row with the same conversion id',
+        async (source) => {
+          await h.storeConversions([decoyConv(1, { source })]);
+
+          await expect(h.port().involveConversionRow(7001)).resolves.toBeNull();
+        },
+      );
+
+      it('does not find a row under another conversion id', async () => {
+        await h.storeConversions([decoyConv(2)]);
+
+        await expect(h.port().involveConversionRow(7001)).resolves.toBeNull();
+      });
+
+      it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        await h.storeConversions([
+          ...NON_INVOLVE_SOURCES.map((source, i) =>
+            decoyConv(1, { _id: hex(770 + i), source }),
+          ),
+          decoyConv(2, { _id: hex(775) }),
+          conv(1),
+        ]);
+
+        expectStoredRow(await h.port().involveConversionRow(7001), conv(1));
+      });
+
+      it('answers null when no row is stored', async () => {
+        await expect(h.port().involveConversionRow(7001)).resolves.toBeNull();
+      });
+    });
+
+    describe('conversionRowCount', () => {
+      it('answers 0 when no row carries the id', async () => {
+        await h.storeConversions([decoyConv(2)]);
+
+        await expect(h.port().conversionRowCount(7001)).resolves.toBe(0);
+      });
+
+      it('answers 1 for one row', async () => {
+        await h.storeConversions([conv(1), decoyConv(2)]);
+
+        await expect(h.port().conversionRowCount(7001)).resolves.toBe(1);
+      });
+
+      it('answers 2 for two rows of different networks that share the id, and does not count a row under another id', async () => {
+        await h.storeConversions([
+          conv(1),
+          conv(1, { _id: hex(731), source: 'optimise' }),
+          decoyConv(2),
+        ]);
+
+        await expect(h.port().conversionRowCount(7001)).resolves.toBe(2);
+      });
+
+      it.each(ANY_SOURCE_ROWS)(
+        'counts %s, as the read names no network',
+        async (_label, over, omit) => {
+          await h.storeConversions([
+            conv(1, { _id: hex(741), source: 'involve' }),
+            conv(1, { _id: hex(742), ...over }, omit),
+          ]);
+
+          await expect(h.port().conversionRowCount(7001)).resolves.toBe(2);
+        },
+      );
+
+      it('answers 3 for three rows that share the id', async () => {
+        await h.storeConversions([
+          conv(1),
+          conv(1, { _id: hex(731), source: 'optimise' }),
+          conv(1, { _id: hex(732) }, ['source']),
+        ]);
+
+        await expect(h.port().conversionRowCount(7001)).resolves.toBe(3);
+      });
+    });
+
+    describe('claimAttachRow', () => {
+      it('returns the claim-attach fields of the row and nothing else: not the amounts, the offer or the rest of `raw`', async () => {
+        await h.storeConversions([conv(1)]);
+
+        expectStoredRow(
+          await h.port().claimAttachRow(7001),
+          selecting(conv(1), CLAIM_ATTACH_PATHS),
+        );
+      });
+
+      it('answers a `raw` that holds none of the claim-attach members as an empty object, and a row with no `raw` as a row with none', async () => {
+        await h.storeConversions([
+          conv(1, { raw: { partner_field: 'only partner text' } }),
+          conv(2, {}, ['raw']),
+        ]);
+
+        const holdsNone = await h.port().claimAttachRow(7001);
+        const hasNone = await h.port().claimAttachRow(7002);
+
+        expect((holdsNone as Row).raw).toEqual({});
+        expect('raw' in (hasNone as Row)).toBe(false);
+        expectStoredRow(
+          holdsNone,
+          selecting(
+            conv(1, { raw: { partner_field: 'x' } }),
+            CLAIM_ATTACH_PATHS,
+          ),
+        );
+        expectStoredRow(
+          hasNone,
+          selecting(conv(2, {}, ['raw']), CLAIM_ATTACH_PATHS),
+        );
+      });
+
+      it.each(INVOLVE_ROW_BRANCHES)('finds %s', async (_label, over, omit) => {
+        await h.storeConversions([conv(1, over, omit)]);
+
+        expectStoredRow(
+          await h.port().claimAttachRow(7001),
+          selecting(conv(1, over, omit), CLAIM_ATTACH_PATHS),
+        );
+      });
+
+      it.each(NON_INVOLVE_SOURCES)(
+        'does not find an %s row with the same conversion id',
+        async (source) => {
+          await h.storeConversions([decoyConv(1, { source })]);
+
+          await expect(h.port().claimAttachRow(7001)).resolves.toBeNull();
+        },
+      );
+
+      it('does not find a row under another conversion id', async () => {
+        await h.storeConversions([decoyConv(2)]);
+
+        await expect(h.port().claimAttachRow(7001)).resolves.toBeNull();
+      });
+
+      it('answers the wanted row when a decoy of each kind is stored before it', async () => {
+        await h.storeConversions([
+          ...NON_INVOLVE_SOURCES.map((source, i) =>
+            decoyConv(1, { _id: hex(780 + i), source }),
+          ),
+          decoyConv(2, { _id: hex(785) }),
+          conv(1),
+        ]);
+
+        expectStoredRow(
+          await h.port().claimAttachRow(7001),
+          selecting(conv(1), CLAIM_ATTACH_PATHS),
+        );
+      });
+
+      it('answers null when no row is stored', async () => {
+        await expect(h.port().claimAttachRow(7001)).resolves.toBeNull();
+      });
+    });
+
     describe('a member id that is not the text of a store id', () => {
       it.each<[string, (port: ConversionIngestPort) => Promise<unknown>]>([
         ['hasMint', (p) => p.hasMint('not-a-member-id', 'involve', DIRECT)],
@@ -922,8 +1939,31 @@ export function describeConversionIngestPortContract(
         ],
         ['firstMint', (p) => p.firstMint(MEMBER, 'involve', DIRECT)],
         ['mintIds', (p) => p.mintIds(MEMBER, 'involve', [DIRECT, RELINKED])],
+        [
+          'networkOrderRow',
+          (p) =>
+            p.networkOrderRow(
+              'optimise',
+              'OPT-1',
+              [4503599627370501, 31000001],
+            ),
+        ],
+        [
+          'postbackPredecessor for involve',
+          (p) => p.postbackPredecessor(7001, 'involve', null),
+        ],
+        [
+          'postbackPredecessor for another network',
+          (p) => p.postbackPredecessor(7001, 'optimise', 'ORDER-1'),
+        ],
+        ['pinnedFxRow', (p) => p.pinnedFxRow(7001)],
+        ['manualAttributionRow', (p) => p.manualAttributionRow(7001)],
+        ['conversionRow', (p) => p.conversionRow(7001)],
+        ['involveConversionRow', (p) => p.involveConversionRow(7001)],
+        ['conversionRowCount', (p) => p.conversionRowCount(7001)],
+        ['claimAttachRow', (p) => p.claimAttachRow(7001)],
       ])(
-        'rejects from %s and never answers null, false or empty',
+        'rejects from %s and never answers null, false, zero or empty',
         async (_name, call) => {
           await expectRejection(() => call(h.brokenPort()));
         },

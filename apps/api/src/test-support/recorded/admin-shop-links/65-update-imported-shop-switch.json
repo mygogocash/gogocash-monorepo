@@ -1,0 +1,190 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/shop-links/66a420000000000000000009",
+    "body": {
+      "enabled": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "463",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1cf-0jt8XzDk+x07PzWmXa/aZNGVlsw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "66a420000000000000000009",
+      "shop_name": "Synthetic Xtra Two",
+      "marketplace": "shopee",
+      "country": "TH",
+      "shop_url": "https://shopee.co.th/synthetic-xtra-2",
+      "cashback_rate": 1.5,
+      "logo_url": null,
+      "programme": {
+        "offer_id": "66a410000000000000000001",
+        "name": "Synthetic Shopee TH",
+        "partner": "Involve Asia"
+      },
+      "source": "involve_xtra",
+      "xtra_valid_from": null,
+      "xtra_valid_until": null,
+      "enabled": true,
+      "created_at": "2026-11-01T00:00:00.000Z",
+      "updated_at": "2026-11-15T06:06:00.000Z"
+    }
+  },
+  "effects": {
+    "shops": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "66a420000000000000000009"
+          },
+          "marketplace": "shopee",
+          "country": "TH",
+          "offer_id": {
+            "$oid": "66a410000000000000000001"
+          },
+          "cashback_rate": 1.5,
+          "logo_url": null,
+          "source": "involve_xtra",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": true,
+          "admin_edited_at": null,
+          "imported_at": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "created_by": "admin-seed",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:06:00.000Z"
+          },
+          "shop_name": "Synthetic Xtra Two",
+          "involve_shop_id": 7002,
+          "shop_url": "https://shopee.co.th/synthetic-xtra-2",
+          "shop_key": "shopee.co.th/synthetic-xtra-2"
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:06:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.updated",
+          "entity_type": "shop_link",
+          "entity_id": "66a420000000000000000009",
+          "summary": "Changed enabled on shop Synthetic Xtra Two",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "fields": [
+              "enabled"
+            ],
+            "enabled": true
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "66a410000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "shop_links",
+        "filter": {
+          "_id": {
+            "$oid": "66a420000000000000000009"
+          }
+        },
+        "update": {
+          "$set": {
+            "updated_by": "recorder-admin",
+            "enabled": true,
+            "updatedAt": {
+              "$date": "2026-11-15T06:06:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:06:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "shop_link.updated",
+          "entity_type": "shop_link",
+          "entity_id": "66a420000000000000000009",
+          "summary": "Changed enabled on shop Synthetic Xtra Two",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "fields": [
+              "enabled"
+            ],
+            "enabled": true
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

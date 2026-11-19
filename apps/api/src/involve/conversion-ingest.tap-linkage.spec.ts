@@ -124,6 +124,7 @@ function build(
     new MongoConversionIngestAdapter(
       offerModel as never,
       deeplinkModel as never,
+      conversionModel as never,
     ),
     userModel as never,
     opts.lifecycle as never,

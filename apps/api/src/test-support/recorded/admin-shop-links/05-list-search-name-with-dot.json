@@ -1,0 +1,220 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/shop-links?search=c.1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "554",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"22a-jEbKtnNwjXwt6uxGvD8ni2LPgpQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "66a420000000000000000003",
+          "shop_name": "Synthetic Shop C.1",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/shop/1000002",
+          "cashback_rate": 2,
+          "logo_url": null,
+          "programme": {
+            "offer_id": "66a410000000000000000001",
+            "name": "Synthetic Shopee TH",
+            "partner": "Involve Asia"
+          },
+          "source": "admin",
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "created_at": "2026-11-01T00:00:00.000Z",
+          "updated_at": "2026-11-01T00:00:00.000Z",
+          "orders_30d": 0,
+          "same_shop_orders_30d": 0
+        }
+      ],
+      "total": 1,
+      "on": 5,
+      "page": 1,
+      "limit": 20,
+      "totalPages": 1
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {
+              "shop_name": {
+                "$regex": "c\\.1",
+                "$options": "i"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "shop_links",
+        "pipeline": [
+          {
+            "$match": {
+              "enabled": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "shop_name": {
+            "$regex": "c\\.1",
+            "$options": "i"
+          }
+        },
+        "limit": 20,
+        "sort": {
+          "enabled": -1,
+          "shop_name": 1,
+          "_id": 1
+        },
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "provider_shop_id": {
+                "$in": [
+                  "1000002"
+                ]
+              },
+              "datetime_conversion": {
+                "$gte": {
+                  "$date": "2026-10-16T05:05:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": {
+                "shop": "$provider_shop_id",
+                "order": {
+                  "$cond": [
+                    {
+                      "$and": [
+                        {
+                          "$eq": [
+                            {
+                              "$type": "$adv_sub1"
+                            },
+                            "string"
+                          ]
+                        },
+                        {
+                          "$ne": [
+                            "$adv_sub1",
+                            ""
+                          ]
+                        }
+                      ]
+                    },
+                    "$adv_sub1",
+                    "$conversion_id"
+                  ]
+                }
+              },
+              "same_shop": {
+                "$max": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$provider_same_shop",
+                        true
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$_id.shop",
+              "orders": {
+                "$sum": 1
+              },
+              "same_shop_orders": {
+                "$sum": "$same_shop"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "logs": []
+  }
+}

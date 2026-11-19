@@ -1,0 +1,244 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/shop-links/xtra-import",
+    "body": {
+      "country": "TH",
+      "plan_hash": "e3c137434c99fd5914a88b329a2d91e12babfe1749f7441c9d2d9d79896bb6d8",
+      "confirm": true
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-xKnYVpq0kUz14H0iipV3wFgKIGU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:20:00.000Z",
+      "path": "/admin/shop-links/xtra-import"
+    }
+  },
+  "effects": {
+    "shops": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "source": "involve_shopeextra",
+          "marketplace": "shopee",
+          "active": true,
+          "country": {
+            "$regex": "^(th|thailand)$",
+            "$options": "i"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "shopLink": 1,
+          "shopImage": 1,
+          "cashbackRate": 1,
+          "periodStart": 1,
+          "periodEnd": 1,
+          "offerId": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "shop_links",
+        "filter": {
+          "marketplace": "shopee",
+          "country": "TH"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "involve_shop_id": 1,
+          "shop_key": 1,
+          "shop_name": 1,
+          "shop_url": 1,
+          "offer_id": 1,
+          "cashback_rate": 1,
+          "logo_url": 1,
+          "xtra_valid_from": 1,
+          "xtra_valid_until": 1,
+          "admin_edited_at": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "66a410000000000000000001"
+              },
+              {
+                "$oid": "66a410000000000000000005"
+              },
+              {
+                "$oid": "66a410000000000000000007"
+              },
+              {
+                "$oid": "66a410000000000000000008"
+              },
+              {
+                "$oid": "66a410000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "merchant_domains": 1,
+          "disabled": 1,
+          "status": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "shop_links",
+        "document": {
+          "shop_name": "Synthetic Feed 8001",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-feed-8001",
+          "shop_key": "shopee.co.th/synthetic-feed-8001",
+          "offer_id": {
+            "$oid": "66a410000000000000000001"
+          },
+          "cashback_rate": 1.5,
+          "logo_url": "https://example.invalid/logo-8001.png",
+          "source": "involve_xtra",
+          "involve_shop_id": 8001,
+          "xtra_valid_from": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "xtra_valid_until": {
+            "$date": "2026-12-31T00:00:00.000Z"
+          },
+          "enabled": false,
+          "admin_edited_at": null,
+          "imported_at": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "shop_links",
+        "document": {
+          "shop_name": "Synthetic Feed 8002",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-feed-8002",
+          "shop_key": "shopee.co.th/synthetic-feed-8002",
+          "offer_id": {
+            "$oid": "66a410000000000000000001"
+          },
+          "cashback_rate": 2,
+          "logo_url": null,
+          "source": "involve_xtra",
+          "involve_shop_id": 8002,
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "admin_edited_at": null,
+          "imported_at": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "shop_links",
+        "document": {
+          "shop_name": "Synthetic Feed 8022",
+          "marketplace": "shopee",
+          "country": "TH",
+          "shop_url": "https://shopee.co.th/synthetic-feed-dup",
+          "shop_key": "shopee.co.th/synthetic-feed-dup",
+          "offer_id": {
+            "$oid": "66a410000000000000000001"
+          },
+          "cashback_rate": 1.5,
+          "logo_url": null,
+          "source": "involve_xtra",
+          "involve_shop_id": 8022,
+          "xtra_valid_from": null,
+          "xtra_valid_until": null,
+          "enabled": false,
+          "admin_edited_at": null,
+          "imported_at": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "created_by": "recorder-admin",
+          "updated_by": "recorder-admin",
+          "createdAt": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:20:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/shop-links/xtra-import U+2192 500: Document failed validation",
+          "MongoBulkWriteError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

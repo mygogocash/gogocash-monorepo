@@ -1,0 +1,321 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/affiliate/stuck-reservations"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3356",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d1c-+mojZzphEoMCjZe/3oTUcTbS+JY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": [
+        {
+          "reservation_id": "fake-reservation-0001",
+          "user_id": "66a310000000000000000001",
+          "offer_id": 5001,
+          "merchant_id": 1,
+          "lease_expires_at": "2026-11-15T02:57:00.000Z",
+          "stuck_for_hours": 2.1,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "missing",
+          "clearable": true
+        },
+        {
+          "reservation_id": "fake-reservation-0002",
+          "user_id": "66a310000000000000000002",
+          "offer_id": 5002,
+          "merchant_id": 2,
+          "lease_expires_at": "2026-11-15T04:47:00.000Z",
+          "stuck_for_hours": 0.3,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "missing",
+          "clearable": true
+        },
+        {
+          "reservation_id": "fake-reservation-0005",
+          "user_id": "66a310000000000000000005",
+          "offer_id": 5005,
+          "merchant_id": 5,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": 503,
+          "has_deeplink": false,
+          "deeplink_evidence": "missing",
+          "clearable": false
+        },
+        {
+          "reservation_id": "fake-reservation-0006",
+          "user_id": "66a310000000000000000006",
+          "offer_id": 5006,
+          "merchant_id": 6,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": true,
+          "deeplink_evidence": "review_required",
+          "clearable": false
+        },
+        {
+          "reservation_id": "fake-reservation-0007",
+          "user_id": "66a310000000000000000007",
+          "offer_id": 5007,
+          "merchant_id": 7,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": true,
+          "deeplink_evidence": "exact_trusted",
+          "clearable": false
+        },
+        {
+          "reservation_id": "fake-reservation-0008",
+          "user_id": "66a310000000000000000008",
+          "offer_id": 5008,
+          "merchant_id": 8,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": true,
+          "deeplink_evidence": "review_required",
+          "clearable": false
+        },
+        {
+          "reservation_id": "fake-reservation-0009",
+          "user_id": "66a310000000000000000009",
+          "offer_id": 5009,
+          "merchant_id": 9,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "review_required",
+          "clearable": false
+        },
+        {
+          "reservation_id": "fake-reservation-0010",
+          "user_id": "66a310000000000000000010",
+          "offer_id": 5010,
+          "merchant_id": 10,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "missing",
+          "clearable": true
+        },
+        {
+          "reservation_id": "fake-reservation-0011",
+          "user_id": "66a310000000000000000011",
+          "offer_id": 5011,
+          "merchant_id": 11,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "missing",
+          "clearable": true
+        },
+        {
+          "reservation_id": "fake-reservation-0012",
+          "user_id": "66a310000000000000000012",
+          "offer_id": 5012,
+          "merchant_id": 12,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "review_required",
+          "clearable": false
+        },
+        {
+          "reservation_id": "fake-reservation-0013",
+          "user_id": "66a310000000000000000013",
+          "offer_id": 5013,
+          "merchant_id": 13,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "review_required",
+          "clearable": false
+        },
+        {
+          "reservation_id": "fake-reservation-0014",
+          "user_id": "66a310000000000000000014",
+          "offer_id": 5014,
+          "merchant_id": 14,
+          "lease_expires_at": "2026-11-15T02:02:00.000Z",
+          "stuck_for_hours": 3,
+          "provider_status_code": null,
+          "has_deeplink": false,
+          "deeplink_evidence": "missing",
+          "clearable": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "reservations": [],
+    "activity": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "status": "provider_started",
+          "lease_expires_at": {
+            "$lte": {
+              "$date": "2026-11-15T04:47:00.000Z"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000001"
+          },
+          "offer_id": 5001,
+          "merchant_id": 1,
+          "destination_hash": "08440a6c742911e4e2df360683b034eaa19cb8f7832260a3f7bd70fa79e28c39"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000002"
+          },
+          "offer_id": 5002,
+          "merchant_id": 2,
+          "destination_hash": "6ee1981079818568df45f3966cb7de1ce4b9128c78d07b3fdfcb8011df9be80e"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000005"
+          },
+          "offer_id": 5005,
+          "merchant_id": 5,
+          "destination_hash": "129f73b6009c0bc498af0429207d183745b950f144d097f070c6b083c443764a"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000007"
+          },
+          "offer_id": 5007,
+          "merchant_id": 7,
+          "destination_hash": "437cf241bbbae53cafeb63199d441e3af1e06a6f9e71a7fd7b8ad2c650178160"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000008"
+          },
+          "offer_id": 5008,
+          "merchant_id": 8,
+          "destination_hash": "00f6adc269c8acd29715dc6e2c2cb122fc8600e5cd81b20424f8c8d0139a1508"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000010"
+          },
+          "offer_id": 5010,
+          "merchant_id": 10,
+          "destination_hash": "d8dbd082d8c3278aa2066fcfcadcd565e8aad14f89c26cf181fd9bba5194f6c9"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000011"
+          },
+          "offer_id": 5011,
+          "merchant_id": 11,
+          "destination_hash": "b009fd4bb214213c316e8b2dc86865af22686b7dd41228e9dac1b81e3a44b8e7"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "66a310000000000000000014"
+          },
+          "offer_id": 5014,
+          "merchant_id": 14,
+          "destination_hash": "535d3f5f60a55bf40e8054dcca972d48406409d95f5cf849bef6a4180eb99d3b"
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

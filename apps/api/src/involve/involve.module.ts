@@ -180,9 +180,10 @@ import {
     MintLedgerRetentionService,
     MintLedgerRetentionCron,
     ConversionIngestService,
-    // #6466 Part 4: the catalogue and mint-evidence reads ConversionIngestService
-    // makes. A dropped provider fails Nest bootstrap, because the service
-    // injects the port non-optionally; involve.module.spec pins the wiring.
+    // #6466 Parts 4 and 5: the catalogue, mint-evidence and stored-conversion
+    // reads ConversionIngestService makes. A dropped provider fails Nest
+    // bootstrap, because the service injects the port non-optionally;
+    // conversion-ingest.module.spec pins the wiring.
     CONVERSION_INGEST_PORT_PROVIDER,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.

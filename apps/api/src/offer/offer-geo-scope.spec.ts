@@ -8,9 +8,12 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
 import { MongoBrandNameLookupAdapter } from './brand-name-lookup.mongo.adapter';
 import { MongoOfferBrowseReadAdapter } from './offer-browse-read.mongo.adapter';
 import { MongoOfferCouponReadAdapter } from './offer-coupon-read.mongo.adapter';
+import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -61,7 +64,9 @@ function makeOfferService(
     {} as never,
   );
   // The stand-in model sits under the real adapter, so what these tests see of
-  // each read is what the adapter sends (#6463 Parts 10 and 13).
+  // each read is what the adapter sends (#6463 Parts 10, 13 and 15). No
+  // stand-in here opens a transaction, so the transaction port has no
+  // connection.
   Object.assign(service, {
     browseRead: new MongoOfferBrowseReadAdapter(
       (over.offerModel ?? {}) as never,
@@ -70,6 +75,11 @@ function makeOfferService(
       (over.couponModel ?? {}) as never,
       (over.offerModel ?? {}) as never,
     ),
+    couponWrites: new MongoOfferCouponWriteAdapter(
+      (over.couponModel ?? {}) as never,
+      (over.offerModel ?? {}) as never,
+    ),
+    transactions: new MongoTransactionAdapter({} as never),
     brandNames: new MongoBrandNameLookupAdapter({} as never),
   });
   return service;

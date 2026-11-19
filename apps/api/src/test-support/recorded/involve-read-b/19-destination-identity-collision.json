@@ -1,0 +1,63 @@
+{
+  "call": "readCachedDestinationForUser:collision",
+  "output": {
+    "ok": false,
+    "name": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "message": "Affiliate destination cache identity collision",
+      "error": "Service Unavailable",
+      "statusCode": 503
+    }
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 7001,
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve",
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "destination_hash": "a60bf82d9cf94aeac9c96b16ba1f684a3b4462024b4e9a13cb3824d70d1d7b76"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"distinct\":\"offers\",\"key\":\"provider_offer_id\",\"query\":{\"offer_id\":7001,\"source\":{\"$in\":[\"involve\",null]}}}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"source\":\"involve\",\"user_id\":{\"$oid\":\"0fa100000000000000000001\"},\"offer_id\":7001,\"merchant_id\":8001,\"destination_hash\":\"a60bf82d9cf94aeac9c96b16ba1f684a3b4462024b4e9a13cb3824d70d1d7b76\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": []
+  }
+}

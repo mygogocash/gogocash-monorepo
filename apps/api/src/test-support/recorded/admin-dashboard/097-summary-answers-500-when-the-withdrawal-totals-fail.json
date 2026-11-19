@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/dashboard/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-oBuMybc8+HKH0JkF47ZbXb4Lm7Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/dashboard/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "cache": [],
+    "warnings": [],
+    "failedCalls": [
+      {
+        "model": "Withdraw",
+        "method": "aggregate",
+        "nth": 1,
+        "call": {
+          "$match": {
+            "currency": "THB"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"quest_synthetic_reward\":{\"$ne\":true},\"offer_name\":{\"$ne\":\"reward_conversion_quest\"}}},{\"$group\":{\"_id\":null,\"count\":{\"$sum\":1},\"totalPayout\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$payout\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}},\"totalSaleAmount\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[{\"$toUpper\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$currency\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},\"THB\"]},{\"$in\":[{\"$toLower\":{\"$trim\":{\"input\":{\"$convert\":{\"input\":\"$conversion_status\",\"to\":\"string\",\"onError\":\"\",\"onNull\":\"\"}}}}},[\"approved\",\"pending\",\"paid\",\"yet to consume\"]]}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[{\"$convert\":{\"input\":\"$sale_amount\",\"to\":\"double\",\"onError\":0,\"onNull\":0}},100]},6]}},100]},0]}}}}],\"cursor\":{}}"
+    ]
+  }
+}

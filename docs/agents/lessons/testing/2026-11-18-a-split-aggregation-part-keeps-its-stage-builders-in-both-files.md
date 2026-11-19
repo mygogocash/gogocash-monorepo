@@ -1,0 +1,5 @@
+# A split aggregation Part keeps its stage builders in both files until the second half lands
+
+- Lesson: The Mongo feature scan (`apps/api/src/audit/mongo-feature-inventory.ts`) follows a pipeline only through variables and functions of the same file, so when a Part that moves aggregations is split, the adapter needs its own copy of every stage builder its pipelines spread (a scope or search builder), and the service keeps its copy for the calls that have not moved. Keep the one "passed in" search wrapper in the service too, and write the moved searched read in the adapter as its own call: two wrappers would break the audit pin that exactly one aggregation has no stages. The second half deletes the service's copies and moves the wrapper.
+- Why: #6468 Part 7 was split at the summary seam. Part 7a's adapter builds the list's scope and search stages from copies, and the service still builds them for the five counts and the searched counts (Part 7b). With the copies, the scan follows every pipeline and "could not follow" stays 0; the audit spec needed no edit.
+- Source: #6468 Part 7a

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications/unread-count"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "34",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"22-3sm1Vd3DSKt99sFZR9eiGJnK97o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "unreadCount": 18,
+      "hasMore": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": [
+      "find admin_notification_reads {\"find\":\"admin_notification_reads\",\"filter\":{\"item_key\":{\"$in\":[\"w:6402a1000000000000000001\",\"s:0000000000000000000000000000000000000000000000000000000000000001\",\"w:6402a1000000000000000005\",\"c:6402c3000000000000000001\",\"w:6402a1000000000000000006\",\"o:6402b2000000000000000001\",\"w:6402a1000000000000000004\",\"m:6402d4000000000000000001\",\"o:6402b2000000000000000004\",\"m:6402d4000000000000000002\",\"o:6402b2000000000000000003\",\"w:6402a1000000000000000003\",\"c:6402c3000000000000000002\",\"w:6402a1000000000000000002\",\"m:6402d4000000000000000003\",\"o:6402b2000000000000000002\",\"o:6402b2000000000000000005\",\"s:0000000000000000000000000000000000000000000000000000000000000002\",\"c:6402c3000000000000000006\"]},\"read_by_admin_id\":\"recorder-admin\"},\"projection\":{\"item_key\":1}}",
+      "find affiliate_mint_reservations {\"find\":\"affiliate_mint_reservations\",\"filter\":{\"status\":\"provider_started\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_id\":1,\"lease_expires_at\":1},\"limit\":50}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\"},\"sort\":{},\"projection\":{\"_id\":1,\"conversion_id\":1,\"offer_name\":1,\"datetime_conversion\":1},\"limit\":50}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$in\":[\"pending\",\"under_review\"]}},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"status\":1,\"createdAt\":1},\"limit\":50}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"status\":\"pending_review\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"partner_display_name\":1,\"source\":1,\"createdAt\":1},\"limit\":50}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6402e5000000000000000001\"},{\"$oid\":\"6402e5000000000000000004\"},{\"$oid\":\"6402e5000000000000000005\"},{\"$oid\":\"6402e5000000000000000003\"},{\"$oid\":\"6402e5000000000000000002\"}]}},\"projection\":{\"_id\":1,\"username\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"pending\"},\"sort\":{},\"projection\":{\"_id\":1,\"user_id\":1,\"amount_net\":1,\"currency\":1,\"method\":1,\"createdAt\":1},\"limit\":50}"
+    ]
+  }
+}

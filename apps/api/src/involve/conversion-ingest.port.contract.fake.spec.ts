@@ -6,11 +6,12 @@ import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter'
 import { describeConversionIngestPortContract } from './conversion-ingest.port.contract';
 
 /**
- * The conversion ingest's port contract on an in-memory fake (#6466 Part 4).
- * CI runs this file. `conversion-ingest.port.contract.mongo.spec.ts` runs the
- * same suite on a real MongoDB and skips in CI.
+ * The conversion ingest's port contract on an in-memory fake (#6466 Part 4,
+ * and Part 5 for the conversion reads). CI runs this file.
+ * `conversion-ingest.port.contract.mongo.spec.ts` runs the same suite on a real
+ * MongoDB and skips in CI.
  *
- * The fake is of the two models the adapter takes, so the real adapter runs
+ * The fake is of the three models the adapter takes, so the real adapter runs
  * over it. It does not cast: an ObjectId matches only an equal ObjectId and a
  * string only an equal string, and a text id is never read as an ObjectId. It
  * honours exactly what the adapter asks of it and no more: the filter (read by
@@ -18,8 +19,9 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
  * know), the selection (named fields, which bring `_id` with them as MongoDB
  * does), the sort (a missing or null value sorts below every other, as MongoDB
  * sorts it; rows with no sort come back in the order they were stored, as a
- * collection with no index returns them), and `findOne`, `find` and `exists`,
- * the last built the way Mongoose builds it.
+ * collection with no index returns them), and `findOne` (with a projection as
+ * its second argument, as Mongoose takes it), `find`, `countDocuments` and
+ * `exists`, the last built the way Mongoose builds it.
  */
 
 const STORE_DOWN = 'database unavailable';
@@ -28,6 +30,7 @@ type Row = Record<string, unknown>;
 
 const OFFER_ID_FIELDS = ['_id'] as const;
 const LINK_ID_FIELDS = ['_id', 'user_id'] as const;
+const CONVERSION_ID_FIELDS = ['_id', 'user_id', 'activation_event_id'] as const;
 
 function copyValue(value: unknown): unknown {
   if (value instanceof Date) return new Date(value.getTime());
@@ -75,13 +78,41 @@ function selectedFields(selection: unknown): string[] {
   throw new Error('the fake reads only a string or object selection');
 }
 
-/** What MongoDB returns for an inclusion selection: the named fields a row has, and `_id`. */
+/** A value MongoDB projects into: a plain subdocument, not an array, a date or an id. */
+function isSubdocument(value: unknown): value is Row {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    !(value instanceof Date) &&
+    !(value instanceof Types.ObjectId)
+  );
+}
+
+/**
+ * What MongoDB returns for an inclusion selection: the named fields a row has,
+ * and `_id`. A path one level down (`raw.released_at`) keeps the parent an
+ * object that holds only the selected members, an empty one when the row's
+ * parent holds none of them; a row whose parent is no subdocument has none.
+ */
 function project(row: Row, selection: unknown): Row {
   if (selection === undefined) return row;
   const out: Row = {};
   if ('_id' in row) out._id = row._id;
   for (const field of selectedFields(selection)) {
-    if (field in row) out[field] = row[field];
+    const path = field.split('.');
+    if (path.length > 2) {
+      throw new Error('the fake reads a path one level down at most');
+    }
+    if (path.length === 1) {
+      if (field in row) out[field] = row[field];
+      continue;
+    }
+    const [head, member] = path;
+    const nested = row[head];
+    if (!isSubdocument(nested)) continue;
+    const target = (out[head] ??= {}) as Row;
+    if (member in nested) target[member] = nested[member];
   }
   return out;
 }
@@ -148,8 +179,11 @@ type FakeQuery = PromiseLike<unknown> & {
   setOptions(options: unknown): FakeQuery;
 };
 
-function modelQuery(answer: (state: QueryState) => unknown): FakeQuery {
-  const state: QueryState = {};
+function modelQuery(
+  answer: (state: QueryState) => unknown,
+  selection?: unknown,
+): FakeQuery {
+  const state: QueryState = selection === undefined ? {} : { selection };
   const run = async () => answer(state);
   const query: FakeQuery = {
     exec: run,
@@ -173,14 +207,18 @@ function modelQuery(answer: (state: QueryState) => unknown): FakeQuery {
   return query;
 }
 
-/** One model over one list of rows: `findOne`, `find` and `exists`, and nothing else. */
+/** One model over one list of rows: `findOne`, `find`, `countDocuments` and `exists`, and nothing else. */
 function fakeModel(rows: Row[]) {
-  const findOne = (filter: Row): FakeQuery =>
-    modelQuery((state) => matching(rows, filter, state)[0] ?? null);
+  const findOne = (filter: Row, projection?: unknown): FakeQuery =>
+    modelQuery((state) => matching(rows, filter, state)[0] ?? null, projection);
   return {
     findOne,
     find: (filter: Row): FakeQuery =>
       modelQuery((state) => matching(rows, filter, state)),
+    countDocuments: (filter: Row): FakeQuery =>
+      modelQuery(
+        () => rows.filter((row) => mongoFilterMatches(row, filter)).length,
+      ),
     // Built as Mongoose 9 builds it:
     // `findOne(filter).select({ _id: 1 }).lean().setOptions(options)`.
     exists: (filter: Row, options?: unknown): FakeQuery =>
@@ -191,10 +229,12 @@ function fakeModel(rows: Row[]) {
 function fakeAdapter(
   offers: Row[],
   links: Row[],
+  conversions: Row[],
 ): MongoConversionIngestAdapter {
   return new MongoConversionIngestAdapter(
     fakeModel(offers) as never,
     fakeModel(links) as never,
+    fakeModel(conversions) as never,
   );
 }
 
@@ -226,26 +266,36 @@ function brokenAdapter(error: Error): MongoConversionIngestAdapter {
   const model = {
     findOne: () => chain,
     find: () => chain,
+    countDocuments: () => chain,
     exists: () => chain,
   };
-  return new MongoConversionIngestAdapter(model as never, model as never);
+  return new MongoConversionIngestAdapter(
+    model as never,
+    model as never,
+    model as never,
+  );
 }
 
 describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
   const offers: Row[] = [];
   const links: Row[] = [];
+  const conversions: Row[] = [];
 
   describeConversionIngestPortContract('fake store', () => ({
-    port: () => fakeAdapter(offers, links),
+    port: () => fakeAdapter(offers, links, conversions),
     reset: async () => {
       offers.length = 0;
       links.length = 0;
+      conversions.length = 0;
     },
     storeOffers: async (rows) => {
       offers.push(...rows.map((row) => stored(row, OFFER_ID_FIELDS)));
     },
     storeLinks: async (rows) => {
       links.push(...rows.map((row) => stored(row, LINK_ID_FIELDS)));
+    },
+    storeConversions: async (rows) => {
+      conversions.push(...rows.map((row) => stored(row, CONVERSION_ID_FIELDS)));
     },
     brokenPort: () => brokenAdapter(new Error(STORE_DOWN)),
   }));
@@ -273,6 +323,20 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
       ['hasMint', (a) => a.hasMint(MEMBER, 'involve', DIRECT)],
       ['firstMint', (a) => a.firstMint(MEMBER, 'involve', DIRECT)],
       ['mintIds', (a) => a.mintIds(MEMBER, 'involve', [DIRECT])],
+      [
+        'networkOrderRow',
+        (a) => a.networkOrderRow('optimise', 'OPT-1', [1, 2]),
+      ],
+      [
+        'postbackPredecessor',
+        (a) => a.postbackPredecessor(7001, 'involve', null),
+      ],
+      ['pinnedFxRow', (a) => a.pinnedFxRow(7001)],
+      ['manualAttributionRow', (a) => a.manualAttributionRow(7001)],
+      ['conversionRow', (a) => a.conversionRow(7001)],
+      ['involveConversionRow', (a) => a.involveConversionRow(7001)],
+      ['conversionRowCount', (a) => a.conversionRowCount(7001)],
+      ['claimAttachRow', (a) => a.claimAttachRow(7001)],
     ])('from %s reaches the caller as it came', async (_name, call) => {
       const storeError = Object.assign(new Error('mongo down'), { code: 6 });
       await expect(call(brokenAdapter(storeError))).rejects.toBe(storeError);

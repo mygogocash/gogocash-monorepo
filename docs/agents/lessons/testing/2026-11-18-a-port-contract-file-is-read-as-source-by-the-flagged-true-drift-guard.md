@@ -1,0 +1,5 @@
+# A port contract file is read as source by the audit sweeps, so keep guarded patterns out of its fixtures
+
+- Lesson: A `*.port.contract.ts` file is neither a spec nor under `testing/`, so the sweep specs in `src/audit` read it as production source. Do not write a row with `flagged: true` in it: `system-flag-source-inventory.spec.ts` (#5305) fails with `involve/conversion-ingest.port.contract.ts (1)` in `unexplained`. Store `flagged: false` (a selected field only has to be present) or keep that fixture in a `.spec.ts`. Run `npm test -w gogocash-api -- --no-cache src/audit` and the whole `lint:ci` oxlint pass on the final head: a targeted run skips both, and oxlint flags an import the move left unused (it counted a comment mention as a use when I checked by hand).
+- Why: #6466 Part 5's fixture rows for the stored-conversion reads carried `flagged: true`, and the service kept an import of `ORDER_NUMBER_KEY_FIELDS` that only the moved selection had used. Neither showed in the unit specs, the 126 recorded replays or 58 mutants; the first full-suite and `lint:ci` run at the head found both.
+- Source: #6466 Part 5
