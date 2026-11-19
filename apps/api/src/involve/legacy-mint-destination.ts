@@ -2,7 +2,6 @@ import {
   BadRequestException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import type { Model } from 'mongoose';
 
 import {
   belongsToAuthoritativeHost,
@@ -12,20 +11,11 @@ import {
   AFFILIATE_DESTINATION_UNVERIFIED_CODE,
   isUnverifiedProductDeeplinkRequest,
 } from 'src/affiliate/product-deeplink-policy';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import type { Offer } from 'src/offer/schemas/offer.schema';
 
 import type { CreateAffiliateDto } from './dto/create-involve.dto';
-
-type LegacyMintOffer = Pick<
-  Offer,
-  | 'offer_id'
-  | 'merchant_id'
-  | 'preview_url'
-  | 'tracking_link'
-  | 'merchant_domains'
->;
+import type { InvolveReadPort } from './involve-read.port';
 
 function isPositiveId(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
@@ -37,7 +27,7 @@ function isPositiveId(value: number): boolean {
  * not a way around those checks once shop links widen. It makes the same
  * checks as resolveMintTarget, and runs them in this order: a non-positive id;
  * an offer that is not live (the same lookup, involve or no source, with
- * ACTIVE_OFFER_FILTER); a deeplink that is not a safe http(s) URL; a host
+ * ACTIVE_OFFER_FILTER, read through the InvolveReadPort); a deeplink that is not a safe http(s) URL; a host
  * outside the offer's reviewed merchant domains; and the #2254 Shopee product
  * block. Two answers differ from resolveMintTarget. First, the offer lookup
  * runs before the deeplink check, so an unsafe deeplink on an offer that is not
@@ -49,7 +39,7 @@ function isPositiveId(value: number): boolean {
  * with resolveMintTarget.
  */
 export async function assertLegacyMintDestination(
-  offerModel: Pick<Model<Offer>, 'findOne'>,
+  read: Pick<InvolveReadPort, 'findLegacyMintOffer'>,
   dto: Pick<CreateAffiliateDto, 'offer_id' | 'merchant_id' | 'deeplink'>,
 ): Promise<void> {
   const offerId = Number(dto.offer_id);
@@ -60,20 +50,9 @@ export async function assertLegacyMintDestination(
       code: 'MINT_IDENTITY_INVALID',
     });
   }
-  const sourceFilter: Record<string, unknown> = {
-    $or: [{ source: 'involve' }, { source: { $exists: false } }],
-  };
-  const offer = (await offerModel
-    .findOne({
-      ...sourceFilter,
-      offer_id: offerId,
-      merchant_id: merchantId,
-      ...ACTIVE_OFFER_FILTER,
-    })
-    .select(
-      'source offer_id merchant_id preview_url tracking_link merchant_domains',
-    )
-    .lean()) as unknown as LegacyMintOffer | null;
+  // #6465 Part 5a: the lookup is InvolveReadPort.findLegacyMintOffer: the
+  // same Involve-or-legacy offer, with the same liveness rule (ACTIVE_OFFER_FILTER).
+  const offer = await read.findLegacyMintOffer(offerId, merchantId);
   if (!offer) {
     throw new BadRequestException({
       message: 'Affiliate offer is not available',
@@ -89,7 +68,13 @@ export async function assertLegacyMintDestination(
     );
   }
   if (safeTrackingUrlOrNull(offer.tracking_link) === targetUrl) return;
-  const { authorities } = reviewedMerchantAuthorities('involve', offer);
+  // A plain read leaves a value as the store holds it, so a field may be
+  // missing or not a list. `reviewedMerchantAuthorities` reads it as `unknown`
+  // for that reason: the declared type was never a promise the store kept.
+  const { authorities } = reviewedMerchantAuthorities(
+    'involve',
+    offer as Pick<Offer, 'merchant_domains' | 'preview_url'>,
+  );
   if (!belongsToAuthoritativeHost(targetUrl, authorities)) {
     throw new BadRequestException(
       'deeplink host does not match the selected merchant',

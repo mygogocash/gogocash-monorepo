@@ -4,6 +4,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /*
  * #2835: ingest keeps Shopee's shop from adv_sub5 on an Involve Shopee TH
@@ -86,7 +87,10 @@ describe('conversion ingest > Shopee shop from adv_sub5 (#2835)', () => {
     return new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycleService as unknown as QuestConversionLifecycleService,
       undefined,

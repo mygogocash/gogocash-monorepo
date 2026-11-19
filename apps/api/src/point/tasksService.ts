@@ -1,7 +1,6 @@
 import { conversionApprovedAt } from './referral-bonus-launch';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { PointService } from './point.service';
@@ -10,35 +9,21 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { rateCurrencyUSD } from 'src/utils/helper';
 import {
-  awardReconciledPurchaseConversion,
-  legacyPurchaseReadyFilter,
-  purchaseWindowOrHeld,
-} from 'src/tasks/legacy-purchase-writer';
-import {
   PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
   planPurchasePayoutStamp,
-  purchaseAwardWindow,
   purchasePayoutRepairMode,
   type PurchasePayoutRepairMode,
 } from './purchase-payout-repair';
 import { classifyOwedPurchase } from './purchase-points-owed';
 import { Point } from './schemas/point.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import {
-  conversionConfiguredMaxCap,
-  tryLoadOfferMaxCapIndex,
-  type ConversionCapIdentity,
-} from 'src/withdraw/conversion-offer-identity.util';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { conversionConfiguredMaxCap } from 'src/withdraw/conversion-offer-identity.util';
 import { purchaseTermsFieldsOf } from 'src/withdraw/withdraw-conversion-cap';
 import { referralFriendOf } from 'src/withdraw/conversion-user-id.util';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
-import {
-  buildReferralBonusHook,
-  liveReferralBonusPercent,
-} from './referral-bonus-hook';
+import type { buildReferralBonusHook } from './referral-bonus-hook';
+import { DailyPointsPort } from './daily-points.port';
 import {
   planReferralBonusSweep,
   referralDispatchErrorKind,
@@ -58,7 +43,6 @@ import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.sc
 import { LeasePort } from 'src/data-access/lease.port';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
-import { User } from 'src/user/schemas/user.schema';
 import {
   buildReferralBonusClawbackNotifyHook,
   buildReferralBonusNotifyHook,
@@ -79,12 +63,20 @@ export class TasksService {
     private readonly pointService: PointService,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(Point.name) private pointModel: Model<Point>,
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(ReferralPayout.name)
     private referralPayoutModel: Model<ReferralPayout>,
     private readonly notifications: NotificationService,
     private readonly analytics: AnalyticsService,
+    /*
+     * #6403 Part 2b-1: the points half of the run reads and writes only
+     * through this port: the payout repair's read and stamp, and the purchase
+     * award's scan, its offer caps, the inviter's bonus and its rate, and the
+     * award itself (handed to the purchase writer with the port's own models).
+     * Required: a composition without it fails at boot rather than running the
+     * night on nothing. The sweep, the settle step and the clawback still use
+     * the models above until Part 2b-2.
+     */
+    private readonly store: DailyPointsPort,
     /**
      * Writes whether the nightly award actually worked, for the daily
      * operations note. @Optional() so existing constructions need no new
@@ -99,15 +91,6 @@ export class TasksService {
      */
     @Optional()
     private readonly referralProgramme?: ReferralProgrammeService,
-    /*
-     * The partner shops' live Max cap, so an inviter's share is taken from
-     * what the wallet pays the friend (#2847). @Optional() and LAST for the
-     * same reason as above; without it partner bonuses fail closed and wait
-     * for the sweep rather than paying on the global safety limit.
-     */
-    @Optional()
-    @InjectModel(Offer.name)
-    private readonly offerModel?: Model<Offer>,
     /*
      * 18B (#4812): where the clawback step writes the inviters' take-back and
      * give-back lines. @Optional() and LAST like the two above;
@@ -131,10 +114,14 @@ export class TasksService {
   /** The fence's lease life, renewal and the cron's wait; a spec shortens it. */
   private readonly dailyPointsFenceTiming = DAILY_POINTS_FENCE_TIMING;
 
-  /** One offers read per batch — never one per purchase. */
-  private offerMaxCapsFor(rows: readonly ConversionCapIdentity[]) {
-    return tryLoadOfferMaxCapIndex(this.offerModel as never, rows, (message) =>
-      this.logger.warn(message),
+  /**
+   * One offers read per batch, never one per purchase. The rows are the
+   * award's (the port's, as stored) or the sweep's (the model's, lean).
+   */
+  private offerMaxCapsFor(rows: readonly object[]) {
+    return this.store.offerMaxCaps(
+      rows as readonly Record<string, unknown>[],
+      (message) => this.logger.warn(message),
     );
   }
   // @Cron('45 * * * * *')
@@ -179,18 +166,10 @@ export class TasksService {
     let stampedUsdUnpriced = 0;
 
     try {
-      const candidates = await this.conversionModel
-        .find({
-          conversion_status: approvedConversionStatusMongoMatch(),
-          add_point: { $ne: true },
-          payout: { $gt: 0 },
-          legacy_point_reconciliation_status: { $ne: 'ready' },
-          ...purchaseAwardWindow({
-            now,
-            windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
-          }),
-        })
-        .lean();
+      const candidates = await this.store.purchasesToMakePayable({
+        now,
+        windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+      });
 
       for (const candidate of candidates) {
         // #6403: outside the row's catch, so a lost lease stops the run here.
@@ -231,16 +210,12 @@ export class TasksService {
           if (mode !== 'apply') continue;
 
           /*
-           * The refusals ride in the filter rather than only in the read above,
+           * The refusals ride in the write rather than only in the read above,
            * so a row paid or quarantined between the two is not stamped anyway.
            */
-          await this.conversionModel.updateOne(
-            {
-              _id: (candidate as { _id: unknown })._id,
-              add_point: { $ne: true },
-              legacy_point_reconciliation_status: { $ne: 'quarantined' },
-            },
-            { $set: plan.update },
+          await this.store.makePurchasePayable(
+            (candidate as { _id: unknown })._id,
+            plan.update,
           );
         } catch (error) {
           refused.error = (refused.error ?? 0) + 1;
@@ -340,71 +315,32 @@ export class TasksService {
       );
     }
 
-    const identity = [
-      { user_id: { $exists: true, $ne: null } },
-      { aff_sub1: { $regex: '^user_id:' } },
-    ];
     /*
-     * `off` reproduces the original filter: a top-level $or for identity and a
-     * plain shopping-date window. The repaired shape needs $and, because its
-     * window carries its own $or and a second top-level one would silently
-     * replace the identity clause.
-     *
-     * #5602: in both, the window is OR-ed with the hold stamp, so a purchase
-     * the writer held for its member is still found after its window and paid
-     * once the member is open again. Only the hold sets that stamp, so every
-     * other purchase is scanned exactly as before.
+     * `off` reproduces the original scan: the shopping-date window, from ten
+     * local days back on a fresh clock read, taken here as it always was, not
+     * from the run's `now`. The repaired scan reads the approval window
+     * instead. The filters are the port's (daily-points.port.ts); in both, a
+     * purchase held for its member (#5602) is found whatever its dates.
      */
-    const scope =
+    const filterApproved = await this.store.purchasesDueForPoints(
       repairMode === 'off'
         ? {
-            $or: identity,
-            $and: [
-              purchaseWindowOrHeld({
-                datetime_conversion: {
-                  $gte: new Date(new Date().setDate(new Date().getDate() - 10)),
-                  $lt: now,
-                },
-              }),
-            ],
+            window: 'purchase_date',
+            from: new Date(new Date().setDate(new Date().getDate() - 10)),
+            until: now,
           }
         : {
-            $and: [
-              { $or: identity },
-              purchaseWindowOrHeld(
-                purchaseAwardWindow({
-                  now,
-                  windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
-                }),
-              ),
-            ],
-          };
-
-    const filterApproved = await this.conversionModel
-      .find({
-        // Every stored spelling — a legacy `paid` row is cashback the member
-        // earned, and this scan is what grants their purchase points, referral
-        // bonus and notification. Missing it here means they never receive them.
-        conversion_status: approvedConversionStatusMongoMatch(),
-        add_point: { $ne: true },
-        payout: { $gt: 0 },
-        ...legacyPurchaseReadyFilter,
-        ...scope,
-      })
-      .lean();
+            window: 'approval',
+            now,
+            windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+          },
+    );
     const rate = await rateCurrencyUSD();
 
-    const referralRateSources = {
-      feeRateModel: this.feeRateModel,
-      rewardSettings: this.referralProgramme
-        ? () => this.referralProgramme!.rewardSettings()
-        : undefined,
-    };
-    const referralBonus = buildReferralBonusHook({
-      userModel: this.userModel,
-      feeRateModel: this.feeRateModel,
-      referralPayoutModel: this.referralPayoutModel,
-      conversionModel: this.conversionModel,
+    const referralRewardSettings = this.referralProgramme
+      ? () => this.referralProgramme!.rewardSettings()
+      : undefined;
+    const referralBonus = this.store.referralBonusHook({
       // The operator's rate, ceiling and conversion limit. @Optional() on the
       // service so a composition that predates the admin page still boots and
       // keeps paying the shipped defaults.
@@ -434,16 +370,14 @@ export class TasksService {
       run.stopIfLeaseLost();
       triedThisPass.add(String((conversion as { _id?: unknown })._id));
       try {
-        const result = await awardReconciledPurchaseConversion(conversion, {
-          conversionModel: this.conversionModel as never,
+        const result = await this.store.awardPurchasePoints(conversion, {
           pointService: this.pointService,
-          userModel: this.userModel as never,
           thbPerUsd: rate['THB'],
           referralBonus,
           // Pins the rate this purchase was earned at, so a later edit on the
           // admin screen never changes a bonus somebody already earned.
-          referralBonusPercent: liveReferralBonusPercent(
-            referralRateSources as never,
+          referralBonusPercent: this.store.referralBonusPercent(
+            referralRewardSettings,
           ),
           offerMaxCaps,
         });

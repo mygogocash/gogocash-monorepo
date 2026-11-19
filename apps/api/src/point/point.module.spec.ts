@@ -12,7 +12,12 @@ import { LeasePort } from 'src/data-access/lease.port';
 import { QuestProvisionalScoreLease } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
+import { DailyPointsPort } from './daily-points.port';
 import { PointModule } from './point.module';
+import { Point } from './schemas/point.schema';
+import { ReferralPayout } from './schemas/referral-payout.schema';
 import { TasksService } from './tasksService';
 
 describe('PointModule wiring', () => {
@@ -98,6 +103,45 @@ describe('PointModule wiring', () => {
     ) ?? []) as Array<{ param?: unknown }>;
     expect(declared.map((entry) => entry.param)).toContain(
       getModelToken(WalletAdjustment.name),
+    );
+  });
+
+  /**
+   * #6403 Part 2b-1: the points half of the daily points run reads and writes
+   * through the daily points port. TasksService requires it, so a dropped
+   * provider fails at boot; these fail first, in CI.
+   */
+  it('provides the daily points port on MongoDB beside TasksService', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PointModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(DAILY_POINTS_PORT_PROVIDER);
+    expect(providers).toContain(TasksService);
+  });
+
+  it('injects the daily points port into TasksService as a required argument', () => {
+    const params = (Reflect.getMetadata(PARAMTYPES_METADATA, TasksService) ??
+      []) as unknown[];
+    const optional = (Reflect.getMetadata(
+      OPTIONAL_DEPS_METADATA,
+      TasksService,
+    ) ?? []) as number[];
+    const at = params.indexOf(DailyPointsPort);
+    expect([at >= 0, optional.includes(at)]).toEqual([true, false]);
+  });
+
+  it('injects into TasksService only the models its steps not yet behind the port use', () => {
+    const declared = (Reflect.getMetadata(
+      SELF_DECLARED_DEPS_METADATA,
+      TasksService,
+    ) ?? []) as Array<{ param?: unknown }>;
+    expect(declared.map((entry) => entry.param).sort()).toEqual(
+      [
+        getModelToken(Conversion.name),
+        getModelToken(Point.name),
+        getModelToken(ReferralPayout.name),
+        getModelToken(WalletAdjustment.name),
+      ].sort(),
     );
   });
 });

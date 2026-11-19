@@ -1,4 +1,5 @@
 import { ReferralDebtReportService } from './referral-debt-report.service';
+import { MongoReferralDigestsAdapter } from './referral-digests.mongo.adapter';
 
 const NOW = new Date('2026-09-20T01:00:00.000Z');
 const LAST_NIGHT = new Date('2026-09-19T18:00:00.000Z');
@@ -27,9 +28,11 @@ function service(
     find: jest.fn(() => ({ lean: () => Promise.resolve(over.offers ?? []) })),
   };
   return new ReferralDebtReportService(
-    conversionModel as never,
-    feeRateModel as never,
-    offerModel as never,
+    new MongoReferralDigestsAdapter(
+      conversionModel as never,
+      feeRateModel as never,
+      offerModel as never,
+    ),
   );
 }
 

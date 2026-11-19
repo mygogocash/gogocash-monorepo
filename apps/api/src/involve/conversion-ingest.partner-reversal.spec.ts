@@ -8,6 +8,7 @@ import {
 } from 'src/withdraw/partner-reversal-line';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /*
  * #3107 D3-B: a partner rejection of an order the member already sees as
@@ -105,7 +106,10 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
     return new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,
@@ -389,7 +393,10 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,

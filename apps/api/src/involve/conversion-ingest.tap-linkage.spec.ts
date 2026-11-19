@@ -5,6 +5,7 @@ import { MongoTrackingTapDropCountAdapter } from 'src/tracking-tap/tracking-tap-
 import { MongoTrackingTapAdapter } from 'src/tracking-tap/tracking-tap.mongo.adapter';
 import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 // #3107 D36: a test that pins the earlier postback rule sets the brake off
 // itself; every other test runs with the guard on, as production does.
@@ -120,7 +121,10 @@ function build(
   const service = new ConversionIngestService(
     conversionModel as never,
     offerModel as never,
-    deeplinkModel as never,
+    new MongoConversionIngestAdapter(
+      offerModel as never,
+      deeplinkModel as never,
+    ),
     userModel as never,
     opts.lifecycle as never,
     undefined,

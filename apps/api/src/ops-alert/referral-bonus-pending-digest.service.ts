@@ -1,15 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { isPartnerPaidSource } from 'src/common/partner-paid';
-import {
-  friendOrderFor,
-  readFriendOrders,
-} from 'src/point/referral-bonus-settle';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+import { friendOrderFor } from 'src/point/referral-bonus-settle';
 import { OpsAlertService } from './ops-alert.service';
+import {
+  ReferralDigestsPort,
+  type WaitingReferralBonus,
+} from './referral-digests.port';
 
 /** A referral bonus still pending after this many days is in the digest. */
 const WAITING_DAYS = 45;
@@ -71,8 +68,8 @@ export class ReferralBonusPendingDigestService {
   private readonly logger = new Logger(ReferralBonusPendingDigestService.name);
 
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
+    /** The stale bonuses and their friend orders (#6401 Part 11). */
+    private readonly digests: ReferralDigestsPort,
     private readonly opsAlerts: OpsAlertService,
   ) {}
 
@@ -82,33 +79,19 @@ export class ReferralBonusPendingDigestService {
   }> {
     try {
       const cutoff = new Date(now.getTime() - WAITING_DAYS * DAY_MS);
-      const waiting = (await this.conversionModel
-        .find(
-          {
-            offer_name: REFERRAL_BONUS_OFFER_NAME,
-            conversion_status: 'pending',
-            referral_bonus_payout_key: { $type: 'string' },
-            datetime_conversion: { $lt: cutoff },
-          },
-          {
-            referral_bonus_payout_key: 1,
-            referral_bonus_source_conversion_id: 1,
-          },
-        )
-        .sort({ datetime_conversion: 1, _id: 1 })
-        .lean()) as unknown as Record<string, unknown>[];
+      const waiting = await this.digests.waitingBonuses(cutoff);
 
       if (waiting.length === 0) {
         return { listed: 0, status: 'noop' };
       }
 
       const labels = new Map<string, number>();
-      const resync: Record<string, unknown>[] = [];
+      const resync: WaitingReferralBonus[] = [];
       let decision = 0;
       let unmatched = 0;
       for (let start = 0; start < waiting.length; start += READ_CHUNK) {
         const chunk = waiting.slice(start, start + READ_CHUNK);
-        const orders = await readFriendOrders(this.conversionModel, chunk);
+        const orders = await this.digests.friendOrders(chunk);
         for (const bonus of chunk) {
           const order = friendOrderFor(bonus, orders);
           const label = order ? sourceLabel(order.source) : NO_FRIEND_ORDER;

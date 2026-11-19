@@ -50,6 +50,7 @@ import { ALERT_LEDGER_PORT_PROVIDER } from './alert-ledger.mongo.adapter';
 import { ALERT_SWEEPS_PORT_PROVIDER } from './alert-sweeps.mongo.adapter';
 import { DAILY_REPORT_PORT_PROVIDER } from './daily-report.mongo.adapter';
 import { PARTNER_ORDER_NOTICE_PORT_PROVIDER } from './partner-order-notice.mongo.adapter';
+import { REFERRAL_DIGESTS_PORT_PROVIDER } from './referral-digests.mongo.adapter';
 import { SCHEDULER_HEALTH_PORT_PROVIDER } from './scheduler-health.mongo.adapter';
 import { SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER } from './shop-orders-watch-runs.mongo.adapter';
 import { TAP_REPORTS_PORT_PROVIDER } from './tap-reports.mongo.adapter';
@@ -228,6 +229,11 @@ import {
     // addressed to. The adapter takes the Conversion, Offer, Withdraw and
     // UserAdmin models registered above.
     ALERT_DIGESTS_PORT_PROVIDER,
+    // #6401 Part 11: the referral bonus pending digest's stale bonuses and
+    // friend orders, and the referral debt report's marked purchases, fee
+    // singleton and offer caps. The adapter takes the Conversion, FeeRate and
+    // Offer models registered above.
+    REFERRAL_DIGESTS_PORT_PROVIDER,
     SchedulerHeartbeatWriter,
     // Registered ONLY here: this module is not global, so its shutdown hook
     // runs and releases the lock before the global Mongoose module closes.

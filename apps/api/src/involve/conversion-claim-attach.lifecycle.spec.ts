@@ -3,6 +3,7 @@ import { queryReturning } from 'src/test-support/query-returning';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 
 /**
  * Claim-attach against the REAL conversion lifecycle on its pre-task-v2
@@ -163,7 +164,10 @@ function build() {
   const service = new ConversionIngestService(
     store.model as never,
     offerModel as never,
-    { exists: jest.fn().mockResolvedValue(null) } as never,
+    new MongoConversionIngestAdapter(
+      offerModel as never,
+      { exists: jest.fn().mockResolvedValue(null) } as never,
+    ),
     {
       findById: jest.fn((id: unknown) =>
         queryReturning(users[String(id)] ?? null),

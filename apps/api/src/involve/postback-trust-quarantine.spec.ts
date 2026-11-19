@@ -3,6 +3,7 @@ import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversio
 import { POSTBACK_AWAITS_PULL_NOTICE_REASON } from 'src/ops-alert/partner-order-notice';
 
 import { ConversionIngestService } from './conversion-ingest.service';
+import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
 import {
   PREDATES_MINT_REASON,
   UNCONFIRMED_FIRST_APPROVAL_REASON,
@@ -102,7 +103,10 @@ describe('postback trust quarantine (SEC-9)', () => {
     new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
-      deeplinkModel as never,
+      new MongoConversionIngestAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+      ),
       userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );

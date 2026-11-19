@@ -16,6 +16,7 @@ import {
 } from 'src/common/scheduler-lock/scheduler-lock.schema';
 import { SCHEDULER_LOCK_KEY } from 'src/common/scheduler-lock/scheduler-lock.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mongo.adapter';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -466,7 +467,7 @@ describeLocalMongo(
       const ingest = new ConversionIngestService(
         conversions as never,
         offers as never,
-        deeplinks as never,
+        new MongoConversionIngestAdapter(offers as never, deeplinks as never),
         users as never,
         lifecycle,
         undefined,
