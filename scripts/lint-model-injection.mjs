@@ -157,7 +157,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 3
   'market-availability',
   'programme-rules',
-  // #6399 Part 3: consent and export. The gather reads stay until Part 4.
+  // #6399 Part 3: consent and export. #6399 Part 4: the gather's 20 reads of
+  // other modules' records, in its own adapter (option A, no exception).
   'pdpa',
   // #6399 Part 2
   'play-integrity',
@@ -364,33 +365,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6463',
     why: 'The go-live gate and the rules report load Offer rows, and the offer module moves behind the layer in #6463.',
   },
-  ...[
-    'User.name',
-    'UserMyCashback.name',
-    'WithdrawMethod.name',
-    'FavoriteOffer.name',
-    'MissionOrder.name',
-    'Point.name',
-    'SocialReward.name',
-    'Deeplink.name',
-    'AffiliateMintReservation.name',
-    'GototrackActivationEvent.name',
-    'GototrackUserSettings.name',
-    'TermsAcceptance.name',
-    'TermsDecision.name',
-    'Membership.name',
-    'GoGoPassEnrollmentPermit.name',
-    'SpendWallet.name',
-    'SpendCategory.name',
-    'SpendTx.name',
-    'CommerceOrder.name',
-    'Withdraw.name',
-  ].map((model) => ({
-    file: 'pdpa/pdpa-gather.service.ts',
-    call: `@InjectModel(${model})`,
-    ticket: '#6399',
-    why: `The data export reads ${model.replace('.name', '')} while it gathers a member's copy. That model belongs to another module. Part 4 of #6399 moves the read; until then this injection stays.`,
-  })),
   {
     file: 'product-access/product-access.service.ts',
     call: '@InjectModel(User.name)',

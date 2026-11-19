@@ -51,6 +51,7 @@ import { PdpaExportRetentionCron } from './pdpa-export-retention.cron';
 import { PdpaExportRetentionService } from './pdpa-export-retention.service';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
+import { PDPA_GATHER_PORT_PROVIDER } from './pdpa-gather.mongo.adapter';
 import { PDPA_CONSENT_PORT_PROVIDER } from './pdpa-consent.mongo.adapter';
 import { PdpaConsentService } from './pdpa-consent.service';
 import { PDPA_EXPORT_PORT_PROVIDER } from './pdpa-export.mongo.adapter';
@@ -161,6 +162,7 @@ import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
   ],
   controllers: [PdpaController],
   providers: [
+    PDPA_GATHER_PORT_PROVIDER,
     PdpaGatherService,
     PDPA_EXPORT_PORT_PROVIDER,
     PdpaExportService,

@@ -1,0 +1,705 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "665f0c0ffee0000000006399"
+  },
+  "output": {
+    "resolved": {
+      "profile": {
+        "email": "seeker@example.test",
+        "username": "seeker",
+        "mobile": "+66000000001",
+        "address": "1 Example Road",
+        "birthdate": "1990-01-01",
+        "gender": "F",
+        "country": "TH",
+        "id_card": "legacy-card-recorded",
+        "passport": "legacy-passport-recorded",
+        "legal_address": "2 Example Road",
+        "state": "Bangkok",
+        "city": "Bangkok",
+        "zip": "10110",
+        "email_mcb": "mcb@example.test",
+        "avatar_url": "https://cdn.example.test/avatar.png",
+        "id_firebase": "firebase-recorded",
+        "id_twitter": "",
+        "id_telegram": "telegram-recorded",
+        "id_line": "line-recorded",
+        "id_crossmint": "",
+        "consent": {
+          "marketing_communications": true
+        },
+        "wallet_frozen": true,
+        "wallet_frozen_at": "2026-10-02T03:00:00.000Z",
+        "credit_score": 10,
+        "credit_tier": "none",
+        "privilege": "standard",
+        "referral_code": "REFREC1",
+        "referred_by": "665f0c0ffee0000000006398",
+        "revenuecat_app_user_id": "00000000-0000-4000-8000-000000006399",
+        "provider": "password",
+        "email_verified": true,
+        "email_undeliverable_at": "2026-10-03T03:00:00.000Z",
+        "email_undeliverable_reason": "hard_bounce",
+        "email_undeliverable_cleared_at": "2026-10-04T03:00:00.000Z",
+        "createdAt": "2026-10-01T03:00:00.000Z",
+        "updatedAt": "2026-10-05T03:00:00.000Z"
+      },
+      "myCashbacks": [
+        {
+          "_id": "665f0c0ffee0000000000901",
+          "buyerId": "buyer-a",
+          "email": "seeker@example.test",
+          "phoneNumber": "+66000000001",
+          "balance": [
+            {
+              "amount": 10,
+              "currency": "THB"
+            }
+          ]
+        },
+        {
+          "_id": "665f0c0ffee0000000000902",
+          "buyerId": "buyer-b",
+          "email": "seeker-b@example.test"
+        }
+      ],
+      "withdrawMethods": [
+        {
+          "_id": "665f0c0ffee0000000001002",
+          "user_id": "665f0c0ffee0000000006399",
+          "bank_name": "SCB",
+          "account_no": "000-0-00001-0",
+          "account_name": "Seeker Example",
+          "sort_code": "none",
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "withdrawals": [
+        {
+          "_id": "665f0c0ffee0000000001102",
+          "status": "awaiting_payout_details",
+          "method": "bank_transfer",
+          "currency": "THB",
+          "amount_net": 1230.25,
+          "amount_total": 1250.5,
+          "bank_name": "SCB",
+          "account_number": "1234567890",
+          "account_name": "Chan Thana",
+          "payout_correction_fields": [
+            "account_number"
+          ],
+          "payout_correction_note": "The account number does not match the name on the account.",
+          "return_fixed_at": null,
+          "payout_correction_expires_at": "2026-10-18T17:00:00.000Z",
+          "createdAt": "2026-10-01T03:04:05.000Z",
+          "updatedAt": "2026-10-02T03:04:05.000Z",
+          "tx_hash": "",
+          "chain": "CELO",
+          "address": "",
+          "paid_at": "2026-10-05T01:00:00.000Z",
+          "rate": 1,
+          "market": "TH",
+          "withdraw_fee_base": 20,
+          "withdraw_fee_discount": 20,
+          "withdraw_fee_final": 0,
+          "coupon_code": "FREEFEE",
+          "percent_fee": 0,
+          "approved_at": "2026-10-04T01:00:00.000Z",
+          "payout_correction_requested_at": "2026-10-03T01:00:00.000Z",
+          "conversion_id": [
+            101,
+            102
+          ],
+          "payout_correction_previous_account_number": "000-1-11111-1",
+          "payout_correction_previous_account_name": "Old Name",
+          "payout_correction_previous_bank_name": "Old Bank"
+        }
+      ],
+      "favoriteOffers": [
+        {
+          "_id": "665f0c0ffee0000000001202",
+          "user_id": "665f0c0ffee0000000006399",
+          "offer_id": "665f0c0ffee0000000001299",
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "missionOrders": [
+        {
+          "id": "665f0c0ffee0000000001302",
+          "offerId": "665f0c0ffee0000000001399",
+          "merchantName": "Example Store",
+          "offerSource": "involve",
+          "providerOfferId": 5031,
+          "orderId": "ord-recorded-1",
+          "orderAmount": 100,
+          "currency": "THB",
+          "purchaseDate": "2026-10-08T03:00:00.000Z",
+          "remarks": "Missing conversion",
+          "evidenceRefs": [
+            "private://missing-orders/recorded.jpg"
+          ],
+          "status": "under_review",
+          "submittedDate": "2026-10-08T03:00:00.000Z",
+          "resolvedAt": null,
+          "resolutionNote": "Paid by the partner",
+          "rejectionReason": null,
+          "notes": [
+            {
+              "adminName": "Ops",
+              "note": "Asked the partner",
+              "timestamp": "2026-10-09T03:00:00.000Z"
+            }
+          ],
+          "schemaVersion": 2
+        }
+      ],
+      "points": [
+        {
+          "_id": "665f0c0ffee0000000001402",
+          "user_id": "665f0c0ffee0000000006399",
+          "point": 25,
+          "type": "quest",
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "socialRewards": [
+        {
+          "_id": "665f0c0ffee0000000001502",
+          "user_id": "665f0c0ffee0000000006399",
+          "quest_id": "quest-recorded",
+          "reward": 5,
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "deeplinks": [
+        {
+          "_id": "665f0c0ffee0000000001602",
+          "user_id": "665f0c0ffee0000000006399",
+          "offer_id": 5031,
+          "deeplink": "https://track.example.test/d",
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "affiliateMintReservations": [
+        {
+          "source": "involve",
+          "offer_id": 5031,
+          "merchant_id": 103877,
+          "destination_url": "https://merchant.example.test/?coupon=SAVE",
+          "status": "committed",
+          "tracked_deeplink": "https://track.example.test/safe",
+          "provider_started_at": "2026-10-10T03:00:00.000Z",
+          "provider_succeeded_at": "2026-10-10T03:00:00.000Z",
+          "committed_at": "2026-10-10T03:00:00.000Z",
+          "created_at": "2026-10-10T03:00:00.000Z",
+          "updated_at": "2026-10-10T03:00:00.000Z"
+        }
+      ],
+      "manualOfferActivations": [
+        {
+          "id": "665f0c0ffee0000000001703",
+          "offer_id": 116955730846111,
+          "merchant_id": "116955730846111",
+          "source": "shop_detail_manual",
+          "deeplink": "https://invl.example.test/manual",
+          "expires_at": "2026-10-20T03:00:00.000Z",
+          "createdAt": "2026-10-12T03:00:00.000Z",
+          "updatedAt": "2026-10-12T03:00:00.000Z"
+        }
+      ],
+      "gototrackSettings": {
+        "_id": "665f0c0ffee0000000001802",
+        "user_id": "665f0c0ffee0000000006399",
+        "enabled": true,
+        "createdAt": "2026-10-13T03:00:00.000Z",
+        "updatedAt": "2026-10-13T03:00:00.000Z",
+        "__v": 0
+      },
+      "goGoPassEnrollment": {
+        "activatedAt": "2026-10-17T03:00:00.000Z",
+        "purchaseStartedAt": "2026-10-16T03:00:00.000Z",
+        "reservedUntil": "2026-10-18T03:00:00.000Z",
+        "status": "activated"
+      },
+      "goGoPassMembership": {
+        "endDate": "2026-10-31T03:00:00.000Z",
+        "entitlementPeriods": [
+          {
+            "endDate": "2026-10-31T03:00:00.000Z",
+            "entitlementId": "gogopass",
+            "environment": "production",
+            "productId": "gogopass_monthly_thb",
+            "startDate": "2026-10-01T03:00:00.000Z"
+          }
+        ],
+        "lastVerifiedAt": "2026-10-16T03:00:00.000Z",
+        "originalPurchaseAt": "2026-10-01T03:00:00.000Z",
+        "provider": {
+          "appUserId": "00000000-0000-4000-8000-000000006399",
+          "entitlementId": "gogopass",
+          "environment": "production",
+          "managementUrl": "https://play.example.test/store/account/subscriptions",
+          "productId": "gogopass_monthly_thb",
+          "status": "active",
+          "store": "play_store"
+        },
+        "source": "revenuecat",
+        "startDate": "2026-10-01T03:00:00.000Z",
+        "status": "active",
+        "willRenew": true
+      },
+      "termsAcceptances": [
+        {
+          "version": "2.2",
+          "contentSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "acceptedAt": "2026-10-14T03:00:00.000Z",
+          "source": "registration"
+        }
+      ],
+      "spendWallets": [
+        {
+          "_id": "665f0c0ffee0000000002302",
+          "user_id": "665f0c0ffee0000000006399",
+          "name": "Cash",
+          "balance": 0,
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "spendCategories": [
+        {
+          "_id": "665f0c0ffee0000000002402",
+          "user_id": "665f0c0ffee0000000006399",
+          "name": "Food",
+          "type": "expense",
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "spendTxs": [
+        {
+          "_id": "665f0c0ffee0000000002502",
+          "user_id": "665f0c0ffee0000000006399",
+          "amount_minor": 29000,
+          "occurred_on": "2026-10-01",
+          "createdAt": "2026-10-06T03:00:00.000Z",
+          "updatedAt": "2026-10-07T03:00:00.000Z",
+          "__v": 0
+        }
+      ],
+      "termsDecisions": [
+        {
+          "version": "2.2",
+          "contentSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "decision": "not_now",
+          "decidedAt": "2026-10-15T03:00:00.000Z",
+          "source": "reauthentication_notice"
+        }
+      ],
+      "supportThreads": [
+        {
+          "standIn": "support thread"
+        }
+      ],
+      "supportMessages": [
+        {
+          "standIn": "support message"
+        }
+      ],
+      "commerceOrders": [
+        {
+          "orderNumber": "GGC-1001",
+          "status": "fulfilled",
+          "paymentStatus": "paid",
+          "paymentProvider": "stripe",
+          "currency": "THB",
+          "subtotalAmount": 500,
+          "totalAmount": 500,
+          "shippingAddress": {
+            "name": "Order Recipient",
+            "line1": "99 Delivery Road",
+            "city": "Bangkok",
+            "postal_code": "10110",
+            "country": "TH"
+          },
+          "paidAt": "2026-10-19T03:00:00.000Z",
+          "createdAt": "2026-10-19T03:00:00.000Z",
+          "updatedAt": "2026-10-19T03:00:00.000Z",
+          "items": [
+            {
+              "title": "Example product",
+              "variantSku": "SKU-1",
+              "quantity": 2,
+              "unitAmount": 250,
+              "currency": "THB",
+              "imageUrl": "https://cdn.example.test/p.png"
+            }
+          ]
+        }
+      ],
+      "playIntegrityChallenges": [
+        {
+          "standIn": "challenge"
+        }
+      ],
+      "playIntegrityVerdicts": [
+        {
+          "standIn": "verdict"
+        }
+      ],
+      "savedItems": [
+        {
+          "standIn": "saved item"
+        }
+      ],
+      "dailyCheckins": [
+        {
+          "standIn": "check-in"
+        }
+      ],
+      "campaignUpdates": [
+        {
+          "standIn": "campaign update"
+        }
+      ],
+      "campaignUpdatesReadState": {
+        "standIn": "read state"
+      },
+      "trackingTaps": [
+        {
+          "standIn": "tap"
+        }
+      ],
+      "goGoPassBilling": [
+        {
+          "standIn": "billing event"
+        }
+      ],
+      "signIns": [
+        {
+          "standIn": "sign-in"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [],
+    "memberData": [
+      [
+        "supportInbox",
+        "665f0c0ffee0000000006399"
+      ],
+      [
+        "playIntegrity",
+        "665f0c0ffee0000000006399"
+      ],
+      [
+        "savedItems",
+        "665f0c0ffee0000000006399"
+      ],
+      [
+        "campaignInbox",
+        "665f0c0ffee0000000006399",
+        "th"
+      ],
+      [
+        "dailyCheckin",
+        "665f0c0ffee0000000006399"
+      ],
+      [
+        "trackingTap",
+        "665f0c0ffee0000000006399"
+      ],
+      [
+        "goGoPassBilling",
+        "665f0c0ffee0000000006399"
+      ],
+      [
+        "memberSignIns",
+        "665f0c0ffee0000000006399"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "affiliate_mint_reservations",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "commerce_orders",
+        "filter": {
+          "user_id": "665f0c0ffee0000000006399"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "deeplinks",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "favoriteoffers",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogopass_enrollment_permits",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "user_id": "665f0c0ffee0000000006399",
+          "source": "shop_detail_manual"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {
+          "user_id": "665f0c0ffee0000000006399"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "missionorders",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "terms_acceptances",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "terms_decisions",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "665f0c0ffee0000000000901"
+              },
+              {
+                "$oid": "665f0c0ffee0000000000902"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "withdrawmethods",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "user_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        }
+      }
+    ],
+    "commandTexts": [
+      "{\"find\":\"affiliate_mint_reservations\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"commerce_orders\",\"filter\":{\"user_id\":\"665f0c0ffee0000000006399\"}}",
+      "{\"find\":\"deeplinks\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"favoriteoffers\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogosense_activation_events\",\"filter\":{\"user_id\":\"665f0c0ffee0000000006399\",\"source\":\"shop_detail_manual\"}}",
+      "{\"find\":\"gogosense_user_settings\",\"filter\":{\"user_id\":\"665f0c0ffee0000000006399\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"missionorders\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"points\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"socialrewards\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"spend_categories\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"spend_txs\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"spend_wallets\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"terms_acceptances\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"terms_decisions\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"665f0c0ffee0000000000901\"},{\"$oid\":\"665f0c0ffee0000000000902\"}]}}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"withdrawmethods\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}}}",
+      "{\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ]
+  }
+}

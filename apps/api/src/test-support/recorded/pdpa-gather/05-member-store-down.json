@@ -1,0 +1,34 @@
+{
+  "call": {
+    "method": "gatherForUser",
+    "userId": "665f0c0ffee0000000006399",
+    "users": "failing view"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 2
+    }
+  },
+  "effects": {
+    "logs": [],
+    "memberData": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users_failing",
+        "filter": {
+          "_id": {
+            "$oid": "665f0c0ffee0000000006399"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "commandTexts": [
+      "{\"find\":\"users_failing\",\"filter\":{\"_id\":{\"$oid\":\"665f0c0ffee0000000006399\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}
