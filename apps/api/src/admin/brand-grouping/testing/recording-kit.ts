@@ -69,6 +69,20 @@ export function failCalls(
 }
 
 /**
+ * Like `failCalls`, but the failure comes back as a rejected promise, as a
+ * store's does, and not as a throw at the call. Code that chains `.catch()` on
+ * the answer meets it; a throw at the call would go past that chain, so a
+ * mutant that swallows the store error there would pass every step (#6812).
+ */
+export function rejectCalls(
+  target: object,
+  method: string,
+  failing: number[],
+): jest.SpyInstance {
+  return failCalls(target, method, failing, async () => undefined);
+}
+
+/**
  * After the `nth` call (1 is the first) of `target[method]` has answered,
  * `after` runs once. The answer is awaited, so use it on a call the code under
  * record awaits as it is, not one it chains (`.lean()`, `.exec()`) first.

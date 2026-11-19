@@ -1,0 +1,223 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/brand-grouping/35040000000000000000000e/undo"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-IyY6pmJvlQQyeYHsuLYoabt3P88\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:05:00.000Z",
+      "path": "/admin/brand-grouping/35040000000000000000000e/undo"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brand_groupings",
+        "filter": {
+          "_id": {
+            "$oid": "35040000000000000000000e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "35010000000000000000000d"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T08:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "350200000000000000000002"
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T08:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "35010000000000000000000d"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "offer_id": {
+            "$in": [
+              8001
+            ]
+          },
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "35010000000000000000000d"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "35010000000000000000000d"
+          },
+          "brand_id": {
+            "$oid": "350200000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T08:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "35010000000000000000000d"
+            },
+            "brand_id": {
+              "$oid": "350200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 2.5,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "merchant_id": 13,
+            "offer_id": 8001,
+            "offer_name": "Synthetic Link 13",
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2026-11-15T08:05:00.000Z"
+            }
+          }
+        }
+      ],
+      "brands": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "350200000000000000000002"
+            },
+            "brand_name": "Synthetic Brand Beta",
+            "brand_slug": "synthetic_brand_beta",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "default_country": "TH",
+            "description": "",
+            "disabled": false,
+            "is_global": false,
+            "logo": "https://media.example.invalid/beta-logo.png",
+            "updatedAt": {
+              "$date": "2026-11-15T08:05:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/brand-grouping/35040000000000000000000e/undo -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

@@ -47,6 +47,7 @@ import {
   atTheSeam,
   failCalls,
   failing,
+  rejectCalls,
   setStepClock,
   type Around,
 } from './testing/recording-kit';
@@ -974,6 +975,26 @@ describeLocalMongo(
       it.each(wording)('%s', (name, body, more) =>
         step(name, preview(body), more),
       );
+
+      // A row whose `source` is stored as null (the key is there, not left
+      // out as in the other legacy rows) is an Involve campaign row too: the
+      // duplicate read and its blocker must take it. Only this row needs the
+      // `null` arm of the Involve check (#6812 review, L3).
+      it('97-link-with-a-null-source-whose-duplicate-row-is-in-another-brand-cannot-move', () =>
+        step(
+          '97-link-with-a-null-source-whose-duplicate-row-is-in-another-brand-cannot-move',
+          preview(intoBrand(A, [72])),
+          {
+            offers: [
+              link(72, { source: null, offer_id: 8003 }),
+              link(73, {
+                source: 'involve',
+                offer_id: 8003,
+                brand_id: brandId(B),
+              }),
+            ],
+          },
+        ));
     });
 
     // -----------------------------------------------------------------------
@@ -1853,7 +1874,9 @@ describeLocalMongo(
       });
 
       describe(`every write failing alone (${label})`, () => {
-        type Point = [string, () => jest.SpyInstance];
+        // A point may carry its own legacy ending: what its recording shows,
+        // where the common one ("the writes before it are put back") is not it.
+        type Point = [string, () => jest.SpyInstance, string?];
         const cases: Array<{
           key: string;
           world?: World;
@@ -1914,7 +1937,14 @@ describeLocalMongo(
             req: () => undo(gid(12)),
             points: [
               ['moved-link-write', () => writes.offerUpdate(1)],
-              ['old-brand-touch', () => writes.brandUpdate(1)],
+              // Undo registers the put-back of a link write only after the
+              // old brand was touched, so a failed touch leaves that link write
+              // in place: the legacy recording shows no put-back (#6812 review).
+              [
+                'old-brand-touch',
+                () => writes.brandUpdate(1),
+                'the-link-write-before-it-is-not-put-back',
+              ],
               ['logo-restore', () => writes.brandUpdate(2)],
               ['grouping-finish', writes.groupingFinish],
               ['activity-row', writes.activity],
@@ -1923,13 +1953,15 @@ describeLocalMongo(
         ];
         let k = 60;
         for (const c of cases) {
-          for (const [index, [what, spy]] of c.points.entries()) {
+          for (const [index, [what, spy, legacyEnding]] of c.points.entries()) {
             k += 1;
             // The first write of a unit has nothing before it to put back.
             const after =
               label === 'legacy' && index === 0
                 ? 'nothing-was-written-before-it'
-                : inUnit;
+                : label === 'legacy' && legacyEnding
+                  ? legacyEnding
+                  : inUnit;
             it1(k, `${c.key}-${what}-fails-and-${after}`, c.req, {
               more: c.world,
               around: failing(spy),
@@ -1967,6 +1999,74 @@ describeLocalMongo(
               ),
             },
           );
+        }
+
+        // The Involve duplicate hold is one more write of the unit. It runs
+        // only for a link whose campaign is stored twice, so the cases above
+        // (links with no other row) never reach it: it has its own seeds and
+        // its own steps. It fails as a store's write does, with a rejected
+        // promise: the cases above throw at the call, and a mutant that chains
+        // `.catch()` on the hold's write is met only by a rejection (#6812).
+        const movedWithItsOtherRow: World = {
+          // Link 13 was grouped into Alpha from Beta. Its other row (link 14)
+          // is in Beta, where link 13 goes back: nothing is in the way, so the
+          // hold writes and the unit goes on.
+          offers: [
+            link(13, {
+              source: 'involve',
+              offer_id: 8001,
+              brand_id: brandId(A),
+            }),
+          ],
+          groupings: [
+            grouping({
+              n: 14,
+              brand: A,
+              created: false,
+              links: [{ offer: 13, before: B }],
+              before: snapshot('Synthetic Brand Alpha'),
+              after: snapshot('Synthetic Brand Alpha'),
+            }),
+          ],
+        };
+        const holdCases: Array<{
+          k: number;
+          key: string;
+          world?: World;
+          req: () => Promise<RecordedRequest> | RecordedRequest;
+          hold: number;
+          legacyEnding: string;
+        }> = [
+          {
+            // The brand is created and links 15 and 3 are written (link calls
+            // 1 and 2); then link 15's other row (16) is held (link call 3).
+            // Every write before it is put back.
+            k: 84,
+            key: 'apply-a-new-brand-with-an-involve-link',
+            req: () => apply(newBody([15, 3])),
+            hold: 3,
+            legacyEnding: 'the-writes-before-it-are-put-back',
+          },
+          {
+            // Link 13 goes back to Beta (link call 1) and Beta is touched; then
+            // link 13's other row (14) is held (link call 2). The link write is
+            // put back; the touch of Beta's `updatedAt` is not.
+            k: 85,
+            key: 'undo-an-existing-brand-with-an-involve-move',
+            world: movedWithItsOtherRow,
+            req: () => undo(gid(14)),
+            hold: 2,
+            legacyEnding: 'the-link-write-before-it-is-put-back',
+          },
+        ];
+        for (const c of holdCases) {
+          const after = label === 'legacy' ? c.legacyEnding : inUnit;
+          it1(c.k, `${c.key}-duplicate-row-hold-fails-and-${after}`, c.req, {
+            more: c.world,
+            around: failing(() =>
+              rejectCalls(modelOf(Offer.name), 'updateOne', [c.hold]),
+            ),
+          });
         }
       });
     }

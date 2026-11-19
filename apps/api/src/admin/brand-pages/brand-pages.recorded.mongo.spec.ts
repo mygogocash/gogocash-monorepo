@@ -75,7 +75,9 @@ import { BrandPagesService } from './brand-pages.service';
  * harness cannot boot) and uses ONE method of it: `updateOffer(id, { extra_store },
  * access)`, to move Top Brands when a main link or an order changes. The
  * stand-in records `(id, patch, scope)` of each call, writes nothing and, for a
- * roll-back step, throws on the call named. So a Top Brands move shows in the
+ * roll-back step, throws on the call named. A put-back it refuses is marked
+ * `threw` in the log of that call: the route swallows that failure, so neither
+ * the answer nor a log line shows it. So a Top Brands move shows in the
  * `topBrands` effect and never in `offers`: no seed depends on a Top Brands
  * write, and `extra_store` stays as seeded. `AdminService` belongs to Parts 42
  * and 43 (#6402).
@@ -102,9 +104,18 @@ import { BrandPagesService } from './brand-pages.service';
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-/** What the `AdminService` stand-in does for the step that is running. */
+/**
+ * What the `AdminService` stand-in does for the step that is running: the
+ * calls in `failOn` are refused with "Top Brands is full", which the answer
+ * shows; the calls in `putBackFailsOn` are put-backs it refuses, which the
+ * route swallows (best effort), so only the log of the call shows them.
+ */
 const topBrandCalls = callLog();
-const standIn: { failOn: number[]; calls: number } = { failOn: [], calls: 0 };
+const standIn: { failOn: number[]; putBackFailsOn: number[]; calls: number } = {
+  failOn: [],
+  putBackFailsOn: [],
+  calls: 0,
+};
 
 const adminServiceStandIn = {
   updateOffer: async (
@@ -113,16 +124,20 @@ const adminServiceStandIn = {
     access: { scope?: { kind?: string }; countrySet?: unknown },
   ) => {
     standIn.calls += 1;
+    const refusedPutBack = standIn.putBackFailsOn.includes(standIn.calls);
     topBrandCalls.record({
       call: standIn.calls,
       offer_id: id,
       patch,
       scope: access?.scope?.kind ?? null,
       country_set: access?.countrySet ?? null,
+      // Only a swallowed failure is marked: a refused move is in the answer.
+      ...(refusedPutBack ? { threw: 'A put-back is refused' } : {}),
     });
     if (standIn.failOn.includes(standIn.calls)) {
       throw new Error('Top Brands is full');
     }
+    if (refusedPutBack) throw new Error('A put-back is refused');
     return undefined;
   },
 };
@@ -463,6 +478,7 @@ describeLocalMongo(
       );
       standIn.calls = 0;
       standIn.failOn = [];
+      standIn.putBackFailsOn = [];
       pinObjectIds();
       setStepClock(name, STEP_BASE);
     }
@@ -501,10 +517,12 @@ describeLocalMongo(
         around?: Around;
         state?: SwitchState;
         failTopBrandsOn?: number[];
+        failPutBackOn?: number[];
       } = {},
     ): Promise<void> {
       await world(opts.more, name, opts.state ?? 'none');
       standIn.failOn = opts.failTopBrandsOn ?? [];
+      standIn.putBackFailsOn = opts.failPutBackOn ?? [];
       await asCaller(caller, opts.as ?? {}, async () => {
         const request = typeof req === 'function' ? await req() : req;
         const go = () => replay(name, request);
@@ -626,6 +644,35 @@ describeLocalMongo(
             },
           },
         ));
+
+      // `sort=live_rate` puts live rows first, then the higher rate (none
+      // last), then A to Z. Step 32 gives each key no row that needs it: its
+      // one inactive row has no rate and a name that sorts last anyway, and its
+      // tied rows were inserted in name order. Here an inactive row sorts first
+      // by name, and two live rows of one rate are inserted against name order
+      // (#6812 review, L1).
+      step(
+        '32b-list-sort-live-then-rate-puts-an-inactive-row-last-and-breaks-a-tie-by-name',
+        list('?country=TH&sort=live_rate'),
+        {
+          more: {
+            offers: [
+              link(51, {
+                disabled: true,
+                offer_name: 'Synthetic Aardvark Link',
+              }),
+              link(52, {
+                offer_name: 'Synthetic Zulu Link',
+                commission_store: 9.5,
+              }),
+              link(53, {
+                offer_name: 'Synthetic Yankee Link',
+                commission_store: 9.5,
+              }),
+            ],
+          },
+        },
+      );
 
       const team: Array<[string, string, Row]> = [
         ['50-country-team-lists-its-market', '?country=TH', THAILAND],
@@ -1641,8 +1688,24 @@ describeLocalMongo(
           'top-brands-full-and-a-put-back-fails-too',
           patch(BE, 'TH', { top_brands: true }),
           {
-            more: { brands: [beta({ main_links: mains(['TH', 12]) })] },
-            failTopBrandsOn: [2, 3],
+            more: {
+              brands: [beta({ main_links: mains(['TH', 12]) })],
+              // A second link of Beta in Top Brands: two links let go, so two
+              // moves are made before the third is refused, and two are put
+              // back. One put-back would not show that the rest still run.
+              offers: [
+                link(48, {
+                  brand_id: brandId(BE),
+                  extra_store: true,
+                  commission_store: 4.5,
+                }),
+              ],
+            },
+            // Calls 1 and 2 let links 11 and 48 go; call 3 takes link 12 and is
+            // refused. The put-backs run newest first: call 4 (link 48) is
+            // refused and swallowed, call 5 (link 11) still goes out.
+            failTopBrandsOn: [3],
+            failPutBackOn: [4],
           },
         );
       });

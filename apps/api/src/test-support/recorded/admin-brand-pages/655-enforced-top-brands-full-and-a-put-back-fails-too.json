@@ -133,6 +133,17 @@
       [
         {
           "call": 2,
+          "offer_id": "350100000000000000000030",
+          "patch": {
+            "extra_store": false
+          },
+          "scope": "hq",
+          "country_set": "all"
+        }
+      ],
+      [
+        {
+          "call": 3,
           "offer_id": "35010000000000000000000c",
           "patch": {
             "extra_store": true
@@ -143,7 +154,19 @@
       ],
       [
         {
-          "call": 3,
+          "call": 4,
+          "offer_id": "350100000000000000000030",
+          "patch": {
+            "extra_store": true
+          },
+          "scope": "hq",
+          "country_set": "all",
+          "threw": "A put-back is refused"
+        }
+      ],
+      [
+        {
+          "call": 5,
           "offer_id": "35010000000000000000000b",
           "patch": {
             "extra_store": true

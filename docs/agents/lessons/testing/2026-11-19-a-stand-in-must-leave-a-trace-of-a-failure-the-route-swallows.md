@@ -1,0 +1,5 @@
+# A stand-in must leave a trace of a failure the route swallows
+
+- Lesson: When the code under record swallows an error on purpose (a best-effort put-back with `.catch(() => undefined)`), neither the answer nor a log line shows the failure, so a stand-in that only throws gives a recording identical to the one without the failure. Have the stand-in mark the call that threw in its own call log, and give the step two or more calls to put back, so the log also shows that the rest still ran after the failed one. Then remove the `.catch` as a mutant: it must fail the step.
+- Why: In the brand pages recordings the `AdminService` stand-in logged each call and kept no mark of a throw, and only one move was ever put back. Steps `155` and `655` ("a put-back fails too") stored the same bytes as `114` and `614` apart from the clock, and the mutant that removed the swallow in `undoTopBrands` failed none of 265 steps (#6812, Medium 2). With a second link in Top Brands, a `threw` mark on the refused put-back and the next put-back still sent, the same mutant fails `155` and `655`.
+- Source: #6812 (#6402 Part 35, fix round 1, steps `155` and `655`)

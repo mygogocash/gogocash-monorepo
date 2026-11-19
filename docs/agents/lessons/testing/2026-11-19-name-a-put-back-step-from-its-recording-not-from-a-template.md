@@ -1,0 +1,5 @@
+# Name a put-back step from its recording, not from a template
+
+- Lesson: A step name that says "the writes before it are put back" is a claim about the recording: a write command comes before the failure and a put-back write comes after it. A name built from one template for every point of a unit (`<what>-fails-and-<ending>`) makes that claim for each point, so open the recording of each legacy point and give a point its own ending when the code does something else. In `brand-grouping.service.ts` the undo loop registers the put-back of a link write only after it has touched the old brand, so a failure of that touch leaves the link write in place and nothing is put back.
+- Why: Step `178` of the brand grouping recordings was named "...old-brand-touch-fails-and-the-writes-before-it-are-put-back" by the template, but its recording holds one link write, no put-back, and the link left in the old brand (#6812, Medium 1). It is now `...-and-the-link-write-before-it-is-not-put-back`, and a point in the failure table can carry its own legacy ending.
+- Source: #6812 (#6402 Part 35, fix round 1, step `178`)

@@ -44,6 +44,7 @@ import {
   atTheSeam,
   failCalls,
   failing,
+  rejectCalls,
   setStepClock,
   type Around,
 } from './testing/recording-kit';
@@ -391,6 +392,11 @@ describeLocalMongo(
     const writes = {
       offerUpdate: (nth: number) =>
         failCalls(modelOf(Offer.name), 'updateOne', [nth]),
+      // The hold of the program's legacy row (the unit's second `Offer`
+      // write) fails as a store's write does, with a rejected promise: a mutant
+      // that chains `.catch()` on that write is met only by a rejection, where
+      // the writers here throw at the call (#6812).
+      legacyRowHold: () => rejectCalls(modelOf(Offer.name), 'updateOne', [2]),
       brandUpdate: (nth: number) =>
         failCalls(modelOf(Brand.name), 'updateOne', [nth]),
       joinCreate: () => failCalls(modelOf(BrandJoin.name), 'create', [1]),
@@ -1120,7 +1126,7 @@ describeLocalMongo(
             req: () => join(body(5, [['TH', A]])),
             points: [
               ['program-write', () => writes.offerUpdate(1)],
-              ['legacy-row-hold', () => writes.offerUpdate(2)],
+              ['legacy-row-hold', writes.legacyRowHold],
               ['brand-touch', () => writes.brandUpdate(1)],
               ['join-record', writes.joinCreate],
               ['activity-row', writes.activity],
