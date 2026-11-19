@@ -129,3 +129,45 @@ test("check-markdown-links > given a doc deleted from the worktree but still in 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("check-markdown-links > given a tracked-file list over 1 MiB > then it reads all of it instead of crashing with ENOBUFS", () => {
+  // `git ls-files -z` comes back through execFileSync, whose default maxBuffer is 1 MiB. The real
+  // list was 1,023,145 bytes on main on 19 Nov 2026 and 1,098,219 on #6402 Part 35, where this
+  // check crashed with ENOBUFS in the pre-push gate (CI runs the same script, `npm run
+  // check:links`). The padding here is index entries only, so nothing is written to the
+  // worktree. They are not .md files, so the script drops them, but it must still be handed the
+  // whole output to reach `zz-tail.md`, which sorts after every one of them.
+  const root = repo();
+  try {
+    const emptyBlob = execFileSync("git", ["-C", root, "hash-object", "-w", "--stdin"], {
+      input: "",
+      encoding: "utf8",
+    }).trim();
+    const padding = Array.from(
+      { length: 6000 },
+      (_, i) => `100644 ${emptyBlob}\tpadding/${String(i).padStart(5, "0")}-${"x".repeat(200)}.txt`,
+    ).join("\n");
+    execFileSync("git", ["-C", root, "update-index", "--add", "--index-info"], {
+      input: `${padding}\n`,
+    });
+
+    writeFileSync(join(root, "a-head.md"), "# Head\n");
+    writeFileSync(join(root, "zz-tail.md"), "[head](./a-head.md)\n");
+    git(root, "add", "a-head.md", "zz-tail.md");
+
+    const listBytes = execFileSync("git", ["-C", root, "ls-files", "-z"], {
+      maxBuffer: 64 * 1024 * 1024,
+    }).length;
+    assert.ok(
+      listBytes > 1024 * 1024,
+      `the fixture must be over execFileSync's 1 MiB default, got ${listBytes} bytes`,
+    );
+
+    const result = runChecker(root);
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /2 markdown files, no broken links/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
