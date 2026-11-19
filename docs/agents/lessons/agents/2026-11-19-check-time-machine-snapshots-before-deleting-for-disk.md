@@ -2,4 +2,4 @@
 
 - Lesson: Check `tmutil listlocalsnapshots` and `tmutil status` (`FirstBackup`, `DateOfStateChange`) before blaming folders or deleting files for free space; deleting files while an APFS local snapshot exists frees nothing and costs extra disk space, so ask the founder about excluding regenerable folders (caches, worktrees, workspaces) and removing snapshots before cleaning.
 - Why: A Time Machine local snapshot pins deleted blocks from `mongod` data folders, clones, and caches (disk fell from 21.7 to 4.7 GiB; removing 23 worktrees freed 0.1 GiB), a first backup (948 GB, 96 million files at ~5 MB/s) holds its source snapshot for its whole run so 1,350 deleted Jest caches freed nothing while database and VM rewrites consumed space, and deleting 126 `node_modules` items with a snapshot present dropped free space at about 10 GiB/hour versus 3.4 GiB/hour paused.
-- Source: #0000 (placeholder for this daily PR), coordinator notes, 18 Nov 2026
+- Source: #6813 (this daily PR), coordinator notes, 18 Nov 2026
