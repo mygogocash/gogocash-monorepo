@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/summary?search=%20%20%20"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-m6WgioYmodIeSaT5TWK3h0p8yKw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Search with 1 to 100 characters.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/summary?search=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox/summary?search=[redacted] → 400: Bad Request Exception"
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

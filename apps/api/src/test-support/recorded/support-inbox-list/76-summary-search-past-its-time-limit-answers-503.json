@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/summary?search=cashback"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "201",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c9-8HDfltGtjUaxtOR1ONZspWor8IM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "The search took too long. Add more of the name, ID or words and try again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/summary?search=[redacted]"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox/summary?search=[redacted] → 503: The search took too long. Add more of the name, ID or words and try again."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

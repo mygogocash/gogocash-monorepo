@@ -78,6 +78,18 @@ import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mon
  * per admin, view and members for 5 minutes, and every Date reads the same
  * instant here, so each step is made by an admin of its own: no step's row
  * depends on another step having run.
+ *
+ * #6468 Part 7b. Steps 51 on record `GET /admin/customer-inbox/summary`, the
+ * side-menu counts, on the code before the counts move behind the layer, over
+ * the same world: the five counts for a head-office admin, a country admin
+ * and an empty country assignment; the channel, status and `unanswered`
+ * filters (paging ignored, a blank search refused); the searched counts
+ * through each arm of the search, one with regular-expression characters,
+ * one in capitals and one that matches nothing, with the members each names
+ * in its access-log row (each once, newest first, none for an unlinked chat,
+ * a member who no longer exists included); and store failures, the search's
+ * time limit (503) and a count's time limit (500) among them. The in-app
+ * switch the counts report is pinned off.
  */
 @Module({
   imports: [
@@ -267,6 +279,12 @@ const NO_COUNTRY_ADMIN = { kind: 'country', countryCodes: [] };
 const list = (query = ''): RecordedRequest => ({
   method: 'GET',
   path: query ? `${INBOX_PATH}?${query}` : INBOX_PATH,
+});
+
+/** A side-menu counts request; `query` is sent as written, in this order. */
+const summary = (query = ''): RecordedRequest => ({
+  method: 'GET',
+  path: query ? `${INBOX_PATH}/summary?${query}` : `${INBOX_PATH}/summary`,
 });
 
 /** The search text, encoded as a browser sends it. */
@@ -532,6 +550,129 @@ const STEPS: Step[] = [
       error: storeError('message join'),
     },
   },
+  // ---- #6468 Part 7b: the side-menu counts ------------------------------
+  // Five counts at once (All, Waiting, In-app, LINE, Messenger), each with
+  // the list's filter except the one its item sets; no read row is written.
+  { name: '51-summary-head-office', request: summary() },
+  {
+    name: '52-summary-channel-line-zeroes-no-other-item',
+    request: summary('channel=line_oa'),
+  },
+  {
+    name: '53-summary-status-closed',
+    request: summary('status=closed'),
+  },
+  { name: '54-summary-unanswered', request: summary('unanswered=1') },
+  {
+    name: '55-summary-status-open-and-unanswered',
+    request: summary('status=open&unanswered=1'),
+  },
+  {
+    name: '56-summary-status-closed-and-unanswered-counts-only-all',
+    request: summary('status=closed&unanswered=1'),
+  },
+  {
+    name: '57-summary-in-app-and-unanswered',
+    request: summary('channel=in_app&unanswered=1'),
+  },
+  {
+    name: '58-summary-ignores-the-paging-and-a-bad-cursor',
+    request: summary('paged=1&limit=2&cursor=not-a-cursor'),
+  },
+  {
+    name: '59-summary-thai-admin',
+    request: summary(),
+    scope: TH_ADMIN,
+  },
+  {
+    name: '60-summary-vietnam-admin',
+    request: summary(),
+    scope: VN_ADMIN,
+  },
+  {
+    name: '61-summary-empty-country-assignment-reads-nothing',
+    request: summary('channel=line_oa'),
+    scope: NO_COUNTRY_ADMIN,
+  },
+  {
+    name: '62-summary-blank-search-is-refused-before-any-read',
+    request: summary(search('   ')),
+  },
+  // ---- the searched counts: one capped read, and one read row each --------
+  {
+    name: '63-summary-search-by-username',
+    request: summary(search('member-c')),
+  },
+  {
+    name: '64-summary-search-by-user-id-of-a-member-who-no-longer-exists',
+    request: summary(search('000004')),
+  },
+  {
+    name: '65-summary-search-by-line-id',
+    request: summary(search('line-b')),
+  },
+  {
+    name: '66-summary-search-by-messenger-id-of-an-unlinked-chat-names-nobody',
+    request: summary(search('psid-c')),
+  },
+  {
+    name: '67-summary-search-by-newest-delivered-message-names-a-member-once',
+    request: summary(search('cashback')),
+  },
+  {
+    name: '68-summary-search-in-capitals-is-case-blind',
+    request: summary(search('CASHBACK')),
+  },
+  {
+    name: '69-summary-search-with-regex-characters-matches-them-as-written',
+    request: summary(search('(order #12)?')),
+  },
+  {
+    name: '70-summary-search-that-matches-nothing',
+    request: summary(search('no-such-made-up-words')),
+  },
+  {
+    name: '71-summary-search-thai-admin-skips-a-chat-with-no-delivered-message',
+    request: summary(search('made up')),
+    scope: TH_ADMIN,
+  },
+  {
+    name: '72-summary-search-with-channel-and-unanswered-names-every-matched-member',
+    request: summary(`channel=line_oa&unanswered=1&${search('made up')}`),
+  },
+  {
+    name: '73-summary-search-empty-country-assignment-reads-nothing',
+    request: summary(search('cashback')),
+    scope: NO_COUNTRY_ADMIN,
+  },
+  // ---- the counts' store failures ---------------------------------------
+  // A count fails after the other four have finished, so every command of
+  // the step is started before the request answers.
+  {
+    name: '74-summary-count-read-fails',
+    request: summary(),
+    fail: {
+      kind: 'aggregate',
+      nth: 3,
+      afterReads: 4,
+      error: storeError('thread store'),
+    },
+  },
+  {
+    name: '75-summary-count-past-a-time-limit-is-not-the-search-503',
+    request: summary(),
+    fail: { kind: 'aggregate', nth: 1, afterReads: 4, error: timeLimitError },
+  },
+  {
+    name: '76-summary-search-past-its-time-limit-answers-503',
+    request: summary(search('cashback')),
+    fail: { kind: 'aggregate', nth: 1, error: timeLimitError },
+  },
+  {
+    name: '77-summary-search-read-fails-for-another-reason',
+    request: summary(search('cashback')),
+    fail: { kind: 'aggregate', nth: 1, error: storeError('thread store') },
+  },
 ];
 
 describeLocalMongo('support inbox list route, recorded (#6468)', () => {
@@ -550,7 +691,12 @@ describeLocalMongo('support inbox list route, recorded (#6468)', () => {
       modules: [SupportInboxListRecordedModule],
       guards: [AuthAdminGuard, RolesGuard, RateLimitGuard],
       user: actor,
-      env: { JWT_ADMIN_SECRET: 'recorded-secret' },
+      // The counts report the in-app switch: pinned off, as it ships (#6468
+      // Part 7b). The list's reads never read it.
+      env: {
+        JWT_ADMIN_SECRET: 'recorded-secret',
+        SUPPORT_CHAT_ENABLED: undefined,
+      },
       mongo: { monitorCommands: true },
       // The order matters. `begin` runs in this order, so the command log
       // starts last, after the other sources have read their "before" rows.
