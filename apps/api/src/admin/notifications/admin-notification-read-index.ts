@@ -64,25 +64,3 @@ export async function ensureAdminNotificationReadIndex(
   if (droppedOld) return 'dropped_old';
   return 'ready';
 }
-
-/** Mongo / Mongoose duplicate-key (E11000), including nested BulkWriteError. */
-export function isAdminNotificationReadDuplicateKey(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  if ((error as { code?: unknown }).code === 11000) return true;
-  const writeErrors = (error as { writeErrors?: unknown }).writeErrors;
-  if (!Array.isArray(writeErrors)) return false;
-  return writeErrors.some(
-    (entry) =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      (entry as { code?: unknown }).code === 11000,
-  );
-}
-
-/** Upserts that landed before a BulkWriteError aborted the caller's await. */
-export function upsertedCountFromBulkWriteError(error: unknown): number {
-  if (typeof error !== 'object' || error === null) return 0;
-  const result = (error as { result?: { upsertedCount?: unknown } }).result;
-  const count = result?.upsertedCount;
-  return typeof count === 'number' && Number.isFinite(count) ? count : 0;
-}
