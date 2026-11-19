@@ -21,6 +21,18 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolveModule } from './involve.module';
 import { Deeplink } from './schemas/deeplink.schema';
 
+// The exchange-rate lookup is the one call that leaves the process (an
+// exchange-rate website), and CI must never reach it: the stub-port case below
+// prices a JPY row. It answers a fixed rate for one unit; the rest of
+// `utils/helper` is real.
+jest.mock('src/utils/helper', () => ({
+  ...jest.requireActual('src/utils/helper'),
+  convertToUSDWithSource: async () => ({
+    usdAmount: 0.0067,
+    exchangeRate: 0.0067,
+  }),
+}));
+
 /**
  * #6466 Part 4 and Part 5: InvolveModule provides the port that
  * ConversionIngestService injects, non-optionally, for its catalogue,
