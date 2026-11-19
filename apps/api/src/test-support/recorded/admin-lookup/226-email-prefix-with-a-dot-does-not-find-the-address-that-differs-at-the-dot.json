@@ -84,7 +84,7 @@
       }
     ],
     "commands": [
-      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"^lemur\\\\.one@\"}}],\"anonymized_at\":null},\"sort\":{},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"^lemur\\\\.one@\"}}],\"anonymized_at\":null},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
     ],
     "logs": [],
     "injected": [],

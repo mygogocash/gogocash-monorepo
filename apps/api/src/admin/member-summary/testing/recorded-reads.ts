@@ -56,6 +56,14 @@ function typed(value: unknown): unknown {
     return { $regex: value.source, $options: value.flags };
   }
   if (isObjectId(value)) return { $oid: value.toHexString() };
+  // The driver hands a find's sort over as a Map, and `Object.entries` of a Map
+  // is empty: without this case every sort would be recorded as `{}`. The keys
+  // keep their order, which is the order of the sort.
+  if (value instanceof Map) {
+    return Object.fromEntries(
+      [...value].map(([key, inner]) => [String(key), typed(inner)]),
+    );
+  }
   if (Array.isArray(value)) return value.map(typed);
   if (value && typeof value === 'object') {
     const boxed = value as { _bsontype?: string };

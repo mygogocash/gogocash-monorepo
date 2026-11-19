@@ -390,6 +390,11 @@ const RECORDS: Row[] = [
   ...Array.from({ length: 12 }, (_, i) => capRow(i + 1, 'SYN-CAP-3001', 30)),
   ...Array.from({ length: 11 }, (_, i) => capRow(i + 1, 'SYN-CAP-3002', 50)),
   ...Array.from({ length: 10 }, (_, i) => capRow(i + 1, 'SYN-CAP-3003', 70)),
+  // One number that is a record id and an order number: 90 holds 700090 as its
+  // id, 91 to 100 hold it in their keys. A search for it finds 11 records, one
+  // more than a page, and the order-number read alone finds exactly a page.
+  record(90, { conversion_id: 700090, offer_name: 'Synthetic Shop Ninety' }),
+  ...Array.from({ length: 10 }, (_, i) => capRow(i + 1, '700090', 90)),
 ];
 
 const PAYOUTS: Row[] = [
@@ -1286,6 +1291,11 @@ describeLocalMongo(
         n: '718',
         slug: 'order-record-with-no-record-id-answers-an-empty-id',
         request: lookup('SYN-ORD-2016'),
+      },
+      {
+        n: '719',
+        slug: 'record-id-that-is-also-the-order-number-of-10-other-records-lists-the-id-record-and-the-newest-9-and-says-there-are-more',
+        request: lookup('700090'),
       },
 
       // -- the order-number read that is allowed to fail ------------------------------------------

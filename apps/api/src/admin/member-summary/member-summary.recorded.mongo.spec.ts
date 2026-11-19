@@ -522,9 +522,13 @@ describeLocalMongo(
         slug: 'id-of-24-characters-with-a-non-hex-one-is-refused-and-nothing-is-read',
         request: get(`${typed(1).slice(0, 23)}g`),
       },
+      // Main's behaviour as it is today, pinned and not endorsed: the id goes as
+      // typed into the text arm of the `$in`, and a row keyed by a text id holds
+      // it in lower case, so capitals find 6 conversions and 3 withdrawals where
+      // step 01 finds 7 and 4. Part 6 keeps this answer unchanged.
       {
         n: '21',
-        slug: 'id-in-upper-case-is-read-and-answered-in-lower-case',
+        slug: 'id-in-upper-case-is-answered-in-lower-case-and-finds-fewer-conversions-and-withdrawals-than-the-same-id-in-lower-case',
         request: get(typed(1).toUpperCase()),
       },
       {
