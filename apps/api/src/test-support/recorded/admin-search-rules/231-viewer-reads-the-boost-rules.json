@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/boost-rules"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "247",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f7-hGOayr6cDe2nCEG+RZ3kaIehvTE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "240200000000000000000002",
+          "offer_id": "240100000000000000000002",
+          "createdAt": "2026-11-01T07:00:00.000Z",
+          "updatedAt": "2026-11-01T08:00:00.000Z",
+          "treatment": "boost",
+          "keywords": [
+            "hotel"
+          ],
+          "weight": 3,
+          "boost_weight": 1,
+          "is_active": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {
+          "$or": [
+            {
+              "treatment": "boost"
+            },
+            {
+              "treatment": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": [
+          [
+            "boost_weight",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

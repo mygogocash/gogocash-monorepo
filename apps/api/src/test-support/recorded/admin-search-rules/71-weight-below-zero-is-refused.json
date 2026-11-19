@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules/clash-check",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "boost",
+      "keywords": [
+        "hotel"
+      ],
+      "weight": -1
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "141",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8d-l2loVVLNk+oZ/wwugymebweX4t0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "weight must not be less than 0",
+      "timestamp": "2026-11-15T06:11:00.000Z",
+      "path": "/admin/search/rules/clash-check"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/rules/clash-check -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist/import",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "135",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"87-XGMD/DgMw1NTZhChUaSLTrPQjBk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "keywords must be an array",
+      "timestamp": "2026-11-15T08:39:00.000Z",
+      "path": "/admin/search/blacklist/import"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/blacklist/import -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

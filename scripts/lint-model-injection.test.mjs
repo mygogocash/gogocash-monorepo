@@ -267,13 +267,19 @@ test('the repository passes with its own list, and every exception names a ticke
   const run = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   // A folder (`admin/discover`) or one source file (`admin/admin.service.ts`).
+  // A file's own name may carry capitals, as a few legacy files do
+  // (`point/tasksService.ts`, #6403 Part 2b-2); a folder's may not.
   const entry =
-    /^[a-z0-9-]+(\/[a-z0-9-]+)*(\/[a-z0-9][a-z0-9.-]*\.(ts|tsx|mts|cts|js|mjs|cjs))?$/;
+    /^[a-z0-9-]+(\/[a-z0-9-]+)*(\/[a-zA-Z0-9][a-zA-Z0-9.-]*\.(ts|tsx|mts|cts|js|mjs|cjs))?$/;
   for (const mod of MODULES_BEHIND_THE_LAYER) assert.match(mod, entry);
   assert.match('admin/admin.service.ts', entry);
   assert.match('admin/scope/role.service.ts', entry);
+  assert.match('point/tasksService.ts', entry);
   assert.doesNotMatch('admin/../scope', entry);
   assert.doesNotMatch('/admin/scope', entry);
+  assert.doesNotMatch('point/../tasksService.ts', entry);
+  assert.doesNotMatch('Point/tasksService.ts', entry);
+  assert.doesNotMatch('point/.tasksService.ts', entry);
   for (const e of EXCEPTIONS) {
     assert.match(e.ticket, /^#\d+$/);
     assert.ok(e.why && e.file && e.call);

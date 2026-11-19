@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        5
+      ],
+      "weight": 4
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "209",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d1-zLljrjjs8Sfv34zFIiJgd60+qOo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "each value in keywords must be shorter than or equal to 80 characters, each value in keywords must be a string",
+      "timestamp": "2026-11-15T07:01:00.000Z",
+      "path": "/admin/search/rules"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/rules -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

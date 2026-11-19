@@ -1,0 +1,215 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/save-points"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-exzSG/H7nxUHpzTLWSjSHS/9dw4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/save-points"
+    }
+  },
+  "effects": {
+    "conversions": [],
+    "referralpayouts": [],
+    "walletadjustments": [],
+    "payout_records": [],
+    "referralprogrammes": [],
+    "PointService": [],
+    "delegates": [],
+    "logs": [
+      [
+        "Purchase payout award: paid=0 points=0 skipped=none failed=0"
+      ]
+    ],
+    "warnings": [],
+    "errors": [
+      "Could not read or draw the referral programme start line.",
+      "Referral bonus settle (apply) skipped: the payouts hold could not be read (Error).",
+      "Referral bonus clawback (apply) skipped: the payouts hold could not be read (Error).",
+      "GET /point/save-points -> 500: Referral bonus settle: the payouts hold could not be read, so nothing was settled; see the log line above."
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "datetime_conversion": {
+                    "$gte": {
+                      "$date": "2026-11-05T05:00:00.000Z"
+                    },
+                    "$lt": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "purchase_points_held_at": {
+                    "$exists": true
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "user_id": {
+                "$exists": true,
+                "$ne": null
+              }
+            },
+            {
+              "aff_sub1": {
+                "$regex": "^user_id:"
+              }
+            }
+          ],
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": {
+            "$ne": true
+          },
+          "payout": {
+            "$gt": 0
+          },
+          "legacy_point_reconciliation_status": "ready",
+          "legacy_point_reconciliation_version": 1,
+          "legacy_point_payout_key": {
+            "$type": "string",
+            "$gt": ""
+          },
+          "quest_synthetic_reward": {
+            "$ne": true
+          },
+          "offer_name": {
+            "$nin": [
+              "reward_conversion_quest",
+              "referral_bonus_conversion"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$lt": 8
+                  }
+                },
+                {
+                  "referral_bonus_dispatch_attempts": {
+                    "$exists": false
+                  }
+                }
+              ]
+            }
+          ],
+          "$or": [
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "referral_bonus_dispatch_next_attempt_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "conversion_status": {
+            "$in": [
+              "approved",
+              "paid"
+            ]
+          },
+          "add_point": true,
+          "legacy_point_reconciliation_status": "completed",
+          "referral_bonus_dispatch_status": {
+            "$in": [
+              "pending",
+              "failed"
+            ]
+          }
+        },
+        "limit": 200,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralpayouts",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "walletadjustments",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "payout_records",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/featured-terms",
+    "body": {
+      "term": "synthetic new"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "175",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"af-EySiyNkDvbN2jHAcqHQ2de2uB8I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "term": "synthetic new",
+      "sort_order": 0,
+      "is_active": true,
+      "_id": "6af94ad80204060402000001",
+      "createdAt": "2026-11-15T06:02:00.000Z",
+      "updatedAt": "2026-11-15T06:02:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "featuredsearchterms",
+        "document": {
+          "term": "synthetic new",
+          "sort_order": 0,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T06:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:02:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "featuredsearchterms": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af94ad80204060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T06:02:00.000Z"
+            },
+            "is_active": true,
+            "sort_order": 0,
+            "term": "synthetic new",
+            "updatedAt": {
+              "$date": "2026-11-15T06:02:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

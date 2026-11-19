@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/rules",
+    "body": {
+      "offer_id": "240100000000000000000001",
+      "treatment": "pinned",
+      "keywords": [
+        "fresh"
+      ],
+      "weight": 4,
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-Kyaleh/ImPsPFShhglefdVkiImI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property reason should not exist",
+      "timestamp": "2026-11-15T07:02:00.000Z",
+      "path": "/admin/search/rules"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/search/rules -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

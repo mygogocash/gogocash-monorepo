@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/category-order",
+    "body": {
+      "order": [
+        "240500000000000000000001",
+        "240500000000000000000002",
+        "240500000000000000000003",
+        "240500000000000000000004",
+        "240500000000000000000007",
+        "not-an-id"
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-a/JK0n9BoabSqmI54DTlyQUz5kw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The categories changed after this page loaded. Reload the page, then save the order again.",
+      "timestamp": "2026-11-15T05:27:00.000Z",
+      "path": "/admin/category-order"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "$or": [
+            {
+              "lifecycle_status": "active"
+            },
+            {
+              "lifecycle_status": {
+                "$exists": false
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "sort_order": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/category-order -> 409: The categories changed after this page loaded. Reload the page, then save the order again.",
+          "ConflictException: The categories changed after this page loaded. Reload the page, then save the order again."
+        ]
+      }
+    ]
+  }
+}

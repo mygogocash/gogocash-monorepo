@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/reorder",
+    "body": {
+      "order": []
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-oV4hJxRVSENxc/wX8+mA4/Pe4tA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T06:21:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_featured_term.reordered",
+          "entity_type": "search_featured_term",
+          "entity_id": "featured-terms",
+          "summary": "Reordered 0 featured search terms",
+          "metadata": {
+            "changes": [
+              {
+                "field": "order",
+                "from": null,
+                "to": []
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af94f4c0204060402000001"
+            },
+            "action": "search_featured_term.reordered",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "featured-terms",
+            "entity_type": "search_featured_term",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "order",
+                  "from": null,
+                  "to": []
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T06:21:00.000Z"
+            },
+            "summary": "Reordered 0 featured search terms"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

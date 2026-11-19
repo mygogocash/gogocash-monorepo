@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/search/rules/240200000000000000000001"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-QtISldNGGtods144a+P2++oQNfs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:19:00.000Z",
+      "path": "/admin/search/rules/240200000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/search/rules/240200000000000000000001 -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

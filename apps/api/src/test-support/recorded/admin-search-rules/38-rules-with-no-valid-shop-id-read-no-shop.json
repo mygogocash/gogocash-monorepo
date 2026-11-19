@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/search/rules"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "220",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"dc-PkALOkZ7ryfnUjVOotPwPJYOzSs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "240200000000000000000006",
+          "offer_id": "not-an-object-id",
+          "treatment": "boost",
+          "keywords": [
+            "misc"
+          ],
+          "weight": 0,
+          "is_active": true,
+          "createdAt": "2026-11-01T11:00:00.000Z",
+          "updatedAt": "2026-11-01T06:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "searchboostrules",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "updatedAt",
+            -1
+          ],
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

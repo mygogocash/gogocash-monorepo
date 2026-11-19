@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/search/blacklist",
+    "body": {
+      "term": "synthetic fresh"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-rSuN+KHtjReS9y8OwhLbka/o2ig\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "term": "synthetic fresh",
+      "_id": "6af941b40204060402000001",
+      "createdAt": "2026-11-15T05:23:00.000Z",
+      "updatedAt": "2026-11-15T05:23:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "searchblacklists",
+        "document": {
+          "term": "synthetic fresh",
+          "createdAt": {
+            "$date": "2026-11-15T05:23:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:23:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:23:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "search_blacklist.created",
+          "entity_type": "search_blacklist",
+          "entity_id": "6af941b40204060402000001",
+          "summary": "term (none) <U+2192> synthetic fresh",
+          "metadata": {
+            "changes": [
+              {
+                "field": "term",
+                "from": null,
+                "to": "synthetic fresh"
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "searchblacklists": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af941b40204060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T05:23:00.000Z"
+            },
+            "term": "synthetic fresh",
+            "updatedAt": {
+              "$date": "2026-11-15T05:23:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af941b40204060402000002"
+            },
+            "action": "search_blacklist.created",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6af941b40204060402000001",
+            "entity_type": "search_blacklist",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "term",
+                  "from": null,
+                  "to": "synthetic fresh"
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T05:23:00.000Z"
+            },
+            "summary": "term (none) <U+2192> synthetic fresh"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

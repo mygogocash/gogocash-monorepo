@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/boost-rules/2402000000000000000003e7",
+    "body": {
+      "boost_weight": 6
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "searchboostrules",
+        "filter": {
+          "_id": {
+            "$oid": "2402000000000000000003e7"
+          }
+        },
+        "update": {
+          "$set": {
+            "boost_weight": 6,
+            "weight": 6,
+            "updatedAt": {
+              "$date": "2026-11-15T09:57:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

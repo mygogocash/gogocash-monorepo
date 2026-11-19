@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/search/featured-terms/2403000000000000000003e7",
+    "body": {
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "2403000000000000000003e7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "featuredsearchterms",
+        "filter": {
+          "_id": {
+            "$oid": "2403000000000000000003e7"
+          }
+        },
+        "update": {
+          "$set": {
+            "is_active": false,
+            "updatedAt": {
+              "$date": "2026-11-15T06:57:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "remove": false,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
