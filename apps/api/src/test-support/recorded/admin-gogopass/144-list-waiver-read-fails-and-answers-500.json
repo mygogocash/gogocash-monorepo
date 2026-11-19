@@ -1,0 +1,127 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass/members"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-RhvLGqL/94s4O2e/hegDr9FSULY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass/members"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "source": "revenuecat",
+              "provider_entitlement_id": "gogopass",
+              "provider_environment": "production",
+              "provider_status": {
+                "$in": [
+                  "active",
+                  "billing_issue",
+                  "cancelled",
+                  "expired",
+                  "grace_period"
+                ]
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "users",
+              "localField": "user_id",
+              "foreignField": "_id",
+              "pipeline": [
+                {
+                  "$match": {
+                    "anonymized_at": null
+                  }
+                },
+                {
+                  "$project": {
+                    "username": 1
+                  }
+                }
+              ],
+              "as": "user"
+            }
+          },
+          {
+            "$unwind": "$user"
+          },
+          {
+            "$sort": {
+              "start_date": -1,
+              "user_id": 1
+            }
+          },
+          {
+            "$facet": {
+              "data": [
+                {
+                  "$skip": 0
+                },
+                {
+                  "$limit": 20
+                },
+                {
+                  "$project": {
+                    "_id": 0,
+                    "user_id": 1,
+                    "provider_status": 1,
+                    "provider_store": 1,
+                    "start_date": 1,
+                    "end_date": 1,
+                    "original_purchase_at": 1,
+                    "will_renew": 1,
+                    "user.username": 1
+                  }
+                }
+              ],
+              "total": [
+                {
+                  "$count": "count"
+                }
+              ]
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "maxTimeMS": 5000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass/members -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

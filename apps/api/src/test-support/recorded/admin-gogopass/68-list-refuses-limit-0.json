@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass/members?limit=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-P8+3U1i68m6Sp31bXMS8A/51c0s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must not be less than 1",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass/members?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "bounds": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass/members?limit=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

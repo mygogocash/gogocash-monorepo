@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass/members/4a0100000000000000000001"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "211",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d3-uKULYBGFcGJ4YiNYEMyoh6pAlN0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass/members/4a0100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "bounds": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass/members/4a0100000000000000000001 -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}
