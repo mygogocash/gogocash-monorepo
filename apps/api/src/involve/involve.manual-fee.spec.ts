@@ -100,6 +100,8 @@ function setup(
       offerModel as never,
       {} as never,
       feeRateModel as never,
+      {} as never,
+      {} as never,
     ),
     new MongoUserReadAdapter({} as never),
     undefined,

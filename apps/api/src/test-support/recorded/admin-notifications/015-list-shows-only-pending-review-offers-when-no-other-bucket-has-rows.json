@@ -1,0 +1,93 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/notifications"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1525",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5f5-DYayrEPXwx8SVYXMux+FggaU7Pw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "key": "o:6402b2000000000000000001",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000001",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 1",
+          "secondary": "involve",
+          "occurredAt": "2026-11-14T21:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000001",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000004",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000004",
+          "title": "New brand pending review",
+          "primary": "Untitled offer",
+          "secondary": "involve",
+          "occurredAt": "2026-11-14T14:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000004",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000003",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000003",
+          "title": "New brand pending review",
+          "primary": "Synthetic Partner 3",
+          "secondary": "accesstrade",
+          "occurredAt": "2026-11-14T09:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000003",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000002",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000002",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 2",
+          "secondary": "unknown source",
+          "occurredAt": "2026-11-12T05:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000002",
+          "read": false
+        },
+        {
+          "key": "o:6402b2000000000000000005",
+          "kind": "offer_pending_review",
+          "entityId": "6402b2000000000000000005",
+          "title": "New brand pending review",
+          "primary": "Synthetic Shop 5",
+          "secondary": "involve",
+          "occurredAt": "2026-11-11T11:00:00.000Z",
+          "href": "/brands/pending/6402b2000000000000000005",
+          "read": false
+        }
+      ],
+      "unreadCount": 5,
+      "hasMore": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "reads": [],
+    "indexes": [
+      "_id_",
+      "uniq_admin_notification_read_item_admin"
+    ],
+    "logs": [],
+    "commands": [
+      "find admin_notification_reads {\"find\":\"admin_notification_reads\",\"filter\":{\"item_key\":{\"$in\":[\"o:6402b2000000000000000001\",\"o:6402b2000000000000000004\",\"o:6402b2000000000000000003\",\"o:6402b2000000000000000002\",\"o:6402b2000000000000000005\"]},\"read_by_admin_id\":\"recorder-admin\"},\"projection\":{\"item_key\":1}}",
+      "find affiliate_mint_reservations {\"find\":\"affiliate_mint_reservations\",\"filter\":{\"status\":\"provider_started\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_id\":1,\"lease_expires_at\":1},\"limit\":50}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\"},\"sort\":{},\"projection\":{\"_id\":1,\"conversion_id\":1,\"offer_name\":1,\"datetime_conversion\":1},\"limit\":50}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$in\":[\"pending\",\"under_review\"]}},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"status\":1,\"createdAt\":1},\"limit\":50}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"status\":\"pending_review\"},\"sort\":{},\"projection\":{\"_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"partner_display_name\":1,\"source\":1,\"createdAt\":1},\"limit\":50}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"pending\"},\"sort\":{},\"projection\":{\"_id\":1,\"user_id\":1,\"amount_net\":1,\"currency\":1,\"method\":1,\"createdAt\":1},\"limit\":50}"
+    ]
+  }
+}

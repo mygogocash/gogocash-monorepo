@@ -366,6 +366,8 @@ describe('InvolveService', () => {
         offerModel as never,
         conversionModel as never,
         feeRateModel as never,
+        involveShopModel as never,
+        deeplinkModel as never,
       ),
       new MongoUserReadAdapter(userModel as never),
     );
@@ -628,7 +630,7 @@ describe('InvolveService', () => {
     // A missing user is a client-state problem, not a server fault: it must be
     // a 404 NotFoundException, not a plain Error that Nest renders as a 500.
     it('createAffiliate > given an unknown user id > then throws NotFoundException (404), not a 500', async () => {
-      userModel.findOne.mockResolvedValue(null);
+      userModel.exists.mockResolvedValue(null);
 
       await expect(
         service.createAffiliate(
@@ -651,7 +653,7 @@ describe('InvolveService', () => {
           'not-a-valid-object-id',
         ),
       ).rejects.toThrow(BadRequestException);
-      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(userModel.exists).not.toHaveBeenCalled();
       expect(deeplinkModel.findOne).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
       expect(mockedAxios.post).not.toHaveBeenCalled();
@@ -670,7 +672,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given the same canonical destination > then reuses only that source-scoped cache entry', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       const cached = {
         _id: 'dl-existing',
@@ -708,7 +710,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a cached link for a programme the partner forbids cashback on (#3118) > then refuses it without a click record or a provider call', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       const cached = {
         _id: 'dl-existing',
@@ -754,7 +756,7 @@ describe('InvolveService', () => {
       'createAffiliate > given a cached link and %s (#3118) > then reuses the cached row',
       async (_label, rows) => {
         const user = { _id: new Types.ObjectId() };
-        userModel.findOne.mockResolvedValue(user);
+        userModel.exists.mockResolvedValue(user);
         deeplinkModel.collection.indexes.mockResolvedValue([
           destinationIndex(),
         ]);
@@ -784,7 +786,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a hash lookup collision with a different full destination > then fails closed without provider use', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValueOnce({
         deeplink: 'https://existing.example/wrong',
         destination_url: 'https://merchant.example/a',
@@ -808,7 +810,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a catalogue row that is no longer live > then refuses without a provider call (#2156)', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       const liveMiss = query(null);
       const deadHit = query({ _id: new Types.ObjectId(), offer_id: 4896 });
@@ -833,7 +835,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a programme the partner forbids cashback on (#2874) > then refuses like a delisted row, without a provider call', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       const stored = {
         _id: new Types.ObjectId(),
@@ -892,7 +894,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a new mint for a programme the partner forbids cashback on (#3118) > then refuses it before any reservation is written', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       const stored = {
         _id: new Types.ObjectId(),
@@ -941,6 +943,8 @@ describe('InvolveService', () => {
           offerModel as never,
           conversionModel as never,
           feeRateModel as never,
+          involveShopModel as never,
+          deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
         undefined,
@@ -967,7 +971,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a new mint for a relinked card whose wrapped programme the partner forbids cashback on (#3118) > then refuses it before any quota, reservation or partner call', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       offerModel.exists.mockImplementation(programmeRows(RELINKED_CARD_ROWS));
       offerModel.distinct.mockImplementation(
@@ -994,6 +998,8 @@ describe('InvolveService', () => {
           offerModel as never,
           conversionModel as never,
           feeRateModel as never,
+          involveShopModel as never,
+          deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
         undefined,
@@ -1016,7 +1022,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a cached link for a relinked card whose wrapped programme the partner forbids cashback on (#3118) > then refuses it without a click record or a partner call', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       const cached = {
         _id: 'dl-existing',
@@ -1050,7 +1056,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a different destination hash > then mints and persists a separate exact target', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockResolvedValue({
@@ -1075,7 +1081,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a nonempty target and only a hashless legacy shop cache > then mints instead of reusing legacy', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockResolvedValue({
@@ -1099,7 +1105,7 @@ describe('InvolveService', () => {
     it('createAffiliate > given an empty general target and a hashless legacy Involve cache > then reuses it without re-minting and records the tap time', async () => {
       const user = { _id: new Types.ObjectId() };
       const legacyId = new Types.ObjectId();
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
         _id: legacyId,
         deeplink: 'https://existing.example/general',
@@ -1117,8 +1123,10 @@ describe('InvolveService', () => {
       });
       expect(deeplinkModel.findOne).toHaveBeenCalledTimes(2);
       // Only the tap time is appended; the row keeps its legacy identity.
+      // #6465 Part 5b: the row comes through InvolveReadPort, so its id is
+      // hex; Mongoose casts it to the same ObjectId on the real store.
       expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
-        { _id: legacyId, destination_hash: { $exists: false } },
+        { _id: legacyId.toHexString(), destination_hash: { $exists: false } },
         { $push: { click_date: expect.any(Date) } },
       );
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
@@ -1128,7 +1136,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a hashless legacy Involve cache for a programme the partner forbids cashback on (#3118) > then refuses it without recording the tap time', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
         _id: new Types.ObjectId(),
         deeplink: 'https://existing.example/general',
@@ -1155,7 +1163,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a hashless legacy cache and the tap time cannot be saved > then still hands the customer the link', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
         _id: new Types.ObjectId(),
         deeplink: 'https://existing.example/general',
@@ -1176,7 +1184,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given an empty target > then only considers hashless rows that are also general destinations', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
         deeplink: 'https://existing.example/general',
         source: 'involve',
@@ -1205,7 +1213,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given a cache row from another provider source > then never reuses it', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockResolvedValue({
@@ -1233,7 +1241,7 @@ describe('InvolveService', () => {
     // the returned tracking_link locally.
     it('createAffiliate > given no existing deeplink > then generates on Involve and stores the tracking_link', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok'); // token already cached
       mockedAxios.post.mockResolvedValue({
@@ -1258,7 +1266,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > given two concurrent identical requests > then one provider mint wins and both calls resolve safely', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       let releaseProvider!: () => void;
@@ -1297,7 +1305,7 @@ describe('InvolveService', () => {
       'createAffiliate > given the provider returns a %s tracked URL > then rejects it and never persists',
       async (_label, trackingLink) => {
         const user = { _id: new Types.ObjectId() };
-        userModel.findOne.mockResolvedValue(user);
+        userModel.exists.mockResolvedValue(user);
         deeplinkModel.findOne.mockResolvedValue(null);
         cache.get.mockResolvedValue('tok');
         mockedAxios.post.mockResolvedValue({
@@ -1320,7 +1328,7 @@ describe('InvolveService', () => {
 
     it('createAffiliate > rejects an untrusted cached link before touching or returning it', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue({
         deeplink: 'https://attacker.example/cached',
         destination_url: '',
@@ -1385,7 +1393,7 @@ describe('InvolveService', () => {
   describe('rationed page destination (#3054)', () => {
     it('createAffiliate > given a new destination refused by the quota on a cache miss > then nothing is written and no partner call is made', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       deeplinkModel.findOne.mockResolvedValue(null);
       // The quota refuses the new destination before any reservation or partner
@@ -1417,6 +1425,8 @@ describe('InvolveService', () => {
           offerModel as never,
           conversionModel as never,
           feeRateModel as never,
+          involveShopModel as never,
+          deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
         undefined,
@@ -1471,7 +1481,7 @@ describe('InvolveService', () => {
       consecutive_mint_failures: 0,
       ...overrides,
     };
-    userModel.findOne.mockResolvedValue(user);
+    userModel.exists.mockResolvedValue(user);
     deeplinkModel.findOne.mockResolvedValue(null);
     cache.get.mockResolvedValue('tok');
     offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
@@ -2871,7 +2881,7 @@ describe('InvolveService', () => {
       'two independent service instances coalesce one %s provider mint and one cache row',
       async (_label, destination) => {
         const user = { _id: new Types.ObjectId() };
-        userModel.findOne.mockResolvedValue(user);
+        userModel.exists.mockResolvedValue(user);
         cache.get.mockResolvedValue('tok');
         let persisted: Record<string, any> | null = null;
         deeplinkModel.findOne.mockImplementation(
@@ -2947,7 +2957,7 @@ describe('InvolveService', () => {
 
     it('requires the unique destination index before a new general mint', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       deeplinkModel.collection.createIndex.mockRejectedValue(
         new Error('index unavailable'),
@@ -2965,7 +2975,7 @@ describe('InvolveService', () => {
 
     it('rechecks unique-index readiness before every new mint after an index is dropped', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockResolvedValue({
@@ -3005,7 +3015,7 @@ describe('InvolveService', () => {
 
     it('reclaims an expired reservation only when the provider never started', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockResolvedValue({
@@ -3044,7 +3054,7 @@ describe('InvolveService', () => {
 
     it('records missing authentication token as a safe pre-mint failure and retries without a duplicate provider call', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue(undefined);
       mockedAxios.post.mockResolvedValueOnce({ data: { data: {} } });
@@ -3089,7 +3099,7 @@ describe('InvolveService', () => {
 
     it('records an authentication request failure before provider start', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue(undefined);
       mockedAxios.post.mockRejectedValueOnce(
@@ -3120,7 +3130,7 @@ describe('InvolveService', () => {
 
     it('records a definitive provider 422 as retryable rejection instead of poisoning the reservation', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockRejectedValueOnce(
@@ -3177,7 +3187,7 @@ describe('InvolveService', () => {
     // 30 days). It belongs on the cooldown-reclaimable rejection path instead.
     it('recovers from a provider link our own host allowlist rejected instead of fencing it forever', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       const untrusted =
@@ -3230,7 +3240,7 @@ describe('InvolveService', () => {
 
     it('keeps a provider 5xx uncertain and never remints it', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockRejectedValueOnce(
@@ -3265,7 +3275,7 @@ describe('InvolveService', () => {
 
     it('records Involve permanent 500 "Something went wrong" on /deeplink/generate as provider_rejected instead of fencing forever', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok');
       mockedAxios.post.mockRejectedValueOnce(
@@ -3304,7 +3314,7 @@ describe('InvolveService', () => {
       'keeps an ambiguous provider %i fenced and never remints it',
       async (statusCode) => {
         const user = { _id: new Types.ObjectId() };
-        userModel.findOne.mockResolvedValue(user);
+        userModel.exists.mockResolvedValue(user);
         deeplinkModel.findOne.mockResolvedValue(null);
         cache.get.mockResolvedValue('tok');
         mockedAxios.post.mockRejectedValueOnce(
@@ -3372,7 +3382,7 @@ describe('InvolveService', () => {
 
     it('keeps provider_started uncertain when the 401 refresh fails and never remints', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('stale-token');
       const unauthorized = Object.assign(new Error('unauthorized'), {
@@ -3413,7 +3423,7 @@ describe('InvolveService', () => {
       // later Shop Now for that user×offer hard-503'd forever — PostHog
       // affiliate_mint_fallback:server_error on app.gogocash.co/shop/….
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       cache.get.mockResolvedValue('provider-token');
@@ -3487,7 +3497,7 @@ describe('InvolveService', () => {
       // app splits its error-tracking fingerprint on that code. Collapsing them
       // made a provider outage indistinguishable from self-inflicted throttling.
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       cache.get.mockResolvedValue('provider-token');
@@ -3563,7 +3573,7 @@ describe('InvolveService', () => {
       // same 502-with-stable-code shape the pre-mint auth failure already uses,
       // without changing the fence.
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       cache.get.mockResolvedValue('provider-token');
@@ -3600,7 +3610,7 @@ describe('InvolveService', () => {
 
     it('keeps both provider requests fenced as provider_started across one 401 refresh', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('stale-token');
       deeplinkModel.create.mockResolvedValue({ _id: 'refreshed-cache' });
@@ -3643,7 +3653,7 @@ describe('InvolveService', () => {
 
     it('reconciles a provider_succeeded reservation from an exact cache hit after the post-cache commit write failed', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       cache.get.mockResolvedValue('provider-token');
       const dto = {
@@ -3703,7 +3713,7 @@ describe('InvolveService', () => {
 
     it('never reconciles a provider_succeeded reservation whose tracked link differs from the exact cache', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       const dto = {
         offer_id: 350,
@@ -3745,7 +3755,7 @@ describe('InvolveService', () => {
 
     it('never reconciles an exact cache row after the destination identity index is dropped', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       const dto = {
         offer_id: 352,
         merchant_id: 7352,
@@ -3779,9 +3789,10 @@ describe('InvolveService', () => {
         .spyOn((service as any).logger, 'warn')
         .mockImplementation(() => undefined);
 
+      // #6465 Part 5b: the port hands out a plain copy of the row.
       await expect(
         service.createAffiliate(dto, user._id.toString()),
-      ).resolves.toBe(cached);
+      ).resolves.toStrictEqual(cached);
 
       expect(reservation.status).toBe('provider_succeeded');
       expect(reservationCollection.updateOne).not.toHaveBeenCalled();
@@ -3794,7 +3805,7 @@ describe('InvolveService', () => {
 
     it('logs and retries a cache reconciliation write failure without breaking either valid cache response', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       const dto = {
         offer_id: 351,
@@ -3848,7 +3859,7 @@ describe('InvolveService', () => {
 
     it('never remints an expired provider-started reservation with no durable result', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       const dto = {
         offer_id: 341,
@@ -3878,7 +3889,7 @@ describe('InvolveService', () => {
 
     it('thaws a stuck provider-started fence once the cache proves no link was minted (#2161)', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       cache.get.mockResolvedValue('tok');
@@ -3917,7 +3928,7 @@ describe('InvolveService', () => {
 
     it('a thawed fence does not mint a second tracking link for the same identity (#2161)', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       cache.get.mockResolvedValue('tok');
       const cached = {
@@ -3958,7 +3969,7 @@ describe('InvolveService', () => {
 
     it('keeps a stuck fence when the reservation already holds a tracked deeplink (#2161)', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
       const dto = {
@@ -4047,7 +4058,7 @@ describe('InvolveService', () => {
       'replays a durable %s provider result without another provider call',
       async (status) => {
         const user = { _id: new Types.ObjectId() };
-        userModel.findOne.mockResolvedValue(user);
+        userModel.exists.mockResolvedValue(user);
         deeplinkModel.findOne.mockResolvedValue(null);
         deeplinkModel.create.mockResolvedValue({ _id: 'completed-cache' });
         const dto = {
@@ -4090,7 +4101,7 @@ describe('InvolveService', () => {
 
       it('logs an uncertain provider failure without provider or reservation identity data', async () => {
         const user = { _id: new Types.ObjectId() };
-        userModel.findOne.mockResolvedValue(user);
+        userModel.exists.mockResolvedValue(user);
         deeplinkModel.findOne.mockResolvedValue(null);
         cache.get.mockResolvedValue('provider-token');
         const providerMessage = 'private provider outage detail';
@@ -4157,7 +4168,7 @@ describe('InvolveService', () => {
         'logs a provider-rejection persist %s while preserving the uncertain fence',
         async (failureMode, errorClass) => {
           const user = { _id: new Types.ObjectId() };
-          userModel.findOne.mockResolvedValue(user);
+          userModel.exists.mockResolvedValue(user);
           deeplinkModel.findOne.mockResolvedValue(null);
           cache.get.mockResolvedValue('provider-token');
           const providerMessage = 'private definitive provider detail';
@@ -4547,7 +4558,8 @@ describe('InvolveService', () => {
         'a@x.co',
       );
 
-      expect(result).toBe(existing);
+      // #6465 Part 5b: the port hands out a plain copy of the row.
+      expect(result).toStrictEqual(existing);
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
@@ -4776,7 +4788,7 @@ describe('InvolveService', () => {
 
     it('blocks a nonempty mint with 503 when the destination identity index is unavailable', async () => {
       const user = { _id: new Types.ObjectId() };
-      userModel.findOne.mockResolvedValue(user);
+      userModel.exists.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValue(null);
       deeplinkModel.aggregate.mockResolvedValue([]);
       deeplinkModel.collection.createIndex.mockRejectedValue(

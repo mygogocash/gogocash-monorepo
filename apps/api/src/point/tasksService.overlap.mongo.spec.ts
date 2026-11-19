@@ -73,6 +73,7 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 
+import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
@@ -342,6 +343,7 @@ function commonProviders(state: TreeState) {
       TasksService,
       ReferralProgrammeService,
       LEASE_PORT_PROVIDER,
+      DAILY_POINTS_PORT_PROVIDER,
       {
         // The Point ledger, by its idempotency key, as `addPointsToUser`
         // writes it: a second credit with the same key is a no-op.

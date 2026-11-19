@@ -41,7 +41,6 @@ import {
   brandMintCircuitShouldHideCatalog,
   brandMintFailureCircuitInc,
   brandMintSuccessCircuitSet,
-  mintOfferLookupAvailabilityFilter,
 } from './brand-mint-circuit';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
 import { Category } from 'src/offer/schemas/category.schema';
@@ -53,12 +52,8 @@ import { memberConversionStatusWord } from 'src/withdraw/member-conversion-statu
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
-  type TrackingPeriodFields,
 } from 'src/offer/tracking-period.util';
-import {
-  INVOLVE_SHOP_SOURCE,
-  InvolveShop,
-} from 'src/involve-xtra/schemas/involve-shop.schema';
+import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 import {
   isAccesstradeTrackingLink,
@@ -73,7 +68,6 @@ import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import {
   assertInvolveCardAllowsCashback,
   assertInvolveWrappedProgrammeAllowsCashback,
-  CASHBACK_ALLOWED_CLAUSE,
   involveProgrammeForbidsCashback,
 } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
@@ -150,7 +144,11 @@ import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gat
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
-import { InvolveReadPort } from './involve-read.port';
+import {
+  InvolveReadPort,
+  type ExactDestinationRead,
+  type MintOfferRow,
+} from './involve-read.port';
 import { InvolveStorageIndexPort } from './involve-storage-index.port';
 import { UserReadPort } from 'src/user/user-read.port';
 import {
@@ -1003,13 +1001,15 @@ export class InvolveService implements OnModuleInit {
         'Invalid user_id: expected a 24-character hexadecimal ObjectId',
       );
     }
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
-    if (!user) {
+    // #6465 Part 5a: only whether the member exists was read, so the check
+    // goes through UserReadPort, as getConversion's does. The id passed on is
+    // the checked id in the form a stored `_id` prints as.
+    if (!(await this.userRead.existsById(id))) {
       throw new NotFoundException('User not found');
     }
     return this.createAffiliateForUser(
       createInvolveDto,
-      user._id.toString(),
+      new Types.ObjectId(id).toString(),
       options,
     );
   }
@@ -1020,7 +1020,7 @@ export class InvolveService implements OnModuleInit {
    * by the member mint, which checks in resolveMintTarget, or by GoGoTrack.
    */
   checkLegacyMintDestination(dto: CreateAffiliateDto): Promise<void> {
-    return assertLegacyMintDestination(this.offerModel, dto);
+    return assertLegacyMintDestination(this.involveRead, dto);
   }
 
   /**
@@ -1052,9 +1052,11 @@ export class InvolveService implements OnModuleInit {
     }
     // #3118: the poll hands back a cached link, so it refuses a programme the
     // partner forbids cashback on, as a new mint does, including the programme
-    // a relinked card wraps. It only reads.
+    // a relinked card wraps. It only reads. #6465 Part 5b: the shared guard
+    // reads through the reader InvolveReadPort hands out, here and at every
+    // other guard call, not through the Offer model.
     await assertInvolveCardAllowsCashback(
-      this.offerModel,
+      this.involveRead.offerCashbackAllowedReads(),
       Number(createInvolveDto.offer_id),
     );
     return this.findExactDestination(
@@ -1079,7 +1081,10 @@ export class InvolveService implements OnModuleInit {
       );
     }
     const identity = this.destinationIdentity(createInvolveDto, userId);
-    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
+    await assertInvolveCardAllowsCashback(
+      this.involveRead.offerCashbackAllowedReads(),
+      identity.offer_id,
+    );
     const exact = await this.findExactDestination(identity);
     if (exact) {
       return {
@@ -1164,25 +1169,11 @@ export class InvolveService implements OnModuleInit {
     //      shop", but that depends on the Xtra sync having run and would deny
     //      cashback on a legitimate click whenever it lags — the failure this
     //      route exists to prevent.
-    const offer = await this.offerModel
-      .findOne(
-        {
-          offer_id: offerId,
-          source: AFFILIATE_SOURCE,
-          disabled: { $ne: true },
-          status: { $nin: ['pending_review', 'rejected'] },
-          partner_availability: { $ne: 'unavailable' },
-          // #2874: never register a cashback click the partner forbids.
-          ...CASHBACK_ALLOWED_CLAUSE,
-        },
-        '_id offer_id merchant_id offer_name offer_name_display',
-      )
-      .lean<{
-        _id?: Types.ObjectId;
-        merchant_id?: number;
-        offer_name?: string;
-        offer_name_display?: string;
-      } | null>();
+    //
+    // #6465 Part 5a: the read is InvolveReadPort.findXtraOffer. It keeps the
+    // `source` scope described above, the liveness rule, and the #2874 refusal
+    // of a cashback click the partner forbids.
+    const offer = await this.involveRead.findXtraOffer(offerId);
     if (!offer) {
       throw new NotFoundException('Offer not found');
     }
@@ -1200,22 +1191,11 @@ export class InvolveService implements OnModuleInit {
     // server-side relationship to the parent; accepting a client URL would let
     // an authenticated caller turn this endpoint into an open redirect.
     const now = new Date();
-    const shop = await this.involveShopModel
-      .findOne(
-        {
-          source: INVOLVE_SHOP_SOURCE,
-          shopId,
-          offerId: offer._id,
-          active: true,
-          $or: [
-            { periodEnd: null },
-            { periodEnd: { $exists: false } },
-            { periodEnd: { $gte: now } },
-          ],
-        },
-        'trackingLink shopName',
-      )
-      .lean<{ trackingLink?: string; shopName?: string } | null>();
+    const shop = await this.involveRead.findActiveXtraShop({
+      offerId: offer._id,
+      shopId,
+      now,
+    });
     if (!shop) {
       throw new NotFoundException('Xtra shop not found');
     }
@@ -1306,30 +1286,9 @@ export class InvolveService implements OnModuleInit {
       );
     }
 
-    const offer = await this.offerModel
-      .findOne(
-        {
-          offer_id: offerId,
-          source: 'manual',
-          status: 'approved',
-          disabled: { $ne: true },
-          // #2874: a manual link flagged as not allowed for cashback.
-          ...CASHBACK_ALLOWED_CLAUSE,
-        },
-        'offer_id merchant_id tracking_link provider_offer_id provider_merchant_id tracking_period_mode tracking_days confirm_days validation_terms flow_type max_cap currency updatedAt',
-      )
-      .lean<
-        | (TrackingPeriodFields & {
-            merchant_id?: number;
-            tracking_link?: string;
-            provider_offer_id?: number;
-            provider_merchant_id?: number;
-            max_cap?: number;
-            currency?: string;
-            updatedAt?: Date;
-          })
-        | null
-      >();
+    // #6465 Part 5a: #2874, a manual link flagged as not allowed for cashback,
+    // is refused inside the read.
+    const offer = await this.involveRead.findManualOffer(offerId);
     if (!offer) {
       throw new NotFoundException('Manual offer not found');
     }
@@ -1354,7 +1313,7 @@ export class InvolveService implements OnModuleInit {
     // programme's id as offer_id or stores it in provider_offer_id after a
     // relink.
     await assertInvolveWrappedProgrammeAllowsCashback(
-      this.offerModel,
+      this.involveRead.offerCashbackAllowedReads(),
       Number(offer.provider_offer_id),
     );
 
@@ -1371,9 +1330,7 @@ export class InvolveService implements OnModuleInit {
     const trackingPeriod = resolveTrackingPeriod(offer);
     const retentionMs = resolveManualActivationRetentionMs(offer);
     const retentionDays = retentionMs / (24 * 60 * 60 * 1000);
-    const fee = await this.feeRateModel
-      .findOne({}, 'max_cap')
-      .lean<{ max_cap?: number } | null>();
+    const fee = await this.involveRead.findFeeMaxCap();
     const catalogMaxCap =
       typeof offer.max_cap === 'number' && Number.isFinite(offer.max_cap)
         ? offer.max_cap
@@ -1484,6 +1441,23 @@ export class InvolveService implements OnModuleInit {
   }
 
   /**
+   * #6465 Part 5b: `destinationHashFilter`'s fields as InvolveReadPort reads
+   * the exact link, the member's id as hex. The adapter sends the same filter
+   * in the same key order; the writes on that row keep the filter above.
+   */
+  private exactDestinationRead(
+    identity: DestinationIdentity,
+  ): ExactDestinationRead {
+    return {
+      source: identity.source,
+      userId: identity.user_id.toHexString(),
+      offerId: identity.offer_id,
+      merchantId: identity.merchant_id,
+      destinationHash: identity.destination_hash,
+    };
+  }
+
+  /**
    * Throwing here is SAFE, unlike the same check in `findLegacyGeneralDestination`.
    * The asymmetry is deliberate — #1556 traced it rather than assuming.
    *
@@ -1522,9 +1496,9 @@ export class InvolveService implements OnModuleInit {
   private async findExactDestination(
     identity: DestinationIdentity,
   ): Promise<DeeplinkCacheRow | null> {
-    const cached = (await this.deeplinkModel.findOne(
-      this.destinationHashFilter(identity),
-    )) as unknown as DeeplinkCacheRow | null;
+    const cached = await this.involveRead.findExactDestination(
+      this.exactDestinationRead(identity),
+    );
     if (!cached) return null;
     this.assertCachedDestinationMatches(cached, identity);
     return cached;
@@ -1590,23 +1564,14 @@ export class InvolveService implements OnModuleInit {
   private async findLegacyGeneralDestination(
     identity: DestinationIdentity,
   ): Promise<DeeplinkCacheRow | null> {
-    const legacy = (await this.deeplinkModel.findOne({
-      user_id: identity.user_id,
-      offer_id: identity.offer_id,
-      merchant_id: identity.merchant_id,
-      destination_hash: { $exists: false },
-      $and: [
-        {
-          $or: [{ source: AFFILIATE_SOURCE }, { source: { $exists: false } }],
-        },
-        {
-          $or: [
-            { destination_url: '' },
-            { destination_url: { $exists: false } },
-          ],
-        },
-      ],
-    })) as unknown as DeeplinkCacheRow | null;
+    // #6465 Part 5b: the hashless Involve row with no destination, read by
+    // InvolveReadPort with the filter this read sent. The trust check and its
+    // warning stay here.
+    const legacy = await this.involveRead.findLegacyGeneralDestination({
+      userId: identity.user_id.toHexString(),
+      offerId: identity.offer_id,
+      merchantId: identity.merchant_id,
+    });
     if (!legacy) return null;
 
     /**
@@ -2040,8 +2005,10 @@ export class InvolveService implements OnModuleInit {
     attemptToken: string,
   ): Promise<AffiliateMintReservation | null> {
     if (!(await this.hasDestinationIdentityIndex())) return null;
-    const cached = await this.deeplinkModel.findOne(
-      this.destinationHashFilter(identity),
+    // #6465 Part 5b: the same exact-link read, through InvolveReadPort. Only
+    // whether a row is there is used; the reclaim below is unchanged.
+    const cached = await this.involveRead.findExactDestination(
+      this.exactDestinationRead(identity),
     );
     if (cached) return null;
 
@@ -2480,47 +2447,18 @@ export class InvolveService implements OnModuleInit {
     attemptToken: string,
     options?: InvolveMintOptions,
   ): Promise<DeeplinkCacheRow> {
-    const storedOffer = await this.offerModel
-      .findOne(
-        {
-          offer_id: identity.offer_id,
-          source: { $in: ['involve', null] },
-          disabled: { $ne: true },
-          status: { $nin: ['pending_review', 'rejected'] },
-          // #2874: a programme the partner forbids cashback on falls through
-          // to the "not available" refusal below, like a disabled row.
-          ...CASHBACK_ALLOWED_CLAUSE,
-          // A mint_failures hide loads once the circuit has tripped, so a
-          // half-open trial can run. Any other hide stays unloadable.
-          ...mintOfferLookupAvailabilityFilter(),
-        },
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
-      )
-      .lean<{
-        _id?: Types.ObjectId;
-        offer_id?: number;
-        merchant_id?: number;
-        offer_name?: string;
-        preview_url?: string;
-        tracking_link?: string;
-        provider_offer_id?: number;
-        provider_merchant_id?: number;
-        consecutive_mint_failures?: number;
-        mint_circuit_last_failure_at?: Date | null;
-      } | null>();
+    // #6465 Part 5a: both offer reads go through InvolveReadPort. A programme
+    // the partner forbids cashback on (#2874) falls through to the "not
+    // available" refusal below, like a disabled row, and a mint_failures hide
+    // loads once the circuit has tripped, so a half-open trial can run.
+    const storedOffer = await this.involveRead.findMintOffer(identity.offer_id);
     if (!storedOffer) {
       // #2156 — a delisted/disabled row must not mint under the caller's
       // leftover offer_id. A total miss (tests, brand-new ids) still falls
       // through to identity ids.
-      const dead = await this.offerModel
-        .findOne(
-          {
-            offer_id: identity.offer_id,
-            source: { $in: ['involve', null] },
-          },
-          '_id',
-        )
-        .lean();
+      const dead = await this.involveRead.involveOfferRowExists(
+        identity.offer_id,
+      );
       if (dead) {
         throw new UnprocessableEntityException({
           message:
@@ -2530,6 +2468,11 @@ export class InvolveService implements OnModuleInit {
       }
     }
     assertBrandMintCircuitAllowsAttempt(storedOffer);
+    // The port gives the row's id as hex. The circuit writes below take an
+    // ObjectId, as they did before the read moved.
+    const storedOfferId = storedOffer
+      ? new Types.ObjectId(storedOffer._id)
+      : undefined;
     // A half-open trial mints on the row as it stands. Nothing here changes
     // its availability.
     const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
@@ -2579,7 +2522,7 @@ export class InvolveService implements OnModuleInit {
       if (error instanceof ProviderTrackingUrlRejected) {
         // #3054: a Shop now page refusal never counts toward the brand circuit.
         if (!options?.shopNowPage) {
-          await this.recordBrandMintCircuitFailure(storedOffer?._id);
+          await this.recordBrandMintCircuitFailure(storedOfferId);
         }
         await this.fenceProviderRejection(
           identity,
@@ -2596,7 +2539,7 @@ export class InvolveService implements OnModuleInit {
           // #6103: an infrastructure skip of the relink is not evidence the
           // card is dead. Count the refusal, and leave the card listed.
           await this.recordBrandMintCircuitFailure(
-            storedOffer?._id,
+            storedOfferId,
             isInvolveRelinkInfraSkip(error)
               ? { hideCatalog: false }
               : undefined,
@@ -2611,7 +2554,7 @@ export class InvolveService implements OnModuleInit {
         throw providerRejectionException(status, error);
       }
       if (!options?.shopNowPage) {
-        await this.recordBrandMintCircuitFailure(storedOffer?._id, {
+        await this.recordBrandMintCircuitFailure(storedOfferId, {
           hideCatalog: false,
         });
       }
@@ -2659,7 +2602,7 @@ export class InvolveService implements OnModuleInit {
     );
     // #3054: a Shop now page success counts toward the circuit too. It shows the
     // programme mints, so it resets the count like any other success.
-    await this.recordBrandMintCircuitSuccess(storedOffer?._id);
+    await this.recordBrandMintCircuitSuccess(storedOfferId);
     return this.finalizePersistedProviderResult(
       createInvolveDto,
       userId,
@@ -2810,7 +2753,10 @@ export class InvolveService implements OnModuleInit {
     // provider_offer_id (runOwnedMintAttempt, liveInvolveGenerateIds), so that
     // programme's own "No" refuses the card too, even when the card's row is
     // unflagged.
-    await assertInvolveCardAllowsCashback(this.offerModel, identity.offer_id);
+    await assertInvolveCardAllowsCashback(
+      this.involveRead.offerCashbackAllowedReads(),
+      identity.offer_id,
+    );
     const cached = await this.findExactDestination(identity);
     if (cached) {
       // A matching row is only a unique durable authority while the exact
@@ -3287,16 +3233,7 @@ export class InvolveService implements OnModuleInit {
   private async generateInvolveDeeplinkWithTrackingRelink(
     providerInput: CreateAffiliateDto & { user_id: string },
     token: string,
-    storedOffer: {
-      _id?: Types.ObjectId;
-      offer_id?: number;
-      merchant_id?: number;
-      offer_name?: string;
-      preview_url?: string;
-      tracking_link?: string;
-      provider_offer_id?: number;
-      provider_merchant_id?: number;
-    } | null,
+    storedOffer: MintOfferRow | null,
     options?: InvolveMintOptions,
   ): Promise<ResponseGenerateDeeplink> {
     try {
@@ -3335,16 +3272,7 @@ export class InvolveService implements OnModuleInit {
   }
 
   private async relinkInvolveTrackingIdentity(
-    storedOffer: {
-      _id?: Types.ObjectId;
-      offer_id?: number;
-      merchant_id?: number;
-      offer_name?: string;
-      preview_url?: string;
-      tracking_link?: string;
-      provider_offer_id?: number;
-      provider_merchant_id?: number;
-    } | null,
+    storedOffer: MintOfferRow | null,
   ): Promise<
     | {
         provider_offer_id: number;
@@ -3402,7 +3330,7 @@ export class InvolveService implements OnModuleInit {
     let replacementForbidsCashback: boolean;
     try {
       replacementForbidsCashback = await involveProgrammeForbidsCashback(
-        this.offerModel,
+        this.involveRead.offerCashbackAllowedReads(),
         built.provider_offer_id,
       );
     } catch (error) {
@@ -3427,7 +3355,7 @@ export class InvolveService implements OnModuleInit {
     // that did not complete might have repaired it.
     try {
       await this.offerModel.updateOne(
-        { _id: storedOffer._id },
+        { _id: new Types.ObjectId(storedOffer._id) },
         { $set: patch },
       );
     } catch (error) {

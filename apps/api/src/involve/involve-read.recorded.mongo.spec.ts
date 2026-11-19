@@ -189,7 +189,13 @@ describeLocalMongo(
         {} as never,
         {} as never,
         new MongoInvolveStorageIndexAdapter(offers, {} as never),
-        new MongoInvolveReadAdapter(offers, {} as never, {} as never),
+        new MongoInvolveReadAdapter(
+          offers,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
         new MongoUserReadAdapter({} as never),
       );
     }

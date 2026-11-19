@@ -65,8 +65,10 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       get: jest.fn().mockResolvedValue('provider-token'),
       set: jest.fn().mockResolvedValue(undefined),
     };
+    // `createAffiliate` checks the member through UserReadPort, which asks the
+    // model `exists` (#6465 Part 5a).
     const userModel = {
-      findOne: jest.fn().mockResolvedValue({ _id: userId }),
+      exists: jest.fn().mockResolvedValue({ _id: userId }),
     };
     // `runOwnedMintAttempt` reads the offer catalogue before the provider
     // call. No offer is seeded here, so the read misses and minting falls
@@ -96,6 +98,8 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
         offerModel as never,
         {} as never,
         {} as never,
+        {} as never,
+        deeplinkModel,
       ),
       new MongoUserReadAdapter(userModel as never),
     );

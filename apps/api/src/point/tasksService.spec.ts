@@ -1,12 +1,57 @@
 import { ConflictException, Logger } from '@nestjs/common';
 import { Lease } from 'src/data-access/lease.port';
 import { DailyPointsLeaseLostError } from './daily-points-run-fence';
+import { MongoDailyPointsAdapter } from './daily-points.mongo.adapter';
 import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
 import { TasksService } from './tasksService';
 
 jest.mock('src/utils/helper', () => ({
   rateCurrencyUSD: jest.fn().mockResolvedValue({ THB: 35 }),
 }));
+
+/**
+ * #6403 Part 2b-1: the service as these tests built it before its points half
+ * moved behind the data-access layer, taking the same stand-ins in the same
+ * positions. The User, FeeRate and Offer stand-ins now go to the real MongoDB
+ * adapter, beside the Conversion and ReferralPayout ones the service still
+ * holds (each argument is evaluated once, so the service and the adapter share
+ * every stand-in), and every model assertion below still checks what is sent.
+ */
+function tasksServiceOver(
+  pointService: unknown,
+  conversionModel: unknown,
+  pointModel: unknown,
+  userModel: unknown,
+  feeRateModel: unknown,
+  referralPayoutModel: unknown,
+  notifications: unknown,
+  analytics: unknown,
+  flowHealth?: unknown,
+  referralProgramme?: unknown,
+  offerModel?: unknown,
+  walletAdjustmentModel?: unknown,
+  leases?: unknown,
+): TasksService {
+  return new TasksService(
+    pointService as never,
+    conversionModel as never,
+    pointModel as never,
+    referralPayoutModel as never,
+    notifications as never,
+    analytics as never,
+    new MongoDailyPointsAdapter(
+      conversionModel as never,
+      userModel as never,
+      feeRateModel as never,
+      referralPayoutModel as never,
+      offerModel as never,
+    ),
+    flowHealth as never,
+    referralProgramme as never,
+    walletAdjustmentModel as never,
+    leases as never,
+  );
+}
 
 /**
  * The Offer model the nightly pass reads partner shops' live Max cap from
@@ -101,7 +146,7 @@ describe('Point TasksService legacy purchase writer', () => {
     const analytics = {
       capture: jest.fn().mockResolvedValue(undefined),
     };
-    service = new TasksService(
+    service = tasksServiceOver(
       pointService as never,
       conversionModel as never,
       pointModel as never,
@@ -647,7 +692,7 @@ describe('Point TasksService legacy purchase writer', () => {
         updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
         countDocuments: jest.fn().mockResolvedValue(0),
       };
-      const svc = new TasksService(
+      const svc = tasksServiceOver(
         pointService as never,
         conversionModel as never,
         pointModel as never,
@@ -718,7 +763,7 @@ describe('Point TasksService legacy purchase writer', () => {
         // Ten already paid for this friend, excluding the one being processed.
         countDocuments: jest.fn().mockResolvedValue(10),
       };
-      const svc = new TasksService(
+      const svc = tasksServiceOver(
         pointService as never,
         conversionModel as never,
         pointModel as never,
@@ -765,7 +810,7 @@ describe('Point TasksService legacy purchase writer', () => {
         updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
         countDocuments: jest.fn().mockResolvedValue(0),
       };
-      const svc = new TasksService(
+      const svc = tasksServiceOver(
         pointService as never,
         conversionModel as never,
         { findOne: jest.fn() } as never,
@@ -859,7 +904,7 @@ describe('Point TasksService legacy purchase writer', () => {
         updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
         countDocuments: jest.fn().mockResolvedValue(0),
       };
-      const svc = new TasksService(
+      const svc = tasksServiceOver(
         pointService as never,
         conversionModel as never,
         { findOne: jest.fn() } as never,
@@ -955,7 +1000,7 @@ describe('Point TasksService legacy purchase writer', () => {
         updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
         countDocuments: jest.fn().mockResolvedValue(0),
       };
-      const svc = new TasksService(
+      const svc = tasksServiceOver(
         pointService as never,
         conversionModel as never,
         { findOne: jest.fn() } as never,
@@ -1152,7 +1197,7 @@ describe('Point TasksService legacy purchase writer', () => {
           inviter_bonus_started_at: launchedAt,
         }),
       };
-      const svc = new TasksService(
+      const svc = tasksServiceOver(
         pointService as never,
         conversionModel as never,
         { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
@@ -1311,7 +1356,7 @@ describe('Point TasksService legacy purchase writer', () => {
         updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
         countDocuments: jest.fn().mockResolvedValue(0),
       };
-      const svc = new TasksService(
+      const svc = tasksServiceOver(
         pointService as never,
         conversionModel as never,
         { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
@@ -1648,7 +1693,7 @@ describe('Point TasksService purchase payout repair', () => {
         .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
     };
     const bare = { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) };
-    service = new TasksService(
+    service = tasksServiceOver(
       pointService as never,
       conversionModel as never,
       bare as never,
@@ -2157,7 +2202,7 @@ describe('the referral bonus settle step obeys the payouts hold (#3484)', () => 
 
   /** The service with every constructor argument; the programme is the tenth. */
   function serviceWith(referralProgramme: unknown): TasksService {
-    return new TasksService(
+    return tasksServiceOver(
       {
         addPointsToUser: jest.fn().mockResolvedValue({}),
         hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
@@ -2450,7 +2495,7 @@ describe('the referral bonus clawback step (#4812)', () => {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     },
   ) =>
-    new TasksService(
+    tasksServiceOver(
       {
         addPointsToUser: jest.fn().mockResolvedValue({}),
         hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
@@ -2784,7 +2829,7 @@ describe('one daily points run at a time (#6403)', () => {
     const userModel = {
       findById: jest.fn().mockReturnValue({ lean: jest.fn() }),
     };
-    const service = new TasksService(
+    const service = tasksServiceOver(
       pointService as never,
       conversionModel as never,
       { findOne: jest.fn() } as never,
@@ -2907,10 +2952,10 @@ describe('one daily points run at a time (#6403)', () => {
     jest.useFakeTimers();
     silenceLogger('log');
     silenceLogger('warn');
-    silenceLogger('error');
+    const errored = silenceLogger('error');
     const { leases } = stubLeases();
     leases.renew.mockResolvedValue(false);
-    const { service, pointService } = build({
+    const { service, pointService, conversionModel } = build({
       leases,
       purchases: [readyPurchase('first', 801), readyPurchase('second', 802)],
     });
@@ -2930,6 +2975,15 @@ describe('one daily points run at a time (#6403)', () => {
     expect(
       pointService.addPointsToUser.mock.calls.map((call) => call[2]),
     ).toEqual([801]);
+    // #6795 review, Low 1: the run stopped outside each purchase's catch, so
+    // the sweep never scanned (the one read is the award's), and no purchase
+    // was logged as failed (only the per-purchase catch writes that line).
+    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+    expect(
+      errored.mock.calls.filter(([line]) =>
+        String(line).startsWith('Purchase payout failed'),
+      ),
+    ).toEqual([]);
   });
 
   it('with the switch on, a refused renewal in the payout repair stops the run before its next candidate, and the repair is not logged as failed', async () => {
@@ -3102,5 +3156,418 @@ describe('one daily points run at a time (#6403)', () => {
       expect.stringMatching(/^Referral bonus settle \(apply\): scanned=0 /),
     ]);
     expect(touched).toEqual([]);
+  });
+});
+
+describe('TasksService on the daily points port (#6403 Part 2b-1)', () => {
+  const originalRepair = process.env.PURCHASE_PAYOUT_REPAIR;
+  const originalCron = process.env.CRON_ENABLED;
+  const NOW = new Date('2026-11-15T05:00:00.000Z');
+  const MEMBER = '507f1f77bcf86cd799439011';
+
+  beforeEach(() => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    // The API's settings unless a test says otherwise: no repair, settle or
+    // clawback, only the award and the sweep.
+    process.env.CRON_ENABLED = 'false';
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    if (originalRepair === undefined) delete process.env.PURCHASE_PAYOUT_REPAIR;
+    else process.env.PURCHASE_PAYOUT_REPAIR = originalRepair;
+    if (originalCron === undefined) delete process.env.CRON_ENABLED;
+    else process.env.CRON_ENABLED = originalCron;
+  });
+
+  /** A port of mocks: its reads answer nothing unless a test says so. */
+  function stubPort() {
+    const hook = jest.fn().mockResolvedValue({ status: 'no_referrer' });
+    const rate = jest.fn().mockResolvedValue(12);
+    const caps = new Map([['involve:101', { max_cap: 100 }]]);
+    return {
+      hook,
+      rate,
+      caps,
+      store: {
+        purchasesToMakePayable: jest.fn().mockResolvedValue([]),
+        makePurchasePayable: jest.fn().mockResolvedValue(undefined),
+        purchasesDueForPoints: jest.fn().mockResolvedValue([]),
+        offerMaxCaps: jest.fn().mockResolvedValue(caps),
+        referralBonusHook: jest.fn().mockReturnValue(hook),
+        referralBonusPercent: jest.fn().mockReturnValue(rate),
+        awardPurchasePoints: jest
+          .fn()
+          .mockResolvedValue({ payout_key: 'k', amount: 250 }),
+      },
+    };
+  }
+
+  /**
+   * The service over the port. The conversions model answers only the step
+   * still on it in this Part (the unsettled-bonus sweep's read, which finds
+   * `owed`), and a stamp sent around the port fails the test.
+   */
+  function onPort(
+    store: ReturnType<typeof stubPort>['store'],
+    options: { programme?: unknown; owed?: Record<string, unknown>[] } = {},
+  ) {
+    const conversionModel = {
+      find: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(options.owed ?? []),
+      }),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const pointService = {
+      addPointsToUser: jest.fn().mockResolvedValue({}),
+      hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+    };
+    const service = new TasksService(
+      pointService as never,
+      conversionModel as never,
+      {} as never,
+      {} as never,
+      { dispatch: jest.fn() } as never,
+      { capture: jest.fn() } as never,
+      store as never,
+      undefined,
+      options.programme as never,
+      undefined,
+      undefined,
+    );
+    return { service, conversionModel, pointService };
+  }
+
+  const programmeOf = (settings: unknown) => ({
+    ensureStartLine: jest.fn().mockResolvedValue(null),
+    ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+    rewardSettings: jest.fn().mockResolvedValue(settings),
+  });
+
+  /** A candidate the repair may stamp: approved, unpaid, payout 1000. */
+  const candidate = (id: string, conversionId: number) => ({
+    _id: id,
+    conversion_id: conversionId,
+    source: 'involve',
+    provider_account: 'default',
+    user_id: MEMBER,
+    sale_amount: 250,
+    payout: 1000,
+  });
+
+  it("stamps the candidates the port reads through the port's stamp, never the conversions model, and then scans by approval", async () => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
+    delete process.env.CRON_ENABLED;
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    silenceLogger('log');
+    silenceLogger('warn');
+    const { store } = stubPort();
+    store.purchasesToMakePayable.mockResolvedValue([
+      candidate('c-1', 991),
+      candidate('c-2', 992),
+    ]);
+    const { service, conversionModel, pointService } = onPort(store);
+
+    await service.handleCron();
+
+    expect(store.purchasesToMakePayable.mock.calls).toEqual([
+      [{ now: NOW, windowDays: 90 }],
+    ]);
+    expect(pointService.hasOtherPurchaseCredit.mock.calls).toEqual([
+      [MEMBER, 991, 'legacy:purchase:conversion:involve:default:991'],
+      [MEMBER, 992, 'legacy:purchase:conversion:involve:default:992'],
+    ]);
+    const stamp = (conversionId: number) => ({
+      legacy_point_reconciliation_status: 'ready',
+      legacy_point_reconciliation_version: 1,
+      legacy_point_payout_key: `legacy:purchase:conversion:involve:default:${conversionId}`,
+      legacy_point_reconciled_at: NOW,
+      legacy_point_balance_only: true,
+    });
+    expect(store.makePurchasePayable.mock.calls).toEqual([
+      ['c-1', stamp(991)],
+      ['c-2', stamp(992)],
+    ]);
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    // The one read left on the model is the sweep's.
+    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+    expect(store.purchasesDueForPoints.mock.calls).toEqual([
+      [{ window: 'approval', now: NOW, windowDays: 90 }],
+    ]);
+  });
+
+  it('stamps nothing in dry mode, and still scans by approval through the port', async () => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
+    delete process.env.CRON_ENABLED;
+    process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+    silenceLogger('log');
+    silenceLogger('warn');
+    const { store } = stubPort();
+    store.purchasesToMakePayable.mockResolvedValue([candidate('c-1', 991)]);
+    const { service, conversionModel } = onPort(store);
+
+    await service.handleCron();
+
+    expect(store.makePurchasePayable).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(store.purchasesDueForPoints.mock.calls).toEqual([
+      [{ window: 'approval', now: NOW, windowDays: 90 }],
+    ]);
+  });
+
+  it("awards each purchase the port scans through the port's award, with the port's caps, hook and rate beside the service's ledger and dollar rate", async () => {
+    const logged = silenceLogger('log');
+    const { store, hook, rate, caps } = stubPort();
+    const purchases = [
+      { _id: 'p-1', conversion_id: 801 },
+      { _id: 'p-2', conversion_id: 802 },
+    ];
+    store.purchasesDueForPoints.mockResolvedValue(purchases);
+    const { service, conversionModel, pointService } = onPort(store);
+
+    await service.handleCron();
+
+    expect(store.offerMaxCaps).toHaveBeenCalledTimes(1);
+    expect(store.offerMaxCaps.mock.calls[0][0]).toBe(purchases);
+    expect(store.awardPurchasePoints).toHaveBeenCalledTimes(2);
+    store.awardPurchasePoints.mock.calls.forEach(
+      ([conversion, collaborators], index) => {
+        expect(conversion).toBe(purchases[index]);
+        expect(Object.keys(collaborators)).toEqual([
+          'pointService',
+          'thbPerUsd',
+          'referralBonus',
+          'referralBonusPercent',
+          'offerMaxCaps',
+        ]);
+        expect(collaborators.pointService).toBe(pointService);
+        expect(collaborators.thbPerUsd).toBe(35);
+        expect(collaborators.referralBonus).toBe(hook);
+        expect(collaborators.referralBonusPercent).toBe(rate);
+        expect(collaborators.offerMaxCaps).toBe(caps);
+      },
+    );
+    // The port's answer is what the tally counts.
+    expect(logged.mock.calls.map(([line]) => line)).toContain(
+      'Purchase payout award: paid=2 points=500 skipped=none failed=0',
+    );
+    // The one read left on the model is the sweep's.
+    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+  });
+
+  it("builds the inviter's bonus hook through the port with the programme's settings, the notice and the analytics, and asks the port for the rate once per purchase", async () => {
+    silenceLogger('log');
+    const { store } = stubPort();
+    store.purchasesDueForPoints.mockResolvedValue([
+      { _id: 'p-1' },
+      { _id: 'p-2' },
+    ]);
+    const settings = {
+      ...REFERRAL_REWARD_DEFAULTS,
+      inviter_reward_percent: 13,
+    };
+    const programme = programmeOf(settings);
+    const { service } = onPort(store, { programme });
+
+    await service.handleCron();
+
+    expect(store.referralBonusHook).toHaveBeenCalledTimes(1);
+    const [callbacks] = store.referralBonusHook.mock.calls[0] as [
+      Record<string, (...args: unknown[]) => Promise<unknown>>,
+    ];
+    expect(Object.keys(callbacks)).toEqual([
+      'rewardSettings',
+      'notify',
+      'onAttributed',
+    ]);
+    await expect(callbacks.rewardSettings()).resolves.toBe(settings);
+    expect(typeof callbacks.notify).toBe('function');
+    expect(typeof callbacks.onAttributed).toBe('function');
+    expect(store.referralBonusPercent).toHaveBeenCalledTimes(2);
+    for (const [reader] of store.referralBonusPercent.mock.calls as Array<
+      [() => Promise<unknown>]
+    >) {
+      await expect(reader()).resolves.toBe(settings);
+    }
+  });
+
+  it('hands the port no settings reader when the composition has no programme', async () => {
+    silenceLogger('log');
+    const { store } = stubPort();
+    store.purchasesDueForPoints.mockResolvedValue([{ _id: 'p-1' }]);
+    const { service } = onPort(store);
+
+    await service.handleCron();
+
+    expect(
+      (store.referralBonusHook.mock.calls[0][0] as Record<string, unknown>)
+        .rewardSettings,
+    ).toBeUndefined();
+    expect(store.referralBonusPercent.mock.calls).toEqual([[undefined]]);
+  });
+
+  it("reads the purchase-date window's start from a fresh clock when the scan is built, ten local days back, not from the run's start", async () => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] });
+    silenceLogger('log');
+    const { store } = stubPort();
+    const later = new Date('2026-11-16T05:00:00.000Z');
+    const programme = {
+      ...programmeOf(REFERRAL_REWARD_DEFAULTS),
+      // The clock moves a day while the run draws its start lines, after it
+      // read its `now` and before it builds the scan.
+      ensureStartLine: jest.fn(async () => {
+        jest.setSystemTime(later);
+        return null;
+      }),
+    };
+    const { service } = onPort(store, { programme });
+
+    await service.handleCron();
+
+    const tenLocalDaysBefore = (at: Date) => {
+      const from = new Date(at);
+      from.setDate(from.getDate() - 10);
+      return from;
+    };
+    expect(store.purchasesDueForPoints.mock.calls).toEqual([
+      [
+        {
+          window: 'purchase_date',
+          from: tenLocalDaysBefore(later),
+          until: NOW,
+        },
+      ],
+    ]);
+    expect(tenLocalDaysBefore(later)).not.toEqual(tenLocalDaysBefore(NOW));
+  });
+
+  it("reads the unsettled-bonus sweep's offer caps through the port, and pays its owed bonus with the port's hook", async () => {
+    silenceLogger('log');
+    const { store, hook } = stubPort();
+    const owed = {
+      _id: 'owed-1',
+      user_id: MEMBER,
+      payout: 100,
+      conversion_id: 812,
+      legacy_point_payout_key: 'legacy:purchase:conversion:involve:default:812',
+      referral_bonus_dispatch_attempts: 0,
+    };
+    const { service } = onPort(store, { owed: [owed] });
+
+    await service.handleCron();
+
+    expect(store.offerMaxCaps.mock.calls.map(([rows]) => rows)).toEqual([
+      [],
+      [owed],
+    ]);
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(hook.mock.calls[0][0]).toMatchObject({
+      refereeUserId: MEMBER,
+      sourceConversionId: 812,
+    });
+  });
+
+  it("logs the offer caps' warning through the service's own logger", async () => {
+    silenceLogger('log');
+    const warned = silenceLogger('warn');
+    const { store } = stubPort();
+    const { service } = onPort(store);
+
+    await service.handleCron();
+
+    const [, warn] = store.offerMaxCaps.mock.calls[0] as [
+      unknown,
+      (message: string) => void,
+    ];
+    warn(
+      'Offer Max cap lookup failed; partner referral bonuses wait for the sweep: MongoServerError',
+    );
+    expect(warned.mock.calls).toEqual([
+      [
+        'Offer Max cap lookup failed; partner referral bonuses wait for the sweep: MongoServerError',
+      ],
+    ]);
+  });
+
+  describe("a store failure reaches the run as the store's own error", () => {
+    const storeDown = Object.assign(new Error('mongo down'), { code: 6 });
+
+    it("from the award's scan: the run rejects with it", async () => {
+      silenceLogger('log');
+      const { store } = stubPort();
+      store.purchasesDueForPoints.mockRejectedValue(storeDown);
+      const { service } = onPort(store);
+
+      await expect(service.handleCron()).rejects.toBe(storeDown);
+    });
+
+    it("from the repair's read: logged with its stack, the award still runs, and the run fails last", async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      silenceLogger('log');
+      silenceLogger('warn');
+      const errored = silenceLogger('error');
+      const { store } = stubPort();
+      store.purchasesToMakePayable.mockRejectedValue(storeDown);
+      store.purchasesDueForPoints.mockResolvedValue([{ _id: 'p-1' }]);
+      const { service } = onPort(store);
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'Purchase payout: 0 purchase(s) failed and 1 could not be planned; see the log lines above.',
+      );
+      expect(errored.mock.calls).toEqual([
+        ['Purchase payout repair failed.', storeDown.stack],
+      ]);
+      expect(store.awardPurchasePoints).toHaveBeenCalledTimes(1);
+    });
+
+    it('from a stamp: logged with its stack, the next candidate is still stamped, and the run fails last', async () => {
+      delete process.env.CRON_ENABLED;
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+      silenceLogger('log');
+      silenceLogger('warn');
+      const errored = silenceLogger('error');
+      const { store } = stubPort();
+      store.purchasesToMakePayable.mockResolvedValue([
+        candidate('c-1', 991),
+        candidate('c-2', 992),
+      ]);
+      store.makePurchasePayable.mockRejectedValueOnce(storeDown);
+      const { service } = onPort(store);
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'Purchase payout: 0 purchase(s) failed and 1 could not be planned; see the log lines above.',
+      );
+      expect(errored.mock.calls).toEqual([
+        [
+          'Purchase payout repair could not plan conversion c-1.',
+          storeDown.stack,
+        ],
+      ]);
+      expect(store.makePurchasePayable.mock.calls.map(([id]) => id)).toEqual([
+        'c-1',
+        'c-2',
+      ]);
+    });
+
+    it('from an award: logged with its stack, the next purchase is still awarded, and the run fails last', async () => {
+      silenceLogger('log');
+      const errored = silenceLogger('error');
+      const { store } = stubPort();
+      store.purchasesDueForPoints.mockResolvedValue([
+        { _id: 'p-1' },
+        { _id: 'p-2' },
+      ]);
+      store.awardPurchasePoints.mockRejectedValueOnce(storeDown);
+      const { service } = onPort(store);
+
+      await expect(service.handleCron()).rejects.toThrow(
+        'Purchase payout: 1 purchase(s) failed and 0 could not be planned; see the log lines above.',
+      );
+      expect(errored.mock.calls).toEqual([
+        ['Purchase payout failed for conversion p-1.', storeDown.stack],
+      ]);
+      expect(store.awardPurchasePoints).toHaveBeenCalledTimes(2);
+    });
   });
 });

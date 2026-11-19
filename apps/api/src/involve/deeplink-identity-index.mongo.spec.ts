@@ -111,6 +111,8 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
         offerModel as never,
         {} as never,
         {} as never,
+        involveShopModel as never,
+        deeplinkModel,
       ),
       new MongoUserReadAdapter({} as never),
     );
