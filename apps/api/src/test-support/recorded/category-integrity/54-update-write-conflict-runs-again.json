@@ -1,0 +1,406 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "updateLegacyCategoryMetadata",
+    "args": [
+      "646280000000000000000011",
+      {
+        "name": "Trips"
+      }
+    ],
+    "interleaved": "another writer sets the icon after the update reads the category"
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "_id": "646280000000000000000011",
+        "lifecycle_status": "active",
+        "revision": 4,
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "name": "Trips",
+        "name_normalized": "trips",
+        "image": "https://media.example/categories/old-icon.png",
+        "banner": "https://media.example/categories/old-banner.png",
+        "icon_key": "travel"
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "banner": "https://media.example/categories/old-banner.png",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "icon_key": "travel",
+          "image": "https://media.example/categories/old-icon.png",
+          "lifecycle_status": "active",
+          "name": "Trips",
+          "name_normalized": "trips",
+          "revision": 4,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [
+      {
+        "op": "inserted",
+        "row": {
+          "active": true,
+          "category_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "request_key": "legacy-category-rename:<random uuid>",
+          "revision": 1,
+          "source": "legacy",
+          "source_key": "trips",
+          "tombstoned": false,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646280000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          },
+          "name_normalized": "trips"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "trips",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "trips",
+          "active": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "trips",
+          "category_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active",
+          "revision": 3
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "name": "Trips",
+            "name_normalized": "trips",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          },
+          "name_normalized": "trips"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "trips",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "trips",
+          "active": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "trips",
+          "category_id": {
+            "$ne": {
+              "$oid": "646280000000000000000011"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000011"
+          },
+          "lifecycle_status": "active",
+          "revision": 3
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "name": "Trips",
+            "name_normalized": "trips",
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source": "legacy",
+          "source_key": "trips"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "category_id": {
+              "$oid": "646280000000000000000011"
+            },
+            "source": "legacy",
+            "source_key": "trips",
+            "request_key": "legacy-category-rename:<random uuid>",
+            "active": true,
+            "tombstoned": false,
+            "revision": 1,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "legacy-category-media:646280000000000000000011:v1"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

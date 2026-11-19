@@ -1,0 +1,255 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "createLegacyCategory",
+    "args": [
+      "  Fresh   Finds "
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "name": "Fresh Finds",
+        "name_normalized": "fresh finds",
+        "lifecycle_status": "active",
+        "revision": 1,
+        "_id": "generated-1",
+        "createdAt": "2026-11-15T05:00:00.000Z",
+        "updatedAt": "2026-11-15T05:00:00.000Z",
+        "__v": 0
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "generated-1"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "lifecycle_status": "active",
+          "name": "Fresh Finds",
+          "name_normalized": "fresh finds",
+          "revision": 1,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [
+      {
+        "op": "inserted",
+        "row": {
+          "active": true,
+          "category_id": {
+            "$oid": "generated-1"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "request_key": "legacy-category:<random uuid>",
+          "revision": 1,
+          "source": "legacy",
+          "source_key": "fresh finds",
+          "tombstoned": false,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646280000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "hello"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "categories"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "offers"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policies"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_category_sources"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_integrity_states"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_lifecycle_commands"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_asset_registry"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_cleanup"
+      },
+      {
+        "op": "listIndexes",
+        "collection": "policy_media_write_commands"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "name_normalized": "fresh finds"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "fresh finds"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "categories",
+        "document": {
+          "name": "Fresh Finds",
+          "name_normalized": "fresh finds",
+          "lifecycle_status": "active",
+          "revision": 1,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source": "legacy",
+          "source_key": "fresh finds"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "category_id": {
+              "$oid": "generated-1"
+            },
+            "source": "legacy",
+            "source_key": "fresh finds",
+            "request_key": "legacy-category:<random uuid>",
+            "active": true,
+            "tombstoned": false,
+            "revision": 1,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

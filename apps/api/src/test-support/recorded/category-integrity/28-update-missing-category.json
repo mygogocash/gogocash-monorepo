@@ -1,0 +1,74 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "updateLegacyCategoryMetadata",
+    "args": [
+      "646280000000000000000099",
+      {
+        "name": "X"
+      }
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "NotFoundException",
+      "status": 404,
+      "response": {
+        "message": "Category not found or inactive",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646280000000000000000099"
+          },
+          "lifecycle_status": "active"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

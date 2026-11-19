@@ -162,7 +162,7 @@
 
 {"module":"point","calls":188,"inTransaction":14}
 
-{"module":"policy","calls":128,"inTransaction":98}
+{"module":"policy","calls":126,"inTransaction":97}
 
 {"module":"problem-report","calls":5,"inTransaction":0}
 

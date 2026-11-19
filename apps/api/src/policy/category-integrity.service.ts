@@ -15,22 +15,24 @@ import {
   requireObjectId,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import {
   Category,
   CategoryMediaAsset,
 } from 'src/offer/schemas/category.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 
+import {
+  CategoryIntegrityPort,
+  type CategoryMetadataChange,
+} from './category-integrity.port';
+import { CategoryIntegrityCallerSession } from './category-integrity.session';
 import { CategoryLifecycleCommandDto } from './dto/category-lifecycle-command.dto';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 import {
   PolicyCategorySource,
   PolicyCategorySourceDocument,
 } from './schemas/policy-category-source.schema';
-import {
-  PolicyIntegrityState,
-  PolicyIntegrityStateDocument,
-} from './schemas/policy-integrity-state.schema';
 import {
   PolicyLifecycleCommand,
   PolicyLifecycleCommandDocument,
@@ -39,7 +41,6 @@ import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.s
 import { Policy, PolicyDocument } from './schemas/policy.schema';
 import {
   CATEGORY_INTEGRITY_MIGRATION_VERSION,
-  CATEGORY_INTEGRITY_STATE_KEY,
   PolicyIntegrityFenceService,
   policyIntegrityReadinessError,
 } from './policy-integrity-fence.service';
@@ -164,24 +165,36 @@ function isDuplicateKeyError(error: unknown): boolean {
   );
 }
 
+/**
+ * The store's own error, for the callers of the two moved transactions, which
+ * still receive what the store threw (#6664): a duplicate that ended the run
+ * comes back as the store's duplicate, as it left `withTransaction` before.
+ * Every other error leaves unchanged.
+ */
+function storeErrorOf(error: unknown): unknown {
+  return error instanceof DuplicateKeyError && error.cause !== undefined
+    ? error.cause
+    : error;
+}
+
 @Injectable()
 export class CategoryIntegrityService {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Category.name)
     private readonly categoryModel: Model<Category>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Policy.name)
     private readonly policyModel: Model<PolicyDocument>,
     @InjectModel(PolicyCategorySource.name)
     private readonly sourceModel: Model<PolicyCategorySourceDocument>,
-    @InjectModel(PolicyIntegrityState.name)
-    private readonly stateModel: Model<PolicyIntegrityStateDocument>,
     @InjectModel(PolicyLifecycleCommand.name)
     private readonly commandModel: Model<PolicyLifecycleCommandDocument>,
     private readonly mediaCleanup: PolicyMediaCleanupService,
     private readonly mediaRegistry: PolicyMediaAssetRegistryService,
     private readonly integrityFence: PolicyIntegrityFenceService,
+    private readonly categories: CategoryIntegrityPort,
+    private readonly callerSessions: CategoryIntegrityCallerSession,
+    private readonly transactions: TransactionPort,
   ) {}
 
   /**
@@ -197,10 +210,7 @@ export class CategoryIntegrityService {
     legacy: () => Promise<T>;
     enforced: () => Promise<T>;
   }): Promise<T> {
-    const marker = await this.stateModel
-      .findOne({ key: CATEGORY_INTEGRITY_STATE_KEY })
-      .read('primary')
-      .lean();
+    const marker = await this.categories.activationLatch();
     if (!marker) return branches.legacy();
     if (
       marker.status !== 'ready' ||
@@ -232,50 +242,57 @@ export class CategoryIntegrityService {
     session?: ClientSession,
     normalizedOverride?: string,
   ): Promise<CategoryReferenceCounts> {
+    // The retire and purge handlers still hand over their own session (#6462
+    // Part 10 moves them); every other caller reads through the port.
+    const reads = session
+      ? {
+          names: () =>
+            this.callerSessions.categoryNamesInSession(categoryId, session),
+          aliasKeys: () =>
+            this.callerSessions.aliasKeysInSession(categoryId, session),
+          direct: (text: string) =>
+            this.callerSessions.offerIdsByPolicyCategoryInSession(
+              text,
+              session,
+            ),
+          normalized: (keys: string[]) =>
+            this.callerSessions.offerIdsByNormalizedCategoryInSession(
+              keys,
+              session,
+            ),
+        }
+      : {
+          names: () => this.categories.categoryNames(categoryId),
+          aliasKeys: () => this.categories.aliasKeys(categoryId),
+          direct: (text: string) =>
+            this.categories.offerIdsByPolicyCategory(text),
+          normalized: (keys: string[]) =>
+            this.categories.offerIdsByNormalizedCategory(keys),
+        };
     let normalized = normalizedOverride;
     if (!normalized) {
-      let categoryQuery = this.categoryModel.findOne(
-        { _id: categoryId },
-        { name_normalized: 1, name: 1 },
-      );
-      if (session) categoryQuery = categoryQuery.session(session);
-      const category = await categoryQuery.lean();
+      const category = await reads.names();
       const identity = normalizeCategoryIdentity(
         category?.name_normalized ?? category?.name,
       );
       normalized = identity?.normalized;
     }
 
-    let sourceKeyQuery = this.sourceModel.distinct('source_key', {
-      category_id: categoryId,
-    });
-    if (session) sourceKeyQuery = sourceKeyQuery.session(session);
-    const sourceKeys = await sourceKeyQuery.exec();
+    const sourceKeys = await reads.aliasKeys();
     const normalizedKeys = [normalized, ...sourceKeys]
       .map((value) => normalizeCategoryIdentity(value)?.normalized)
       .filter((value): value is string => Boolean(value));
     const uniqueNormalizedKeys = [...new Set(normalizedKeys)];
 
-    let directQuery = this.offerModel.distinct('_id', {
-      policy_category_id: String(categoryId),
-    });
-    let normalizedQuery = this.offerModel.distinct('_id', {
-      categories_normalized: {
-        $in:
-          uniqueNormalizedKeys.length > 0
-            ? uniqueNormalizedKeys
-            : ['__missing-category-identity__'],
-      },
-    });
-    if (session) {
-      directQuery = directQuery.session(session);
-      normalizedQuery = normalizedQuery.session(session);
-    }
     // MongoDB transactions do not support parallel operations on one session.
     // Keep these exact-count scans sequential when a lifecycle transaction owns
     // the session; the same ordering is harmless for the read-only call path.
-    const direct = await directQuery.exec();
-    const legacy = await normalizedQuery.exec();
+    const direct = await reads.direct(String(categoryId));
+    const legacy = await reads.normalized(
+      uniqueNormalizedKeys.length > 0
+        ? uniqueNormalizedKeys
+        : ['__missing-category-identity__'],
+    );
     const unique = new Set(
       [...direct, ...legacy].map((offerId) => String(offerId)),
     );
@@ -293,21 +310,14 @@ export class CategoryIntegrityService {
     if (!identity) throw new BadRequestException('name is required');
     return this.withNormalWrite({
       legacy: async () => {
-        try {
-          return await this.categoryModel.create({ name: legacyDisplay });
-        } catch (error) {
-          if (
-            error &&
-            typeof error === 'object' &&
-            'code' in error &&
-            error.code === 11000
-          ) {
-            throw new BadRequestException(
-              `A category named "${legacyDisplay}" already exists.`,
-            );
-          }
-          throw error;
+        const created =
+          await this.categories.createLegacyCategory(legacyDisplay);
+        if (created.outcome === 'duplicate') {
+          throw new BadRequestException(
+            `A category named "${legacyDisplay}" already exists.`,
+          );
         }
+        return created.category;
       },
       enforced: () => this.createCategoryWithIntegrity(identity),
     });
@@ -317,59 +327,46 @@ export class CategoryIntegrityService {
     display: string;
     normalized: string;
   }) {
-    const session = await this.connection.startSession();
-    let result: unknown;
     try {
-      await session.withTransaction(async () => {
-        result = undefined;
-        await this.fenceReady(session);
-        const existingCategory = await this.categoryModel
-          .findOne({ name_normalized: identity.normalized })
-          .session(session)
-          .lean();
-        const reservedIdentity = await this.sourceModel
-          .findOne({ source_key: identity.normalized })
-          .session(session)
-          .lean();
+      return await this.transactions.run(async (tx) => {
+        await this.integrityFence.fenceReady(tx);
+        const existingCategory = await this.categories.categoryByNormalizedName(
+          identity.normalized,
+          tx,
+        );
+        const reservedIdentity = await this.categories.aliasByKey(
+          identity.normalized,
+          tx,
+        );
         if (existingCategory || reservedIdentity) {
           throw new ConflictException(
             `A category named "${identity.display}" already exists or is reserved.`,
           );
         }
         const categoryId = new Types.ObjectId();
-        const created = await this.categoryModel.create(
-          [
-            {
-              _id: categoryId,
-              name: identity.display,
-              name_normalized: identity.normalized,
-              lifecycle_status: 'active',
-              revision: 1,
-            },
-          ],
-          { session },
-        );
-        await this.sourceModel.findOneAndUpdate(
-          { source: 'legacy', source_key: identity.normalized },
+        const created = await this.categories.insertCategory(
           {
-            $setOnInsert: {
-              category_id: categoryId,
-              source: 'legacy',
-              source_key: identity.normalized,
-              request_key: `legacy-category:${randomUUID()}`,
-              active: true,
-              tombstoned: false,
-              revision: 1,
-            },
+            _id: categoryId,
+            name: identity.display,
+            name_normalized: identity.normalized,
+            lifecycle_status: 'active',
+            revision: 1,
           },
-          { upsert: true, returnDocument: 'after', session },
+          tx,
         );
-        result = created[0];
+        await this.categories.reserveLegacyAlias(
+          {
+            category_id: categoryId,
+            source_key: identity.normalized,
+            request_key: `legacy-category:${randomUUID()}`,
+          },
+          tx,
+        );
+        return created;
       });
-    } finally {
-      await session.endSession();
+    } catch (error) {
+      throw storeErrorOf(error);
     }
-    return result;
   }
 
   async updateLegacyCategoryMetadata(
@@ -388,54 +385,40 @@ export class CategoryIntegrityService {
     const categoryId = new Types.ObjectId(categoryIdValue);
     const cleanupRequestKey = `legacy-category-media:${categoryId}:v1`;
     const cleanupAttemptToken = cleanupRequestKey;
-    const session = await this.connection.startSession();
     let result: unknown;
     try {
-      await session.withTransaction(async () => {
-        result = undefined;
-        await this.fenceReady(session);
-        const current = await this.categoryModel
-          .findOne({ _id: categoryId, lifecycle_status: 'active' })
-          .session(session)
-          .lean();
+      result = await this.transactions.run(async (tx) => {
+        await this.integrityFence.fenceReady(tx);
+        const current = await this.categories.activeCategory(categoryId, tx);
         if (!current)
           throw new NotFoundException('Category not found or inactive');
         if (identity) {
-          const duplicate = await this.categoryModel
-            .findOne({
-              _id: { $ne: categoryId },
-              name_normalized: identity.normalized,
-            })
-            .session(session)
-            .lean();
-          const tombstone = await this.sourceModel
-            .findOne({
-              source_key: identity.normalized,
-              tombstoned: true,
-            })
-            .session(session)
-            .lean();
-          const inactive = await this.sourceModel
-            .findOne({
-              source_key: identity.normalized,
-              active: false,
-            })
-            .session(session)
-            .lean();
-          const reservedByAnotherCategory = await this.sourceModel
-            .findOne({
-              source_key: identity.normalized,
-              category_id: { $ne: categoryId },
-            })
-            .session(session)
-            .lean();
+          const duplicate = await this.categories.otherCategoryByNormalizedName(
+            categoryId,
+            identity.normalized,
+            tx,
+          );
+          const tombstone = await this.categories.tombstonedAlias(
+            identity.normalized,
+            tx,
+          );
+          const inactive = await this.categories.inactiveAlias(
+            identity.normalized,
+            tx,
+          );
+          const reservedByAnotherCategory =
+            await this.categories.aliasOfAnotherCategory(
+              identity.normalized,
+              categoryId,
+              tx,
+            );
           if (duplicate || tombstone || inactive || reservedByAnotherCategory) {
             throw new ConflictException(
               `A category named "${identity.display}" already exists or is reserved.`,
             );
           }
         }
-        const set: Record<string, unknown> = {};
+        const set: CategoryMetadataChange['set'] = {};
         const unset: Record<string, 1> = {};
         if (identity) {
           set.name = identity.display;
@@ -455,7 +438,7 @@ export class CategoryIntegrityService {
               typeof value === 'string' && Boolean(value.trim()),
           ),
         )) {
-          await this.mediaRegistry.touchAttachInSession(url, session);
+          await this.mediaRegistry.touchAttach(url, tx);
         }
         const currentImageAsset = plain(current.image_asset);
         const currentBannerAsset = plain(current.banner_asset);
@@ -487,22 +470,13 @@ export class CategoryIntegrityService {
             ? [currentBannerAsset]
             : []),
         ];
-        result = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: categoryId,
-              lifecycle_status: 'active',
-              revision: current.revision,
-            },
-            {
-              $set: set,
-              ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
-              $inc: { revision: 1 },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
-        if (!result) this.revisionConflict();
+        const updated = await this.categories.updateCategoryMetadata(
+          categoryId,
+          current.revision,
+          { set, unset },
+          tx,
+        );
+        if (!updated) this.revisionConflict();
         if (replacedReferences.length > 0) {
           const journal = await this.mediaCleanup.journalLegacyReplacements(
             {
@@ -513,32 +487,26 @@ export class CategoryIntegrityService {
               reason: 'legacy-category-replaced',
               references: replacedReferences,
             },
-            session,
+            tx,
           );
           if (journal.length === 0) {
             throw new Error('Category media cleanup journal was not persisted');
           }
         }
         if (identity) {
-          await this.sourceModel.findOneAndUpdate(
-            { source: 'legacy', source_key: identity.normalized },
+          await this.categories.reserveLegacyAlias(
             {
-              $setOnInsert: {
-                category_id: categoryId,
-                source: 'legacy',
-                source_key: identity.normalized,
-                request_key: `legacy-category-rename:${randomUUID()}`,
-                active: true,
-                tombstoned: false,
-                revision: 1,
-              },
+              category_id: categoryId,
+              source_key: identity.normalized,
+              request_key: `legacy-category-rename:${randomUUID()}`,
             },
-            { upsert: true, returnDocument: 'after', session },
+            tx,
           );
         }
+        return updated;
       });
-    } finally {
-      await session.endSession();
+    } catch (error) {
+      throw storeErrorOf(error);
     }
     let cleanupResult: { deleted: number; pending: number };
     try {

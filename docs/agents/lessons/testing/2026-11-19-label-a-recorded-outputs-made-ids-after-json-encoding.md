@@ -1,0 +1,5 @@
+# Label a recorded output's made ids after JSON encoding
+
+- Lesson: When a service-call recording stores the output of a create that answers a Mongoose document (today) and will answer a plain row through a port (after the move), encode the output to JSON first and then label each 24-hex string that is not a seeded id as `generated-<n>`. A labeller that walks only plain objects skips the document, so its made `_id` is recorded raw: the file changes on every run, and the document and the plain row would record differently although the caller serializes them the same.
+- Why: On #6462 Part 8 the legacy and enforced category creates answer `categoryModel.create(...)` on main and `toObject()` rows through `CategoryIntegrityPort`. Labelling after `JSON.stringify` recorded both the same, the 55 steps re-recorded on the moved code into an empty folder matched main's files byte for byte, and the plain-row change itself is pinned by `expectPlainRow` in the contract.
+- Source: #6462 Part 8 (`apps/api/src/policy/category-integrity.recorded.mongo.spec.ts`, `labelledJson`)

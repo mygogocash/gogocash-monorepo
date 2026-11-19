@@ -13,6 +13,11 @@ import { Brand, BrandSchema } from '../src/brand/schemas/brand.schema';
 import { StoredMediaService } from '../src/media/stored-media.service';
 import { Category, CategorySchema } from '../src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import {
+  CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
+  CATEGORY_INTEGRITY_PORT_PROVIDER,
+  MongoCategoryIntegrityAdapter,
+} from '../src/policy/category-integrity.mongo.adapter';
 import { CategoryIntegrityService } from '../src/policy/category-integrity.service';
 import { PolicyAggregateService } from '../src/policy/policy-aggregate.service';
 import { TRANSACTION_PORT_PROVIDER } from '../src/data-access/transaction.mongo.adapter';
@@ -175,6 +180,9 @@ suite('PolicyAggregateService — real Mongo rs0 transaction', () => {
         MongoPolicyMediaCleanupAdapter,
         POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
         POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
+        MongoCategoryIntegrityAdapter,
+        CATEGORY_INTEGRITY_PORT_PROVIDER,
+        CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,
         PolicyMediaCleanupService,
