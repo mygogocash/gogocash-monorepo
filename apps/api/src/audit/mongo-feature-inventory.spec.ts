@@ -928,15 +928,21 @@ describe('mongo feature inventory (#6362)', () => {
         ['RewardsService.summary', ['$lookup', '$unionWith', '$facet']],
         ['RewardsService.listHistory', ['$lookup', '$unionWith', '$facet']],
         ['RewardsService.listGivers', ['$lookup', '$unionWith']],
-        ['DashboardService.readCurrencyShare', ['$lookup']],
+        // #6402 Part 11 moved the share read behind the money port: its
+        // pipeline is still built by a helper the call passes on.
+        ['MongoDashboardMoneyAdapter.currencyShare', ['$lookup']],
         // #6402 Part 7 moved the timeline's purchases read behind its port:
         // the pipeline is still built by a helper the call passes on.
         ['MongoMemberActivityAdapter.eventRows', ['$lookup']],
         // #6402 Part 9b moved the members page behind the GoGoPass port: the
         // pipeline is still built in steps before the call.
         ['MongoAdminGoGoPassAdapter.pageMembers', ['$facet']],
-        // The logo join is a helper call inside a facet member.
-        ['DashboardService.getInsights', ['$facet', '$lookup', '$group']],
+        // The logo join is a helper call inside a facet member (#6402
+        // Part 11 moved the conversion facets behind the money port).
+        [
+          'MongoDashboardMoneyAdapter.conversionInsights',
+          ['$facet', '$lookup', '$group'],
+        ],
         // #6468 Part 7b moved the searched side-menu counts behind the list
         // port: the pipeline is still built in one method and run through a
         // wrapper that takes it as a parameter.
@@ -951,8 +957,10 @@ describe('mongo feature inventory (#6362)', () => {
         });
       }
       // #6402 Part 10 moved the first of these, the member mix (no join),
-      // to `MongoDashboardMembersAdapter.memberMix`: each one after it is one
-      // place earlier.
+      // to `MongoDashboardMembersAdapter.memberMix`, and #6402 Part 11 the
+      // conversion facets (the first join) to
+      // `MongoDashboardMoneyAdapter.conversionInsights`: the joins left are
+      // the clicks and the favourites.
       expect(
         committed.aggregations
           .filter((site) => site.enclosing === 'DashboardService.getInsights')
@@ -960,7 +968,7 @@ describe('mongo feature inventory (#6362)', () => {
             [...site.stages, ...site.nestedStages].includes('$lookup'),
           )
           .map((site) => site.ordinal),
-      ).toEqual([1, 3, 5]);
+      ).toEqual([2, 4]);
       expect(committed.counts['aggregation the scan could not follow']).toBe(0);
       // No stage of a production pipeline is left unread.
       expect(

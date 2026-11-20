@@ -45,6 +45,7 @@ import {
 } from './schemas/admin-invite-state.schema';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard/dashboard-members.mongo.adapter';
+import { DASHBOARD_MONEY_PORT_PROVIDER } from './dashboard/dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
 import { MemberSummaryController } from './member-summary/member-summary.controller';
 import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary/member-summary.mongo.adapter';
@@ -639,6 +640,9 @@ import {
     // reads' port (User, UserMyCashback, Deeplink, Conversion, Point and
     // Withdraw models).
     DASHBOARD_MEMBERS_PORT_PROVIDER,
+    // #6402 Part 11: the dashboard's money reads' port (Conversion,
+    // Withdraw and FeeRate models).
+    DASHBOARD_MONEY_PORT_PROVIDER,
     WithdrawalDetailService,
     MemberSummaryService,
     // #6402 Part 6: the withdrawal detail's and the member summary's reads'
