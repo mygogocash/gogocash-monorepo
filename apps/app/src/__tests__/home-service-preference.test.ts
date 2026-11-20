@@ -32,14 +32,14 @@ import {
 const chrome = resolveAppChrome([], "TH");
 const ids = (services: readonly { id: string }[]) => services.map((s) => s.id);
 
-/** Every service eligible: 11 ids including GoGoPass (membership). */
+/** Every service eligible: 10 ids including GoGoPass (membership). */
 const everything = resolveCustomerServices({
   chrome: {
     ...chrome,
     features: { ...chrome.features, quest: "live", referral: "live" },
   },
   goLinkMode: "comingSoon",
-  allowedProfileHrefs: ["/membership", "/gototrack", "/spend", "/credit-score"],
+  allowedProfileHrefs: ["/membership", "/gototrack", "/credit-score"],
 });
 /** A narrower member: no Quest, GoLink hidden, no gated services. */
 const narrow = resolveCustomerServices({
@@ -79,7 +79,7 @@ describe("resolveHomeCustomerServices with a saved order", () => {
     expect(
       ids(
         resolveHomeCustomerServices(narrow, [
-          "spend", // not approved for this member
+          "credit-score", // not approved for this member
           "golink", // hidden in this market
           "membership", // never on Home
           "more",
@@ -96,7 +96,7 @@ describe("resolveHomeCustomerServices with a saved order", () => {
     const grid = resolveHomeCustomerServices(everything, [
       "referral",
       "credit-score",
-      "spend",
+      "shop",
       "gototrack",
       "golink",
       "favorite",
@@ -108,7 +108,7 @@ describe("resolveHomeCustomerServices with a saved order", () => {
     expect(ids(grid)).toEqual([
       "referral",
       "credit-score",
-      "spend",
+      "shop",
       "gototrack",
       "golink",
       "favorite",
@@ -118,7 +118,7 @@ describe("resolveHomeCustomerServices with a saved order", () => {
   });
 
   it("falls back to the default when nothing saved is still eligible (never More alone)", () => {
-    expect(resolveHomeCustomerServices(narrow, ["spend", "gototrack"])).toEqual(
+    expect(resolveHomeCustomerServices(narrow, ["credit-score", "gototrack"])).toEqual(
       resolveHomeCustomerServices(narrow),
     );
   });
@@ -130,8 +130,8 @@ describe("resolveHomeCustomerServices with a saved order", () => {
   });
 
   it("Your services is Home's grid minus More", () => {
-    expect(ids(yourServices(everything, ["spend", "shop"]))).toEqual([
-      "spend",
+    expect(ids(yourServices(everything, ["credit-score", "shop"]))).toEqual([
+      "credit-score",
       "shop",
     ]);
     expect(ids(yourServices(everything))).toEqual(
@@ -160,19 +160,19 @@ describe("Your services edits", () => {
   ];
 
   it("adds to the end, refusing duplicates, GoGoPass, More and an eighth service", () => {
-    expect(pinService(["shop"], "spend")).toEqual(["shop", "spend"]);
+    expect(pinService(["shop"], "credit-score")).toEqual(["shop", "credit-score"]);
     expect(pinService(["shop"], "shop")).toBeNull();
     expect(pinService(["shop"], "membership")).toBeNull();
     expect(pinService(["shop"], "more")).toBeNull();
     expect(canPinMoreServices(seven)).toBe(false);
-    expect(pinService(seven, "spend")).toBeNull();
+    expect(pinService(seven, "credit-score")).toBeNull();
   });
 
   it("removes, but always keeps at least one", () => {
     expect(unpinService(["shop", "travel"], "shop")).toEqual(["travel"]);
     expect(canUnpinService(["travel"])).toBe(false);
     expect(unpinService(["travel"], "travel")).toBeNull();
-    expect(unpinService(["travel", "shop"], "spend")).toBeNull();
+    expect(unpinService(["travel", "shop"], "credit-score")).toBeNull();
   });
 
   it("moves one step, refusing to move past either end", () => {

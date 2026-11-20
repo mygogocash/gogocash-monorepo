@@ -6,7 +6,7 @@ import {
 } from "@mobile/config/featureFlags";
 import type { OsGrantDisplayStatus } from "@mobile/consent/osGrantChecklist";
 import { peekCurrentPlatformPushPermissionStatus } from "@mobile/push/pushRegistration";
-import { peekSpendMediaPermissionStatus } from "@mobile/spend/peekSpendMediaPermissionStatus";
+import { peekMediaPermissionStatus } from "@mobile/consent/peekMediaPermissionStatus";
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { createUnsupportedGoGoTrackDetector } from "@mobile/gototrack/detector";
 
@@ -38,8 +38,8 @@ function mapPushPeek(
 }
 
 function mapMediaPeek(
-  camera: Awaited<ReturnType<typeof peekSpendMediaPermissionStatus>>,
-  library: Awaited<ReturnType<typeof peekSpendMediaPermissionStatus>>,
+  camera: Awaited<ReturnType<typeof peekMediaPermissionStatus>>,
+  library: Awaited<ReturnType<typeof peekMediaPermissionStatus>>,
 ): OsGrantDisplayStatus {
   if (camera === "unavailable" && library === "unavailable") {
     return "unavailable";
@@ -74,8 +74,8 @@ export async function peekOsGrantStatuses(options?: {
   let media: OsGrantDisplayStatus | null = null;
   if (isNative) {
     const [camera, library] = await Promise.all([
-      peekSpendMediaPermissionStatus("camera"),
-      peekSpendMediaPermissionStatus("library"),
+      peekMediaPermissionStatus("camera"),
+      peekMediaPermissionStatus("library"),
     ]);
     media = mapMediaPeek(camera, library);
   }

@@ -57,3 +57,42 @@ describe("AccountPageShell stickyHeader (#2526)", () => {
     );
   });
 });
+
+/*
+ * Moved from spend-all-sticky-filters.test.ts when the GoGoSpend tracker left
+ * the member app (#6834). Its three pages were the only ones that pinned a
+ * header, each for a stated reason. A page that takes the slot costs every
+ * member the height of whatever it pins, so the frame pages keep the default
+ * scrolling header until one is listed here with its reason.
+ */
+const FRAME_FILE = "src/components/ProfileSubPageFrame.tsx";
+const FRAME_PAGES = [
+  "src/screens/CustomerProfileDetailScreen.tsx",
+  "src/screens/CustomerProfileLinkEmailScreen.tsx",
+  "src/screens/CustomerCreditScoreScreen.tsx",
+  "src/screens/CustomerWithdrawMethodScreen.tsx",
+  "src/screens/CustomerMissingOrdersScreen.tsx",
+  "src/screens/CustomerWalletScreen.tsx",
+  "src/screens/CustomerMoneyActionScreen.tsx",
+  "src/screens/CustomerAccountSettingsScreen.tsx",
+  "src/screens/CustomerFavoriteBrandsScreen.tsx",
+  "src/screens/CustomerQuestScreen.tsx",
+  "src/screens/CustomerAgeVerificationScreen.tsx",
+  "src/screens/CustomerLegalTermsScreen.tsx",
+  "src/screens/CustomerPrivacyCenterScreen.tsx",
+  "src/screens/CustomerReferralScreen.tsx",
+  "src/screens/CustomerFaqsScreen.tsx",
+  "src/screens/CustomerWalletCouponsScreen.tsx",
+] as const;
+
+describe("ProfileSubPageFrame pages keep the scrolling header", () => {
+  it("leaves every frame page on the default scrolling header", () => {
+    for (const file of FRAME_PAGES) {
+      expect(readMobileFile(file), file).not.toContain("stickyHeader=");
+    }
+    // The frame itself declares the prop; it must not opt every page in.
+    expect(readMobileFile(FRAME_FILE)).not.toMatch(
+      /stickyHeader=\{stickyHeader\s*\?\?\s*/,
+    );
+  });
+});

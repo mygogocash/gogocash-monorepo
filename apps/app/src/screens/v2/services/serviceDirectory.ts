@@ -69,7 +69,6 @@ const SERVICE_FACTS: Readonly<Record<string, ServiceFacts>> = {
     describe: (tc) => tc("Manage your membership"),
     brandLabel: true,
   },
-  spend: { group: "money", describe: (tc) => tc("Track your spending"), brandLabel: true },
   "credit-score": { group: "money", describe: (tc) => tc("See your rating score") },
 };
 

@@ -34,7 +34,7 @@ export type OsGrantChecklistInput = {
   platformOS: string;
   /** Push / POST_NOTIFICATIONS peek. Omit to hide the row. */
   notifications?: OsGrantDisplayStatus | null;
-  /** Combined camera + photos (Spend). Omit to hide. */
+  /** Combined camera + photos (`peekMediaPermissionStatus`). Omit to hide. */
   media?: OsGrantDisplayStatus | null;
   /**
    * Android GoGoTrack Usage Access. Use `supported_builds` for store-stripped

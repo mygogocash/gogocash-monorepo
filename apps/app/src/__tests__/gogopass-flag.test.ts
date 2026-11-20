@@ -66,11 +66,10 @@ const LIVE_PROFILE_CHROME = {
   gototrack: "live",
   credit_score: "live",
   missing_order: "live",
-  spend: "live",
   compare: "live",
 } as const;
 
-const OPEN_PRODUCT_ACCESS = { spend: true, compare: true } as const;
+const OPEN_PRODUCT_ACCESS = { compare: true } as const;
 
 describe("filterGoGoPassMenuItems", () => {
   afterEach(() => {
@@ -79,7 +78,6 @@ describe("filterGoGoPassMenuItems", () => {
 
   it("given the flag unset > then the menu is returned unchanged (GoGoPass row included)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
-    delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
     vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
     const labels = filterGoGoPassMenuItems(
       profileHubMenuItems,

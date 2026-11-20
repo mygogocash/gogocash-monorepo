@@ -46,9 +46,6 @@ export type MobileRouteId =
   | "membership"
   | "creditScore"
   | "missingOrders"
-  | "spend"
-  | "spendImport"
-  | "spendAll"
   | "ageVerification"
   | "faqs"
   | "language"
@@ -470,35 +467,6 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/missing-orders",
     nativePath: "/missing-orders",
     title: "Missing orders",
-    featureGroup: "profile",
-    requiresAuth: true,
-  },
-  {
-    id: "spend",
-    webPath: "/spend",
-    nativePath: "/spend",
-    title: "GoGoSpend",
-    featureGroup: "profile",
-    requiresAuth: true,
-  },
-  /*
-   * Split off the GoGoSpend front page on 2026-08-30. Recording money owns
-   * `/spend`; the file, slip and bank instructions that used to fill it moved
-   * here, and `/spend/all` is the day-by-day list behind "View all".
-   */
-  {
-    id: "spendImport",
-    webPath: "/spend/import",
-    nativePath: "/spend/import",
-    title: "More ways to add",
-    featureGroup: "profile",
-    requiresAuth: true,
-  },
-  {
-    id: "spendAll",
-    webPath: "/spend/all",
-    nativePath: "/spend/all",
-    title: "View all",
     featureGroup: "profile",
     requiresAuth: true,
   },

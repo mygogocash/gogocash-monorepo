@@ -1,0 +1,5 @@
+# A removed feature's overlay copy can still be translated from data: keep the generic words
+
+- Lesson: When you remove a feature's keys from `apps/app/src/messages/mobile-overlay.{en,th,vi}.json`, a search for the English text proves only that no source file names it. `tc()` also translates data at run time (`tc(category)` on the category page, `tc(row.failureReason)` in the wallet), and `EN_VALUE_TO_KEY` is keyed by the English value, so a generic word can still be looked up. Remove a key only when its English belongs to the removed feature, or when the shared web catalog already holds the same English. Keep generic one- and two-word keys.
+- Why: Removing GoGoSpend left 127 overlay keys that no source file named. Six were generic words from its category and direction pickers ("Expense", "Income", "Household", "Bills", "Salary", "Side job"). Dropping them would show English to Thai and Vietnamese members wherever data with that text passes through `tc()`, and no test would fail.
+- Source: #6834 (step 1)

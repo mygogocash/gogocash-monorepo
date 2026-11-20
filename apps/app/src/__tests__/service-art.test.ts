@@ -73,7 +73,7 @@ function usedColors(id: string, disabled = false): string[] {
 describe("v2 service art", () => {
   const ids = everyRegistryServiceId();
 
-  it("given the registry > then it still offers the twelve services the art set covers", () => {
+  it("given the registry > then it still offers the eleven services the art set covers", () => {
     expect([...ids].sort()).toEqual(
       [
         "credit-score",
@@ -86,7 +86,6 @@ describe("v2 service art", () => {
         "quest",
         "referral",
         "shop",
-        "spend",
         "travel",
       ].sort(),
     );

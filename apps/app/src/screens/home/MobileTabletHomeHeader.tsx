@@ -18,7 +18,6 @@ import { DetectedRegionBanner } from "./DetectedRegionBanner";
 import { HomeV2SearchPill } from "./HomeV2Header";
 import { HomeV2QuestBadge } from "./HomeV2QuestBadge";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
-import { GoGoSpendHomeStrip } from "./GoGoSpendHomeStrip";
 import { HomeHeroBanners } from "./HomeHeroBanners";
 import { HomeBankHeaderTop } from "./HomeBankHeaderTop";
 import {
@@ -197,7 +196,6 @@ function MobileTabletHomeHeaderBand({
         </View>
       ) : null}
       <LineMiniAppStoreLaunchSection />
-      <GoGoSpendHomeStrip />
 
       {/* Local design mix: the sheet arrow covers the main banner here, and the
           GoLink paste box leaves this area (owner, 2026-10-07). */}

@@ -27,7 +27,6 @@ const GOGOPASS_HREF = "/membership";
 export const gatedCustomerServices: readonly CustomerServiceEntry[] = [
   entry("membership", "GoGoPass", GOGOPASS_HREF, true),
   entry("gototrack", "GoGoTrack", "/gototrack", true),
-  entry("spend", "GoGoSpend", "/spend", true),
   entry("credit-score", "My Rating Score", "/credit-score", true),
 ];
 

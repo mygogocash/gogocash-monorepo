@@ -1,78 +1,12 @@
-import fs from "node:fs";
-import path from "node:path";
-
 /**
- * WHO the spend guards read, and HOW they decide a style is a figure.
+ * Source scanners for style guards: the style blocks a file declares, the
+ * <Text>/<TextInput> elements it renders, and the colour a block sets.
  *
- * The list this replaced was a hand-kept array of style NAMES in ONE file, and
- * it failed in both directions at once: `frameValuePos` was never added to it,
- * and CustomerSpendAllScreen.tsx — which keeps its own stylesheet and does not
- * import spendStyles at all — was never opened. A `colors.primary` on a baht
- * figure survived in BOTH files for exactly as long as the list was the only
- * thing looking.
- *
- * So nothing here is hand-kept. A style is a figure style because the source
- * says so, three ways:
- *
- *   D1  it is applied to a <Text>/<TextInput> that renders a formatted baht
- *       amount — the definition that matters, and the one that catches a style
- *       whose only job is to recolour a number;
- *   D2  it declares `fontVariant: ["tabular-nums"]` — the file's own marker
- *       for "this renders digits", which keeps the typed-amount field and the
- *       delta captions in scope even though no formatter runs through them;
- *   D3  a name that is a figure style in ANY sheet is a figure style in EVERY
- *       sheet that declares it, so a second copy of `amountInput` cannot drift
- *       away from the first.
- *
- * The two file lists below are still written out, because a path cannot be
- * derived from itself — but they are not trusted. spend-figure-scanner.test.ts
- * rebuilds both from the contents of `src/spend` and the Spend screens and
- * fails if either has gone stale, which is the check the old list never had.
+ * They were written for the GoGoSpend figure guards and are shared by the
+ * account, frame, withdraw and rhythm guards. The Spend file lists and the
+ * figure scan left with the tracker (#6834); the file keeps its name so those
+ * imports did not move.
  */
-
-/** Files that DECLARE spend styles. Each keeps its own style object. */
-export const SPEND_STYLE_SHEETS = [
-  "src/spend/spendStyles.ts",
-  "src/spend/spendSharedControlStyles.ts",
-  "src/screens/CustomerSpendAllScreen.tsx",
-  "src/screens/CustomerSpendImportScreen.tsx",
-] as const;
-
-/** Files that APPLY spend styles, paired with the sheet they apply from. */
-export const SPEND_STYLE_CONSUMERS: ReadonlyArray<readonly [string, string]> = [
-  ["src/screens/CustomerSpendScreen.tsx", "src/spend/spendStyles.ts"],
-  ["src/spend/SpendIntroScreen.tsx", "src/spend/spendStyles.ts"],
-  [
-    "src/screens/CustomerSpendAllScreen.tsx",
-    "src/screens/CustomerSpendAllScreen.tsx",
-  ],
-  [
-    "src/screens/CustomerSpendImportScreen.tsx",
-    "src/screens/CustomerSpendImportScreen.tsx",
-  ],
-];
-
-/**
- * Every way this codebase turns minor units into baht on screen.
- *
- * Deliberately `format*Baht` rather than the four names in use today: a fifth
- * formatter is exactly the kind of addition nobody thinks to come back and
- * declare here, and this scanner exists because that kind of omission is what
- * went wrong last time. `formatMinorBaht` already exists elsewhere in the app.
- */
-const MONEY_CALL = /\bformat\w*Baht\s*\(/;
-
-export function readSpendSources(mobileRoot: string): Record<string, string> {
-  const sources: Record<string, string> = {};
-  const files = new Set<string>([
-    ...SPEND_STYLE_SHEETS,
-    ...SPEND_STYLE_CONSUMERS.map(([consumer]) => consumer),
-  ]);
-  for (const file of files) {
-    sources[file] = fs.readFileSync(path.join(mobileRoot, file), "utf8");
-  }
-  return sources;
-}
 
 /**
  * Every top-level `name: { ... },` inside a style object, by name.
@@ -272,78 +206,4 @@ export function figureColour(body: string): string | null {
     value += c;
   }
   return value.trim();
-}
-
-export type SpendFigureScan = {
-  /** Every figure style this sheet declares (D1 ∪ D2 ∪ D3). */
-  all: Set<string>;
-  /** The subset applied to a Text that renders a formatted baht amount. */
-  money: Set<string>;
-  /** Applied only behind `&&` — layered over a base, never alone. */
-  overlays: Set<string>;
-};
-
-export function scanSpendFigures(
-  sources: Record<string, string>,
-): Map<string, SpendFigureScan> {
-  const scans = new Map<string, SpendFigureScan>();
-  const bases = new Map<string, Set<string>>();
-  const guarded = new Map<string, Set<string>>();
-  const sheets = SPEND_STYLE_SHEETS.filter((sheet) => sheet in sources);
-  const consumers =
-    sheets.length > 0
-      ? SPEND_STYLE_CONSUMERS.filter(([consumer]) => consumer in sources)
-      : // A synthetic single-file source: it is both sheet and consumer.
-        Object.keys(sources).map((file) => [file, file] as const);
-  const sheetList: string[] =
-    sheets.length > 0 ? [...sheets] : Object.keys(sources);
-
-  for (const sheet of sheetList) {
-    scans.set(sheet, { all: new Set(), money: new Set(), overlays: new Set() });
-    bases.set(sheet, new Set());
-    guarded.set(sheet, new Set());
-  }
-
-  // D1 — applied to a rendered baht amount.
-  for (const [consumer, sheet] of consumers) {
-    const scan = scans.get(sheet);
-    if (!scan) continue;
-    for (const element of textElements(sources[consumer])) {
-      if (!MONEY_CALL.test(element.attrs + element.children)) continue;
-      const expression = styleExpression(element.attrs);
-      if (!expression) continue;
-      for (const ref of expression.matchAll(/(&&\s*)?styles\.(\w+)/g)) {
-        scan.all.add(ref[2]);
-        scan.money.add(ref[2]);
-        (ref[1] ? guarded : bases).get(sheet)!.add(ref[2]);
-      }
-    }
-  }
-
-  // D2 — declares tabular digits.
-  for (const sheet of sheetList) {
-    for (const [name, body] of styleBlocks(sources[sheet])) {
-      if (!body.includes('fontVariant: ["tabular-nums"]')) continue;
-      scans.get(sheet)!.all.add(name);
-      bases.get(sheet)!.add(name);
-    }
-  }
-
-  // D3 — a figure name anywhere is a figure name everywhere it is declared.
-  const everyName = new Set(
-    [...scans.values()].flatMap((scan) => [...scan.all]),
-  );
-  for (const sheet of sheetList) {
-    const blocks = styleBlocks(sources[sheet]);
-    for (const name of everyName) {
-      if (blocks.has(name)) scans.get(sheet)!.all.add(name);
-    }
-  }
-
-  for (const sheet of sheetList) {
-    for (const name of guarded.get(sheet)!) {
-      if (!bases.get(sheet)!.has(name)) scans.get(sheet)!.overlays.add(name);
-    }
-  }
-  return scans;
 }

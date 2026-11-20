@@ -9,7 +9,7 @@ import {
 const chrome = resolveAppChrome([], "TH");
 describe("customer services", () => {
   it("matches canonical route authentication, including public Quest", () => {
-    const services = resolveCustomerServices({ chrome, goLinkMode: "enabled", allowedProfileHrefs: ["/spend", "/membership", "/credit-score", "/gototrack"] });
+    const services = resolveCustomerServices({ chrome, goLinkMode: "enabled", allowedProfileHrefs: ["/membership", "/credit-score", "/gototrack"] });
     for (const service of services) expect(service.requiresAuth, service.href).toBe(isProtectedNativePath(service.href));
   });
   it("keeps shopping public and favorites behind the existing auth route", () => {
@@ -42,7 +42,7 @@ describe("customer services", () => {
     );
     expect(
       services.some((s) =>
-        ["golink", "membership", "gototrack", "spend"].includes(s.id),
+        ["golink", "membership", "gototrack", "credit-score"].includes(s.id),
       ),
     ).toBe(false);
   });
@@ -59,9 +59,9 @@ describe("customer services", () => {
     const services = resolveCustomerServices({
       chrome,
       goLinkMode: "hidden",
-      allowedProfileHrefs: ["/spend"],
+      allowedProfileHrefs: ["/credit-score"],
     });
-    expect(services.find((s) => s.id === "spend")?.href).toBe("/spend");
+    expect(services.find((s) => s.id === "credit-score")?.href).toBe("/credit-score");
     expect(services.some((s) => s.id === "gototrack")).toBe(false);
   });
 });
@@ -73,7 +73,7 @@ describe("home service grid", () => {
     const services = resolveCustomerServices({
       chrome: { ...chrome, features: { ...chrome.features, quest: "hidden", referral: "live" } },
       goLinkMode: "hidden",
-      allowedProfileHrefs: ["/gototrack", "/spend"],
+      allowedProfileHrefs: ["/gototrack", "/credit-score"],
     });
     expect(ids(resolveHomeCustomerServices(services))).toEqual([
       "shop",
@@ -81,7 +81,7 @@ describe("home service grid", () => {
       "deals",
       "favorite",
       "gototrack",
-      "spend",
+      "credit-score",
       "referral",
       "more",
     ]);
@@ -106,7 +106,7 @@ describe("home service grid", () => {
     const services = resolveCustomerServices({
       chrome: { ...chrome, features: { ...chrome.features, quest: "live", referral: "live" } },
       goLinkMode: "comingSoon",
-      allowedProfileHrefs: ["/membership", "/gototrack", "/spend", "/credit-score"],
+      allowedProfileHrefs: ["/membership", "/gototrack", "/credit-score"],
     });
     const grid = resolveHomeCustomerServices(services);
     expect(grid).toHaveLength(8);

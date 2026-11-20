@@ -86,13 +86,6 @@ const REFERENCE_SHAPE = Object.fromEntries(
  */
 const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
   {
-    // Born adopted (2026-08-31): the sheet is new, so there was never an older
-    // shape to migrate from. Its emoji box shares the same edge and corner at
-    // one mark wide, which the shape pin does not measure.
-    file: "src/components/SpendNewCategorySheet.tsx",
-    styles: ["input"],
-  },
-  {
     file: "src/screens/CustomerMissingOrdersScreen.tsx",
     styles: ["inputBox"],
   },
@@ -167,14 +160,6 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
   {
     file: "src/screens/CustomerGoLinkScreen.tsx",
     why: "Paste box at 1px.",
-  },
-  {
-    file: "src/screens/CustomerSpendScreen.tsx",
-    why: "GoGoSpend amount/note boxes; unlaunched surface, not yet signed off against Personal Information.",
-  },
-  {
-    file: "src/screens/CustomerSpendAllScreen.tsx",
-    why: "The edit-a-row boxes added 2026-08-30 follow the GoGoSpend front page, which is itself unsigned-off — both move together when that surface is.",
   },
   {
     file: "src/screens/home/DesktopGoLinkBanner.tsx",

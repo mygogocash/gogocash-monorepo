@@ -39,9 +39,7 @@ const FIXTURE = [
   "shops.html",
   "+not-found.html",
   "_shell.html",
-  "spend.html", // beside a spend/ directory that has no index.html
-  "spend/confirm.html",
-  "wallet.html",
+  "wallet.html", // beside a wallet/ directory that has no index.html
   "wallet/history.html",
   "category/index.html", // directory pages, no category.html or legal.html
   "legal/index.html",
@@ -59,13 +57,12 @@ const MARKDOWN = { accept: "text/markdown" };
 const CASES = [
   { path: "/", status: 200, file: "index.html" },
   { path: "/shops", status: 200, file: "shops.html" },
-  { path: "/spend", status: 200, file: "spend.html" },
   { path: "/wallet", status: 200, file: "wallet.html" },
   { path: "/category", status: 200, file: "category/index.html" },
   { path: "/legal", status: 200, file: "legal/index.html" },
   { path: "/shops/", status: 301, location: "/shops" },
   { path: "/shops/?tab=new", status: 301, location: "/shops?tab=new" },
-  { path: "/spend/", status: 301, location: "/spend" }, // a directory with no index.html
+  { path: "/wallet/", status: 301, location: "/wallet" }, // a directory with no index.html
   { path: "/category/", status: 301, location: "/category" }, // a directory with one: one redirect, then 200
   { path: "//evil.example/", status: 301, location: "/evil.example" }, // never a protocol-relative Location
   // A browser reads `/\evil.example` as `//evil.example`, so a redirect that copies a backslash back leaves the

@@ -198,7 +198,6 @@ const PROTECTED_SCREEN_NAMES = [
   "credit-score",
   "missing-orders",
   "missing-invite",
-  "spend",
   "age-verification",
   "language",
   "quest/history",

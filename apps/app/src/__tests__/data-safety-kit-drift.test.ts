@@ -83,9 +83,12 @@ const drift: ReadonlyArray<{
   dependency: string;
   rows: readonly RegExp[];
 }> = [
-  // Slip photos from the camera or gallery (GoGoSpend).
+  // Camera and gallery. GoGoSpend's slip photos left the JS with #6834; the
+  // consent screen's Camera & photos row still asks through this module.
   { dependency: "expo-image-picker", rows: [/^Photos\b/] },
-  // CSV / XLSX / image import (GoGoSpend).
+  // File import. No JS opens it since GoGoSpend left (#6834), but the native
+  // module and its plugin ship until a native release drops them, so the row
+  // stays Yes until then.
   { dependency: "expo-document-picker", rows: [/^Files and docs$/] },
   // EAS Observe + expo-app-metrics: crash handler, exit reasons, route timing.
   {

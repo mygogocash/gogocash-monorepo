@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -198,23 +195,5 @@ describe("Invite page share", () => {
     fireEvent.click(screen.getByRole("button", { name: "Invite friends" }));
     expect(screen.getByRole("button", { name: "Share to" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Share to LINE" })).toBeNull();
-  });
-});
-
-describe("GoGoSpend summary share", () => {
-  // The pie share only unlocks after 20 imports, so the screen is pinned at its
-  // source: with the piece on, the month's words go through the sheet with no
-  // link (LINE, Copy, More), and the sheet is mounted on the screen.
-  const spendSource = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerSpendScreen.tsx"), "utf8");
-
-  it("piece on > the month's words open the share sheet, words only", () => {
-    expect(spendSource).toContain('isDesignMixOn("guideShare")');
-    expect(spendSource).toContain("openSummaryShare({ message: messageText, title: tc(GUIDE_SHARE_COPY.spendTitle), url: null })");
-    expect(spendSource).toContain("{summaryShare.sheet}");
-  });
-
-  it("piece off > the phone's sheet opens as today, LINE if it fails", () => {
-    expect(spendSource).toContain("await Share.share({ message: messageText })");
-    expect(spendSource).toContain("https://line.me/R/share?text=");
   });
 });

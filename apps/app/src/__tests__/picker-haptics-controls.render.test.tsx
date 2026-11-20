@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * #6058 task 4: the shared pickers. A selection that really changes ticks
  * `segmentChange`; the option already on is silent. Only the policy MOMENT is
  * observed: `segmentChange` and `stepTick` share the `valueChanged` kind, so an
- * engine stub could not tell them apart. (The stepper is in
- * picker-haptics-stepper.render.test.tsx.)
+ * engine stub could not tell them apart. (The app's one stepper, the GoGoSpend
+ * date picker, left with the tracker in #6834.)
  */
 const playHaptic = vi.hoisted(() => vi.fn());
 vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic }));
@@ -24,7 +24,6 @@ import { ListFilterBar } from "@mobile/components/ListFilterBar";
 import { NavigationBarSection } from "@mobile/components/NavigationBarSection";
 import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
 import { AgeWheel } from "@mobile/screens/guide/age/AgeWheel";
-import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 
 beforeEach(() => {
   playHaptic.mockClear();
@@ -75,15 +74,6 @@ describe("CustomerSectionTabs (one strip, seven in-page callers)", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Task" }));
 
-    expect(playHaptic.mock.calls).toEqual([["navigate"]]);
-  });
-
-  it("spend sections > given a tap on another section > then it navigates and stays silent (navigate is none)", () => {
-    render(createElement(SpendSectionTabs, { active: "overview" }));
-
-    fireEvent.click(screen.getByRole("tab", { name: "Records" }));
-
-    expect(nav.push).toHaveBeenCalledTimes(1);
     expect(playHaptic.mock.calls).toEqual([["navigate"]]);
   });
 });

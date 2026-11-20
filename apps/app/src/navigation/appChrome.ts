@@ -12,7 +12,7 @@ import {
 } from "@gogocash/contracts";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
-import { isCompareEnabled, isSpendEnabled } from "@mobile/config/featureFlags";
+import { isCompareEnabled } from "@mobile/config/featureFlags";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { resolveBottomNavMarket } from "@mobile/navigation/bottomNavMarketItems";
@@ -315,15 +315,6 @@ export function useMarketGoLinkMode(): ChromeGoLinkMode {
   );
 }
 
-export function useMarketSpendEnabled(): boolean {
-  const chrome = useSessionAppChrome();
-  const access = useProductAccessMe();
-  return (
-    access.spend &&
-    resolveMarketLiveFeature(chrome.features.spend, isSpendEnabled())
-  );
-}
-
 export function useMarketCompareEnabled(): boolean {
   const chrome = useSessionAppChrome();
   const access = useProductAccessMe();
@@ -338,7 +329,6 @@ const PROFILE_HREF_FEATURE: ReadonlyArray<[string, AppChromeFeatureKey]> = [
   ["/gototrack", "gototrack"],
   ["/membership", "gogopass"],
   ["/missing-orders", "missing_order"],
-  ["/spend", "spend"],
   ["/quest/history", "quest"],
   ["/credit-score", "credit_score"],
   ["/golink", "golink"],
