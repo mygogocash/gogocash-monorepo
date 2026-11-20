@@ -49,9 +49,9 @@
 //                                     Schema.TemplateLiteral compiles; the
 //                                     prisma CLI's @prisma/config copy)
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, matchesGlob, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -72,6 +72,8 @@ test("npm policy > every project config enforces a seven-day release-age window"
     resolve(repoRoot, ".npmrc"),
     resolve(repoRoot, "apps/admin/.npmrc"),
     resolve(repoRoot, "apps/api/.npmrc"),
+    // The Squawk tool folder installs from its own lockfile (#6408 Part 4).
+    resolve(repoRoot, "tools/squawk/.npmrc"),
   ];
   const missingPolicy = npmrcPaths
     .filter(
@@ -1729,4 +1731,172 @@ test("Dockerfile > api > the Stryker prune runs in the build stage, after the bu
   const prune = dockerfile.indexOf("/app/node_modules/@stryker-mutator");
   assert.ok(prune > dockerfile.indexOf("RUN npm run build -w gogocash-api"), "after the build");
   assert.ok(prune < dockerfile.indexOf("# ── Stage 2"), "in the build stage");
+});
+
+// THE SQUAWK TOOL FOLDER (#6408 Part 4). squawk-cli, the Postgres migration
+// linter, installs into tools/squawk from that folder's own package.json,
+// package-lock.json and .npmrc, never from the root lockfile: apps/api/Dockerfile
+// runs a root `npm ci --include=dev` and copies the whole node_modules into the
+// runtime image, so a root devDependency would ship the Squawk binary in the api
+// image. Only scripts/lint-postgres-migrations.mjs installs the folder (`npm ci`
+// from its lockfile, install scripts off) with the root packageManager's npm,
+// and CI runs that script. The binary is inside each platform package's npm
+// tarball, so the lockfile's sha512 integrity covers it; nothing is downloaded
+// at install. The three tests below hold each of those rules.
+
+function squawkTool() {
+  const dir = resolve(repoRoot, "tools/squawk");
+  return {
+    manifest: JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8")),
+    lock: JSON.parse(readFileSync(resolve(dir, "package-lock.json"), "utf8")),
+    npmrc: readFileSync(resolve(dir, ".npmrc"), "utf8"),
+  };
+}
+
+const SQUAWK_PLATFORM_PACKAGES = [
+  "@squawk-cli/darwin-arm64",
+  "@squawk-cli/darwin-x64",
+  "@squawk-cli/linux-arm64",
+  "@squawk-cli/linux-arm64-musl",
+  "@squawk-cli/linux-x64",
+  "@squawk-cli/linux-x64-musl",
+  "@squawk-cli/win32-x64",
+];
+
+test("npm policy > the Squawk tool folder follows the root npm policy (#6408 Part 4)", async () => {
+  const tool = squawkTool();
+  assert.deepEqual(
+    Object.keys(tool.manifest).sort(),
+    ["allowScripts", "description", "devDependencies", "devEngines", "name", "packageManager", "private"],
+    "tools/squawk holds one dev tool: no scripts, dependencies, overrides or workspaces",
+  );
+  assert.equal(tool.manifest.private, true);
+  assert.equal(tool.manifest.packageManager, manifest.packageManager, "tools/squawk must follow the root packageManager");
+  assert.deepEqual(tool.manifest.devEngines, manifest.devEngines, "tools/squawk must refuse the npm versions the root refuses");
+  assert.deepEqual(tool.manifest.allowScripts, {}, "no install script is approved: no Squawk package declares one");
+  assert.deepEqual(
+    tool.manifest.devDependencies,
+    { "squawk-cli": "2.72.0" },
+    "an exact pin, past the seven-day hold when it was chosen; a bump moves this line, the lockfile and the platform list together",
+  );
+  assert.deepEqual(
+    tool.npmrc
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#")),
+    ["min-release-age=7", "ignore-scripts=true", "save-exact=true"],
+  );
+  const { npmInstallCommand } = await import(
+    pathToFileURL(resolve(repoRoot, "scripts/lint-postgres-migrations.mjs")).href
+  );
+  const install = npmInstallCommand(manifest);
+  assert.equal(install.command, "npx");
+  assert.deepEqual(
+    install.args.slice(0, 3),
+    ["--yes", manifest.packageManager, "ci"],
+    "the lint script installs tools/squawk from its lockfile with the root packageManager's npm",
+  );
+  assert.ok(install.args.includes("--ignore-scripts"), "and never runs an install script");
+});
+
+test("lockfile > squawk-cli > every entry is the pinned version from the npm registry, with a sha512 integrity and no install script (#6408 Part 4)", () => {
+  const tool = squawkTool();
+  const pin = tool.manifest.devDependencies["squawk-cli"];
+  assert.equal(tool.lock.lockfileVersion, 3);
+  assert.deepEqual(tool.lock.packages[""].devDependencies, tool.manifest.devDependencies);
+  const cli = tool.lock.packages["node_modules/squawk-cli"];
+  assert.deepEqual(cli.bin, { squawk: "js/bin/squawk" });
+  assert.deepEqual(
+    Object.keys(cli.optionalDependencies ?? {}).sort(),
+    SQUAWK_PLATFORM_PACKAGES,
+    "squawk-cli picks its binary from these platform packages",
+  );
+  assert.deepEqual(
+    Object.keys(tool.lock.packages).filter((path) => path !== "").sort(),
+    ["node_modules/squawk-cli", ...SQUAWK_PLATFORM_PACKAGES.map((name) => `node_modules/${name}`)].sort(),
+    "every platform package is recorded, whichever machine wrote the lockfile, and nothing else",
+  );
+  for (const [path, entry] of Object.entries(tool.lock.packages)) {
+    if (path === "") continue;
+    const name = path.slice("node_modules/".length);
+    const tarball = name.split("/").pop();
+    assert.equal(entry.version, pin, path);
+    assert.equal(entry.resolved, `https://registry.npmjs.org/${name}/-/${tarball}-${pin}.tgz`, path);
+    assert.match(entry.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, path);
+    assert.equal(entry.dev, true, `${path} is a dev dependency only`);
+    assert.equal(entry.hasInstallScript, undefined, `${path} must not run anything at install`);
+    assert.equal(entry.license, "(Apache-2.0 OR MIT)", path);
+    if (name === "squawk-cli") continue;
+    assert.equal(cli.optionalDependencies[name], pin, `squawk-cli pins ${name} exactly`);
+    assert.equal(entry.optional, true, path);
+    assert.equal(entry.bin, undefined, `${path} only carries the binary`);
+    assert.ok(entry.os?.length === 1 && entry.cpu?.length === 1, `${path} names its platform`);
+  }
+});
+
+// Every Dockerfile that is built with the repository root as its context: the
+// docker-bake.hcl targets (Depot CI and the image gate) and the Railway
+// services. apps/app/Dockerfile.web (Cloud Build, context apps/app) and
+// apps/admin/Dockerfile.legacy-firebase (context apps/admin, built by nothing)
+// cannot reach tools/.
+function rootContextDockerfiles() {
+  const bake = readFileSync(resolve(repoRoot, "docker-bake.hcl"), "utf8");
+  const contexts = [...bake.matchAll(/^\s*context\s*=\s*"([^"]*)"/gm)].map((match) => match[1]);
+  assert.ok(
+    contexts.length > 0 && contexts.every((context) => context === "."),
+    "every docker-bake.hcl target builds from the repository root",
+  );
+  const files = new Set([...bake.matchAll(/^\s*dockerfile\s*=\s*"([^"]+)"/gm)].map((match) => match[1]));
+  for (const top of ["apps", "scripts"]) {
+    for (const entry of readdirSync(resolve(repoRoot, top), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      let railway;
+      try {
+        railway = JSON.parse(readFileSync(resolve(repoRoot, top, entry.name, "railway.json"), "utf8"));
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw error;
+      }
+      if (railway.build?.dockerfilePath) files.add(railway.build.dockerfilePath);
+    }
+  }
+  return [...files].sort();
+}
+
+test("Dockerfile > no image built from the repository root copies tools/, and the root lockfile carries no Squawk package (#6408 Part 4)", () => {
+  assert.ok(
+    manifest.workspaces.every((pattern) => !matchesGlob("tools/squawk", pattern)),
+    "tools/squawk must stay outside the npm workspaces, or the root npm ci in every image installs it",
+  );
+  assert.equal(lock.packages["tools/squawk"], undefined);
+  assert.deepEqual(
+    Object.keys(lock.packages ?? {}).filter((path) =>
+      /(^|\/)node_modules\/(squawk-cli|@squawk-cli\/[^/]+)$/.test(path),
+    ),
+    [],
+    "Squawk belongs in tools/squawk/package-lock.json only: the root lockfile is what every image installs",
+  );
+  const dockerfiles = rootContextDockerfiles();
+  for (const expected of [
+    "apps/admin/Dockerfile",
+    "apps/api/Dockerfile",
+    "apps/app/Dockerfile.web.depot",
+    "apps/app/Dockerfile.web.railway",
+    "scripts/backup/Dockerfile",
+  ]) {
+    assert.ok(dockerfiles.includes(expected), `${expected} is built from the repository root`);
+  }
+  for (const path of dockerfiles) {
+    const copies = readFileSync(resolve(repoRoot, path), "utf8")
+      .replace(/\\\n/g, " ")
+      .split("\n")
+      .filter((line) => /^\s*(COPY|ADD)\s/i.test(line));
+    assert.ok(copies.length > 0, `${path} has COPY lines to check`);
+    assert.deepEqual(copies.filter((line) => /\btools\b/.test(line)), [], `${path} copies tools/ into an image`);
+    assert.deepEqual(
+      copies.filter((line) => /^\s*(COPY|ADD)\s+(--\S+\s+)*\.\/?\s/i.test(line)),
+      [],
+      `${path} copies the whole build context, tools/ included`,
+    );
+  }
 });
