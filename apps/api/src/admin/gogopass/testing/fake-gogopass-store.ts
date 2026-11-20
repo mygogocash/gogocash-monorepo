@@ -155,9 +155,25 @@ function project(doc: Doc, fields: Doc): Doc {
     if (path === '_id' || !flag) continue;
     const value = valueAt(doc, path);
     if (value !== undefined) setPath(out, path, value);
+    else keepEmbeddedParents(doc, out, path);
   }
   if (keepId && doc._id !== undefined) out._id = doc._id;
   return out;
+}
+
+/**
+ * MongoDB keeps an embedded document whose included field is missing, as an
+ * empty one: `'user.username': 1` on an account with no username answers
+ * `user: {}`, not a row without `user` (#6402 Part 9b, checked on a real
+ * replica set by the port contract).
+ */
+function keepEmbeddedParents(doc: Doc, out: Doc, path: string): void {
+  const parts = path.split('.');
+  for (let depth = 1; depth < parts.length; depth += 1) {
+    const parent = parts.slice(0, depth).join('.');
+    if (!isOperatorObject(valueAt(doc, parent))) return;
+    if (valueAt(out, parent) === undefined) setPath(out, parent, {});
+  }
 }
 
 function selectFields(value: string | Doc): Doc {

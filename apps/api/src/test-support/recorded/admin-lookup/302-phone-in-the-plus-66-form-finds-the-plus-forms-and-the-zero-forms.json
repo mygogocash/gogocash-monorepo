@@ -1,0 +1,135 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "+6680000020"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1343",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"53f-QLV/+S7vSggajVjHlAvWPQFUrX4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [
+        {
+          "userId": "4c0b00000000000000000028",
+          "name": {
+            "displayName": "Phone Eight",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0208",
+          "market": "VN",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000027",
+          "name": {
+            "displayName": "Phone Seven",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0207",
+          "market": "TH",
+          "status": "disabled",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000024",
+          "name": {
+            "displayName": "Phone Four",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0204",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000023",
+          "name": {
+            "displayName": "Phone Three",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0203",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000022",
+          "name": {
+            "displayName": "Phone Two",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0202",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000021",
+          "name": {
+            "displayName": "Phone One",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": "***0201",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        }
+      ],
+      "membersMore": false,
+      "records": [],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 6,
+          "query_kind": "phone",
+          "query_len": 11,
+          "subject_ids": [
+            "4c0b00000000000000000028",
+            "4c0b00000000000000000027",
+            "4c0b00000000000000000024",
+            "4c0b00000000000000000023",
+            "4c0b00000000000000000022",
+            "4c0b00000000000000000021"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"mobile\":{\"$regex\":\"^\\\\+6680000020\"}},{\"verified_phone_e164\":{\"$regex\":\"^\\\\+6680000020\"}},{\"mobile\":{\"$regex\":\"^080000020\"}}],\"anonymized_at\":null},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

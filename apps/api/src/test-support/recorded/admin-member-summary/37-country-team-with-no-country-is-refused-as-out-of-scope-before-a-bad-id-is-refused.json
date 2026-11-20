@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b0000000000000000000/summary"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-lU6ZEAmEruELPabM05fy5uVQ4QY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/4c0b0000000000000000000/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/members/4c0b0000000000000000000/summary → 403: This record is outside your assigned markets."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

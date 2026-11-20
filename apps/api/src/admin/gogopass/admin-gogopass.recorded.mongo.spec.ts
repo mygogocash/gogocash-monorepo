@@ -36,6 +36,7 @@ import {
 } from '../brand-grouping/testing/recorded-effects';
 import { asCaller, rejectCalls } from '../brand-grouping/testing/recording-kit';
 import { AdminGoGoPassController } from './admin-gogopass.controller';
+import { ADMIN_GOGOPASS_PORT_PROVIDER } from './admin-gogopass.mongo.adapter';
 import { AdminGoGoPassService } from './admin-gogopass.service';
 import {
   boundsLog,
@@ -92,7 +93,12 @@ import {
     ]),
   ],
   controllers: [AdminGoGoPassController],
-  providers: [AdminGoGoPassService, AdminActivityService, RolesGuard],
+  providers: [
+    AdminGoGoPassService,
+    ADMIN_GOGOPASS_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class GoGoPassRecordedModule {}
 

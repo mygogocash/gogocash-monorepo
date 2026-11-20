@@ -24,7 +24,7 @@
 
 {"module":"admin/find-campaign","calls":3,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":2,"files":1,"models":[{"model":"Offer","calls":2,"passingSession":0},{"model":"Brand","calls":1,"passingSession":0}]}
 
-{"module":"admin/gogopass","calls":5,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":3,"files":1,"models":[{"model":"Membership","calls":3,"passingSession":0},{"model":"GoGoPassBenefitRedemption","calls":1,"passingSession":0},{"model":"Point","calls":1,"passingSession":0}]}
+{"module":"admin/gogopass","calls":5,"passingSession":0,"movedCalls":5,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":3,"files":1,"models":[{"model":"Membership","calls":3,"passingSession":0},{"model":"GoGoPassBenefitRedemption","calls":1,"passingSession":0},{"model":"Point","calls":1,"passingSession":0}]}
 
 {"module":"admin/lookup","calls":4,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":3,"files":1,"models":[{"model":"Conversion","calls":2,"passingSession":0},{"model":"MissionOrder","calls":1,"passingSession":0},{"model":"Withdraw","calls":1,"passingSession":0}]}
 

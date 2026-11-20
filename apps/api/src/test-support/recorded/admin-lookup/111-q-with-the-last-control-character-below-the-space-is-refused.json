@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "quo\u001fkka"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-nZ9Lnf9p0+Qyk4uTauG0TEYZaxQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Type 3 to 120 characters: a name, email, phone number, order number or ID.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/lookup"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "POST /admin/lookup → 400: Bad Request Exception"
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

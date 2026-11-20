@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdrawals/4c0a00000000000000000018"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "430",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ae-HIz+AIpZfEhQaoQ5E8MIpyvuiCo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "4c0a00000000000000000018",
+      "status": "pending",
+      "market": "TH",
+      "method": "bank_transfer",
+      "currency": "THB",
+      "amount_total": 0,
+      "amount_net": 0,
+      "fee": 0,
+      "mycashback_amount": null,
+      "user_id": "4c0b00000000000000000018",
+      "created_at": "2026-11-10T03:00:00.000Z",
+      "updated_at": "2026-11-10T04:00:00.000Z",
+      "created_day": "2026-11-10",
+      "updated_day": "2026-11-10",
+      "flagged": false,
+      "rejection_code": null,
+      "withdraw_mode": "auto",
+      "payout_correction": null
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.detail_viewed",
+        "entity_type": "withdraw",
+        "entity_id": "4c0a00000000000000000018",
+        "summary": "Viewed a withdrawal",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "4c0b00000000000000000018"
+          ],
+          "market": "TH"
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"4c0a00000000000000000018\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"4c0a00000000000000000018\"},\"mycashback_voided_at\":null},\"projection\":{\"amount_total\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "injected": [],
+    "withdraws": []
+  }
+}

@@ -1,0 +1,5 @@
+# A moved search moves in both lists of the mongo search regex spec
+
+- Lesson: `apps/api/src/mongo-search-regex.spec.ts` names files in two lists: `mongoSearchSources` (must call `escapeRegexLiteral`) and `mongoQueryHelperSources` (must import `src/common/mongo-query`). When a Part moves a service's search into its adapter, grep both lists for the service's path and point each entry that names it at the adapter, in the same commit. The spec sits at the root of `src`, so a targeted run of the module's folder never runs it; only the full API suite does.
+- Why: #6402 Part 9b moved the GoGoPass member search (`mongoCaseInsensitiveRegex`) into `admin-gogopass.mongo.adapter.ts`; every folder, contract and recorded run passed, and the one full-suite run before the push failed `given src/admin/gogopass/admin-gogopass.service.ts > then imports mongo-query helpers`. The earlier lesson (2026-11-19, #6790) covers only the first list.
+- Source: #6402 Part 9b (`apps/api/src/mongo-search-regex.spec.ts`)

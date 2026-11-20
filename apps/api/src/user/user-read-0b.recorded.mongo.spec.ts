@@ -10,6 +10,7 @@ import path from 'node:path';
 import { HttpException } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
+import { MongoAdminGoGoPassAdapter } from 'src/admin/gogopass/admin-gogopass.mongo.adapter';
 import { AdminGoGoPassService } from 'src/admin/gogopass/admin-gogopass.service';
 import { MemberActivityService } from 'src/admin/member-activity/member-activity.service';
 import { MemberSummaryService } from 'src/admin/member-summary/member-summary.service';
@@ -396,21 +397,23 @@ describeLocalMongo(
 
     function passes(users: Model<User>) {
       return new AdminGoGoPassService(
-        {
-          findOne: () =>
-            chain({
-              user_id: new Types.ObjectId(FOUND),
-              provider_status: 'active',
-              provider_store: 'app_store',
-              start_date: new Date('2025-06-01T00:00:00.000Z'),
-              end_date: new Date('2026-01-01T00:00:00.000Z'),
-              original_purchase_at: new Date('2025-06-01T00:00:00.000Z'),
-              will_renew: false,
-            }),
-        } as never,
+        new MongoAdminGoGoPassAdapter(
+          {
+            findOne: () =>
+              chain({
+                user_id: new Types.ObjectId(FOUND),
+                provider_status: 'active',
+                provider_store: 'app_store',
+                start_date: new Date('2025-06-01T00:00:00.000Z'),
+                end_date: new Date('2026-01-01T00:00:00.000Z'),
+                original_purchase_at: new Date('2025-06-01T00:00:00.000Z'),
+                will_renew: false,
+              }),
+          } as never,
+          { find: () => chain([]) } as never,
+          { find: () => chain([]) } as never,
+        ),
         new MongoUserReadAdapter(users as never),
-        { find: () => chain([]) } as never,
-        { find: () => chain([]) } as never,
       );
     }
 
