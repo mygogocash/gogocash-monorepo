@@ -6,6 +6,7 @@ import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { CONVERSION_ORDER_NUMBER_KEYS_INDEX } from 'src/withdraw/schemas/conversion.schema';
 import { TRACKING_TAP_MEMBER_OFFER_TIME_INDEX } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoUniversalSearchAdapter } from './universal-search.mongo.adapter';
 import {
   UNIVERSAL_SEARCH_MAX_LIMIT,
   UniversalSearchService,
@@ -340,11 +341,13 @@ function setup(
   };
   const service = new UniversalSearchService(
     new MongoUserReadAdapter(models.user as never),
-    models.conversion as never,
-    models.claim as never,
-    models.tap as never,
-    models.withdraw as never,
-    models.walletAdjustment as never,
+    new MongoUniversalSearchAdapter(
+      models.conversion as never,
+      models.claim as never,
+      models.tap as never,
+      models.withdraw as never,
+      models.walletAdjustment as never,
+    ),
   );
   const allCalls = () => [
     ...models.user.calls,

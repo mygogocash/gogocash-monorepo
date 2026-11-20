@@ -212,6 +212,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // GoGoPassBenefitRedemption and Point are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
   'admin/gogopass',
+  // #6402 Part 8: the admin universal search. Conversion, MissionOrder,
+  // TrackingTap, Withdraw and WalletAdjustment are injected only inside the
+  // adapter; members are read through UserReadPort (#6402 question 2, option A).
+  'admin/universal-search',
+  // #6402 Part 8: one file. The closed-beta invite sender reads a member by
+  // email only through ClosedBetaInvitePort; the rest of admin/ has not moved.
+  'admin/closed-beta-invite.service.ts',
 ]);
 
 /**

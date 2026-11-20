@@ -1,5 +1,6 @@
 import { BadRequestException, Logger } from '@nestjs/common';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import { MongoClosedBetaInviteAdapter } from './closed-beta-invite.mongo.adapter';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 
 describe('ClosedBetaInviteService', () => {
@@ -24,7 +25,7 @@ describe('ClosedBetaInviteService', () => {
     });
     service = new ClosedBetaInviteService(
       emailService as never,
-      userModel as never,
+      new MongoClosedBetaInviteAdapter(userModel as never),
     );
   });
 

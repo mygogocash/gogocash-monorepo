@@ -1,10 +1,8 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import { emailFailureKind } from 'src/email/email-delivery-error';
 import type { EmailLocale } from 'src/email/theme';
-import { User } from 'src/user/schemas/user.schema';
+import { ClosedBetaInvitePort } from './closed-beta-invite.port';
 
 const PENDING_USER_ID_CHIP = 'see Profile after install';
 const MAX_RECIPIENTS = 50;
@@ -38,6 +36,7 @@ export type ClosedBetaInviteResultRow = {
  * Operator send path for GH #1157 / GGC-202 — closed-beta invite emails.
  * Template + EmailService already exist; this is the superadmin-gated batch
  * sender so the 22-tester cohort can be onboarded without a one-off script.
+ * The member read goes through `ClosedBetaInvitePort` (#6402 Part 8).
  */
 @Injectable()
 export class ClosedBetaInviteService {
@@ -45,7 +44,7 @@ export class ClosedBetaInviteService {
 
   constructor(
     private readonly emailService: EmailService,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly members: ClosedBetaInvitePort,
   ) {}
 
   async sendInvites(input: ClosedBetaInviteInput): Promise<{
@@ -145,18 +144,7 @@ export class ClosedBetaInviteService {
       return trimmed;
     }
 
-    const user = await this.userModel
-      .findOne({ email: new RegExp(`^${escapeRegExp(email)}$`, 'i') })
-      .lean()
-      .exec();
-
-    if (user && user._id) {
-      return String(user._id);
-    }
-    return PENDING_USER_ID_CHIP;
+    const userId = await this.members.findMemberIdByEmail(email);
+    return userId ?? PENDING_USER_ID_CHIP;
   }
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

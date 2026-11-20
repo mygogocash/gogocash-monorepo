@@ -1,52 +1,35 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { canonicalConversionStatus } from 'src/common/conversion-status';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   isWithdrawRejectionCode,
   type WithdrawRejectionCode,
 } from 'src/withdraw/withdraw-rejection-code';
+import { requireTrimmedString } from 'src/common/mongo-query';
 import {
-  mongoFilter,
-  mongoIn,
-  mongoNumberOrTextIn,
-  requireTrimmedString,
-} from 'src/common/mongo-query';
-import {
-  TRACKED_ORDER_PROJECTION,
   normalizeClaimOrderNumber,
-  trackedOrderFilter,
   trackedOrderIdentity,
 } from 'src/offer/missing-order-tracked-order';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import {
   looksLikeMerchantOrderId,
   readMerchantOrder,
 } from 'src/quest-task-engine/merchant-order-claim';
-import {
-  TRACKING_TAP_MEMBER_OFFER_TIME_INDEX,
-  TrackingTap,
-} from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
 import {
   UserReadPort,
   type UniversalSearchMemberClause,
 } from 'src/user/user-read.port';
 import {
-  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
-  CONVERSION_ORDER_NUMBER_KEYS_INDEX,
-  Conversion,
-} from 'src/withdraw/schemas/conversion.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import {
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
+import {
+  UniversalSearchPort,
+  type UniversalSearchClaimMatch,
+  type UniversalSearchRow,
+} from './universal-search.port';
 
 /** Longest accepted query, the same bound as the missing-order list search. */
 export const UNIVERSAL_SEARCH_QUERY_MAX_LENGTH = 120;
@@ -61,8 +44,6 @@ const PER_CHAIN_LIMIT = 10;
  * order-key read did not show the claimant a record of it.
  */
 const CLAIM_ORDER_TRACE_LIMIT = 5;
-/** Every read is bounded: a slow plan fails instead of holding the pool. */
-const READ_MAX_TIME_MS = 3_000;
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 /** A tap id as conversions carry it in `aff_sub3` (#3109): `t_<id>`. */
@@ -252,6 +233,10 @@ type OrderKeyRead = { rows: Seeded<UniversalSearchConversion>[]; cut: boolean };
  * Country scope: users, partner records and payouts carry `market` and are
  * filtered by it; claims, taps and compensations are kept only when their
  * member is in scope. An admin with no assigned country gets nothing.
+ *
+ * Members are read through `UserReadPort`, and every other record through
+ * `UniversalSearchPort` (#6402 Part 8), which sends the reads above call for
+ * call. Which rows count, the caps, the scope rules and the shapes stay here.
  */
 @Injectable()
 export class UniversalSearchService {
@@ -259,16 +244,7 @@ export class UniversalSearchService {
 
   constructor(
     private readonly users: UserReadPort,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(MissionOrder.name)
-    private readonly claimModel: Model<MissionOrder>,
-    @InjectModel(TrackingTap.name)
-    private readonly tapModel: Model<TrackingTap>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(WalletAdjustment.name)
-    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
+    private readonly store: UniversalSearchPort,
   ) {}
 
   async search(
@@ -505,11 +481,9 @@ export class UniversalSearchService {
     access: AdminGeoAccess,
   ): Promise<Seeded<UniversalSearchConversion>[]> {
     if (!kinds.has('partner_record')) return [];
-    const rows = await this.readConversions(
-      { conversion_id: mongoNumberOrTextIn(query) },
-      limit,
-      access,
-    );
+    const rows = (
+      await this.store.findConversionsById(query, access.countrySet, limit)
+    ).map(toConversion);
     return rows.map((row) => ({ ...row, seed: 'partner_record' as const }));
   }
 
@@ -538,20 +512,11 @@ export class UniversalSearchService {
   ): Promise<OrderKeyRead | null> {
     if (key === null) return { rows: [], cut: false };
     try {
-      const rows = (await this.conversionModel
-        .find(
-          mergeMarketScope(
-            mongoFilter({ [CONVERSION_ORDER_NUMBER_KEYS_FIELD]: key }),
-            access.countrySet,
-          ),
-        )
-        .select(CONVERSION_PROJECTION)
-        .sort({ datetime_conversion: -1 })
-        .limit(EXPAND_LIMIT)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .hint(CONVERSION_ORDER_NUMBER_KEYS_INDEX)
-        .lean()
-        .exec()) as unknown as Row[];
+      const rows = await this.store.findConversionsByOrderKey(
+        key,
+        access.countrySet,
+        EXPAND_LIMIT,
+      );
       const named = rows.filter((row) => recordOrderNumber(row) === key);
       return {
         rows: named.slice(0, limit).map((row) => ({
@@ -580,11 +545,13 @@ export class UniversalSearchService {
       .filter((id) => Number.isSafeInteger(id))
       .slice(0, EXPAND_LIMIT);
     if (numeric.length === 0) return [];
-    return this.readConversions(
-      { conversion_id: mongoIn(numeric) },
-      EXPAND_LIMIT,
-      access,
-    );
+    return (
+      await this.store.findConversionsByIds(
+        numeric,
+        access.countrySet,
+        EXPAND_LIMIT,
+      )
+    ).map(toConversion);
   }
 
   private async conversionsForMembers(
@@ -592,11 +559,13 @@ export class UniversalSearchService {
     access: AdminGeoAccess,
   ): Promise<Seeded<UniversalSearchConversion>[]> {
     if (userIds.length === 0) return [];
-    return this.readConversions(
-      { user_id: mongoIn(toObjectIds(userIds)) },
-      EXPAND_LIMIT,
-      access,
-    );
+    return (
+      await this.store.findConversionsOfMembers(
+        userIds,
+        access.countrySet,
+        EXPAND_LIMIT,
+      )
+    ).map(toConversion);
   }
 
   /**
@@ -612,22 +581,12 @@ export class UniversalSearchService {
     const reads = claims.map(async (claim) => {
       const orderNumber = normalizeClaimOrderNumber(claim.hit.order_id);
       if (!orderNumber || !claim.userId) return [];
-      const rows = (await this.conversionModel
-        .find(
-          mergeMarketScope(
-            trackedOrderFilter(
-              new Types.ObjectId(claim.userId),
-              orderNumber,
-            ) as Row,
-            access.countrySet,
-          ),
-        )
-        .select(CONVERSION_PROJECTION)
-        .sort({ datetime_conversion: -1 })
-        .limit(PER_CHAIN_LIMIT)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .lean()
-        .exec()) as unknown as Row[];
+      const rows = await this.store.findMemberConversionsForOrder(
+        claim.userId,
+        orderNumber,
+        access.countrySet,
+        PER_CHAIN_LIMIT,
+      );
       return rows
         .filter((row) => trackedOrderIdentity(row, orderNumber))
         .map(toConversion);
@@ -663,22 +622,6 @@ export class UniversalSearchService {
     );
   }
 
-  private async readConversions(
-    filter: Row,
-    limit: number,
-    access: AdminGeoAccess,
-  ): Promise<Seeded<UniversalSearchConversion>[]> {
-    const rows = (await this.conversionModel
-      .find(mergeMarketScope(mongoFilter(filter), access.countrySet))
-      .select(CONVERSION_PROJECTION)
-      .sort({ datetime_conversion: -1 })
-      .limit(limit)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Row[];
-    return rows.map(toConversion);
-  }
-
   /**
    * Claims by id (indexed) and by exact order number. `missionorders` has no
    * index on `order_id`; this is the one unindexed read, on the claims
@@ -690,19 +633,15 @@ export class UniversalSearchService {
     kinds: ReadonlySet<UniversalSearchQueryKind>,
     limit: number,
   ): Promise<Seeded<UniversalSearchClaim>[] | null> {
-    const or: Row[] = [];
-    if (kinds.has('claim_id')) {
-      or.push({ _id: new Types.ObjectId(query) });
-    }
-    if (kinds.has('order_number')) {
-      const pattern = {
-        $regex: `^\\s*${escapeRegexLiteral(query)}\\s*$`,
-        $options: 'i',
-      };
-      or.push({ order_id: pattern }, { orderId: pattern });
-    }
-    if (or.length === 0) return [];
-    const rows = await this.readClaims({ $or: or }, limit);
+    const byId = kinds.has('claim_id');
+    const byOrder = kinds.has('order_number');
+    if (!byId && !byOrder) return [];
+    const match: UniversalSearchClaimMatch = byId
+      ? { claimId: query, ...(byOrder ? { orderNumber: query } : {}) }
+      : { orderNumber: query };
+    const rows = await this.readClaims(() =>
+      this.store.findClaims(match, limit),
+    );
     return rows?.map((row) => ({
       ...row,
       seed: row.hit._id === query.toLowerCase() ? 'claim' : 'order_number',
@@ -713,30 +652,22 @@ export class UniversalSearchService {
     userIds: string[],
   ): Promise<Seeded<UniversalSearchClaim>[] | null> {
     if (userIds.length === 0) return [];
-    return this.readClaims(
-      { user_id: mongoIn(toObjectIds(userIds)) },
-      EXPAND_LIMIT,
+    return this.readClaims(() =>
+      this.store.findClaimsOfMembers(userIds, EXPAND_LIMIT),
     );
   }
 
   /**
    * Null when the read fails (the claims reads are the unindexed ones and the
    * likeliest to pass `maxTimeMS`): the result then says claims could not be
-   * read, and everything else still answers.
+   * read, and everything else still answers. The read starts inside the
+   * `try`, so every way it can fail reaches the catch.
    */
   private async readClaims(
-    filter: Row,
-    limit: number,
+    read: () => Promise<UniversalSearchRow[]>,
   ): Promise<Seeded<UniversalSearchClaim>[] | null> {
     try {
-      const rows = (await this.claimModel
-        .find(mongoFilter(filter))
-        .select(CLAIM_PROJECTION)
-        .sort({ createdAt: -1 })
-        .limit(limit)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .lean()
-        .exec()) as unknown as Row[];
+      const rows = await read();
       return rows.map(toClaim);
     } catch (error) {
       this.logger.warn(
@@ -755,7 +686,7 @@ export class UniversalSearchService {
   ): Promise<Seeded<UniversalSearchTap>[]> {
     if (!kinds.has('tap_id')) return [];
     const hex = TAP_REF.exec(query)?.[1] ?? query;
-    const rows = await this.readTaps({ _id: new Types.ObjectId(hex) }, limit);
+    const rows = (await this.store.findTapById(hex, limit)).map(toTap);
     return rows.map((row) => ({ ...row, seed: 'tap' as const }));
   }
 
@@ -773,15 +704,7 @@ export class UniversalSearchService {
   ): Promise<Seeded<UniversalSearchTap>[] | null> {
     if (userIds.length === 0) return [];
     try {
-      const rows = (await this.tapModel
-        .find(mongoFilter({ user_id: mongoIn(toObjectIds(userIds)) }))
-        .select(TAP_PROJECTION)
-        .sort({ occurred_at: -1 })
-        .limit(EXPAND_LIMIT)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .hint(TRACKING_TAP_MEMBER_OFFER_TIME_INDEX)
-        .lean()
-        .exec()) as unknown as Row[];
+      const rows = await this.store.findTapsOfMembers(userIds, EXPAND_LIMIT);
       return rows.map(toTap);
     } catch (error) {
       this.logger.warn(
@@ -793,21 +716,6 @@ export class UniversalSearchService {
     }
   }
 
-  private async readTaps(
-    filter: Row,
-    limit: number,
-  ): Promise<Seeded<UniversalSearchTap>[]> {
-    const rows = (await this.tapModel
-      .find(mongoFilter(filter))
-      .select(TAP_PROJECTION)
-      .sort({ occurred_at: -1 })
-      .limit(limit)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Row[];
-    return rows.map(toTap);
-  }
-
   private async findPayoutsById(
     query: string,
     kinds: ReadonlySet<UniversalSearchQueryKind>,
@@ -815,11 +723,9 @@ export class UniversalSearchService {
     access: AdminGeoAccess,
   ): Promise<Seeded<UniversalSearchPayout>[]> {
     if (!kinds.has('payout_id')) return [];
-    const rows = await this.readPayouts(
-      { _id: new Types.ObjectId(query) },
-      limit,
-      access,
-    );
+    const rows = (
+      await this.store.findPayoutById(query, access.countrySet, limit)
+    ).map(toPayout);
     return rows.map((row) => ({ ...row, seed: 'payout' as const }));
   }
 
@@ -828,27 +734,13 @@ export class UniversalSearchService {
     access: AdminGeoAccess,
   ): Promise<Seeded<UniversalSearchPayout>[]> {
     if (userIds.length === 0) return [];
-    return this.readPayouts(
-      { user_id: mongoIn(toObjectIds(userIds)) },
-      EXPAND_LIMIT,
-      access,
-    );
-  }
-
-  private async readPayouts(
-    filter: Row,
-    limit: number,
-    access: AdminGeoAccess,
-  ): Promise<Seeded<UniversalSearchPayout>[]> {
-    const rows = (await this.withdrawModel
-      .find(mergeMarketScope(mongoFilter(filter), access.countrySet))
-      .select(PAYOUT_PROJECTION)
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Row[];
-    return rows.map(toPayout);
+    return (
+      await this.store.findPayoutsOfMembers(
+        userIds,
+        access.countrySet,
+        EXPAND_LIMIT,
+      )
+    ).map(toPayout);
   }
 
   /**
@@ -864,20 +756,10 @@ export class UniversalSearchService {
   ): Promise<Seeded<UniversalSearchCompensation>[] | null> {
     if (userIds.length === 0) return [];
     try {
-      const rows = (await this.walletAdjustmentModel
-        .find(
-          mongoFilter({
-            user_id: mongoIn(toObjectIds(userIds)),
-            type: 'credit',
-            reward_kind: 'compensation',
-          }),
-        )
-        .select(COMPENSATION_PROJECTION)
-        .sort({ createdAt: -1 })
-        .limit(EXPAND_LIMIT)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .lean()
-        .exec()) as unknown as Row[];
+      const rows = await this.store.findCompensationsOfMembers(
+        userIds,
+        EXPAND_LIMIT,
+      );
       return rows.map(toCompensation);
     } catch (error) {
       this.logger.warn(
@@ -889,56 +771,6 @@ export class UniversalSearchService {
     }
   }
 }
-
-/** What the merchant-order reader needs, plus scope and the tap link. */
-const CONVERSION_PROJECTION = `${TRACKED_ORDER_PROJECTION} source provider_account user_id market tap_id`;
-
-const CLAIM_PROJECTION = {
-  _id: 1,
-  order_id: 1,
-  orderId: 1,
-  status: 1,
-  user_id: 1,
-  purchase_date: 1,
-  createdAt: 1,
-  'offer_snapshot.name': 1,
-  partner_record_status: 1,
-  partner_record_conversion_ids: 1,
-} as const;
-
-const TAP_PROJECTION = {
-  _id: 1,
-  user_id: 1,
-  offer_id: 1,
-  partner: 1,
-  flow: 1,
-  result: 1,
-  occurred_at: 1,
-} as const;
-
-const PAYOUT_PROJECTION = {
-  _id: 1,
-  user_id: 1,
-  status: 1,
-  rejection_code: 1,
-  amount_net: 1,
-  currency: 1,
-  market: 1,
-  createdAt: 1,
-} as const;
-
-/** The eight fields the search shows: never the reason, reference or admin fields. */
-const COMPENSATION_PROJECTION = {
-  _id: 1,
-  user_id: 1,
-  amount: 1,
-  currency: 1,
-  createdAt: 1,
-  'compensation_order.partner': 1,
-  'compensation_order.shop_offer_id': 1,
-  'compensation_order.shop_name': 1,
-  'compensation_order.order_number': 1,
-} as const;
 
 /** Validate the raw query: a non-empty string, bounded, no control characters. */
 function requireSearchQuery(raw: unknown): string {
@@ -1017,12 +849,6 @@ function uniqueStrings(values: string[]): string[] {
 
 function uniqueIds(values: Array<string | undefined>): string[] {
   return uniqueStrings(values.filter((id): id is string => Boolean(id)));
-}
-
-function toObjectIds(ids: string[]): Types.ObjectId[] {
-  return ids
-    .filter((id) => OBJECT_ID_HEX.test(id))
-    .map((id) => new Types.ObjectId(id));
 }
 
 function hexId(value: unknown): string | undefined {

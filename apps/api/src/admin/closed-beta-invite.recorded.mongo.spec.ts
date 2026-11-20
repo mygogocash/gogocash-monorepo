@@ -21,6 +21,7 @@ import type { EffectSource } from 'src/test-support/recorded-response';
 import { recordedServiceCalls } from 'src/test-support/recorded-service-call';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoClosedBetaInviteAdapter } from './closed-beta-invite.mongo.adapter';
 import {
   ClosedBetaInviteService,
   type ClosedBetaInviteInput,
@@ -146,7 +147,10 @@ describeLocalMongo(
     };
 
     const service = () =>
-      new ClosedBetaInviteService({ sendBetaInvite } as never, users);
+      new ClosedBetaInviteService(
+        { sendBetaInvite } as never,
+        new MongoClosedBetaInviteAdapter(users),
+      );
 
     beforeAll(async () => {
       const database = `recorded_closed_beta_invite_${process.pid}_${Date.now()}`;

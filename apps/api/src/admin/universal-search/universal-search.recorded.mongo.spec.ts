@@ -47,6 +47,7 @@ import {
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { UniversalSearchController } from './universal-search.controller';
+import { UNIVERSAL_SEARCH_PORT_PROVIDER } from './universal-search.mongo.adapter';
 import { UniversalSearchService } from './universal-search.service';
 import {
   CLAIMS,
@@ -110,7 +111,12 @@ import {
     UserDataModule,
   ],
   controllers: [UniversalSearchController],
-  providers: [UniversalSearchService, AdminActivityService, RolesGuard],
+  providers: [
+    UniversalSearchService,
+    UNIVERSAL_SEARCH_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class UniversalSearchRecordedModule {}
 
