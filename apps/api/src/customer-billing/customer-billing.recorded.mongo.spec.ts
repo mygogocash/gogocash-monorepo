@@ -267,6 +267,45 @@ const held = (
   reserved_until: until,
 });
 
+/** `user`'s activated seat under `appUserId`. */
+const seat = (
+  user: Types.ObjectId,
+  appUserId: string,
+  extra: Row = {},
+): Row => ({
+  status: 'activated',
+  user_id: user,
+  app_user_id: appUserId,
+  activated_at: SEEDED,
+  ...extra,
+});
+
+/** `user`'s purchase started a day before the clock under `appUserId`. */
+const startedPurchase = (
+  user: Types.ObjectId,
+  appUserId: string,
+  extra: Row = {},
+): Row => ({
+  status: 'purchase_started',
+  user_id: user,
+  app_user_id: appUserId,
+  reservation_attempt_id: ATTEMPT,
+  purchase_started_at: at(-DAY),
+  ...extra,
+});
+
+/**
+ * Eleven inactive looks, the last exactly 30 minutes ago, on a purchase
+ * started exactly 72 hours ago: a lapsed sync of the member's own started
+ * purchase releases it (y07).
+ */
+const ELEVEN_LOOKS: Row = {
+  purchase_started_at: at(-72 * 60 * MINUTE),
+  provider_inactive_observations: 11,
+  last_provider_inactive_at: at(-30 * MINUTE),
+  last_provider_status: 'expired',
+};
+
 /** A seat holder's RevenueCat id (synthetic members who are not in these steps). */
 const seatApp = (group: number, n: number) =>
   `6404abcd-0000-4000-8000-${group}${String(n).padStart(11, '0')}`;
@@ -1500,6 +1539,53 @@ describeLocalMongo(
           status(),
           { memberships: [membership(M.other, { source: 'admin' })] },
         ],
+        // The id claim re-checks eligibility in its own filter: each step
+        // flags the member right before the claim, one guard at a time.
+        [
+          'g66-status-id-draw-misses-a-member-disabled-before-it-and-answers-401',
+          status(),
+          {
+            as: M.noId,
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne({ _id: M.noId }, { $set: { disabled: true } })
+                .then(() => undefined),
+            ),
+          },
+        ],
+        [
+          'g67-status-id-draw-misses-a-member-marked-pending-deletion-before-it-and-answers-401',
+          status(),
+          {
+            as: M.noId,
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne(
+                  { _id: M.noId },
+                  { $set: { deletion_requested_at: at(-MINUTE) } },
+                )
+                .then(() => undefined),
+            ),
+          },
+        ],
+        [
+          'g68-status-id-draw-misses-a-member-erased-before-it-and-answers-401',
+          status(),
+          {
+            as: M.noId,
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne(
+                  { _id: M.noId },
+                  { $set: { anonymized_at: at(-MINUTE) } },
+                )
+                .then(() => undefined),
+            ),
+          },
+        ],
         // ---------------- POST /customer-billing/gogopass/sync ----------------
         [
           'y01-sync-of-a-purchase-activates-the-started-permit-and-writes-the-membership',
@@ -2056,6 +2142,325 @@ describeLocalMongo(
             ),
           },
         ],
+        // The permit activation write: a permit that differs from the member's
+        // started purchase in one clause each (status, member, app id).
+        [
+          'y43-sync-of-a-purchase-with-only-a-reservation-answers-409',
+          sync(),
+          { permits: [permit(1, held(M.member, app(1)))] },
+        ],
+        [
+          'y44-sync-of-a-purchase-leaves-another-members-started-purchase-under-the-same-app-id-and-answers-409',
+          sync(),
+          { permits: [permit(1, startedPurchase(M.other, app(1)))] },
+        ],
+        [
+          'y45-sync-of-a-purchase-started-under-another-app-id-answers-409',
+          sync(),
+          { permits: [permit(1, startedPurchase(M.member, app(70)))] },
+        ],
+        // The membership write: another member's RevenueCat membership, and an
+        // observation another writer stores right before the write (newer,
+        // then at the snapshot's own instant).
+        [
+          'y46-sync-of-a-purchase-leaves-another-members-revenuecat-membership',
+          sync(),
+          {
+            memberships: [
+              membership(M.other, { provider_app_user_id: app(12) }),
+            ],
+            permits: [permit(1, startedPurchase(M.member, app(1)))],
+          },
+        ],
+        [
+          'y47-sync-membership-write-misses-a-newer-observation-stored-before-it',
+          sync(),
+          {
+            memberships: [membership(M.member)],
+            permits: [permit(1, seat(M.member, app(1)))],
+            around: f.secondWriter(
+              'Membership',
+              'findOneAndUpdate',
+              1,
+              (rows) =>
+                rows
+                  .collection('memberships')
+                  .updateOne(
+                    { user_id: M.member },
+                    {
+                      $set: {
+                        provider_observed_at: NOW,
+                        end_date: at(5 * DAY),
+                      },
+                    },
+                  )
+                  .then(() => undefined),
+            ),
+          },
+        ],
+        [
+          'y48-sync-membership-write-takes-an-observation-stored-at-the-same-instant',
+          sync(),
+          {
+            memberships: [membership(M.member)],
+            permits: [permit(1, seat(M.member, app(1)))],
+            around: f.secondWriter(
+              'Membership',
+              'findOneAndUpdate',
+              1,
+              (rows) =>
+                rows
+                  .collection('memberships')
+                  .updateOne(
+                    { user_id: M.member },
+                    {
+                      $set: {
+                        provider_observed_at: at(-MINUTE),
+                        end_date: at(5 * DAY),
+                      },
+                    },
+                  )
+                  .then(() => undefined),
+            ),
+          },
+        ],
+        // The badge write re-checks the member in its own filter: the member
+        // is marked pending deletion right before it.
+        [
+          'y49-sync-badge-write-misses-a-member-marked-pending-deletion-before-it',
+          sync(),
+          {
+            permits: [permit(1, seat(M.member, app(1)))],
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne(
+                  { _id: M.member },
+                  { $set: { deletion_requested_at: at(-MINUTE) } },
+                )
+                .then(() => undefined),
+            ),
+          },
+        ],
+        // The activated read before the activation write: a seat that differs
+        // from the member's in one clause.
+        [
+          'y50-sync-of-a-purchase-with-a-seat-activated-under-another-app-id-answers-409',
+          sync(),
+          { permits: [permit(1, seat(M.member, app(70)))] },
+        ],
+        [
+          'y51-sync-of-a-purchase-with-another-members-seat-under-the-same-app-id-answers-409',
+          sync(),
+          { permits: [permit(1, seat(M.other, app(1)))] },
+        ],
+        // The membership write at each call site: the purchase upsert and the
+        // expiry write, one clause each.
+        [
+          'y52-sync-membership-turned-manual-before-the-purchase-write-answers-409',
+          sync(),
+          {
+            memberships: [membership(M.member)],
+            permits: [permit(1, seat(M.member, app(1)))],
+            around: f.secondWriter(
+              'Membership',
+              'findOneAndUpdate',
+              1,
+              (rows) =>
+                rows
+                  .collection('memberships')
+                  .updateOne(
+                    { user_id: M.member },
+                    { $set: { source: 'admin' } },
+                  )
+                  .then(() => undefined),
+            ),
+          },
+        ],
+        [
+          'y53-sync-of-a-purchase-rewrites-a-membership-with-no-observation-time',
+          sync(),
+          {
+            memberships: [
+              without(membership(M.member), 'provider_observed_at'),
+            ],
+            permits: [permit(1, seat(M.member, app(1)))],
+          },
+        ],
+        [
+          'y54-sync-of-a-lapsed-snapshot-expires-a-membership-with-no-observation-time',
+          sync(),
+          {
+            snapshot: lapsed(),
+            memberships: [
+              without(membership(M.member), 'provider_observed_at'),
+            ],
+          },
+        ],
+        [
+          'y55-sync-of-a-lapsed-snapshot-leaves-another-members-revenuecat-membership',
+          sync(),
+          {
+            snapshot: lapsed(),
+            memberships: [
+              membership(M.other, { provider_app_user_id: app(12) }),
+              membership(M.member),
+            ],
+          },
+        ],
+        [
+          'y56-sync-expiry-write-misses-a-newer-observation-stored-before-it',
+          sync(),
+          {
+            snapshot: lapsed(),
+            memberships: [membership(M.member)],
+            around: f.secondWriter(
+              'Membership',
+              'findOneAndUpdate',
+              1,
+              (rows) =>
+                rows
+                  .collection('memberships')
+                  .updateOne(
+                    { user_id: M.member },
+                    {
+                      $set: {
+                        provider_observed_at: NOW,
+                        end_date: at(5 * DAY),
+                      },
+                    },
+                  )
+                  .then(() => undefined),
+            ),
+          },
+        ],
+        [
+          'y57-sync-expiry-write-takes-an-observation-stored-at-the-same-instant',
+          sync(),
+          {
+            snapshot: lapsed(),
+            memberships: [membership(M.member)],
+            around: f.secondWriter(
+              'Membership',
+              'findOneAndUpdate',
+              1,
+              (rows) =>
+                rows
+                  .collection('memberships')
+                  .updateOne(
+                    { user_id: M.member },
+                    {
+                      $set: {
+                        provider_observed_at: at(-MINUTE),
+                        end_date: at(5 * DAY),
+                      },
+                    },
+                  )
+                  .then(() => undefined),
+            ),
+          },
+        ],
+        // The badge write's other guards (y42 and y49 pin the RevenueCat id
+        // and the pending deletion): one change each right before the write.
+        [
+          'y58-sync-badge-write-misses-a-member-disabled-before-it',
+          sync(),
+          {
+            permits: [permit(1, seat(M.member, app(1)))],
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne({ _id: M.member }, { $set: { disabled: true } })
+                .then(() => undefined),
+            ),
+          },
+        ],
+        [
+          'y59-sync-badge-write-misses-a-member-erased-before-it',
+          sync(),
+          {
+            permits: [permit(1, seat(M.member, app(1)))],
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne(
+                  { _id: M.member },
+                  { $set: { anonymized_at: at(-MINUTE) } },
+                )
+                .then(() => undefined),
+            ),
+          },
+        ],
+        [
+          'y60-sync-badge-write-leaves-another-member-who-took-the-revenuecat-id-before-it',
+          sync(),
+          {
+            permits: [permit(1, seat(M.member, app(1)))],
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne(
+                  { _id: M.member },
+                  { $set: { revenuecat_app_user_id: app(71) } },
+                )
+                .then(() =>
+                  rows
+                    .collection('users')
+                    .updateOne(
+                      { _id: M.other },
+                      { $set: { revenuecat_app_user_id: app(1) } },
+                    ),
+                )
+                .then(() => undefined),
+            ),
+          },
+        ],
+        // The release after inactive looks and the inactive look: a permit
+        // that differs in one clause of their shared identity, and a last look
+        // stored as null.
+        [
+          'y61-sync-twelfth-inactive-look-leaves-a-started-purchase-under-another-app-id',
+          sync(),
+          {
+            snapshot: lapsed(),
+            permits: [
+              permit(1, startedPurchase(M.member, app(70), ELEVEN_LOOKS)),
+            ],
+          },
+        ],
+        [
+          'y62-sync-twelfth-inactive-look-leaves-another-members-started-purchase-under-the-same-app-id',
+          sync(),
+          {
+            snapshot: lapsed(),
+            permits: [
+              permit(1, startedPurchase(M.other, app(1), ELEVEN_LOOKS)),
+            ],
+          },
+        ],
+        [
+          'y63-sync-twelfth-inactive-look-leaves-a-seat-that-carries-eleven-looks',
+          sync(),
+          {
+            snapshot: lapsed(),
+            permits: [permit(1, seat(M.member, app(1), ELEVEN_LOOKS))],
+          },
+        ],
+        [
+          'y64-sync-inactive-look-counts-a-started-purchase-whose-last-look-is-stored-as-null',
+          sync(),
+          {
+            snapshot: lapsed(),
+            permits: [
+              permit(
+                1,
+                startedPurchase(M.member, app(1), {
+                  last_provider_inactive_at: null,
+                }),
+              ),
+            ],
+          },
+        ],
         // ---------------- POST /customer-billing/gogopass/permit ----------------
         ['v01-reserve-takes-slot-one', reserve(), {}],
         [
@@ -2327,6 +2732,26 @@ describeLocalMongo(
           'v33-reserve-ignores-another-members-manual-membership',
           reserve(),
           { memberships: [membership(M.other, { source: 'admin' })] },
+        ],
+        // The slot write's own clauses: the slot number (slot 3 is stored
+        // before slot 2), and the status of the ended-reservation branch (no
+        // write today leaves a reservation time on a seat).
+        [
+          'v34-reserve-takes-the-lowest-free-slot-whatever-order-the-slots-are-stored-in',
+          reserve(),
+          {
+            permits: [permit(1, seat(M.other, app(12))), permit(3), permit(2)],
+          },
+        ],
+        [
+          'v35-reserve-passes-a-seat-that-carries-an-ended-reservation-time',
+          reserve(),
+          {
+            permits: [
+              permit(1, seat(M.other, app(12), { reserved_until: at(-DAY) })),
+              permit(2),
+            ],
+          },
         ],
         // ---------------- POST /customer-billing/gogopass/permit/release ----------------
         [

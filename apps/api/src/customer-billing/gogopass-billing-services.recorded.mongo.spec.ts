@@ -419,6 +419,21 @@ function memberLedgerRows(): Row[] {
   ];
 }
 
+/**
+ * MEMBER's own row stored under an earlier RevenueCat id (an anonymous id
+ * before log-in): unlike rows 1 and 2, it matches the member read only through
+ * its member link, the other branch of the `$or`.
+ */
+function olderIdRow(): Row {
+  return ledgerRow(19, {
+    user_id: MEMBER,
+    app_user_id: '$RCAnonymousID:synthetic0119',
+    event_type: 'renewal',
+    environment: 'production',
+    observed_at: date('2026-10-31T00:00:00.000Z'),
+  });
+}
+
 describeLocalMongo(
   'GoGoPass billing services, recorded output and effects (#6404 Part 1)',
   () => {
@@ -1286,6 +1301,7 @@ describeLocalMongo(
         env: Row = {},
         around: (run: () => Promise<unknown>) => Promise<unknown> = (run) =>
           run(),
+        ledgerRows: Row[] = memberLedgerRows(),
       ) =>
         replay(
           name,
@@ -1308,7 +1324,7 @@ describeLocalMongo(
             ),
           async () => {
             concurrentReads = true;
-            await seed(memberLedgerRows());
+            await seed(ledgerRows);
           },
         );
 
@@ -1418,6 +1434,18 @@ describeLocalMongo(
           },
         ));
 
+      it('m19 a member sees a linked row stored under an older RevenueCat id', () =>
+        page(
+          'm19-member-sees-a-linked-row-under-an-older-revenuecat-id',
+          'member with a RevenueCat id and a linked row under an older id',
+          MEMBER,
+          undefined,
+          undefined,
+          {},
+          undefined,
+          [...memberLedgerRows(), olderIdRow()],
+        ));
+
       it('m14 the account read fails', () =>
         page(
           'm14-account-read-fails-and-the-call-rejects',
@@ -1493,6 +1521,7 @@ describeLocalMongo(
         userId: string,
         around: (run: () => Promise<unknown>) => Promise<unknown> = (run) =>
           run(),
+        ledgerRows: Row[] = memberLedgerRows(),
       ) =>
         replay(
           name,
@@ -1503,7 +1532,7 @@ describeLocalMongo(
             userId,
           },
           () => around(() => settle(() => memberData.gatherForUser(userId))),
-          () => seed(memberLedgerRows()),
+          () => seed(ledgerRows),
         );
 
       it('x01 an id that is not an ObjectId exports nothing and reads nothing', () =>
@@ -1569,6 +1598,15 @@ describeLocalMongo(
               spy.mockRestore();
             }
           },
+        ));
+
+      it('x08 a member exports a linked row stored under an older RevenueCat id', () =>
+        gather(
+          'x08-member-exports-a-linked-row-under-an-older-revenuecat-id',
+          'member with a RevenueCat id and a linked row under an older id',
+          MEMBER.toHexString(),
+          undefined,
+          [...memberLedgerRows(), olderIdRow()],
         ));
     });
   },

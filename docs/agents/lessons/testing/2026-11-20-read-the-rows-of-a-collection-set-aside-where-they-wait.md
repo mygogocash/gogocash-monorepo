@@ -2,4 +2,4 @@
 
 - Lesson: To make a read fail at the store, or a collection go missing, during one recorded step, rename the collection aside and put a failing view (or nothing) under its name, then rename it back in `finally`. The step's row effects read before and after the request, so they must follow the rename: give `changedRowsIn` a connection whose `collection(name)` reads the kept-aside copy while it is aside (`asideAware` in `customer-billing/testing/recording-kit.ts`). Otherwise the effect's own read fails on the view, or reports every row deleted while the collection is missing. A view also fails `listIndexes` with `CommandNotSupportedOnView` (code 166), which is how a step records a failed index listing as distinct from a missing collection (`NamespaceNotFound`, code 26).
 - Why: The GoGoPass readiness check and the member reads needed store-level failures on collections the step also records rows of; a spy on the model would stop firing once a Part moves the call.
-- Source: #6404 (Part 1, `customer-billing/testing/recording-kit.ts`)
+- Source: #6842 (#6404 Part 1, `customer-billing/testing/recording-kit.ts`)
