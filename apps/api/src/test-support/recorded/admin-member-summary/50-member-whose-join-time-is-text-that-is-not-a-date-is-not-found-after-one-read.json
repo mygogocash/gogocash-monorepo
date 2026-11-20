@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b00000000000000000019/summary"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-BtQhAMPOqiuK2L3N9F2yR6HqEPg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "No member with that id.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/4c0b00000000000000000019/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"4c0b00000000000000000019\"}},\"projection\":{\"market\":1,\"createdAt\":1,\"disabled\":1,\"wallet_frozen\":1,\"membership_tier\":1,\"merged_into_user_id\":1,\"anonymized_at\":1,\"email_verified\":1,\"verified_phone_e164\":1,\"mycashback_linked_ids\":1,\"deletion_scheduled_for\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/members/4c0b00000000000000000019/summary → 404: No member with that id."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

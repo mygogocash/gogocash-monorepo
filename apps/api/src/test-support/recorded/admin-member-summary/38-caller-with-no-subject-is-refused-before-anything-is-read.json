@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b00000000000000000001/summary"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-DG3RnNwiqlnFmG6Ec7xuhDycSj0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/4c0b00000000000000000001/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/members/4c0b00000000000000000001/summary → 401: Your admin session is missing an identity. Please sign in again."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

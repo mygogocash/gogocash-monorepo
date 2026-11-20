@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b00000000000000000016/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "301",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12d-ckevPq1c8wuUQvvpSb8bUD14430\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "4c0b00000000000000000016",
+      "market": "TH",
+      "member_since_day": "2026-10-01",
+      "status": "active",
+      "membership": "none",
+      "counts": {
+        "conversions": 0,
+        "withdrawals": 0
+      },
+      "money": [],
+      "flags": {
+        "wallet_frozen": false,
+        "deletion_scheduled": false,
+        "email_verified": true,
+        "phone_verified": false,
+        "linked_mycashback": false
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.summary_viewed",
+        "entity_type": "user",
+        "entity_id": "4c0b00000000000000000016",
+        "summary": "Viewed a member summary",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "4c0b00000000000000000016"
+          ],
+          "market": "TH"
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000016\"},\"4c0b00000000000000000016\"]},\"conversion_status\":{\"$ne\":\"rejected\"}}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"cashback_total\":{\"$sum\":{\"$ifNull\":[\"$locked_cashback\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000016\"},\"4c0b00000000000000000016\"]},\"status\":{\"$nin\":[\"rejected\",\"returned\"]},\"$or\":[{\"parent_withdraw_id\":null},{\"parent_withdraw_id\":{\"$exists\":false}}]}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"withdrawn_total\":{\"$sum\":{\"$ifNull\":[\"$amount_net\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"4c0b00000000000000000016\"}},\"projection\":{\"market\":1,\"createdAt\":1,\"disabled\":1,\"wallet_frozen\":1,\"membership_tier\":1,\"merged_into_user_id\":1,\"anonymized_at\":1,\"email_verified\":1,\"verified_phone_e164\":1,\"mycashback_linked_ids\":1,\"deletion_scheduled_for\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

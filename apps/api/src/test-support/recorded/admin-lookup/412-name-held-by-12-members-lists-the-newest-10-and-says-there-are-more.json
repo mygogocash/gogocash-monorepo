@@ -1,0 +1,187 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "pangolin"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2117",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"845-coD8JHfCd4RAOOc1WBYZ2tI9lpM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [
+        {
+          "userId": "4c0b00000000000000000112",
+          "name": {
+            "displayName": "Pangolin 12",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000111",
+          "name": {
+            "displayName": "Pangolin 11",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000110",
+          "name": {
+            "displayName": "Pangolin 10",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000109",
+          "name": {
+            "displayName": "Pangolin 09",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000108",
+          "name": {
+            "displayName": "Pangolin 08",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000107",
+          "name": {
+            "displayName": "Pangolin 07",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000106",
+          "name": {
+            "displayName": "Pangolin 06",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000105",
+          "name": {
+            "displayName": "Pangolin 05",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000104",
+          "name": {
+            "displayName": "Pangolin 04",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000103",
+          "name": {
+            "displayName": "Pangolin 03",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        }
+      ],
+      "membersMore": true,
+      "records": [],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 10,
+          "query_kind": "text",
+          "query_len": 8,
+          "subject_ids": [
+            "4c0b00000000000000000112",
+            "4c0b00000000000000000111",
+            "4c0b00000000000000000110",
+            "4c0b00000000000000000109",
+            "4c0b00000000000000000108",
+            "4c0b00000000000000000107",
+            "4c0b00000000000000000106",
+            "4c0b00000000000000000105",
+            "4c0b00000000000000000104",
+            "4c0b00000000000000000103"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"username\":{\"$regex\":\"pangolin\",\"$options\":\"i\"}},{\"email\":{\"$regex\":\"^pangolin\"}}],\"anonymized_at\":null},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

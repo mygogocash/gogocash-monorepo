@@ -1,0 +1,52 @@
+{
+  "call": "recordBrandMintCircuitFailure:count-refused",
+  "output": {
+    "ok": true,
+    "value": null,
+    "json": "null"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "mint_circuit_last_failure_at": {
+              "$date": "2026-11-19T07:50:00.000Z"
+            },
+            "mint_circuit_updated_at": {
+              "$date": "2026-11-19T07:50:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-19T07:50:00.000Z"
+            }
+          },
+          "$inc": {
+            "consecutive_mint_failures": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      }
+    ],
+    "exact": [
+      "{\"findAndModify\":\"offers\",\"query\":{\"_id\":{\"$oid\":\"0fb100000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"consecutive_mint_failures\":1,\"tracking_liveness_skip_auto_hide\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1},\"update\":{\"$set\":{\"mint_circuit_last_failure_at\":{\"$date\":\"2026-11-19T07:50:00.000Z\"},\"mint_circuit_updated_at\":{\"$date\":\"2026-11-19T07:50:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-19T07:50:00.000Z\"}},\"$inc\":{\"consecutive_mint_failures\":1}}}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": [],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

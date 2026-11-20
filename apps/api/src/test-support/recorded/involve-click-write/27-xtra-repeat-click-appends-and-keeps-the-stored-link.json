@@ -1,0 +1,168 @@
+{
+  "call": "registerXtraClick:repeat-click",
+  "output": {
+    "ok": true,
+    "value": {
+      "deeplink": "https://invol.co/xtra-3001?aff_sub=user_id%3A0fa100000000000000000001",
+      "merchantId": 8001,
+      "brandName": "Recorded Shop",
+      "shopName": "Recorded Xtra Shop"
+    },
+    "json": "{\"deeplink\":\"https://invol.co/xtra-3001?aff_sub=user_id%3A0fa100000000000000000001\",\"merchantId\":8001,\"brandName\":\"Recorded Shop\",\"shopName\":\"Recorded Xtra Shop\"}"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 7001,
+          "source": "involve",
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "$or": [
+            {
+              "periodEnd": null
+            },
+            {
+              "periodEnd": {
+                "$exists": false
+              }
+            },
+            {
+              "periodEnd": {
+                "$gte": {
+                  "$date": "2026-11-19T09:30:00.000Z"
+                }
+              }
+            }
+          ],
+          "source": "involve_shopeextra",
+          "shopId": 3001,
+          "offerId": {
+            "$oid": "0fb100000000000000000001"
+          },
+          "active": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "trackingLink": 1,
+          "shopName": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "deeplinks",
+        "filter": {
+          "source": "involve_xtra_click",
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          },
+          "offer_id": 7001,
+          "merchant_id": 8001
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-19T09:30:00.000Z"
+            }
+          },
+          "$push": {
+            "click_date": {
+              "$date": "2026-11-19T09:30:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "source": "involve_xtra_click",
+            "user_id": {
+              "$oid": "0fa100000000000000000001"
+            },
+            "offer_id": 7001,
+            "merchant_id": 8001,
+            "deeplink": "https://invol.co/xtra-3001",
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-19T09:30:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false
+      }
+    ],
+    "exact": [
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":7001,\"source\":\"involve\",\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"_id\":1,\"offer_id\":1,\"merchant_id\":1,\"offer_name\":1,\"offer_name_display\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"involve_shops\",\"filter\":{\"$or\":[{\"periodEnd\":null},{\"periodEnd\":{\"$exists\":false}},{\"periodEnd\":{\"$gte\":{\"$date\":\"2026-11-19T09:30:00.000Z\"}}}],\"source\":\"involve_shopeextra\",\"shopId\":3001,\"offerId\":{\"$oid\":\"0fb100000000000000000001\"},\"active\":true},\"projection\":{\"trackingLink\":1,\"shopName\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"deeplinks\",\"updates\":[{\"q\":{\"source\":\"involve_xtra_click\",\"user_id\":{\"$oid\":\"0fa100000000000000000001\"},\"offer_id\":7001,\"merchant_id\":8001},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-19T09:30:00.000Z\"}},\"$push\":{\"click_date\":{\"$date\":\"2026-11-19T09:30:00.000Z\"}},\"$setOnInsert\":{\"source\":\"involve_xtra_click\",\"user_id\":{\"$oid\":\"0fa100000000000000000001\"},\"offer_id\":7001,\"merchant_id\":8001,\"deeplink\":\"https://invol.co/xtra-3001\",\"__v\":0,\"createdAt\":{\"$date\":\"2026-11-19T09:30:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "0fd300000000000000000007"
+          },
+          "click_date": [
+            {
+              "$date": "2026-11-18T05:00:00.000Z"
+            },
+            {
+              "$date": "2026-11-19T09:30:00.000Z"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-18T05:00:00.000Z"
+          },
+          "deeplink": "https://invol.co/xtra-earlier-7",
+          "merchant_id": 8001,
+          "offer_id": 7001,
+          "source": "involve_xtra_click",
+          "updatedAt": {
+            "$date": "2026-11-19T09:30:00.000Z"
+          },
+          "user_id": {
+            "$oid": "0fa100000000000000000001"
+          }
+        }
+      }
+    ],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

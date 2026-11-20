@@ -1,0 +1,29 @@
+{
+  "call": "recordBrandMintCircuitFailure:no-id, then recordBrandMintCircuitSuccess:no-id",
+  "output": [
+    {
+      "ok": true,
+      "value": null,
+      "json": "null"
+    },
+    {
+      "ok": true,
+      "value": null,
+      "json": "null"
+    }
+  ],
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [],
+    "exact": [],
+    "offerRows": [],
+    "deeplinkRows": [],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

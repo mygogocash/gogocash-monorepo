@@ -1,0 +1,162 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "08000002"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1758",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6de-EzIrSpktjTrHiWZm98V/PIyDps8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [
+        {
+          "userId": "4c0b00000000000000000031",
+          "name": {
+            "displayName": "Phone Eleven",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0211",
+          "market": null,
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000030",
+          "name": {
+            "displayName": "Phone Ten",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0230",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000028",
+          "name": {
+            "displayName": "Phone Eight",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0208",
+          "market": "VN",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000027",
+          "name": {
+            "displayName": "Phone Seven",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0207",
+          "market": "TH",
+          "status": "disabled",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000024",
+          "name": {
+            "displayName": "Phone Four",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0204",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000023",
+          "name": {
+            "displayName": "Phone Three",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0203",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000022",
+          "name": {
+            "displayName": "Phone Two",
+            "source": "username"
+          },
+          "maskedEmail": "m***@example.invalid",
+          "maskedPhone": "***0202",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        },
+        {
+          "userId": "4c0b00000000000000000021",
+          "name": {
+            "displayName": "Phone One",
+            "source": "username"
+          },
+          "maskedEmail": "p***@example.invalid",
+          "maskedPhone": "***0201",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "phone"
+        }
+      ],
+      "membersMore": false,
+      "records": [],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 8,
+          "query_kind": "phone",
+          "query_len": 8,
+          "subject_ids": [
+            "4c0b00000000000000000031",
+            "4c0b00000000000000000030",
+            "4c0b00000000000000000028",
+            "4c0b00000000000000000027",
+            "4c0b00000000000000000024",
+            "4c0b00000000000000000023",
+            "4c0b00000000000000000022",
+            "4c0b00000000000000000021"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"order_number_keys\":\"08000002\"},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"user_id\":1,\"market\":1},\"hint\":\"conversion_order_number_keys_v1\",\"limit\":11,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"mobile\":{\"$regex\":\"^08000002\"}},{\"mobile\":{\"$regex\":\"^\\\\+668000002\"}},{\"verified_phone_e164\":{\"$regex\":\"^\\\\+668000002\"}}],\"anonymized_at\":null},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

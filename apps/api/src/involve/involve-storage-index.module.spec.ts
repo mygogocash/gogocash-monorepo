@@ -12,6 +12,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { Offer } from '../offer/schemas/offer.schema';
 
+import { INVOLVE_CLICK_WRITE_PORT_PROVIDER } from './involve-click-write.mongo.adapter';
 import { INVOLVE_READ_PORT_PROVIDER } from './involve-read.mongo.adapter';
 import {
   INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
@@ -86,6 +87,7 @@ describe('InvolveStorageIndexPort wiring (#6465 Part 3)', () => {
           InvolveService,
           INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
           INVOLVE_READ_PORT_PROVIDER,
+          INVOLVE_CLICK_WRITE_PORT_PROVIDER,
           USER_READ_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: {} },
           { provide: getModelToken(Offer.name), useValue: stubs.offers },

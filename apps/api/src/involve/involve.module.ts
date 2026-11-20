@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
+import { INVOLVE_CLICK_WRITE_PORT_PROVIDER } from './involve-click-write.mongo.adapter';
 import { INVOLVE_READ_PORT_PROVIDER } from './involve-read.mongo.adapter';
 import { INVOLVE_STORAGE_INDEX_PORT_PROVIDER } from './involve-storage-index.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
@@ -172,6 +173,10 @@ import {
     // non-optionally, so a dropped provider fails Nest bootstrap;
     // involve-read.module.spec pins the wiring.
     INVOLVE_READ_PORT_PROVIDER,
+    // #6465 Part 6: the writes a click makes outside any transaction or lock.
+    // InvolveService injects the port non-optionally, so a dropped provider
+    // fails Nest bootstrap; involve-click-write.module.spec pins the wiring.
+    INVOLVE_CLICK_WRITE_PORT_PROVIDER,
     InvolveMintQuotaService,
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,

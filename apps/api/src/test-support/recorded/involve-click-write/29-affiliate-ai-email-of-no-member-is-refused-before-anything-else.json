@@ -1,0 +1,40 @@
+{
+  "call": "createAffiliateAi:no-such-email",
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "status": 404,
+    "response": {
+      "message": "User not found",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "email": "ai.member@example.test"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"users\",\"filter\":{\"email\":\"ai.member@example.test\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": [],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

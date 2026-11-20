@@ -1,0 +1,5 @@
+# Resolve the service by its Nest tokens, so one recorded spec runs before and after a move that adds a constructor dependency
+
+- Lesson: A recorded service-call spec that builds the service with `new Service(...)` cannot run unchanged on main once the move adds a constructor argument before the optional ones: the new argument lands in main's first optional slot. Build the service with `Test.createTestingModule({ providers })` instead (models as `useValue`, each port as `useValue: new MongoXAdapter(...)`). Main's service ignores the provider it does not inject, so the spec that recorded on main replays on the head with only that one provider added, and a reviewer proves "recorded on main" by running the head's spec over main's service file.
+- Why: #6465 Part 6 added `InvolveClickWritePort` as the thirteenth argument of `InvolveService`, where main has `opsAlerts`. The 32 new recordings were made on main with the token-resolved spec; the head's spec differs from it by two imports and one provider, and the same file passes on main's `involve.service.ts`.
+- Source: #6465 (Part 6)

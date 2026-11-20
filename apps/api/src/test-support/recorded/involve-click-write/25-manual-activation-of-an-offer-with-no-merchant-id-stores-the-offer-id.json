@@ -1,0 +1,200 @@
+{
+  "call": "activateManualOffer:no-merchant-id",
+  "output": {
+    "ok": true,
+    "value": {
+      "activationEventId": "6afebce80102030405000001",
+      "deeplink": "https://invol.co/manual-9001?aff_sub=user_id%3A0fa100000000000000000001&aff_sub2=6afebce80102030405000001"
+    },
+    "json": "{\"activationEventId\":\"6afebce80102030405000001\",\"deeplink\":\"https://invol.co/manual-9001?aff_sub=user_id%3A0fa100000000000000000001&aff_sub2=6afebce80102030405000001\"}"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [
+      {
+        "op": "createIndexes",
+        "collection": "gogosense_activation_events",
+        "indexes": [
+          {
+            "name": "manual_offer_activation_expiry_v1",
+            "expireAfterSeconds": 0,
+            "partialFilterExpression": {
+              "source": "shop_detail_manual"
+            },
+            "key": {}
+          }
+        ]
+      },
+      {
+        "op": "createIndexes",
+        "collection": "offers",
+        "indexes": [
+          {
+            "name": "manual_offer_provider_identity_unique_v1",
+            "unique": true,
+            "partialFilterExpression": {
+              "source": "manual",
+              "provider_offer_id": {
+                "$type": "number"
+              },
+              "provider_merchant_id": {
+                "$type": "number"
+              }
+            },
+            "key": {}
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 9001,
+          "source": "manual",
+          "status": "approved",
+          "disabled": {
+            "$ne": true
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1,
+          "provider_merchant_id": 1,
+          "tracking_period_mode": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "validation_terms": 1,
+          "flow_type": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "updatedAt": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 7001
+            },
+            {
+              "provider_offer_id": 7001
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "max_cap": 1
+        }
+      },
+      {
+        "op": "insert",
+        "collection": "gogosense_activation_events",
+        "document": {
+          "user_id": "0fa100000000000000000001",
+          "merchant_id": "9001",
+          "offer_id": 9001,
+          "network_merchant_id": 9001,
+          "provider_offer_id": 7001,
+          "provider_merchant_id": 8001,
+          "catalog_offer_id": 9001,
+          "catalog_offer_source": "manual",
+          "catalog_max_cap": 1000,
+          "catalog_currency": "THB",
+          "catalog_policy_version": 1793509200000,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "retention_days": 60,
+          "source": "shop_detail_manual",
+          "deeplink": "https://invol.co/manual-9001",
+          "expires_at": {
+            "$date": "2027-01-18T09:10:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-19T09:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-19T09:10:00.000Z"
+          }
+        }
+      }
+    ],
+    "exact": [
+      "{\"createIndexes\":\"gogosense_activation_events\",\"indexes\":[{\"name\":\"manual_offer_activation_expiry_v1\",\"expireAfterSeconds\":0,\"partialFilterExpression\":{\"source\":\"shop_detail_manual\"},\"key\":{\"expires_at\":1}}]}",
+      "{\"createIndexes\":\"offers\",\"indexes\":[{\"name\":\"manual_offer_provider_identity_unique_v1\",\"unique\":true,\"partialFilterExpression\":{\"source\":\"manual\",\"provider_offer_id\":{\"$type\":\"number\"},\"provider_merchant_id\":{\"$type\":\"number\"}},\"key\":{\"source\":1,\"provider_offer_id\":1,\"provider_merchant_id\":1}}]}",
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":9001,\"source\":\"manual\",\"status\":\"approved\",\"disabled\":{\"$ne\":true},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"offer_id\":1,\"merchant_id\":1,\"tracking_link\":1,\"provider_offer_id\":1,\"provider_merchant_id\":1,\"tracking_period_mode\":1,\"tracking_days\":1,\"confirm_days\":1,\"validation_terms\":1,\"flow_type\":1,\"max_cap\":1,\"currency\":1,\"updatedAt\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"$or\":[{\"offer_id\":7001},{\"provider_offer_id\":7001}],\"source\":{\"$in\":[\"involve\",null]},\"cashback_allowed\":false},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"feerates\",\"filter\":{},\"projection\":{\"max_cap\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"insert\":\"gogosense_activation_events\",\"documents\":[{\"_id\":{\"$oid\":\"6afebce80102030405000001\"},\"user_id\":\"0fa100000000000000000001\",\"merchant_id\":\"9001\",\"offer_id\":9001,\"network_merchant_id\":9001,\"provider_offer_id\":7001,\"provider_merchant_id\":8001,\"catalog_offer_id\":9001,\"catalog_offer_source\":\"manual\",\"catalog_max_cap\":1000,\"catalog_currency\":\"THB\",\"catalog_policy_version\":1793509200000,\"tracking_days\":30,\"confirm_days\":30,\"retention_days\":60,\"source\":\"shop_detail_manual\",\"deeplink\":\"https://invol.co/manual-9001\",\"expires_at\":{\"$date\":\"2027-01-18T09:10:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-19T09:10:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-19T09:10:00.000Z\"}}],\"ordered\":true}"
+    ],
+    "offerRows": [],
+    "deeplinkRows": [],
+    "reservationRows": [],
+    "receiptRows": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6afebce80102030405000001"
+          },
+          "user_id": "0fa100000000000000000001",
+          "merchant_id": "9001",
+          "offer_id": 9001,
+          "network_merchant_id": 9001,
+          "provider_offer_id": 7001,
+          "provider_merchant_id": 8001,
+          "catalog_offer_id": 9001,
+          "catalog_offer_source": "manual",
+          "catalog_max_cap": 1000,
+          "catalog_currency": "THB",
+          "catalog_policy_version": 1793509200000,
+          "tracking_days": 30,
+          "confirm_days": 30,
+          "retention_days": 60,
+          "source": "shop_detail_manual",
+          "deeplink": "https://invol.co/manual-9001",
+          "expires_at": {
+            "$date": "2027-01-18T09:10:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-19T09:10:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-19T09:10:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}
