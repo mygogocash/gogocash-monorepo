@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/gogopass"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "81",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"51-B5XWRn/DSRTSl9m0sXNXwu1ARUg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "enabled": false,
+      "entitlementId": "gogopass",
+      "isActive": false,
+      "status": "disabled"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"memberships\",\"filter\":{\"source\":\"revenuecat\",\"user_id\":{\"$oid\":\"640401000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

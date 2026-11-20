@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "GoGoPassIndexReadinessService",
+    "method": "assertReady",
+    "state": "gogopass_benefit_redemptions.gogopass_monthly_benefit_usage missing"
+  },
+  "output": {
+    "threw": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "message": "Membership storage is not ready. Run the controlled GoGoPass index migration before enabling billing.",
+      "error": "Service Unavailable",
+      "statusCode": 503
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"users\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

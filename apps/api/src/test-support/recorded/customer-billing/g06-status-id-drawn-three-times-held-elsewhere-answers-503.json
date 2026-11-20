@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/gogopass"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "147",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"93-5bUhsXRf3nJODZYqCYLNiHIxcAs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Membership identity could not be created.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"users\",\"query\":{\"$or\":[{\"revenuecat_app_user_id\":{\"$exists\":false}},{\"revenuecat_app_user_id\":null},{\"revenuecat_app_user_id\":\"\"}],\"_id\":{\"$oid\":\"640401000000000000000002\"},\"anonymized_at\":null,\"deletion_requested_at\":null,\"disabled\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"revenuecat_app_user_id\":1},\"update\":{\"$set\":{\"revenuecat_app_user_id\":\"6404abcd-0000-4000-8000-000000000012\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"findAndModify\":\"users\",\"query\":{\"$or\":[{\"revenuecat_app_user_id\":{\"$exists\":false}},{\"revenuecat_app_user_id\":null},{\"revenuecat_app_user_id\":\"\"}],\"_id\":{\"$oid\":\"640401000000000000000002\"},\"anonymized_at\":null,\"deletion_requested_at\":null,\"disabled\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"revenuecat_app_user_id\":1},\"update\":{\"$set\":{\"revenuecat_app_user_id\":\"6404abcd-0000-4000-8000-000000000012\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"findAndModify\":\"users\",\"query\":{\"$or\":[{\"revenuecat_app_user_id\":{\"$exists\":false}},{\"revenuecat_app_user_id\":null},{\"revenuecat_app_user_id\":\"\"}],\"_id\":{\"$oid\":\"640401000000000000000002\"},\"anonymized_at\":null,\"deletion_requested_at\":null,\"disabled\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"revenuecat_app_user_id\":1},\"update\":{\"$set\":{\"revenuecat_app_user_id\":\"6404abcd-0000-4000-8000-000000000012\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "GET /customer-billing/gogopass → 503: Membership identity could not be created.",
+        "ServiceUnavailableException: Membership identity could not be created."
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

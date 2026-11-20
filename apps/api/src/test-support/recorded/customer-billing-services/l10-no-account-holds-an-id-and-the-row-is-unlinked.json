@@ -1,0 +1,83 @@
+{
+  "call": {
+    "service": "GoGoPassBillingLedgerService",
+    "method": "recordWebhookEvent",
+    "state": "no member",
+    "payload": {
+      "api_version": "1.0",
+      "event": {
+        "id": "synthetic-event-0110",
+        "type": "INITIAL_PURCHASE",
+        "app_user_id": "6404abcd-0000-4000-8000-000000000050",
+        "product_id": "gogopass_monthly_thb_v2",
+        "period_type": "NORMAL",
+        "purchased_at_ms": 1794718740000,
+        "expiration_at_ms": 1797310740000,
+        "event_timestamp_ms": 1794718770000,
+        "environment": "PRODUCTION",
+        "store": "APP_STORE",
+        "transaction_id": "txn-synthetic-event-0110",
+        "original_transaction_id": "txn-synthetic-event-0110",
+        "currency": "THB",
+        "price_in_purchased_currency": 49,
+        "is_family_share": false
+      }
+    },
+    "receivedAt": "2026-11-15T05:00:00.000Z",
+    "env": {
+      "GOGOPASS_BILLING_LEDGER_ENABLED": "1"
+    }
+  },
+  "output": {
+    "returned": "recorded"
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"gogopass_billing_events\",\"cursor\":{}}",
+      "{\"find\":\"users\",\"filter\":{\"revenuecat_app_user_id\":{\"$in\":[\"6404abcd-0000-4000-8000-000000000050\"]}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":2}",
+      "{\"insert\":\"gogopass_billing_events\",\"documents\":[{\"provider\":\"revenuecat\",\"verification\":\"reported\",\"event_id\":\"synthetic-event-0110\",\"provider_event_type\":\"INITIAL_PURCHASE\",\"event_type\":\"initial\",\"store\":\"app_store\",\"store_transaction_id\":\"txn-synthetic-event-0110\",\"original_transaction_id\":\"txn-synthetic-event-0110\",\"product_id\":\"gogopass_monthly_thb_v2\",\"period_type\":\"normal\",\"environment\":\"production\",\"price_minor\":4900,\"currency\":\"THB\",\"is_family_share\":false,\"purchased_at\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"expires_at\":{\"$date\":\"2026-12-15T04:59:00.000Z\"},\"observed_at\":{\"$date\":\"2026-11-15T04:59:30.000Z\"},\"received_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"app_user_id\":\"6404abcd-0000-4000-8000-000000000050\",\"_id\":{\"$oid\":\"6af93c500604000401000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "logs": [],
+    "ledgerRows": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604000401000001"
+          },
+          "provider": "revenuecat",
+          "verification": "reported",
+          "event_id": "synthetic-event-0110",
+          "provider_event_type": "INITIAL_PURCHASE",
+          "event_type": "initial",
+          "store": "app_store",
+          "store_transaction_id": "txn-synthetic-event-0110",
+          "original_transaction_id": "txn-synthetic-event-0110",
+          "product_id": "gogopass_monthly_thb_v2",
+          "period_type": "normal",
+          "environment": "production",
+          "price_minor": 4900,
+          "currency": "THB",
+          "is_family_share": false,
+          "purchased_at": {
+            "$date": "2026-11-15T04:59:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2026-12-15T04:59:00.000Z"
+          },
+          "observed_at": {
+            "$date": "2026-11-15T04:59:30.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "app_user_id": "6404abcd-0000-4000-8000-000000000050",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "standIns": []
+  }
+}

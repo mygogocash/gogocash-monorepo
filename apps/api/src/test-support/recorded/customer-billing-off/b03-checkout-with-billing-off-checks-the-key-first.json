@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/checkout",
+    "body": {
+      "tier": "starter",
+      "interval": "month"
+    },
+    "headers": {
+      "idempotency-key": "short"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-tZHIcW4Yc9pkUeiCVs5KRHWJCwk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Idempotency-Key must be 8 to 128 letters, digits, dashes or underscores",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/checkout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/checkout → 400: Idempotency-Key must be 8 to 128 letters, digits, dashes or underscores",
+        "BadRequestException: Idempotency-Key must be 8 to 128 letters, digits, dashes or underscores"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

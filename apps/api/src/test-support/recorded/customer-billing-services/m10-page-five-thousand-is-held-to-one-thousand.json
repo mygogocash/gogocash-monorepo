@@ -1,0 +1,38 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "pageForMember",
+    "state": "page 5000",
+    "userId": "640401000000000000000001",
+    "page": 5000,
+    "limit": 2,
+    "env": {}
+  },
+  "output": {
+    "returned": {
+      "data": [],
+      "meta": {
+        "total": 11,
+        "page": 1000,
+        "limit": 2,
+        "totalPages": 6
+      },
+      "trial": {
+        "status": "used",
+        "first_event_at": "2026-09-15T00:00:00.000Z"
+      },
+      "recording": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"aggregate\":\"gogopass_billing_events\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\"}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"640401000000000000000001\"}]}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\"}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"640401000000000000000001\"}]}}]},{\"period_type\":\"trial\"},{\"environment\":{\"$ne\":\"sandbox\"}}]},\"sort\":{\"observed_at\":1,\"_id\":1},\"projection\":{\"observed_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\"}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"640401000000000000000001\"}]}}]},\"sort\":{\"observed_at\":-1,\"_id\":-1},\"projection\":{\"_id\":1,\"event_type\":1,\"observed_at\":1,\"product_id\":1,\"new_product_id\":1,\"period_type\":1,\"store\":1,\"environment\":1,\"price_minor\":1,\"currency\":1,\"reason\":1,\"is_family_share\":1,\"purchased_at\":1,\"expires_at\":1},\"skip\":1998,\"limit\":2}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

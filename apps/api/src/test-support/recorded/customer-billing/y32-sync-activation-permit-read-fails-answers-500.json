@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/gogopass/sync"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-1UDF3ae25KL4eBqY3VpiUdWLAE8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass/sync"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"membershiptiers\",\"filter\":{\"_id\":{\"$oid\":\"640402000000000000000001\"}},\"projection\":{\"assignment_fence\":0},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/gogopass/sync → 500: mongo down",
+        "Error: mongo down"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [
+      {
+        "call": "getEntitlement",
+        "appUserId": "6404abcd-0000-4000-8000-000000000001"
+      }
+    ],
+    "quest": []
+  }
+}

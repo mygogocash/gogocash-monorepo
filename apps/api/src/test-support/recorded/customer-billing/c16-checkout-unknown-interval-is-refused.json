@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/checkout",
+    "body": {
+      "tier": "starter",
+      "interval": "week"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-lfVrNgO50JBvMNINZiXRnS1NP18\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "interval must be one of the following values: month, year",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/checkout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/checkout → 400: Bad Request Exception",
+        "BadRequestException: Bad Request Exception"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

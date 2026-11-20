@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/subscription"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "80",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"50-l7TOyrjQFKoaZ/375HeuNI2lPag\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "enabled": true,
+      "status": "active",
+      "currentPeriodEnd": "2026-12-15T00:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64040100000000000000000b\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [
+      {
+        "call": "getSubscriptionStatus",
+        "input": {
+          "customerEmail": "member.11@example.invalid",
+          "userId": "64040100000000000000000b"
+        }
+      }
+    ],
+    "revenuecat": [],
+    "quest": []
+  }
+}

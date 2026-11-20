@@ -1,0 +1,36 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "pageForMember",
+    "state": "no env argument, process switch 1",
+    "userId": null,
+    "page": {
+      "$undefined": true
+    },
+    "limit": {
+      "$undefined": true
+    }
+  },
+  "output": {
+    "returned": {
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0
+      },
+      "trial": {
+        "status": "unknown",
+        "first_event_at": null
+      },
+      "recording": true
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

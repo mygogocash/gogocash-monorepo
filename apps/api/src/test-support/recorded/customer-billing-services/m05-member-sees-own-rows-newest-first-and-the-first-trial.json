@@ -1,0 +1,203 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "pageForMember",
+    "state": "member with a RevenueCat id",
+    "userId": "640401000000000000000001",
+    "page": {
+      "$undefined": true
+    },
+    "limit": {
+      "$undefined": true
+    },
+    "env": {}
+  },
+  "output": {
+    "returned": {
+      "data": [
+        {
+          "id": "64040300000000000000000c",
+          "event_type": "renewal",
+          "occurred_at": "2026-10-30T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": null,
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "64040300000000000000000b",
+          "event_type": "product_change",
+          "occurred_at": "2026-10-30T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": "gogopass_annual_thb_v2",
+          "period_type": null,
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "640403000000000000000009",
+          "event_type": "uncancel",
+          "occurred_at": "2026-10-25T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": null,
+          "store": "unknown",
+          "environment": "production",
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "640403000000000000000003",
+          "event_type": "cancel",
+          "occurred_at": "2026-10-20T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": null,
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": null,
+          "currency": null,
+          "reason": "unsubscribe",
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "640403000000000000000002",
+          "event_type": "renewal",
+          "occurred_at": "2026-10-15T00:00:00.000Z",
+          "product_id": "gogopass_monthly_thb_v2",
+          "new_product_id": null,
+          "period_type": "normal",
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": 4900,
+          "currency": "THB",
+          "reason": null,
+          "is_family_share": false,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "640403000000000000000008",
+          "event_type": "initial",
+          "occurred_at": "2026-10-10T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": "trial",
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "640403000000000000000001",
+          "event_type": "initial",
+          "occurred_at": "2026-10-01T00:00:00.000Z",
+          "product_id": "gogopass_monthly_thb_v2",
+          "new_product_id": null,
+          "period_type": "trial",
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": 0,
+          "currency": "THB",
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": "2026-10-01T00:00:00.000Z",
+          "expires_at": "2026-11-01T00:00:00.000Z"
+        },
+        {
+          "id": "64040300000000000000000d",
+          "event_type": "initial",
+          "occurred_at": "2026-09-15T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": "trial",
+          "store": "app_store",
+          "environment": null,
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "640403000000000000000007",
+          "event_type": "initial",
+          "occurred_at": "2026-09-01T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": "trial",
+          "store": "app_store",
+          "environment": "sandbox",
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        },
+        {
+          "id": "64040300000000000000000e",
+          "event_type": "initial",
+          "occurred_at": "2026-08-01T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": "normal",
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        }
+      ],
+      "meta": {
+        "total": 11,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      },
+      "trial": {
+        "status": "used",
+        "first_event_at": "2026-09-15T00:00:00.000Z"
+      },
+      "recording": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"aggregate\":\"gogopass_billing_events\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\"}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"640401000000000000000001\"}]}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\"}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"640401000000000000000001\"}]}}]},{\"period_type\":\"trial\"},{\"environment\":{\"$ne\":\"sandbox\"}}]},\"sort\":{\"observed_at\":1,\"_id\":1},\"projection\":{\"observed_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\"}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"640401000000000000000001\"}]}}]},\"sort\":{\"observed_at\":-1,\"_id\":-1},\"projection\":{\"_id\":1,\"event_type\":1,\"observed_at\":1,\"product_id\":1,\"new_product_id\":1,\"period_type\":1,\"store\":1,\"environment\":1,\"price_minor\":1,\"currency\":1,\"reason\":1,\"is_family_share\":1,\"purchased_at\":1,\"expires_at\":1},\"skip\":0,\"limit\":20}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

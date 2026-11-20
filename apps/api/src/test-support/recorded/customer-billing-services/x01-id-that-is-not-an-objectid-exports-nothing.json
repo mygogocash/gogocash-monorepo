@@ -1,0 +1,19 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "gatherForUser",
+    "state": "bad id",
+    "userId": "not-an-object-id"
+  },
+  "output": {
+    "returned": {
+      "goGoPassBilling": []
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

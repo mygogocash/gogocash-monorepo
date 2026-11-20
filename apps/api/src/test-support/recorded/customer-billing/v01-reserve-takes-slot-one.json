@@ -1,0 +1,79 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/gogopass/permit",
+    "body": {
+      "attemptId": "aaaaaaaa-6404-4aaa-8aaa-000000000001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-6o06uOH+abd/dxLOalOdyCl0WP8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "permit": {
+        "status": "reserved",
+        "attemptId": "aaaaaaaa-6404-4aaa-8aaa-000000000001",
+        "expiresAt": "2026-11-16T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"aggregate\":\"quests\",\"pipeline\":[{\"$match\":{\"$or\":[{\"reward_model\":{\"$ne\":\"task_v2\"}},{\"provisional_scoring.state\":{\"$in\":[\"live\",\"frozen\"]}},{\"tasks\":{\"$elemMatch\":{\"enabled\":{\"$ne\":false},\"task_type\":\"brand_purchase\",\"$or\":[{\"points\":{\"$gt\":0}},{\"extra_point\":{\"$gt\":0}}]}}}],\"publication_status\":{\"$ne\":\"draft\"},\"status\":{\"$ne\":\"close\"},\"end_date\":{\"$gte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"membershiptiers\",\"filter\":{\"_id\":{\"$oid\":\"640402000000000000000001\"}},\"projection\":{\"assignment_fence\":0},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"gogopass_enrollment_permits\",\"query\":{\"$or\":[{\"status\":\"available\"},{\"status\":\"reserved\",\"reserved_until\":{\"$lte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}],\"slot\":1},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$unset\":{\"activated_at\":\"\",\"last_provider_inactive_at\":\"\",\"last_provider_status\":\"\",\"provider_inactive_observations\":\"\",\"purchase_started_at\":\"\"},\"$setOnInsert\":{\"slot\":1,\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"reconciliation_history\":[]},\"$set\":{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\",\"reservation_attempt_id\":\"aaaaaaaa-6404-4aaa-8aaa-000000000001\",\"reserved_until\":{\"$date\":\"2026-11-16T05:00:00.000Z\"},\"status\":\"reserved\",\"user_id\":{\"$oid\":\"640401000000000000000001\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [
+      {
+        "op": "inserted",
+        "row": {
+          "app_user_id": "6404abcd-0000-4000-8000-000000000001",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "reconciliation_history": [],
+          "reservation_attempt_id": "aaaaaaaa-6404-4aaa-8aaa-000000000001",
+          "reserved_until": {
+            "$date": "2026-11-16T05:00:00.000Z"
+          },
+          "slot": 1,
+          "status": "reserved",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "640401000000000000000001"
+          }
+        }
+      }
+    ],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": [
+      {
+        "call": "enabled",
+        "answered": true
+      },
+      {
+        "call": "durableJournalRequired",
+        "answered": "required"
+      }
+    ]
+  }
+}

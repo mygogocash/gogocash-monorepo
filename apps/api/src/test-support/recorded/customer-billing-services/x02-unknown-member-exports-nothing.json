@@ -1,0 +1,21 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "gatherForUser",
+    "state": "no account",
+    "userId": "640401000000000000000063"
+  },
+  "output": {
+    "returned": {
+      "goGoPassBilling": []
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000063\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

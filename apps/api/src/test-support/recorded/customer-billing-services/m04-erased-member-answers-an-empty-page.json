@@ -1,0 +1,39 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "pageForMember",
+    "state": "anonymized",
+    "userId": "640401000000000000000004",
+    "page": {
+      "$undefined": true
+    },
+    "limit": {
+      "$undefined": true
+    },
+    "env": {}
+  },
+  "output": {
+    "returned": {
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0
+      },
+      "trial": {
+        "status": "unknown",
+        "first_event_at": null
+      },
+      "recording": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000004\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

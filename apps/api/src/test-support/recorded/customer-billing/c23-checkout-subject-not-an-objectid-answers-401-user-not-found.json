@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/checkout",
+    "body": {
+      "tier": "starter",
+      "interval": "month"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-HewbeKSwlUgA9xmiCPdWTj1KLqY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/checkout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/checkout → 401: User not found",
+        "UnauthorizedException: User not found"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/subscription"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "37",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"25-zQa0f8CzLvqOQR2ei0r2gh95WB8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "enabled": false,
+      "status": "disabled"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

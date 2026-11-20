@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/checkout",
+    "body": {
+      "tier": "starter",
+      "interval": "year"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "65",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41-KXKrazcPVe9vU+UWOCLwpP7y51U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "url": "https://checkout.example.invalid/session/synthetic-0001"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [
+      {
+        "call": "createCheckoutSession",
+        "input": {
+          "attemptKey": {
+            "$undefined": true
+          },
+          "cancelUrl": "https://shop.example.invalid/en/membership?checkout=cancel",
+          "customerEmail": "member.1@example.invalid",
+          "interval": "year",
+          "priceId": "price_synthetic_starter_yearly",
+          "successUrl": "https://shop.example.invalid/en/membership?checkout=success",
+          "tier": "starter",
+          "userId": "640401000000000000000001"
+        }
+      }
+    ],
+    "revenuecat": [],
+    "quest": []
+  }
+}

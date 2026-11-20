@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/gogopass/permit/release",
+    "body": {
+      "attemptId": "AAAAAAAA-6404-4AAA-8AAA-000000000001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "17",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11-OWgQMke69E5PzgLZyvinF5sH+1o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"gogopass_enrollment_permits\",\"query\":{\"reservation_attempt_id\":\"aaaaaaaa-6404-4aaa-8aaa-000000000001\",\"status\":\"reserved\",\"user_id\":{\"$oid\":\"640401000000000000000001\"}},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$unset\":{\"activated_at\":\"\",\"app_user_id\":\"\",\"reservation_attempt_id\":\"\",\"reserved_until\":\"\",\"purchase_started_at\":\"\",\"last_provider_inactive_at\":\"\",\"last_provider_status\":\"\",\"provider_inactive_observations\":\"\",\"user_id\":\"\"},\"$set\":{\"status\":\"available\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640405000000000000000001"
+          },
+          "slot": 1,
+          "status": "available",
+          "reconciliation_history": [],
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

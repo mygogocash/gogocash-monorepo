@@ -1,0 +1,26 @@
+{
+  "call": {
+    "service": "GoGoPassIndexReadinessService",
+    "method": "assertReady",
+    "state": "uniq_gogopass_permit_app_user filtered on $type string alone"
+  },
+  "output": {
+    "threw": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "message": "Membership storage is not ready. Run the controlled GoGoPass index migration before enabling billing.",
+      "error": "Service Unavailable",
+      "statusCode": 503
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"users\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

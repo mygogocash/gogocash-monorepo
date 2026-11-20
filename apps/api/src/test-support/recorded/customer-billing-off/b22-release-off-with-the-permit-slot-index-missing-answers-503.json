@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/gogopass/permit/release",
+    "body": {
+      "attemptId": "aaaaaaaa-6404-4aaa-8aaa-000000000001"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-4M8nudzT3kj1zxFXZZlveWqdOPM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Membership storage is not ready. Run the controlled GoGoPass index migration before enabling billing.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass/permit/release"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/gogopass/permit/release → 503: Membership storage is not ready. Run the controlled GoGoPass index migration before enabling billing.",
+        "ServiceUnavailableException: Membership storage is not ready. Run the controlled GoGoPass index migration before enabling billing."
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

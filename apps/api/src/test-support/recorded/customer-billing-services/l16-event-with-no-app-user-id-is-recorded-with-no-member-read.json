@@ -1,0 +1,60 @@
+{
+  "call": {
+    "service": "GoGoPassBillingLedgerService",
+    "method": "recordWebhookEvent",
+    "state": "no app user ids",
+    "payload": {
+      "api_version": "1.0",
+      "event": {
+        "id": "synthetic-event-0116",
+        "type": "BILLING_ISSUE",
+        "store": "APP_STORE",
+        "environment": "PRODUCTION",
+        "event_timestamp_ms": 1794718620000
+      }
+    },
+    "receivedAt": "2026-11-15T05:00:00.000Z",
+    "env": {
+      "GOGOPASS_BILLING_LEDGER_ENABLED": "1"
+    }
+  },
+  "output": {
+    "returned": "recorded"
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"gogopass_billing_events\",\"cursor\":{}}",
+      "{\"insert\":\"gogopass_billing_events\",\"documents\":[{\"provider\":\"revenuecat\",\"verification\":\"reported\",\"event_id\":\"synthetic-event-0116\",\"provider_event_type\":\"BILLING_ISSUE\",\"event_type\":\"billing_issue\",\"store\":\"app_store\",\"store_transaction_id\":\"event:synthetic-event-0116\",\"environment\":\"production\",\"price_minor\":0,\"observed_at\":{\"$date\":\"2026-11-15T04:57:00.000Z\"},\"received_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"_id\":{\"$oid\":\"6af93c500604000401000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "logs": [],
+    "ledgerRows": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604000401000001"
+          },
+          "provider": "revenuecat",
+          "verification": "reported",
+          "event_id": "synthetic-event-0116",
+          "provider_event_type": "BILLING_ISSUE",
+          "event_type": "billing_issue",
+          "store": "app_store",
+          "store_transaction_id": "event:synthetic-event-0116",
+          "environment": "production",
+          "price_minor": 0,
+          "observed_at": {
+            "$date": "2026-11-15T04:57:00.000Z"
+          },
+          "received_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "standIns": []
+  }
+}

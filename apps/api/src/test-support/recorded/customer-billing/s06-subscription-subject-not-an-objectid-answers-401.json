@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/subscription"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-xkD8UGcYZ3DESThCaejN4UMzM9E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/subscription"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "GET /customer-billing/subscription → 401: User not found",
+        "UnauthorizedException: User not found"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}
