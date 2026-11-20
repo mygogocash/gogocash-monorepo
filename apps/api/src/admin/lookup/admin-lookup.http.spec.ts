@@ -30,6 +30,7 @@ import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminLookupController } from './admin-lookup.controller';
+import { ADMIN_LOOKUP_PORT_PROVIDER } from './admin-lookup.mongo.adapter';
 import { AdminLookupService } from './admin-lookup.service';
 
 /**
@@ -143,6 +144,8 @@ async function makeApp() {
       RolesGuard,
       RateLimitGuard,
       AdminLookupService,
+      // #6402 Part 6: the real adapter, over the stand-in models below.
+      ADMIN_LOOKUP_PORT_PROVIDER,
       AdminScopeService,
       { provide: getModelToken(User.name), useValue: userModel.model },
       {

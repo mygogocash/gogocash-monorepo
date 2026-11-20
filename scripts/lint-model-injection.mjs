@@ -224,6 +224,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6402 Part 8: one file. The closed-beta invite sender reads a member by
   // email only through ClosedBetaInvitePort; the rest of admin/ has not moved.
   'admin/closed-beta-invite.service.ts',
+  // #6402 Part 6: the admin member summary, the palette lookup and the
+  // withdrawal detail. Conversion, Withdraw and MissionOrder are owned by
+  // other modules and injected only inside the three adapters; members are
+  // read through UserReadPort (#6402 question 2, option A).
+  'admin/member-summary',
+  'admin/lookup',
+  'admin/withdrawal-detail',
 ]);
 
 /**

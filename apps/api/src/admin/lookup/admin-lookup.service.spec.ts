@@ -9,6 +9,7 @@ import {
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { CONVERSION_ORDER_NUMBER_KEYS_INDEX } from 'src/withdraw/schemas/conversion.schema';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoAdminLookupAdapter } from './admin-lookup.mongo.adapter';
 import { AdminLookupService } from './admin-lookup.service';
 
 /**
@@ -348,9 +349,11 @@ function setup(
   const claims = fakeModel(data.claims ?? CLAIMS);
   const service = new AdminLookupService(
     new MongoUserReadAdapter(users as never),
-    conversions as never,
-    withdraws as never,
-    claims as never,
+    new MongoAdminLookupAdapter(
+      conversions as never,
+      withdraws as never,
+      claims as never,
+    ),
   );
   return { service, users, conversions, withdraws, claims };
 }

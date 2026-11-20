@@ -10,6 +10,7 @@ import path from 'node:path';
 import { HttpException } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
+import { MongoAdminLookupAdapter } from 'src/admin/lookup/admin-lookup.mongo.adapter';
 import { AdminLookupService } from 'src/admin/lookup/admin-lookup.service';
 import { MemberLookupService } from 'src/admin/member-lookup/member-lookup.service';
 import { MembershipSummaryService } from 'src/admin/membership/membership-summary.service';
@@ -456,9 +457,8 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
   function lookup(users: Model<User>) {
     return new AdminLookupService(
       port(users),
-      {} as never,
-      {} as never,
-      {} as never,
+      // #6402 Part 6: the record models sit behind the lookup's port adapter.
+      new MongoAdminLookupAdapter({} as never, {} as never, {} as never),
     ) as unknown as {
       findMembers(q: string, access: AdminGeoAccess): Promise<unknown>;
       ownersInMemberScope(

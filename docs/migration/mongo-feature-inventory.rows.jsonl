@@ -56,7 +56,7 @@
 
 {"file":"apps/api/src/admin/member-merge/schemas/member-merge.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"MemberMerge","count":5}]}
 
-{"file":"apps/api/src/admin/member-summary/member-summary.service.ts","aggregations":[{"enclosing":"MemberSummaryService.getOne","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MemberSummaryService.getOne","ordinal":2,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}]}
+{"file":"apps/api/src/admin/member-summary/member-summary.mongo.adapter.ts","aggregations":[{"enclosing":"MongoMemberSummaryAdapter.conversionTotals","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoMemberSummaryAdapter.withdrawalTotals","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}]}
 
 {"file":"apps/api/src/admin/membership/membership-summary.service.ts","aggregations":[{"enclosing":"MembershipSummaryService.paidThisMonth","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"MembershipSummaryService.ledgerRecording","ordinal":1,"via":"indexes","target":""}]}
 
