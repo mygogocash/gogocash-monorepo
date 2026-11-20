@@ -4,6 +4,7 @@ import { adminV2MemberName } from '@gogocash/contracts';
 
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 
 /**
@@ -162,6 +163,11 @@ function makeService(seed?: {
       userModel as never,
     ),
     new MongoSupportInboxListAdapter(threadModel as never, userModel as never),
+    new MongoSupportInboxThreadAdapter(
+      threadModel as never,
+      messageModel as never,
+      userModel as never,
+    ),
   );
   return { service };
 }

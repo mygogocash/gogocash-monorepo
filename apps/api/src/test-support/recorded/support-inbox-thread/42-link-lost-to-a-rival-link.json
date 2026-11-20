@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000002/link",
+    "body": {
+      "userId": "64f000000000000000000006"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "204",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cc-Zl/P4CeUecIp1YnSS5sjT2xhF1M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This thread is already linked to a member.",
+      "code": "THREAD_ALREADY_LINKED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000002/link"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000002/link → 409: This thread is already linked to a member."
+      ]
+    ],
+    "activity": [],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f100000000000000000002"
+          },
+          "gogocash_user_id": {
+            "$oid": "64f000000000000000000002"
+          },
+          "linked_how": "admin",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": null,
+          "member_last_read_id": null,
+          "staff_last_read_at": null,
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": null,
+          "support_block": null,
+          "staff_marked_unread": null,
+          "staff_following": null,
+          "staff_alerts_muted": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "channel": "line_oa",
+          "channel_user_id": "U-made-up-line-two",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T03:30:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T03:35:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000006\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"},\"channel\":{\"$ne\":\"in_app\"},\"gogocash_user_id\":null},\"u\":{\"$set\":{\"gogocash_user_id\":{\"$oid\":\"64f000000000000000000006\"},\"linked_how\":\"admin\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "call": {
+    "method": "getOrCreateMemberThread",
+    "member": "64b5000000000000000000a1"
+  },
+  "output": {
+    "threadId": "64b5000000000000000000c1"
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b5000000000000000000a1\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

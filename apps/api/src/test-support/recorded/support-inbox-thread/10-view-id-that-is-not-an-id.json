@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/not-an-id"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-0T08JI9ELlbPR3n/XP9DZ3w4MPc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Support thread not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/not-an-id"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "GET /admin/customer-inbox/not-an-id → 404: Support thread not found."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": []
+  }
+}

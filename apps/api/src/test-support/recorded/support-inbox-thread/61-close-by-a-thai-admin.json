@@ -1,0 +1,143 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000001/close"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "71",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"47-XkIrRB7OY/yUymfto2XX1PUZkl4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "alreadyClosed": false,
+      "closedAt": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "log",
+        "support.thread_closed channel=in_app"
+      ]
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-61",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_closed",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000001",
+          "summary": "Closed a customer inbox thread",
+          "metadata": {
+            "resolved_via": "staff"
+          }
+        }
+      }
+    ],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f100000000000000000001"
+          },
+          "gogocash_user_id": {
+            "$oid": "64f000000000000000000001"
+          },
+          "linked_how": "app_session",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": {
+            "$date": "2026-11-15T04:10:00.000Z"
+          },
+          "member_last_read_id": null,
+          "staff_last_read_at": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          },
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "closed_by_admin_id": "recorder-admin-61",
+          "resolved_via": "staff",
+          "csat": null,
+          "support_blocked_until": null,
+          "support_block": null,
+          "staff_marked_unread": null,
+          "staff_following": null,
+          "staff_alerts_muted": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64f000000000000000000001",
+          "status": "closed",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:40:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500102030405000001"
+          },
+          "thread_id": {
+            "$oid": "64f100000000000000000001"
+          },
+          "channel": "in_app",
+          "provider_message_id": "sys:closed:64f100000000000000000001:1794718800000",
+          "direction": "outbound",
+          "body": "Conversation closed",
+          "sent_by_admin_id": null,
+          "kind": "system",
+          "system_code": "closed",
+          "system_vars": {
+            "resolved_via": "staff"
+          },
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "sender_display_name": null,
+          "delivery_kind": "in_app",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000001\"},\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"},\"status\":{\"$ne\":\"closed\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"},\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$set\":{\"status\":\"closed\",\"closed_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"closed_by_admin_id\":\"recorder-admin-61\",\"resolved_via\":\"staff\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"insert\":\"support_messages\",\"documents\":[{\"thread_id\":{\"$oid\":\"64f100000000000000000001\"},\"channel\":\"in_app\",\"provider_message_id\":\"sys:closed:64f100000000000000000001:1794718800000\",\"direction\":\"outbound\",\"body\":\"Conversation closed\",\"sent_by_admin_id\":null,\"kind\":\"system\",\"system_code\":\"closed\",\"system_vars\":{\"resolved_via\":\"staff\"},\"topic\":null,\"context\":null,\"outcome\":null,\"sender_display_name\":null,\"delivery_kind\":\"in_app\",\"_id\":{\"$oid\":\"6af93c500102030405000001\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ]
+  }
+}

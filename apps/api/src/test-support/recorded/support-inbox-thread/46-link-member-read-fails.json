@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000002/link",
+    "body": {
+      "userId": "64f000000000000000000006"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-0vQsbtLIfsPnTXHPhhWdSROQ6TU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000002/link"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000002/link → 500: made-up failure: the member read is down"
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

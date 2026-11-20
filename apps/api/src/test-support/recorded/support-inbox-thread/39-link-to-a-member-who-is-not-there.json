@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000002/link",
+    "body": {
+      "userId": "64f000000000000000000004"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-VFOIP5ux5lRBvObocrMzPtu+geM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64f100000000000000000002/link"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64f100000000000000000002/link → 404: User not found."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000004\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

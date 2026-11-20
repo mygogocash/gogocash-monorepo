@@ -1,0 +1,85 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000001/following",
+    "body": {
+      "following": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "28",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c-iSKoF0e4lNguv4Mhi1w5Cpn8qd4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "following": true
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64f100000000000000000001"
+          },
+          "gogocash_user_id": {
+            "$oid": "64f000000000000000000001"
+          },
+          "linked_how": "app_session",
+          "messaging_window_ends_at": null,
+          "member_last_read_at": {
+            "$date": "2026-11-15T04:10:00.000Z"
+          },
+          "member_last_read_id": null,
+          "staff_last_read_at": {
+            "$date": "2026-11-15T04:20:00.000Z"
+          },
+          "last_member_push_at": null,
+          "last_auto_ack_at": null,
+          "closed_at": null,
+          "closed_by_admin_id": null,
+          "resolved_via": null,
+          "csat": null,
+          "support_blocked_until": null,
+          "support_block": null,
+          "staff_marked_unread": null,
+          "staff_following": true,
+          "staff_alerts_muted": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "assigned_admin_id": null,
+          "createdAt": {
+            "$date": "2026-11-08T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64f000000000000000000001",
+          "status": "open",
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:40:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:40:00.000Z"
+          }
+        }
+      }
+    ],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"},\"staff_following\":{\"$ne\":true}},\"u\":{\"$set\":{\"staff_following\":true,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}}},{\"$limit\":1},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

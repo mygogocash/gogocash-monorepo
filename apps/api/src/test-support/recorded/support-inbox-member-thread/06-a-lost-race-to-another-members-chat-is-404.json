@@ -1,0 +1,25 @@
+{
+  "call": {
+    "method": "getOrCreateMemberThread",
+    "member": "64b5000000000000000000a1"
+  },
+  "output": {
+    "throws": {
+      "name": "NotFoundException",
+      "message": "Support thread not found.",
+      "status": 404,
+      "body": {
+        "message": "Support thread not found.",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b5000000000000000000a1\"},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

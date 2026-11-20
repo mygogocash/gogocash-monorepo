@@ -22,6 +22,7 @@ import {
   type SupportThreadListQuery,
 } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 
 /**
@@ -190,6 +191,11 @@ describeLocalMongo(
         ),
         new MongoSupportInboxListAdapter(
           threadModel as never,
+          userModel as never,
+        ),
+        new MongoSupportInboxThreadAdapter(
+          threadModel as never,
+          messageModel as never,
           userModel as never,
         ),
       );

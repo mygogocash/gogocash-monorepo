@@ -157,6 +157,7 @@ function world(answers: Answers = {}) {
     refusingModel('missingOrders') as never,
     refusingModel('lineAck') as never,
     port as never,
+    refusingModel('threadPort') as never,
   );
   return { service, calls, port };
 }

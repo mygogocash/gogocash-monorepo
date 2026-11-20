@@ -284,7 +284,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'support-inbox/support-inbox.service.ts',
     call: '@InjectModel(User.name)',
     ticket: '#6399',
-    why: 'The inbox reads the member for scope, merge, and erasure. User moves behind the layer in #6399.',
+    why: "The inbox still reads the member's country for a chat's snapshot and the member a LINE id names for the auto-link (the market scope moved behind the layer in #6468 Part 8). User moves behind the layer in #6399.",
   },
   {
     file: 'support-inbox/support-inbox.service.ts',

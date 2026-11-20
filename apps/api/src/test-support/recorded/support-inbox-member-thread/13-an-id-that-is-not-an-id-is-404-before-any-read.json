@@ -1,0 +1,23 @@
+{
+  "call": {
+    "method": "getOrCreateMemberThread",
+    "member": "not-a-member-id"
+  },
+  "output": {
+    "throws": {
+      "name": "NotFoundException",
+      "message": "Support thread not found.",
+      "status": 404,
+      "body": {
+        "message": "Support thread not found.",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "commands": []
+  }
+}

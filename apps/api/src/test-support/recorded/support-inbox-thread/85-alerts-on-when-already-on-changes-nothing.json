@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64f100000000000000000001/alerts",
+    "body": {
+      "muted": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "31",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f-NNc8Lvmzzhzsv+dCGgyG4OVYClE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "alertsMuted": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"},\"staff_alerts_muted\":true},\"u\":{\"$set\":{\"staff_alerts_muted\":false,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}}},{\"$limit\":1},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

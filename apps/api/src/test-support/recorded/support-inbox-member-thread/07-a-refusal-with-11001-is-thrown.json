@@ -1,0 +1,18 @@
+{
+  "call": {
+    "method": "getOrCreateMemberThread",
+    "member": "64b5000000000000000000a1"
+  },
+  "output": {
+    "throws": {
+      "name": "Error",
+      "message": "made-up refusal of the chat write",
+      "code": 11001
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [],
+    "commands": []
+  }
+}

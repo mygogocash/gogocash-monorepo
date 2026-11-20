@@ -1,0 +1,241 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/64f100000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3495",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da7-WZNzPAqMu/BgBwg9soC0V3381m8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "thread": {
+        "id": "64f100000000000000000001",
+        "channel": "in_app",
+        "channelUserId": "64f000000000000000000001",
+        "gogocashUserId": "64f000000000000000000001",
+        "linked": true,
+        "linkedHow": "app_session",
+        "status": "open",
+        "lastInboundAt": "2026-11-15T04:40:00.000Z",
+        "messagingWindowEndsAt": null,
+        "lastMessageAt": "2026-11-15T04:40:00.000Z",
+        "memberLastReadAt": "2026-11-15T04:10:00.000Z",
+        "staffLastReadAt": "2026-11-15T04:20:00.000Z",
+        "closedAt": null,
+        "resolvedVia": null,
+        "csat": null,
+        "supportBlockedUntil": null,
+        "memberName": {
+          "displayName": "made-up-member-one",
+          "source": "username"
+        },
+        "lastMessage": {
+          "direction": "inbound",
+          "kind": "self_serve_outcome",
+          "preview": "",
+          "hasPhotos": false,
+          "at": "2026-11-15T04:40:00.000Z"
+        },
+        "topic": "missing_cashback",
+        "unread": true,
+        "following": false,
+        "alertsMuted": false,
+        "block": null
+      },
+      "messages": [
+        {
+          "id": "64f200000000000000000065",
+          "direction": "inbound",
+          "body": "made up question about a late cashback",
+          "createdAt": "2026-11-15T04:00:00.000Z",
+          "sentByAdminId": null,
+          "kind": "text",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        },
+        {
+          "id": "64f200000000000000000066",
+          "direction": "outbound",
+          "body": "made up staff answer",
+          "createdAt": "2026-11-15T04:05:00.000Z",
+          "sentByAdminId": "made-up-staff-admin",
+          "kind": "text",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": "Made Up Desk",
+          "deliveryKind": "in_app",
+          "deliveryState": "sent"
+        },
+        {
+          "id": "64f200000000000000000069",
+          "direction": "outbound",
+          "body": "made up system words",
+          "createdAt": "2026-11-15T04:20:00.000Z",
+          "sentByAdminId": null,
+          "kind": "system",
+          "systemCode": "closed",
+          "systemVars": {
+            "resolved_via": "self_serve"
+          },
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": "in_app",
+          "deliveryState": "sent"
+        },
+        {
+          "id": "64f20000000000000000006a",
+          "direction": "inbound",
+          "body": "",
+          "createdAt": "2026-11-15T04:25:00.000Z",
+          "sentByAdminId": null,
+          "kind": "context",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": {
+            "type": "missing_order",
+            "refId": "64f400000000000000000001",
+            "snapshot": {
+              "shop_name": "Made Up Shop",
+              "source_status": "pending",
+              "amount_minor": 12345,
+              "currency": "THB",
+              "occurred_at": "2026-11-14T05:00:00.000Z"
+            }
+          },
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        },
+        {
+          "id": "64f20000000000000000006b",
+          "direction": "inbound",
+          "body": "",
+          "createdAt": "2026-11-15T04:30:00.000Z",
+          "sentByAdminId": null,
+          "kind": "topic",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": "missing_cashback",
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        },
+        {
+          "id": "64f20000000000000000006c",
+          "direction": "inbound",
+          "body": "made up photo caption",
+          "createdAt": "2026-11-15T04:35:00.000Z",
+          "sentByAdminId": null,
+          "kind": "text",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [
+            "made-up-attachment-key-1"
+          ],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        },
+        {
+          "id": "64f20000000000000000006d",
+          "direction": "inbound",
+          "body": "",
+          "createdAt": "2026-11-15T04:40:00.000Z",
+          "sentByAdminId": null,
+          "kind": "self_serve_outcome",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": "helped",
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        }
+      ],
+      "snapshot": {
+        "linked": true,
+        "country": "TH",
+        "lastConversion": {
+          "status": "pending",
+          "at": "2026-11-14T05:00:00.000Z"
+        },
+        "openMissingOrders": 2
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-12",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_viewed",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000001",
+          "summary": "Viewed a customer inbox thread",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "64f000000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000001\"},\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64f100000000000000000001\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":1}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000001\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000001\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"direction\":\"inbound\",\"kind\":\"topic\",\"topic\":{\"$ne\":null}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000001\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"direction\":\"inbound\"}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64f000000000000000000001\"}]}},\"projection\":{\"username\":1}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000001\"}},\"projection\":{\"country\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$oid\":\"64f000000000000000000001\"}},\"sort\":{\"datetime_conversion\":-1,\"createdAt\":-1},\"projection\":{\"conversion_status\":1,\"datetime_conversion\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"missionorders\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64f000000000000000000001\"},\"status\":{\"$in\":[\"pending\",\"under_review\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

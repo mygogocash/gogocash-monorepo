@@ -26,6 +26,8 @@ import { SupportInboxListPort } from './support-inbox-list.port';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
+import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
+import { SupportInboxThreadPort } from './support-inbox-thread.port';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
@@ -232,6 +234,25 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(registered).toContain(getModelToken(User.name));
   });
 
+  // #6468 Part 8: the thread adapter has three model parameters, in this
+  // order: the thread, the message and the member. A pair exchanged, or one
+  // model twice, writes a flag into the message collection or reads a chat's
+  // messages from the chat collection, and every other test builds the adapter
+  // by hand, so only this and the distinct-model check below can see it. The
+  // member model is the user module's: it is read here, in this module's own
+  // adapter, with no named exception.
+  it('injects the thread, message and user models, in that order, into the inbox thread adapter, and registers all three', () => {
+    expect(injectedTokensOf(MongoSupportInboxThreadAdapter)).toEqual([
+      getModelToken(SupportThread.name),
+      getModelToken(SupportMessage.name),
+      getModelToken(User.name),
+    ]);
+    const registered = registeredModelTokens();
+    expect(registered).toContain(getModelToken(SupportThread.name));
+    expect(registered).toContain(getModelToken(SupportMessage.name));
+    expect(registered).toContain(getModelToken(User.name));
+  });
+
   it('has no circular import: nothing it imports leads back to it', () => {
     expect(reachable(SupportInboxModule).has(SupportInboxModule)).toBe(false);
     expect(reachable(NotificationModule).has(SupportInboxModule)).toBe(false);
@@ -394,6 +415,30 @@ describe('SupportInboxModule wiring (S10)', () => {
         }
       ).list,
     ).toBe(moduleRef.get(SupportInboxListPort));
+    // #6468 Part 8: a chat's messages, the member reads of the scope and of a
+    // link, and the chat's writes go through the thread port, and the inbox
+    // service holds that one adapter.
+    expect(moduleRef.get(SupportInboxThreadPort)).toBeInstanceOf(
+      MongoSupportInboxThreadAdapter,
+    );
+    // The adapter holds the thread model as `threads`, the message model as
+    // `messages` and the user model as `users`: not exchanged, and not one
+    // model twice.
+    const threadModels = moduleRef.get(SupportInboxThreadPort) as unknown as {
+      threads?: unknown;
+      messages?: unknown;
+      users?: unknown;
+    };
+    expect(threadModels.threads).toEqual({ __model: SupportThread.name });
+    expect(threadModels.messages).toEqual({ __model: SupportMessage.name });
+    expect(threadModels.users).toEqual({ __model: User.name });
+    expect(
+      (
+        moduleRef.get(SupportInboxService) as unknown as {
+          threadPort?: unknown;
+        }
+      ).threadPort,
+    ).toBe(moduleRef.get(SupportInboxThreadPort));
     await moduleRef.close();
   });
 });

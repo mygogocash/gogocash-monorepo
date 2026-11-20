@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/customer-inbox/64f100000000000000000003"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4a7-9pWNG/mwHpWpm1NYEgFQQRGAGEk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "thread": {
+        "id": "64f100000000000000000003",
+        "channel": "messenger",
+        "channelUserId": "made-up-psid-three",
+        "gogocashUserId": "64f000000000000000000002",
+        "linked": true,
+        "linkedHow": "admin",
+        "status": "waiting_customer",
+        "lastInboundAt": "2026-11-15T03:00:00.000Z",
+        "messagingWindowEndsAt": "2026-11-16T01:00:00.000Z",
+        "lastMessageAt": "2026-11-15T03:20:00.000Z",
+        "memberLastReadAt": null,
+        "staffLastReadAt": null,
+        "closedAt": null,
+        "resolvedVia": null,
+        "csat": null,
+        "supportBlockedUntil": null,
+        "memberName": {
+          "displayName": "made-up-member-two",
+          "source": "username"
+        },
+        "lastMessage": {
+          "direction": "inbound",
+          "kind": "text",
+          "preview": "made up hello from messenger",
+          "hasPhotos": false,
+          "at": "2026-11-15T03:00:00.000Z"
+        },
+        "topic": null,
+        "unread": true,
+        "following": false,
+        "alertsMuted": false,
+        "block": null
+      },
+      "messages": [
+        {
+          "id": "64f20000000000000000012d",
+          "direction": "inbound",
+          "body": "made up hello from messenger",
+          "createdAt": "2026-11-15T03:00:00.000Z",
+          "sentByAdminId": null,
+          "kind": "text",
+          "systemCode": null,
+          "systemVars": null,
+          "topic": null,
+          "context": null,
+          "outcome": null,
+          "attachmentIds": [],
+          "senderDisplayName": null,
+          "deliveryKind": null,
+          "deliveryState": "sent"
+        }
+      ],
+      "snapshot": {
+        "linked": true,
+        "country": "VN",
+        "lastConversion": null,
+        "openMissingOrders": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin-20",
+          "actor_label": "recorder@gogocash.co",
+          "action": "support_inbox.thread_viewed",
+          "entity_type": "support_thread",
+          "entity_id": "64f100000000000000000003",
+          "summary": "Viewed a customer inbox thread",
+          "metadata": {
+            "result_count": 1,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "64f000000000000000000002"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "threads": [],
+    "messages": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000003\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000002\"},\"market\":{\"$in\":[\"VN\"]}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_messages\",\"filter\":{\"thread_id\":{\"$oid\":\"64f100000000000000000003\"},\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}},\"sort\":{\"createdAt\":1}}",
+      "{\"aggregate\":\"support_threads\",\"pipeline\":[{\"$match\":{\"_id\":{\"$in\":[{\"$oid\":\"64f100000000000000000003\"}]}}},{\"$lookup\":{\"from\":\"support_messages\",\"localField\":\"_id\",\"foreignField\":\"thread_id\",\"pipeline\":[{\"$match\":{\"delivery_state\":{\"$nin\":[\"pending\",\"failed\"]}}},{\"$sort\":{\"createdAt\":-1,\"_id\":-1}},{\"$limit\":1},{\"$project\":{\"_id\":0,\"direction\":1,\"kind\":1,\"body\":1,\"topic\":1,\"attachment_ids\":1,\"createdAt\":1}}],\"as\":\"_latest\"}},{\"$project\":{\"_latest\":1}}],\"cursor\":{}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64f000000000000000000002\"}]}},\"projection\":{\"username\":1}}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64f000000000000000000002\"}},\"projection\":{\"country\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$oid\":\"64f000000000000000000002\"}},\"sort\":{\"datetime_conversion\":-1,\"createdAt\":-1},\"projection\":{\"conversion_status\":1,\"datetime_conversion\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"aggregate\":\"missionorders\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64f000000000000000000002\"},\"status\":{\"$in\":[\"pending\",\"under_review\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "call": {
+    "method": "getOrCreateMemberThread",
+    "member": "64b5000000000000000000a1"
+  },
+  "output": {
+    "throws": {
+      "name": "NotFoundException",
+      "message": "Support thread not found.",
+      "status": 404,
+      "body": {
+        "message": "Support thread not found.",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "threads": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b5000000000000000000c1"
+          },
+          "channel": "in_app",
+          "channel_user_id": "64b5000000000000000000a1",
+          "createdAt": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "gogocash_user_id": {
+            "$oid": "64b5000000000000000000a2"
+          },
+          "last_inbound_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "last_message_at": {
+            "$date": "2026-11-15T04:00:00.000Z"
+          },
+          "linked_how": "app_session",
+          "messaging_window_ends_at": null,
+          "retain_until": {
+            "$date": "2028-11-14T05:00:00.000Z"
+          },
+          "status": "open",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "{\"findAndModify\":\"support_threads\",\"query\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b5000000000000000000a1\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$max\":{\"retain_until\":{\"$date\":\"2028-11-14T05:00:00.000Z\"}},\"$setOnInsert\":{\"channel\":\"in_app\",\"channel_user_id\":\"64b5000000000000000000a1\",\"gogocash_user_id\":{\"$oid\":\"64b5000000000000000000a1\"},\"linked_how\":\"app_session\",\"status\":\"self_serve\",\"last_inbound_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"messaging_window_ends_at\":null,\"last_message_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"createdAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"__v\":0,\"member_last_read_at\":null,\"member_last_read_id\":null,\"staff_last_read_at\":null,\"last_member_push_at\":null,\"last_auto_ack_at\":null,\"closed_at\":null,\"closed_by_admin_id\":null,\"resolved_via\":null,\"csat\":null,\"support_blocked_until\":null,\"support_block\":null,\"staff_marked_unread\":null,\"staff_following\":null,\"staff_alerts_muted\":null,\"assigned_admin_id\":null}}}"
+    ]
+  }
+}
