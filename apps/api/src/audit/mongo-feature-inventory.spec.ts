@@ -930,7 +930,9 @@ describe('mongo feature inventory (#6362)', () => {
         ['RewardsService.listGivers', ['$lookup', '$unionWith']],
         ['DashboardService.readCurrencyShare', ['$lookup']],
         ['MemberActivityService.fetchRows', ['$lookup']],
-        ['AdminGoGoPassService.members', ['$facet']],
+        // #6402 Part 9b moved the members page behind the GoGoPass port: the
+        // pipeline is still built in steps before the call.
+        ['MongoAdminGoGoPassAdapter.pageMembers', ['$facet']],
         // The logo join is a helper call inside a facet member.
         ['DashboardService.getInsights', ['$facet', '$lookup', '$group']],
         // #6468 Part 7b moved the searched side-menu counts behind the list

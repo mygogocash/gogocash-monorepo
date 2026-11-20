@@ -1,0 +1,5 @@
+# An inclusion projection keeps an empty embedded parent
+
+- Lesson: On MongoDB, `$project: { 'user.username': 1 }` over a row whose `user` is an embedded document without `username` answers `user: {}`, not a row without `user`. An in-memory fake that sets a dotted path only when its value exists drops the parent, so every service spec still passes and only a store-neutral contract run on both stores sees the difference. Give the fake's projection MongoDB's rule (keep each parent that is an embedded document, as an empty one) and pin it with a contract test that projects a dotted field the stored row lacks.
+- Why: the GoGoPass member reads project `'user.username'` after a `$lookup` and `$unwind`; for an account with no username the contract passed on a real replica set and failed on `testing/fake-gogopass-store.ts` until its `project` kept the empty `user`. Mutant K01 (the old fake rule) fails that test on the fake.
+- Source: #6402 Part 9b (`apps/api/src/admin/gogopass/admin-gogopass.port.contract.ts`, `testing/fake-gogopass-store.ts`)
