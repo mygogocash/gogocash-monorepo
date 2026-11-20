@@ -109,6 +109,7 @@ import { DiscoverController } from './discover/discover.controller';
 import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
+import { SEARCH_TERMS_PORT_PROVIDER } from './search/search-terms.mongo.adapter';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
 import { CommissionManagementService } from './commission-management/commission-management.service';
@@ -682,6 +683,7 @@ import {
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
+    SEARCH_TERMS_PORT_PROVIDER,
     CommissionManagementService,
     // #6402 Part 41: the commission brand list, Get best rate and Save link
     // port (Offer and FeeRate models).
