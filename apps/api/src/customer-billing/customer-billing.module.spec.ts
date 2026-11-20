@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { User } from 'src/user/schemas/user.schema';
 import { CustomerBillingModule } from './customer-billing.module';
 import { CustomerEntitlementService } from './customer-entitlement.service';
+import { GOGOPASS_BILLING_LEDGER_PORT_PROVIDER } from './gogopass-billing-ledger.mongo.adapter';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
 import { RevenueCatWebhookService } from './revenuecat-webhook.service';
@@ -40,6 +41,7 @@ describe('customer billing wiring (#4069)', () => {
       providers: [
         RevenueCatWebhookService,
         GoGoPassBillingLedgerService,
+        GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
         { provide: REVENUECAT_OPTIONS, useValue: {} },
         { provide: CustomerEntitlementService, useValue: {} },
         { provide: GoGoPassIndexReadinessService, useValue: {} },
