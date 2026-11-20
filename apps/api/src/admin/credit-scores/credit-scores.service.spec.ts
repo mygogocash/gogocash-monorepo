@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CreditScoresService } from './credit-scores.service';
+import { CREDIT_SCORES_PORT_PROVIDER } from './credit-scores.mongo.adapter';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { CreditScoreConfig } from './schemas/credit-score-config.schema';
 import {
@@ -120,6 +121,7 @@ describe('CreditScoresService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CreditScoresService,
+        CREDIT_SCORES_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         {
           provide: getModelToken(CreditScoreConfig.name),

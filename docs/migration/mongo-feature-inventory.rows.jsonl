@@ -28,7 +28,9 @@
 
 {"file":"apps/api/src/admin/category-order/category-order.service.ts","countedUses":[{"kind":"bulk-write","enclosing":"CategoryOrderService.saveCategoryOrder","count":1}]}
 
-{"file":"apps/api/src/admin/credit-scores/credit-scores.service.ts","aggregations":[{"enclosing":"CreditScoresService.summary","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"CreditScoresService.getOrRefreshCustomerRating","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"CreditScoresService.calculateScore","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"CreditScoresService.updateConfig","count":1},{"kind":"upsert","enclosing":"CreditScoresService.updateConfig","count":1}]}
+{"file":"apps/api/src/admin/credit-scores/credit-scores.mongo.adapter.ts","aggregations":[{"enclosing":"MongoCreditScoresAdapter.countMembersPerTier","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoCreditScoresAdapter.sumConversionSpend","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}]}
+
+{"file":"apps/api/src/admin/credit-scores/credit-scores.service.ts","aggregations":[{"enclosing":"CreditScoresService.getOrRefreshCustomerRating","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"CreditScoresService.updateConfig","count":1},{"kind":"upsert","enclosing":"CreditScoresService.updateConfig","count":1}]}
 
 {"file":"apps/api/src/admin/credit-scores/schemas/credit-score-audit.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"CreditScoreAudit","count":1}]}
 

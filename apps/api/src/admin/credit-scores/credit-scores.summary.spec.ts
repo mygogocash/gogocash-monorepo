@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoCreditScoresAdapter } from './credit-scores.mongo.adapter';
 import {
   CreditScoresService,
   type CreditScoreListFilters,
@@ -186,6 +187,12 @@ function makeService(members: Row[] = MEMBERS) {
     {} as never,
     {} as never,
     {} as never,
+    new MongoCreditScoresAdapter(
+      userModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
   );
   return { service, userModel };
 }
