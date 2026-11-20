@@ -2,8 +2,16 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 
-import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
+import {
+  ORDER_NUMBER_KEY_FIELDS,
+  orderCompensationKeysFilter,
+} from 'src/admin/rewards/compensation-order';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import {
+  GototrackActivationEvent,
+  MANUAL_OFFER_ACTIVATION_SOURCE,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
@@ -15,8 +23,10 @@ import {
   type FirstMint,
   type MintIdentity,
   type MintNetwork,
+  type OrderCompensation,
   RELEASE_RECORD_FIELDS,
   type ReleaseRefusalStamp,
+  type StoredActivationRow,
   type StoredConversionRow,
 } from './conversion-ingest.port';
 import { HOLD_KEEP_FIELD } from './hold-keep-record';
@@ -82,7 +92,7 @@ const MANUAL_ATTRIBUTION_SELECTION =
 const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FIELDS.map((field) => `raw.${field}`).join(' ')}`;
 
 /**
- * `ConversionIngestPort` on MongoDB (#6466 Parts 4 to 6). The commands are the ones
+ * `ConversionIngestPort` on MongoDB (#6466 Parts 4 to 7). The commands are the ones
  * `ConversionIngestService` sent before the move, call for call: the same
  * filters in the same key order, the same selections, the one sort, `lean`
  * on every read, `exists` where the service used it, no `.exec()` on those
@@ -107,6 +117,17 @@ const CLAIM_ATTACH_SELECTION = `attribution_source user_id ${CLAIM_ATTACH_RAW_FI
  * is given. The model's timestamps add `updatedAt` to each `$set`, as they did.
  * The release refusal still has no guard but the conversion id (#6466 Plan:
  * kept as found, not fixed in a move).
+ *
+ * The activation and compensation reads (Part 7) are the three `findOne`s the
+ * service sent: the same filters in the same key order, the compensation's
+ * oldest-first sort and its `_id createdAt` selection, `lean` on each, no
+ * `.exec()`, no `maxTimeMS` and no `hint`. The compensation filter is the
+ * rewards module's own `orderCompensationKeysFilter`, as it was. The
+ * activation id and the compensation's member id become ObjectIds here, where
+ * the service made them, so text that is not one throws before any command.
+ * The time a receipt is judged at comes in from the service, which reads the
+ * clock where it did. An activation comes back as the read gave it; a
+ * compensation comes back as its id's text and its stored creation time.
  */
 @Injectable()
 export class MongoConversionIngestAdapter extends ConversionIngestPort {
@@ -116,6 +137,10 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     private readonly deeplinkModel: Model<Deeplink>,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
+    @InjectModel(GototrackActivationEvent.name)
+    private readonly activationEventModel: Model<GototrackActivationEvent>,
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
   ) {
     super();
   }
@@ -408,6 +433,50 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
         },
       } as never,
     );
+  }
+
+  async orderCompensation(
+    memberId: string,
+    orderNumberKeys: readonly string[],
+  ): Promise<OrderCompensation | null> {
+    const row = await this.walletAdjustmentModel
+      .findOne(
+        orderCompensationKeysFilter(
+          new Types.ObjectId(memberId),
+          orderNumberKeys,
+        ) as never,
+      )
+      .sort({ createdAt: 1 })
+      .select('_id createdAt')
+      .lean<StoredRow | null>();
+    return row
+      ? { _id: String(row._id), ...present(row, ['createdAt']) }
+      : null;
+  }
+
+  async ownedManualOfferActivation(
+    activationId: string,
+    memberId: string,
+    providerOfferId: number,
+    now: Date,
+  ): Promise<StoredActivationRow | null> {
+    return this.activationEventModel
+      .findOne({
+        _id: new Types.ObjectId(activationId),
+        user_id: memberId,
+        source: MANUAL_OFFER_ACTIVATION_SOURCE,
+        provider_offer_id: providerOfferId,
+        expires_at: { $gt: now },
+      })
+      .lean<StoredActivationRow | null>();
+  }
+
+  async activationEvent(
+    activationId: string,
+  ): Promise<StoredActivationRow | null> {
+    return this.activationEventModel
+      .findOne({ _id: new Types.ObjectId(activationId) })
+      .lean<StoredActivationRow | null>();
   }
 }
 

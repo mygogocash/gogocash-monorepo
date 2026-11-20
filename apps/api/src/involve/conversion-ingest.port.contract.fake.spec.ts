@@ -7,11 +7,12 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
 
 /**
  * The conversion ingest's port contract on an in-memory fake (#6466 Part 4,
- * and Part 5 for the conversion reads). CI runs this file.
+ * Part 5 for the conversion reads and Part 7 for the activation and
+ * compensation reads). CI runs this file.
  * `conversion-ingest.port.contract.mongo.spec.ts` runs the same suite on a real
  * MongoDB and skips in CI.
  *
- * The fake is of the three models the adapter takes, so the real adapter runs
+ * The fake is of the five models the adapter takes, so the real adapter runs
  * over it. It does not cast: an ObjectId matches only an equal ObjectId and a
  * string only an equal string, and a text id is never read as an ObjectId. It
  * honours exactly what the adapter asks of it and no more: the filter (read by
@@ -21,7 +22,11 @@ import { describeConversionIngestPortContract } from './conversion-ingest.port.c
  * sorts it; rows with no sort come back in the order they were stored, as a
  * collection with no index returns them), and `findOne` (with a projection as
  * its second argument, as Mongoose takes it), `find`, `countDocuments` and
- * `exists`, the last built the way Mongoose builds it.
+ * `exists`, the last built the way Mongoose builds it. A `findOne` or `find`
+ * that does not ask for `lean()` answers documents (instances of a class, not
+ * plain objects), as Mongoose does, so a read that drops its `lean()` fails
+ * the contract's plain-row check here and not only on MongoDB: `lean()`
+ * changes no command, so no command pin can see it (#6466 Part 7).
  *
  * For the stamps (Part 6) it also takes `updateOne` with a `$set` and no
  * options: the `$set` lands on the first row the filter matches, in the order
@@ -40,6 +45,8 @@ type Row = Record<string, unknown>;
 const OFFER_ID_FIELDS = ['_id'] as const;
 const LINK_ID_FIELDS = ['_id', 'user_id'] as const;
 const CONVERSION_ID_FIELDS = ['_id', 'user_id', 'activation_event_id'] as const;
+const ACTIVATION_ID_FIELDS = ['_id'] as const;
+const COMPENSATION_ID_FIELDS = ['_id', 'user_id'] as const;
 
 function copyValue(value: unknown): unknown {
   if (value instanceof Date) return new Date(value.getTime());
@@ -171,7 +178,15 @@ function sorted(rows: Row[], spec: Record<string, 1 | -1>): Row[] {
 type QueryState = {
   selection?: unknown;
   sort?: Record<string, 1 | -1>;
+  lean?: boolean;
 };
+
+/** A row a read answers without `lean()`: a document, not a plain object. */
+class FakeDocument {
+  constructor(row: Row) {
+    Object.assign(this, row);
+  }
+}
 
 /**
  * `$set` on one stored row, as MongoDB applies it: a top-level field, or a
@@ -206,7 +221,12 @@ function applySet(row: Row, set: Row): void {
 function matching(rows: Row[], filter: Row, state: QueryState): Row[] {
   let found = rows.filter((row) => mongoFilterMatches(row, filter));
   if (state.sort) found = sorted(found, state.sort);
-  return found.map((row) => project(copyRow(row), state.selection));
+  return found.map((row) => {
+    const answer = project(copyRow(row), state.selection);
+    return state.lean === true
+      ? answer
+      : (new FakeDocument(answer) as unknown as Row);
+  });
 }
 
 /** A Mongoose query over the fake: each step returns the same query, and awaiting it runs the read. */
@@ -235,7 +255,10 @@ function modelQuery(
       state.sort = spec;
       return query;
     },
-    lean: () => query,
+    lean: () => {
+      state.lean = true;
+      return query;
+    },
     setOptions: (options) => {
       if (options !== undefined) {
         throw new Error('the fake reads no query options');
@@ -285,11 +308,15 @@ function fakeAdapter(
   offers: Row[],
   links: Row[],
   conversions: Row[],
+  activations: Row[],
+  compensations: Row[],
 ): MongoConversionIngestAdapter {
   return new MongoConversionIngestAdapter(
     fakeModel(offers) as never,
     fakeModel(links) as never,
     fakeModel(conversions) as never,
+    fakeModel(activations) as never,
+    fakeModel(compensations) as never,
   );
 }
 
@@ -329,6 +356,8 @@ function brokenAdapter(error: Error): MongoConversionIngestAdapter {
     model as never,
     model as never,
     model as never,
+    model as never,
+    model as never,
   );
 }
 
@@ -336,13 +365,18 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
   const offers: Row[] = [];
   const links: Row[] = [];
   const conversions: Row[] = [];
+  const activations: Row[] = [];
+  const compensations: Row[] = [];
 
   describeConversionIngestPortContract('fake store', () => ({
-    port: () => fakeAdapter(offers, links, conversions),
+    port: () =>
+      fakeAdapter(offers, links, conversions, activations, compensations),
     reset: async () => {
       offers.length = 0;
       links.length = 0;
       conversions.length = 0;
+      activations.length = 0;
+      compensations.length = 0;
     },
     storeOffers: async (rows) => {
       offers.push(...rows.map((row) => stored(row, OFFER_ID_FIELDS)));
@@ -354,6 +388,14 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
       conversions.push(...rows.map((row) => stored(row, CONVERSION_ID_FIELDS)));
     },
     storedConversions: async () => conversions.map(copyRow),
+    storeActivations: async (rows) => {
+      activations.push(...rows.map((row) => stored(row, ACTIVATION_ID_FIELDS)));
+    },
+    storeCompensations: async (rows) => {
+      compensations.push(
+        ...rows.map((row) => stored(row, COMPENSATION_ID_FIELDS)),
+      );
+    },
     brokenPort: () => brokenAdapter(new Error(STORE_DOWN)),
   }));
 
@@ -421,6 +463,21 @@ describe('MongoConversionIngestAdapter on the fake store (CI)', () => {
             by: 'Synthetic Reviewer',
           }),
       ],
+      [
+        'orderCompensation',
+        (a) => a.orderCompensation(MEMBER, ['ORDER-11111111']),
+      ],
+      [
+        'ownedManualOfferActivation',
+        (a) =>
+          a.ownedManualOfferActivation(
+            '6466a0000000000000001201',
+            MEMBER,
+            4400,
+            new Date('2026-11-17T05:00:00Z'),
+          ),
+      ],
+      ['activationEvent', (a) => a.activationEvent('6466a0000000000000001201')],
     ])('from %s reaches the caller as it came', async (_name, call) => {
       const storeError = Object.assign(new Error('mongo down'), { code: 6 });
       await expect(call(brokenAdapter(storeError))).rejects.toBe(storeError);

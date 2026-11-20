@@ -254,6 +254,8 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
         offerModel as never,
         deeplinkModel as never,
         conversionModel as never,
+        undefined as never,
+        undefined as never,
       ),
       userModel as never,
       lifecycle,

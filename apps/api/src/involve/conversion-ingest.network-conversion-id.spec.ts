@@ -190,6 +190,8 @@ function build(initial: Doc[] = []) {
       offerModel as never,
       deeplinks as never,
       store.model as never,
+      undefined as never,
+      undefined as never,
     ),
     {
       findById: jest.fn(() =>

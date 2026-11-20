@@ -1,5 +1,13 @@
 import mongoose, { type Connection, Types } from 'mongoose';
 
+import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
+  GototrackActivationEvent,
+  GototrackActivationEventSchema,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   localMongoDatabaseUri,
@@ -19,16 +27,19 @@ import {
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
 /**
- * #6466 Part 4 (and Part 5 for the conversion reads): the conversion ingest's
- * port on a real MongoDB replica set. Skipped unless QA_LOCAL_MONGO_URI is a
- * loopback URI (`npm run test:mongo`).
+ * #6466 Part 4 (Part 5 for the conversion reads, Part 7 for the activation and
+ * compensation reads): the conversion ingest's port on a real MongoDB replica
+ * set. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run
+ * test:mongo`).
  *
  * The collections are made without their production indexes, as the links
  * read runs today (an unindexed lookup), and so that natural order is the
  * order rows were stored: an index on `createdAt` would return the right
  * first link even if the adapter dropped its sort. The conversions are made
  * without theirs too, so rows of different networks may share a conversion
- * id, as they may in the collection.
+ * id, as they may in the collection. The activations are made without their
+ * expiry index, so no stored receipt is removed by the server while a test
+ * reads it.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -39,10 +50,14 @@ const FAILING_ROWS = 'conversion_ingest_failing_rows';
 const FAILING_OFFERS = 'conversion_ingest_failing_offers';
 const FAILING_LINKS = 'conversion_ingest_failing_deeplinks';
 const FAILING_CONVERSIONS = 'conversion_ingest_failing_conversions';
+const FAILING_ACTIVATIONS = 'conversion_ingest_failing_activations';
+const FAILING_COMPENSATIONS = 'conversion_ingest_failing_walletadjustments';
 
 const OFFER_ID_FIELDS = ['_id'] as const;
 const LINK_ID_FIELDS = ['_id', 'user_id'] as const;
 const CONVERSION_ID_FIELDS = ['_id', 'user_id', 'activation_event_id'] as const;
+const ACTIVATION_ID_FIELDS = ['_id'] as const;
+const COMPENSATION_ID_FIELDS = ['_id', 'user_id'] as const;
 
 /** A read or a write the driver sent, as the command monitor saw it. */
 type SentCommand = { name: string; command: Record<string, unknown> };
@@ -81,6 +96,9 @@ describeLocalMongo(
     const offers = () => connection.collection('offers');
     const links = () => connection.collection('deeplinks');
     const conversions = () => connection.collection('conversions');
+    const activations = () =>
+      connection.collection('gogosense_activation_events');
+    const compensations = () => connection.collection('walletadjustments');
 
     beforeAll(async () => {
       connection = await mongoose
@@ -125,12 +143,26 @@ describeLocalMongo(
         connection.model(Offer.name, OfferSchema) as never,
         connection.model(Deeplink.name, DeeplinkSchema) as never,
         connection.model(Conversion.name, ConversionSchema) as never,
+        connection.model(
+          GototrackActivationEvent.name,
+          GototrackActivationEventSchema,
+        ) as never,
+        connection.model(
+          WalletAdjustment.name,
+          WalletAdjustmentSchema,
+        ) as never,
       );
 
       await connection
         .collection(FAILING_ROWS)
         .insertOne({ _id: 'seed' } as never);
-      for (const view of [FAILING_OFFERS, FAILING_LINKS, FAILING_CONVERSIONS]) {
+      for (const view of [
+        FAILING_OFFERS,
+        FAILING_LINKS,
+        FAILING_CONVERSIONS,
+        FAILING_ACTIVATIONS,
+        FAILING_COMPENSATIONS,
+      ]) {
         await createFailingView(connection, FAILING_ROWS, view);
       }
       brokenAdapter = new MongoConversionIngestAdapter(
@@ -148,6 +180,16 @@ describeLocalMongo(
           `${Conversion.name}Failing`,
           ConversionSchema,
           FAILING_CONVERSIONS,
+        ) as never,
+        connection.model(
+          `${GototrackActivationEvent.name}Failing`,
+          GototrackActivationEventSchema,
+          FAILING_ACTIVATIONS,
+        ) as never,
+        connection.model(
+          `${WalletAdjustment.name}Failing`,
+          WalletAdjustmentSchema,
+          FAILING_COMPENSATIONS,
         ) as never,
       );
     });
@@ -174,6 +216,8 @@ describeLocalMongo(
         await offers().deleteMany({});
         await links().deleteMany({});
         await conversions().deleteMany({});
+        await activations().deleteMany({});
+        await compensations().deleteMany({});
       },
       storeOffers: (rows) => insert(offers, rows, OFFER_ID_FIELDS),
       storeLinks: (rows) => insert(links, rows, LINK_ID_FIELDS),
@@ -181,6 +225,10 @@ describeLocalMongo(
         insert(conversions, rows, CONVERSION_ID_FIELDS),
       storedConversions: async () =>
         (await conversions().find({}).toArray()) as Row[],
+      storeActivations: (rows) =>
+        insert(activations, rows, ACTIVATION_ID_FIELDS),
+      storeCompensations: (rows) =>
+        insert(compensations, rows, COMPENSATION_ID_FIELDS),
       brokenPort: () => brokenAdapter,
     });
 
@@ -196,6 +244,8 @@ describeLocalMongo(
         await offers().deleteMany({});
         await links().deleteMany({});
         await conversions().deleteMany({});
+        await activations().deleteMany({});
+        await compensations().deleteMany({});
       });
 
       it('keeps the collection names the service always used', () => {
@@ -204,6 +254,13 @@ describeLocalMongo(
         expect(
           connection.model(Conversion.name).collection.collectionName,
         ).toBe('conversions');
+        expect(
+          connection.model(GototrackActivationEvent.name).collection
+            .collectionName,
+        ).toBe('gogosense_activation_events');
+        expect(
+          connection.model(WalletAdjustment.name).collection.collectionName,
+        ).toBe('walletadjustments');
       });
 
       it('answers a merchant id stored as null as null, and a missing one as absent', async () => {
@@ -870,6 +927,201 @@ describeLocalMongo(
             expect(raced).toBeGreaterThan(0);
           },
         );
+      });
+
+      describe('the activation and compensation reads (Part 7)', () => {
+        const RECEIPT = '6466a0000000000000001201';
+        const AT = new Date('2026-11-17T05:00:00.000Z');
+        const receipt = (over: Row = {}): Row => ({
+          _id: new Types.ObjectId(RECEIPT),
+          user_id: MEMBER,
+          merchant_id: 'synthetic-manual',
+          offer_id: 900001,
+          network_merchant_id: 5500,
+          provider_offer_id: 4400,
+          provider_merchant_id: 5500,
+          catalog_offer_id: 900001,
+          catalog_offer_source: 'manual',
+          catalog_max_cap: 200,
+          catalog_currency: 'THB',
+          catalog_policy_version: 1,
+          source: 'shop_detail_manual',
+          deeplink: 'https://go.example.test/m',
+          expires_at: new Date('2026-11-20T05:00:00.000Z'),
+          createdAt: new Date('2026-11-01T05:00:00.000Z'),
+          updatedAt: new Date('2026-11-01T05:00:00.000Z'),
+          __v: 0,
+          ...over,
+        });
+        const compensation = (n: number, over: Row = {}): Row => ({
+          _id: oid(1100 + n),
+          user_id: new Types.ObjectId(MEMBER),
+          type: 'credit',
+          amount: 10,
+          currency: 'THB',
+          reason: 'Synthetic compensation',
+          reward_kind: 'compensation',
+          compensation_order: { order_number_key: 'ORDER-11111111' },
+          createdAt: new Date('2026-11-12T05:00:00.000Z'),
+          updatedAt: new Date('2026-11-12T05:00:00.000Z'),
+          __v: 0,
+          ...over,
+        });
+
+        /** A sort as `[key, direction]` pairs: the driver may hold it as a Map. */
+        const sortPairs = (sort: unknown): unknown[] =>
+          sort instanceof Map
+            ? Array.from(sort.entries())
+            : Object.entries(sort as Record<string, unknown>);
+
+        const READS: [
+          string,
+          () => Promise<unknown>,
+          {
+            collection: string;
+            filter: string;
+            sort?: [string, number][];
+            projection?: string[];
+          },
+        ][] = [
+          [
+            'orderCompensation',
+            () =>
+              adapter.orderCompensation(MEMBER, [
+                'ORDER-11111111',
+                'ORDER-22222222',
+              ]),
+            {
+              collection: 'walletadjustments',
+              filter: `{"user_id":"${MEMBER}","type":"credit","reward_kind":"compensation","compensation_order.order_number_key":{"$in":["ORDER-11111111","ORDER-22222222"]}}`,
+              sort: [['createdAt', 1]],
+              projection: ['_id', 'createdAt'],
+            },
+          ],
+          [
+            'ownedManualOfferActivation',
+            () => adapter.ownedManualOfferActivation(RECEIPT, MEMBER, 4400, AT),
+            {
+              collection: 'gogosense_activation_events',
+              filter: `{"_id":"${RECEIPT}","user_id":"${MEMBER}","source":"shop_detail_manual","provider_offer_id":4400,"expires_at":{"$gt":"2026-11-17T05:00:00.000Z"}}`,
+            },
+          ],
+          [
+            'activationEvent',
+            () => adapter.activationEvent(RECEIPT),
+            {
+              collection: 'gogosense_activation_events',
+              filter: `{"_id":"${RECEIPT}"}`,
+            },
+          ],
+        ];
+
+        it.each(READS)(
+          '%s sends the one find the service sent: the same filter in the same key order, the same sort and selection, one row, no time limit or hint',
+          async (_name, run, expected) => {
+            sent.length = 0;
+
+            await run();
+
+            expect(sent).toHaveLength(1);
+            const { name, command } = sent[0];
+            expect(name).toBe('find');
+            expect(command.find).toBe(expected.collection);
+            expect(JSON.stringify(command.filter)).toBe(expected.filter);
+            if (expected.sort === undefined) {
+              expect(command.sort).toBeUndefined();
+            } else {
+              expect(sortPairs(command.sort)).toEqual(expected.sort);
+            }
+            if (expected.projection === undefined) {
+              expect(command.projection).toBeUndefined();
+            } else {
+              const projection = command.projection as Record<string, unknown>;
+              expect(Object.keys(projection)).toEqual(expected.projection);
+              expect(Object.values(projection).every((v) => v === 1)).toBe(
+                true,
+              );
+            }
+            expect(command.limit).toBe(1);
+            expect(command.singleBatch).toBe(true);
+            for (const option of ['maxTimeMS', 'hint', 'skip', 'collation']) {
+              expect(command[option]).toBeUndefined();
+            }
+          },
+        );
+
+        it('sends each id as an ObjectId, the receipt member as text and the receipt time as a date, as the service did', async () => {
+          sent.length = 0;
+
+          await adapter.orderCompensation(MEMBER, ['ORDER-11111111']);
+          await adapter.ownedManualOfferActivation(RECEIPT, MEMBER, 4400, AT);
+          await adapter.activationEvent(RECEIPT);
+
+          const [compensationRead, receiptRead, activationRead] = sent.map(
+            (event) => event.command.filter as Row,
+          );
+          expect(compensationRead.user_id).toBeInstanceOf(Types.ObjectId);
+          expect(receiptRead._id).toBeInstanceOf(Types.ObjectId);
+          expect(receiptRead.user_id).toBe(MEMBER);
+          expect((receiptRead.expires_at as Row).$gt).toEqual(AT);
+          expect((receiptRead.expires_at as Row).$gt).toBeInstanceOf(Date);
+          expect(activationRead._id).toBeInstanceOf(Types.ObjectId);
+        });
+
+        it('hands an activation back as the store holds it: its id an ObjectId, its times dates, a member stored as an ObjectId as that ObjectId', async () => {
+          await activations().insertMany([
+            receipt({ user_id: new Types.ObjectId(MEMBER) }),
+          ] as never);
+
+          const found = (await adapter.activationEvent(RECEIPT)) as Row;
+
+          expect(found._id).toBeInstanceOf(Types.ObjectId);
+          expect(found.user_id).toBeInstanceOf(Types.ObjectId);
+          expect(found.expires_at).toBeInstanceOf(Date);
+          expect(found.createdAt).toBeInstanceOf(Date);
+          expect(found.__v).toBe(0);
+        });
+
+        it('does not find a receipt whose member is stored as an ObjectId: the member is matched as the text it is and never cast', async () => {
+          await activations().insertMany([
+            receipt({ user_id: new Types.ObjectId(MEMBER) }),
+          ] as never);
+
+          await expect(
+            adapter.ownedManualOfferActivation(RECEIPT, MEMBER, 4400, AT),
+          ).resolves.toBeNull();
+        });
+
+        it('does not find a receipt whose partner offer is stored as text: the store reads the partner offer as a number', async () => {
+          await activations().insertMany([
+            receipt({ provider_offer_id: '4400' }),
+          ] as never);
+
+          await expect(
+            adapter.ownedManualOfferActivation(RECEIPT, MEMBER, 4400, AT),
+          ).resolves.toBeNull();
+        });
+
+        it('does not find a compensation whose member is stored as text: the member is matched as the ObjectId it spells', async () => {
+          await compensations().insertMany([
+            compensation(1, { user_id: MEMBER }),
+          ] as never);
+
+          await expect(
+            adapter.orderCompensation(MEMBER, ['ORDER-11111111']),
+          ).resolves.toBeNull();
+        });
+
+        it("answers a compensation's id as its text, and only the id and the creation time", async () => {
+          await compensations().insertMany([compensation(1)] as never);
+
+          await expect(
+            adapter.orderCompensation(MEMBER, ['ORDER-11111111']),
+          ).resolves.toStrictEqual({
+            _id: oid(1101).toHexString(),
+            createdAt: new Date('2026-11-12T05:00:00.000Z'),
+          });
+        });
       });
     });
   },

@@ -214,6 +214,8 @@ function realShopRule(
       fakeModel(offers) as never,
       fakeModel(deeplinks) as never,
       {} as never,
+      {} as never,
+      {} as never,
     ),
     relinkedInvolveMintIdentity: (...args: unknown[]) =>
       ingest.relinkedInvolveMintIdentity.apply(self, args),

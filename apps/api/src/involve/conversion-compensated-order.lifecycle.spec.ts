@@ -337,6 +337,10 @@ function build(
       offerModel as never,
       deeplinks as never,
       store.model as never,
+      undefined as never,
+      (options.compensationLookup === false
+        ? undefined
+        : walletAdjustments) as never,
     ),
     {
       findById: jest.fn((id: unknown) =>

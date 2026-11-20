@@ -53,6 +53,18 @@ import {
  * (an update writes the first row it finds), every branch of an either-or has
  * a row only it matches, two rows that both qualify show that one is written,
  * and two stamps at once, over fresh rounds, leave one whole outcome.
+ *
+ * The activation and compensation reads (Part 7) are reads by id or by member.
+ * A receipt read names the activation's id, so a decoy for any other
+ * condition is the row under that id with the one condition broken, stored
+ * alone; the decoy for the id is a row under another id, stored alone and
+ * again before the wanted row. A receipt is judged at a time the call names,
+ * and the edges of that time (at it, a millisecond before and after) each have
+ * a row. Each compensation decoy is stored alone and again before the wanted
+ * row and older than it, so a dropped condition or sort would answer it; each
+ * order key asked for has a row that only it matches; the sorted read is shown
+ * with its rows stored in neither time order. An activation answers the whole
+ * stored row and a compensation exactly its id and creation time.
  */
 const UNBUILT_PORT_SENTINEL = 'conversion-ingest port is not built';
 
@@ -82,6 +94,18 @@ export interface ConversionIngestContractHarness {
    * (ids in the store's own id kind), in no promised order (#6466 Part 6).
    */
   storedConversions(): Promise<Row[]>;
+  /**
+   * GoGoTrack activations, written outside the port (#6466 Part 7). `_id` is
+   * hex text, stored as the store's own id kind; every other field is stored
+   * as given, so a member id stays the text it is.
+   */
+  storeActivations(rows: Row[]): Promise<void>;
+  /**
+   * Wallet adjustments, the members' compensations among them, written outside
+   * the port (#6466 Part 7). `_id` and `user_id` are hex text, stored as the
+   * store's own id kind.
+   */
+  storeCompensations(rows: Row[]): Promise<void>;
   /** A port over a store whose every read and write fails. */
   brokenPort(): ConversionIngestPort;
 }
@@ -573,6 +597,123 @@ function refused(stored: Row, refusal: typeof REFUSAL): Row {
     },
   };
 }
+
+// ---- the activation and compensation reads (Part 7) ---------------------------
+
+/** The order a member was compensated for, a second order, and an order no wanted row names. */
+const ORDER_KEY = 'ORDER-11111111';
+const SECOND_ORDER_KEY = 'ORDER-22222222';
+const OTHER_ORDER_KEY = 'ORDER-99999999';
+
+/** The order record a compensation for `key` carries. */
+const compensatedOrder = (key: string): Row => ({
+  partner: 'involve',
+  offer_id: 10,
+  merchant_id: 77,
+  shop: 'Synthetic Shop',
+  order_number: key,
+  order_number_key: key,
+});
+
+/**
+ * The member's compensation for ORDER_KEY, made on 12 Nov: a credit of the
+ * compensation kind, with the fields an admin grant writes, none of which the
+ * read answers but `_id` and `createdAt`.
+ */
+const compensation = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  row(
+    {
+      _id: hex(1100 + n),
+      user_id: MEMBER,
+      type: 'credit',
+      amount: 10,
+      currency: 'THB',
+      reason: 'Synthetic compensation',
+      reward_kind: 'compensation',
+      compensation_order: compensatedOrder(ORDER_KEY),
+      admin_id: 'synthetic-admin',
+      admin_name: 'Synthetic Admin',
+      idempotency_key: `compensation-${n}`,
+      createdAt: day(12),
+      updatedAt: day(12),
+    },
+    over,
+    omit,
+  );
+
+/**
+ * What `orderCompensation` answers for `stored`: its id as text, and its
+ * creation time as stored when the row has the field.
+ */
+function expectCompensation(found: unknown, stored: Row): void {
+  const want: Row = {
+    _id: idText(stored._id),
+    ...('createdAt' in stored ? { createdAt: stored.createdAt } : {}),
+  };
+  expect(found).not.toBeNull();
+  expectExactPortRow(found, Object.keys(want));
+  expect(found).toEqual(want);
+}
+
+/** The time a manual-offer receipt is judged at: 17 Nov, 05:00 UTC. */
+const RECEIPT_AT = day(17);
+
+/** The value GoGoTrack stores for a manual-offer receipt (`MANUAL_OFFER_ACTIVATION_SOURCE`). */
+const MANUAL_RECEIPT_SOURCE = 'shop_detail_manual';
+
+/**
+ * A live manual-offer receipt of the member for partner offer 4400, expiring
+ * on 20 Nov, with the catalogue policy it was made under and the fields
+ * GoGoTrack writes.
+ */
+const receipt = (n: number, over: Row = {}, omit: string[] = []): Row =>
+  row(
+    {
+      _id: hex(1200 + n),
+      user_id: MEMBER,
+      merchant_id: 'synthetic-manual',
+      offer_id: 900001,
+      network_merchant_id: PARTNER_MERCHANT_ID,
+      provider_offer_id: PARTNER_ID,
+      provider_merchant_id: PARTNER_MERCHANT_ID,
+      catalog_offer_id: 900001,
+      catalog_offer_source: 'manual',
+      catalog_max_cap: 200,
+      catalog_currency: 'THB',
+      catalog_policy_version: 1,
+      tracking_days: 30,
+      source: MANUAL_RECEIPT_SOURCE,
+      deeplink: 'https://go.example.test/m',
+      expires_at: day(20),
+      createdAt: day(1),
+      updatedAt: day(1),
+    },
+    over,
+    omit,
+  );
+
+/** A GoGoTrack activation of the member: a detected visit, no expiry and no catalogue policy. */
+const gototrackActivation = (
+  n: number,
+  over: Row = {},
+  omit: string[] = [],
+): Row =>
+  row(
+    {
+      _id: hex(1200 + n),
+      user_id: MEMBER,
+      detection_event_id: `detection-${n}`,
+      merchant_id: 'synthetic-merchant',
+      offer_id: 10,
+      network_merchant_id: 77,
+      source: 'gototrack',
+      deeplink: 'https://go.example.test/a',
+      createdAt: day(1),
+      updatedAt: day(1),
+    },
+    over,
+    omit,
+  );
 
 export function describeConversionIngestPortContract(
   name: string,
@@ -2746,6 +2887,234 @@ export function describeConversionIngestPortContract(
       });
     });
 
+    describe('orderCompensation', () => {
+      const KEYS = [ORDER_KEY];
+
+      it("answers the id, as text, and the creation time of the member's compensation for the order, and no other field", async () => {
+        const wanted = compensation(1);
+        await h.storeCompensations([wanted]);
+
+        expectCompensation(
+          await h.port().orderCompensation(MEMBER, KEYS),
+          wanted,
+        );
+      });
+
+      it.each<Decoy>([
+        ['of another member', { user_id: OTHER_MEMBER }, []],
+        ['that is a debit', { type: 'debit' }, []],
+        ['that is a credit of another kind', { reward_kind: 'bonus' }, []],
+        ['that is a credit with no kind', {}, ['reward_kind']],
+        ['that is a credit whose kind is null', { reward_kind: null }, []],
+        [
+          'for another order',
+          { compensation_order: compensatedOrder(OTHER_ORDER_KEY) },
+          [],
+        ],
+        ['with no order record', {}, ['compensation_order']],
+        [
+          'whose order record has no key',
+          {
+            compensation_order: row(compensatedOrder(ORDER_KEY), {}, [
+              'order_number_key',
+            ]),
+          },
+          [],
+        ],
+      ])(
+        'leaves out a compensation %s, stored alone, and stored before the wanted one and older',
+        async (_label, over, omit) => {
+          await h.storeCompensations([
+            compensation(9, { createdAt: day(10), ...over }, omit),
+          ]);
+
+          await expect(
+            h.port().orderCompensation(MEMBER, KEYS),
+          ).resolves.toBeNull();
+
+          const wanted = compensation(1);
+          await h.storeCompensations([wanted]);
+
+          expectCompensation(
+            await h.port().orderCompensation(MEMBER, KEYS),
+            wanted,
+          );
+        },
+      );
+
+      it.each([ORDER_KEY, SECOND_ORDER_KEY])(
+        'finds a compensation that only the key %s of the two asked for names',
+        async (key) => {
+          const wanted = compensation(1, {
+            compensation_order: compensatedOrder(key),
+          });
+          await h.storeCompensations([wanted]);
+
+          expectCompensation(
+            await h
+              .port()
+              .orderCompensation(MEMBER, [ORDER_KEY, SECOND_ORDER_KEY]),
+            wanted,
+          );
+        },
+      );
+
+      it('answers the oldest of the compensations for the orders asked for, whichever order each names, stored in neither time order', async () => {
+        const middle = compensation(1, { createdAt: day(12) });
+        const newest = compensation(2, { createdAt: day(13) });
+        const oldest = compensation(3, {
+          createdAt: day(11),
+          compensation_order: compensatedOrder(SECOND_ORDER_KEY),
+        });
+        await h.storeCompensations([middle, newest, oldest]);
+
+        expectCompensation(
+          await h
+            .port()
+            .orderCompensation(MEMBER, [ORDER_KEY, SECOND_ORDER_KEY]),
+          oldest,
+        );
+      });
+
+      it.each<Decoy>([
+        ['with no creation time', {}, ['createdAt']],
+        ['whose creation time is null', { createdAt: null }, []],
+      ])(
+        'answers a compensation %s before one that has a time, and answers its time as stored',
+        async (_label, over, omit) => {
+          const dated = compensation(1, { createdAt: day(11) });
+          const undated = compensation(2, over, omit);
+          await h.storeCompensations([dated, undated]);
+
+          expectCompensation(
+            await h.port().orderCompensation(MEMBER, KEYS),
+            undated,
+          );
+        },
+      );
+
+      it('answers a creation time stored as text as the text it is', async () => {
+        const wanted = compensation(1, {
+          createdAt: '2026-11-12T05:00:00.000Z',
+        });
+        await h.storeCompensations([wanted]);
+
+        expectCompensation(
+          await h.port().orderCompensation(MEMBER, KEYS),
+          wanted,
+        );
+      });
+    });
+
+    describe('ownedManualOfferActivation', () => {
+      const ask = (port: ConversionIngestPort, at: Date = RECEIPT_AT) =>
+        port.ownedManualOfferActivation(hex(1201), MEMBER, PARTNER_ID, at);
+
+      it('answers the whole stored receipt of the member for the partner offer while it is live', async () => {
+        const wanted = receipt(1);
+        await h.storeActivations([wanted]);
+
+        expectStoredRow(await ask(h.port()), wanted);
+      });
+
+      it.each<Decoy>([
+        ['of another member', { user_id: OTHER_MEMBER }, []],
+        ['with no member', {}, ['user_id']],
+        ['of the GoGoTrack source', { source: 'gototrack' }, []],
+        ['with no source', {}, ['source']],
+        ['whose source is null', { source: null }, []],
+        [
+          'for another partner offer',
+          { provider_offer_id: OTHER_PARTNER_ID },
+          [],
+        ],
+        ['with no partner offer', {}, ['provider_offer_id']],
+        ['whose partner offer is null', { provider_offer_id: null }, []],
+        [
+          'that expired a millisecond before the time asked about',
+          { expires_at: new Date(RECEIPT_AT.getTime() - 1) },
+          [],
+        ],
+        [
+          'that expires at the time asked about',
+          { expires_at: RECEIPT_AT },
+          [],
+        ],
+        ['with no expiry', {}, ['expires_at']],
+        ['whose expiry is null', { expires_at: null }, []],
+        [
+          'whose expiry is text after the time asked about',
+          { expires_at: '2026-11-20T05:00:00.000Z' },
+          [],
+        ],
+      ])('leaves out a receipt under the id %s', async (_label, over, omit) => {
+        await h.storeActivations([receipt(1, over, omit)]);
+
+        await expect(ask(h.port())).resolves.toBeNull();
+      });
+
+      it('finds a receipt that expires a millisecond after the time asked about, and judges it at that time and no other', async () => {
+        const wanted = receipt(1, {
+          expires_at: new Date(RECEIPT_AT.getTime() + 1),
+        });
+        await h.storeActivations([wanted]);
+
+        expectStoredRow(await ask(h.port()), wanted);
+        await expect(
+          ask(h.port(), new Date(RECEIPT_AT.getTime() + 1)),
+        ).resolves.toBeNull();
+      });
+
+      it('leaves out a live receipt of the member under another id, stored alone, and stored before the wanted one', async () => {
+        await h.storeActivations([receipt(9)]);
+
+        await expect(ask(h.port())).resolves.toBeNull();
+
+        const wanted = receipt(1);
+        await h.storeActivations([wanted]);
+
+        expectStoredRow(await ask(h.port()), wanted);
+      });
+    });
+
+    describe('activationEvent', () => {
+      it.each<[string, Row]>([
+        ['a live manual-offer receipt', receipt(1)],
+        ['an expired manual-offer receipt', receipt(1, { expires_at: day(2) })],
+        ['a GoGoTrack activation', gototrackActivation(1)],
+        [
+          'an activation of another member',
+          gototrackActivation(1, { user_id: OTHER_MEMBER }),
+        ],
+        [
+          'an activation with no member',
+          gototrackActivation(1, {}, ['user_id']),
+        ],
+        [
+          'an activation with no source',
+          gototrackActivation(1, {}, ['source']),
+        ],
+      ])(
+        'answers %s as the whole stored row, whatever its member, source or expiry',
+        async (_label, wanted) => {
+          await h.storeActivations([wanted]);
+
+          expectStoredRow(await h.port().activationEvent(hex(1201)), wanted);
+        },
+      );
+
+      it('leaves out an activation under another id, stored alone, and stored before the wanted one', async () => {
+        await h.storeActivations([gototrackActivation(9)]);
+
+        await expect(h.port().activationEvent(hex(1201))).resolves.toBeNull();
+
+        const wanted = gototrackActivation(1);
+        await h.storeActivations([wanted]);
+
+        expectStoredRow(await h.port().activationEvent(hex(1201)), wanted);
+      });
+    });
+
     describe('a member id that is not the text of a store id', () => {
       it.each<[string, (port: ConversionIngestPort) => Promise<unknown>]>([
         ['hasMint', (p) => p.hasMint('not-a-member-id', 'involve', DIRECT)],
@@ -2753,6 +3122,34 @@ export function describeConversionIngestPortContract(
         ['mintIds', (p) => p.mintIds('not-a-member-id', 'involve', [DIRECT])],
       ])('rejects from %s', async (_name, call) => {
         await h.storeLinks([link(1)]);
+
+        await expectRejection(() => call(h.port()));
+      });
+
+      it('rejects from orderCompensation', async () => {
+        await h.storeCompensations([compensation(1)]);
+
+        await expectRejection(() =>
+          h.port().orderCompensation('not-a-member-id', [ORDER_KEY]),
+        );
+      });
+    });
+
+    describe('an activation id that is not the text of a store id', () => {
+      it.each<[string, (port: ConversionIngestPort) => Promise<unknown>]>([
+        [
+          'ownedManualOfferActivation',
+          (p) =>
+            p.ownedManualOfferActivation(
+              'not-an-activation-id',
+              MEMBER,
+              PARTNER_ID,
+              RECEIPT_AT,
+            ),
+        ],
+        ['activationEvent', (p) => p.activationEvent('not-an-activation-id')],
+      ])('rejects from %s', async (_name, call) => {
+        await h.storeActivations([receipt(1)]);
 
         await expectRejection(() => call(h.port()));
       });
@@ -2826,6 +3223,21 @@ export function describeConversionIngestPortContract(
           (p) => p.stampApprovedTime(7001, 'optimise', day(9), day(5)),
         ],
         ['stampReleaseRefusal', (p) => p.stampReleaseRefusal(7001, REFUSAL)],
+        [
+          'orderCompensation',
+          (p) => p.orderCompensation(MEMBER, [ORDER_KEY, SECOND_ORDER_KEY]),
+        ],
+        [
+          'ownedManualOfferActivation',
+          (p) =>
+            p.ownedManualOfferActivation(
+              hex(1201),
+              MEMBER,
+              PARTNER_ID,
+              RECEIPT_AT,
+            ),
+        ],
+        ['activationEvent', (p) => p.activationEvent(hex(1201))],
       ])(
         'rejects from %s and never answers null, false, zero or empty',
         async (_name, call) => {
