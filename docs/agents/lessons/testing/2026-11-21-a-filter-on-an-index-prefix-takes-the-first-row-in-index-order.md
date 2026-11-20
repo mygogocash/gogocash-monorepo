@@ -2,4 +2,4 @@
 
 - Lesson: When a write or a `findOne` filters on the leading field of a compound index (`updateOne({ railId })` with the unique index `{ railId: 1, market: 1 }`), the server walks that index, so "the first matching row" is the one with the lowest next key: a row with no market, then `TH`, then `VN`, whatever order the rows were inserted in. Natural (insertion) order decides only for a filter no index serves (`{}`, `{ market: { $exists: false } }` on a sparse index). Before naming a step for "the first row", seed rows whose stored order and index order disagree and read which row the recording changed.
 - Why: In #6402 Part 24b a landing rail step was named for writing the first stored rail of an id "even a Vietnam one", and its recording changed the Thai rail. Steps 341, 347 and 348 now pin the index order: the Thai rail before the Vietnamese one whatever the stored order, the Vietnamese rail when it alone has the id, and a rail with no market first.
-- Source: #6402 (Part 24b)
+- Source: #6859 (#6402 Part 24b)
