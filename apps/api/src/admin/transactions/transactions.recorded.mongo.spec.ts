@@ -820,6 +820,30 @@ const ADMIN_FLAG_OVER_A_MACHINE_REASON: Row = {
   admin_flag_reason_flagged: true,
 };
 
+/**
+ * A flag stored before the source was kept (no `flag_source`) whose
+ * `flag_reason` is text but blank. `flagSourceOf` reads it as an admin's (a
+ * machine reason needs something in it), so the system-hold guard's legacy
+ * branch must not match it: its non-blank test (`$regex: /\S/`) is what lets
+ * the Remove flag write land.
+ */
+const FLAG_WITH_A_BLANK_REASON_AND_NO_SOURCE: Row = {
+  _id: conversion(41),
+  conversion_id: 6405141,
+  source: 'involve',
+  offer_id: 541,
+  offer_name: 'Synthetic Shop 41',
+  payout: 97.87,
+  currency: 'THB',
+  conversion_status: 'approved',
+  datetime_conversion: new Date('2099-09-21T03:00:00.000Z'),
+  market: 'TH',
+  createdAt: new Date('2099-09-21T03:00:00.000Z'),
+  updatedAt: new Date('2099-09-21T03:00:00.000Z'),
+  flagged: true,
+  flag_reason: '   ',
+};
+
 const FLAG_STEPS: Step[] = [
   [
     '140-approver-flags-a-conversion-that-is-not-flagged',
@@ -868,6 +892,14 @@ const FLAG_STEPS: Step[] = [
     '150-switch-on-removes-a-flag-stored-with-no-reason-and-no-source',
     flagOff(c(17)),
     { env: ON },
+  ],
+  [
+    '150b-switch-on-removes-a-flag-stored-with-a-blank-reason-and-no-source',
+    flagOff(c(41)),
+    {
+      env: ON,
+      extra: () => ({ conversions: [FLAG_WITH_A_BLANK_REASON_AND_NO_SOURCE] }),
+    },
   ],
   [
     '151-switch-on-writes-the-note-on-a-row-that-is-not-flagged',
