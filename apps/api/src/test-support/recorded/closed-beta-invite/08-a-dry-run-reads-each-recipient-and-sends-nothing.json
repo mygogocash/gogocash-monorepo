@@ -1,0 +1,47 @@
+{
+  "call": {
+    "service": "ClosedBetaInviteService",
+    "method": "sendInvites",
+    "input": {
+      "url": "https://play.example.invalid/apps/testing/synthetic",
+      "appVersion": "0.3.1",
+      "recipients": [
+        {
+          "email": "known.member@example.invalid"
+        },
+        {
+          "email": "nobody.synthetic@example.invalid"
+        }
+      ],
+      "dryRun": true
+    }
+  },
+  "output": {
+    "answer": {
+      "dryRun": true,
+      "sent": 0,
+      "failed": 0,
+      "results": [
+        {
+          "email": "known.member@example.invalid",
+          "status": "dry_run",
+          "userId": "64028c010000000000000001"
+        },
+        {
+          "email": "nobody.synthetic@example.invalid",
+          "status": "dry_run",
+          "userId": "see Profile after install"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"email\":{\"$regex\":\"^known\\\\.member@example\\\\.invalid$\",\"$options\":\"i\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"email\":{\"$regex\":\"^nobody\\\\.synthetic@example\\\\.invalid$\",\"$options\":\"i\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "sends": [],
+    "logs": [],
+    "failedCalls": []
+  }
+}

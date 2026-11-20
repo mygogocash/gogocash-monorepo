@@ -125,6 +125,8 @@ function build(
       offerModel as never,
       deeplinkModel as never,
       conversionModel as never,
+      activationEventModel as never,
+      undefined as never,
     ),
     userModel as never,
     opts.lifecycle as never,

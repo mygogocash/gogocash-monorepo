@@ -1,0 +1,58 @@
+{
+  "call": {
+    "method": "upsertFromPostback",
+    "note": "the first activation read (the owned live receipt) rejects: the lookup phase fails and the notice is not saved",
+    "kind": "legacy",
+    "env": {},
+    "query": {
+      "conversion_id": "7001",
+      "offer_id": "10",
+      "offer_name": "Synthetic Shop",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "payout": "37.55",
+      "sale_amount": "1250.5",
+      "aff_sub": "user_id:0fa100000000000000000001",
+      "aff_sub2": "0fb100000000000000000002"
+    }
+  },
+  "output": {
+    "ok": false,
+    "name": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "logs": [],
+    "collaboratorCalls": {
+      "analytics": [],
+      "notifications": [],
+      "provisionalScore": [],
+      "sponsorAttribution": [],
+      "trackingTaps": [],
+      "partnerNotices": [
+        [
+          {
+            "outcome": "save_failed",
+            "reason": "lookup_exception",
+            "conversion_id": "7001",
+            "offer_id": 10,
+            "partner": "involve"
+          }
+        ]
+      ],
+      "rejectionReasons": [],
+      "revisionFence": [],
+      "durableJournalRequired": [],
+      "assertReady": [],
+      "enabledForIngestion": [],
+      "fx": []
+    },
+    "commands": [],
+    "rows": {
+      "conversions": [],
+      "walletadjustments": [],
+      "transitions": [],
+      "quarantines": [],
+      "outbox": []
+    }
+  }
+}

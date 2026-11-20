@@ -70,7 +70,13 @@ function toDate(value: unknown, onError: unknown, onNull: unknown): unknown {
   return onError;
 }
 
-function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
+/**
+ * One aggregation expression over one document, with the operators listed
+ * below and nothing else. Exported for in-memory stores that run a
+ * pipeline's `$lookup` `let` and `$expr` and its `$addFields` stages (#6402
+ * Part 7).
+ */
+export function evaluate(expr: unknown, doc: Doc, vars: Vars): unknown {
   if (typeof expr === 'string') {
     if (expr.startsWith('$$')) return vars[expr.slice(2)];
     if (expr.startsWith('$')) return fieldPath(doc, expr.slice(1));

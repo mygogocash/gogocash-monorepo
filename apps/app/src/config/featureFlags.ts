@@ -30,18 +30,6 @@ export function isGoGoPassEnabled(): boolean {
 }
 
 /**
- * GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
- * country gate; only the literal `"0"` hides the JS surface.
- */
-export function resolveSpendEnabled(value: string | undefined): boolean {
-  return resolveFeatureEnabled(value);
-}
-
-export function isSpendEnabled(): boolean {
-  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_SPEND);
-}
-
-/**
  * The ฿20 referral reward — RETIRED 2026-09-09, and this flag now controls
  * NOTHING.
  *
@@ -525,7 +513,6 @@ type ProfileChromeGate = keyof Pick<
   | "gototrack"
   | "credit_score"
   | "missing_order"
-  | "spend"
   | "compare"
 >;
 
@@ -549,11 +536,9 @@ const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
     enabled: () => true,
     chrome: "missing_order",
   },
-  { href: "/spend", enabled: isSpendEnabled, chrome: "spend" },
 ];
 
 export type ProfileProductAccessGate = {
-  spend: boolean;
   compare: boolean;
 };
 
@@ -569,7 +554,7 @@ export function filterHiddenProfileMenuItems<
     if (!gate) return true;
     if (!gate.enabled()) return false;
     if (gate.chrome && chrome?.[gate.chrome] === "hidden") return false;
-    if (gate.chrome === "spend" || gate.chrome === "compare") {
+    if (gate.chrome === "compare") {
       if (chrome?.[gate.chrome] !== "live") return false;
       if (access?.[gate.chrome] !== true) return false;
     }

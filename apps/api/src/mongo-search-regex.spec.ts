@@ -5,6 +5,9 @@ const apiRoot = path.resolve(__dirname, '..');
 
 const mongoSearchSources = [
   'src/admin/admin.service.ts',
+  // #6402 Part 7: the member timeline's search (a shop name or a wallet
+  // line's reason) moved from the service to its adapter.
+  'src/admin/member-activity/member-activity.mongo.adapter.ts',
   'src/admin/transactions/transactions.service.ts',
   'src/golink/golink-offer-match.ts',
   // #6463 Part 13: the coupon search moved from the service to its adapter.

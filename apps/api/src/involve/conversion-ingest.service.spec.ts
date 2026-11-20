@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { convertToUSD, convertToUSDWithSource } from 'src/utils/helper';
 import { ConversionIngestService } from './conversion-ingest.service';
 import {
@@ -147,6 +148,15 @@ describe('ConversionIngestService', () => {
       providers: [
         ConversionIngestService,
         CONVERSION_INGEST_PORT_PROVIDER,
+        // #6466 Part 7: the adapter also takes the activation and
+        // wallet-adjustment models. The service is given neither here, as
+        // before, so both tokens resolve to nothing and its activation and
+        // compensation reads stay switched off.
+        {
+          provide: getModelToken(GototrackActivationEvent.name),
+          useValue: undefined,
+        },
+        { provide: getModelToken(WalletAdjustment.name), useValue: undefined },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
@@ -227,6 +237,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -262,6 +274,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -290,6 +304,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -326,6 +342,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -358,6 +376,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -765,6 +785,14 @@ describe('ConversionIngestService', () => {
         providers: [
           ConversionIngestService,
           CONVERSION_INGEST_PORT_PROVIDER,
+          // #6466 Part 7: the adapter also takes the activation model. The
+          // service is given none here, as before, so the token resolves to
+          // nothing and its activation reads stay switched off; the
+          // wallet-adjustment model below is shared by both, as in production.
+          {
+            provide: getModelToken(GototrackActivationEvent.name),
+            useValue: undefined,
+          },
           {
             provide: getModelToken(Conversion.name),
             useValue: conversionModel,
@@ -828,6 +856,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -954,6 +984,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          activationEventModel as never,
+          undefined as never,
         ),
         userModel as never,
         undefined,
@@ -2063,6 +2095,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         undefined,
@@ -2131,6 +2165,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         undefined,
@@ -2170,6 +2206,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycleStub as never,
@@ -2225,6 +2263,8 @@ describe('ConversionIngestService', () => {
           } as never,
           { exists: jest.fn().mockResolvedValue({ _id: 'issued' }) } as never,
           inlineConversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycleStub as never,
@@ -2379,6 +2419,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           conversionModel as never,
+          activationEventModel as never,
+          undefined as never,
         ),
         userModel as never,
         undefined,
@@ -3007,6 +3049,8 @@ describe('ConversionIngestService', () => {
           localOfferModel as never,
           localDeeplinkModel as never,
           localConversionModel as never,
+          localActivationModel as never,
+          undefined as never,
         ),
         userModel as never,
         undefined,
@@ -3049,6 +3093,8 @@ describe('ConversionIngestService', () => {
             offerModel as never,
             deeplinkModel as never,
             conversionModel as never,
+            undefined as never,
+            undefined as never,
           ),
           userModel as never,
           lifecycle as never,
@@ -3489,6 +3535,8 @@ describe('ConversionIngestService', () => {
           offerModel as never,
           deeplinkModel as never,
           rowsConversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         userModel as never,
         lifecycle as never,
@@ -3800,6 +3848,8 @@ describe('ConversionIngestService', () => {
           offers as never,
           deeplinks as never,
           conversions as never,
+          undefined as never,
+          undefined as never,
         ),
         users as never,
       );
@@ -3956,6 +4006,8 @@ describe('ConversionIngestService', () => {
           } as never,
           { exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }) } as never,
           inlineConversionModel as never,
+          undefined as never,
+          undefined as never,
         ),
         users as never,
         lifecycle as never,

@@ -25,7 +25,6 @@ vi.mock("@react-native-community/datetimepicker", () => ({
 }));
 
 import { BirthDateField } from "@mobile/components/BirthDateField.native";
-import { SpendNewCategorySheet } from "@mobile/components/SpendNewCategorySheet";
 import { CustomerAccountSetupScreen } from "@mobile/screens/CustomerAccountSetupScreen";
 import { CustomerMyCashbackSignInScreen } from "@mobile/screens/CustomerMyCashbackSignInScreen";
 
@@ -59,18 +58,6 @@ describe("Account setup: which way to set up PromptPay", () => {
 
     fireEvent.click(other());
     expect(playHaptic).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("Spend: the new category sheet's colours", () => {
-  it("colour > given a swatch then the same swatch again > then every press ticks (it picks, then clears)", () => {
-    render(createElement(SpendNewCategorySheet, { busy: false, onClose: vi.fn(), onCreate: vi.fn() }));
-    const swatch = () => screen.getByRole("button", { name: "Colour 1" });
-
-    fireEvent.click(swatch()); // picks it
-    fireEvent.click(swatch()); // clears it again: still a change
-
-    expect(playHaptic.mock.calls).toEqual([["segmentChange"], ["segmentChange"]]);
   });
 });
 

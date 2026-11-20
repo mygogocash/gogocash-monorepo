@@ -1,18 +1,20 @@
 /**
  * The conversion ingest's reads and stamps, as a port of the data-access
  * layer: the catalogue and mint-evidence reads (#6466 Part 4), the reads of
- * the conversion rows it has stored (#6466 Part 5) and the partner-state
- * stamps it writes on them (#6466 Part 6).
+ * the conversion rows it has stored (#6466 Part 5), the partner-state stamps
+ * it writes on them (#6466 Part 6), and the activation and compensation reads
+ * (#6466 Part 7).
  * `ConversionIngestService` reads the offer catalogue (`offers`), the member's
- * tracking links (`deeplinks`) and the stored conversions (`conversions`)
- * through it, and stamps the stored conversions through it, and
- * `MongoConversionIngestAdapter` is the MongoDB side. Every adapter runs
- * `conversion-ingest.port.contract.ts`.
+ * tracking links (`deeplinks`), the stored conversions (`conversions`), the
+ * GoGoTrack activations (`gogosense_activation_events`) and the members'
+ * compensations (`walletadjustments`) through it, and stamps the stored
+ * conversions through it, and `MongoConversionIngestAdapter` is the MongoDB
+ * side. Every adapter runs `conversion-ingest.port.contract.ts`.
  *
- * All three collections belong to other modules (the offer catalogue, the
- * Involve mint and the withdraw module's conversions). Under the 18 Nov 2026
- * rule (#6402 question 2, option A) the ingest reads them in its own adapter,
- * with the queries it sent before.
+ * All five collections belong to other modules (the offer catalogue, the
+ * Involve mint, the withdraw module's conversions, GoGoTrack and the admin
+ * wallets). Under the 18 Nov 2026 rule (#6402 question 2, option A) the ingest
+ * reads them in its own adapter, with the queries it sent before.
  *
  * Every method is one read. The judgement stays in the service: which lookup
  * wins when several could answer, what an unusable catalogue id means, how a
@@ -56,6 +58,19 @@
  * nothing, whether or not it found a row, as the service never read the
  * answer; a store failure throws. The times come in from the caller: the
  * store does not read a clock of its own for them.
+ *
+ * The activation reads (Part 7) answer an activation as the store holds it,
+ * every field it has, with no copy and no conversion (`StoredActivationRow`),
+ * as the conversion reads do: the attach code reads its member, source, expiry
+ * and catalogue policy as stored. An activation id and a member id come in as
+ * text. The activation id becomes the store's own id kind in the adapter, so
+ * text that is not a store id rejects before any read; an activation's member
+ * is stored as text, and the member id is matched as the text it is. The time
+ * a live receipt is judged against comes in from the caller, as for the
+ * stamps. The compensation read (Part 7) answers the compensation's id as text
+ * and its creation time as stored (`OrderCompensation`), and no other field;
+ * its member id is the text of a store id, made the store's own id kind in the
+ * adapter, so other text rejects before any read.
  */
 
 /**
@@ -64,6 +79,20 @@
  * the row is not typed here: the caller reads the fields it needs.
  */
 export type StoredConversionRow = Record<string, unknown>;
+
+/**
+ * A GoGoTrack activation as the store holds it, every field it has (#6466 Part
+ * 7). Activations are written by GoGoTrack, so the row is not typed here: the
+ * caller reads the fields it needs.
+ */
+export type StoredActivationRow = Record<string, unknown>;
+
+/**
+ * A member's compensation for an order (#6466 Part 7): its id, as text, and
+ * its creation time as stored, a date or whatever a legacy row holds. The
+ * creation time is absent or null when the row has none.
+ */
+export type OrderCompensation = { _id: string; createdAt?: unknown };
 
 /** The release record a reviewed release stamps on a conversion's `raw`: when, who, from which status and the reviewer's note. */
 export const RELEASE_RECORD_FIELDS = [
@@ -393,4 +422,48 @@ export abstract class ConversionIngestPort {
     conversionId: unknown,
     refusal: ReleaseRefusalStamp,
   ): Promise<void>;
+
+  /**
+   * #3114: the member's earliest compensation for any one of the orders
+   * `orderNumberKeys` names: a wallet adjustment whose `user_id` is
+   * `memberId`, whose `type` is `credit`, whose `reward_kind` is
+   * `compensation` and whose `compensation_order.order_number_key` is one of
+   * the keys. Oldest first by `createdAt`: a row with no creation time, or a
+   * null one, comes before every row that has one, and when several share the
+   * earliest time, which one answers is not promised. Answers the row's id as
+   * text and its `createdAt` as stored, and no other field. Null when no row
+   * qualifies. `memberId` is the text of a store id; other text rejects before
+   * any read. `orderNumberKeys` holds at least one key.
+   */
+  abstract orderCompensation(
+    memberId: string,
+    orderNumberKeys: readonly string[],
+  ): Promise<OrderCompensation | null>;
+
+  /**
+   * A live manual-offer receipt of the member: the activation whose `_id` is
+   * `activationId`, whose `user_id` is `memberId`, whose `source` is the
+   * manual-offer source (`MANUAL_OFFER_ACTIVATION_SOURCE`), whose
+   * `provider_offer_id` is `providerOfferId` and whose `expires_at` is a date
+   * after `now`. A receipt that expires at `now` or before, or whose expiry is
+   * missing, null or not a date, is absent. Answers the whole stored row. Null
+   * when no row qualifies. `activationId` is the text of a store id; other
+   * text rejects before any read.
+   */
+  abstract ownedManualOfferActivation(
+    activationId: string,
+    memberId: string,
+    providerOfferId: number,
+    now: Date,
+  ): Promise<StoredActivationRow | null>;
+
+  /**
+   * The activation whose `_id` is `activationId`, whatever its member, source
+   * or expiry: the whole stored row, or null when no row carries the id.
+   * `activationId` is the text of a store id; other text rejects before any
+   * read.
+   */
+  abstract activationEvent(
+    activationId: string,
+  ): Promise<StoredActivationRow | null>;
 }

@@ -78,7 +78,6 @@ const PAGES: ReadonlyArray<{
     file: "src/screens/CustomerActivityScreen.tsx",
     title: "Activity",
   },
-  { href: "/spend", file: "src/screens/CustomerSpendScreen.tsx", title: "GoGoSpend" },
 ];
 
 describe("a page is called what the Profile menu calls it", () => {

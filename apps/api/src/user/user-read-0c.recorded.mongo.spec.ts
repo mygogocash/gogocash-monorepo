@@ -470,14 +470,7 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
   }
 
   function universal(users: Model<User>) {
-    return new UniversalSearchService(
-      port(users),
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-    ) as unknown as {
+    return new UniversalSearchService(port(users), {} as never) as unknown as {
       findMembers(
         query: string,
         kinds: ReadonlySet<string>,

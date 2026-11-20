@@ -34,7 +34,6 @@ vi.mock("@mobile/navigation/appChrome", () => ({
     mobile: { density: 5 },
   }),
   useMarketGoLinkMode: () => "enabled",
-  useMarketSpendEnabled: () => false,
   useMarketCompareEnabled: () => false,
   resolveMarketGoLinkMode: () => "enabled",
 }));

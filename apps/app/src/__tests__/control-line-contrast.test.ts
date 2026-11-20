@@ -8,11 +8,11 @@ import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
 /*
  * #2524 — Option 3: lift the outline only where it is the thing that identifies
  * a control (WCAG 1.4.11). Card frames, list dividers, and text-labelled
- * chips stay on `border` / `borderStrong`. GoGoSpend's four wash-panel
- * controls stay on `panelLine`.
+ * chips stay on `border` / `borderStrong`. GoGoSpend's wash-panel controls,
+ * the `panelLine` users, left with the tracker (#6834).
  *
  * `controlLine` is its own token so the founder can retune field edges without
- * moving the Spend panel, and vice versa.
+ * moving `panelLine`, and vice versa.
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -110,41 +110,6 @@ const CONTROL_OUTLINES: ReadonlyArray<{
     styles: ["inputRow"],
   },
   {
-    file: "src/components/SpendNewCategorySheet.tsx",
-    styles: ["input", "emojiInput"],
-  },
-  {
-    file: "src/screens/CustomerSpendAllScreen.tsx",
-    styles: ["input"],
-  },
-  /*
-   * `src/screens/CustomerSpendImportScreen.tsx` > `selectBar` is deliberately
-   * NOT listed here (removed 2026-09-12, alongside the fix that made this
-   * true at the source too). That control is permanently in its chosen
-   * state — the add tab always has an app selected, with no way back to
-   * "nothing chosen" — so its border draws `colors.primary` directly and
-   * unconditionally. It is not a `controlLine` control at all, and never
-   * behaved like one at render time.
-   *
-   * This entry used to be here, and used to pass — but only because it read
-   * the base `selectBar` style's source text, which still named
-   * `colors.controlLine`, while a second style applied on every render
-   * (`selectBarChosen`, `borderColor: colors.primary`) silently painted over
-   * it. The guard was checking the wrong layer: green for a control whose
-   * actual rendered border was already brand green.
-   *
-   * Not a verdict on the colour itself: `colors.primary` (#00CC99) against
-   * the light theme's `card` (#FFFFFF) measures 2.08:1 here, under this
-   * file's own VISIBLE_EDGE = 3 (8.03:1 on the dark `card`). That figure is
-   * pre-existing and unchanged by this removal — the rendered border was
-   * always `colors.primary` — and changing brand colour is an owner call,
-   * not something this test decides.
-   *
-   * `CustomerMoneyActionScreen.tsx`'s own `selectBar`, listed below, is a
-   * different control on a different screen and is unaffected: it still
-   * genuinely rests on `controlLine` while nothing is chosen.
-   */
-  {
     file: "src/screens/CustomerAgeVerificationScreen.tsx",
     styles: ["input"],
   },
@@ -185,18 +150,6 @@ const CONTROL_OUTLINES: ReadonlyArray<{
     file: "src/screens/CustomerCategoryDetailScreen.tsx",
     styles: ["searchBox"],
   },
-];
-
-const PANEL_LINE_CONTROLS: ReadonlyArray<{
-  file: string;
-  styles: readonly string[];
-}> = [
-  {
-    // The spend stylesheet moved out of the screen when it was split.
-    file: "src/spend/spendStyles.ts",
-    styles: ["input", "cameraButton", "segment"],
-  },
-  { file: "src/components/SpendDatePicker.tsx", styles: ["field"] },
 ];
 
 const DECORATIVE_FRAMES: ReadonlyArray<{ file: string; style: string }> = [
@@ -258,18 +211,6 @@ describe("Controls whose outline is the identifier", () => {
 });
 
 describe("What Option 3 does not lift", () => {
-  it.each(PANEL_LINE_CONTROLS)(
-    "$file > then Spend's wash-panel controls keep panelLine",
-    ({ file, styles }) => {
-      const source = read(file);
-      for (const style of styles) {
-        const body = styleBody(source, style);
-        expect(body, `${file} > ${style}`).toContain("colors.panelLine");
-        expect(body, `${file} > ${style}`).not.toContain("colors.controlLine");
-      }
-    },
-  );
-
   it.each(DECORATIVE_FRAMES)(
     "$file $style > then the card/header hairline stays decorative",
     ({ file, style }) => {

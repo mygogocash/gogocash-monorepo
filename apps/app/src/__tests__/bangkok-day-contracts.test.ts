@@ -19,7 +19,6 @@ import {
   bangkokDay as couponBangkokDay,
   nextBangkokMidnight as couponNextBangkokMidnight,
 } from "@mobile/screens/v2/deals/couponPresentation";
-import { spendOccurredOn } from "@mobile/spend/spendAutolog";
 import { getDateWindowStartMs } from "@mobile/wallet/transactionDateFilter";
 
 const DAY = 86_400_000;
@@ -134,13 +133,6 @@ describe("caller outputs stay byte-identical", () => {
     expect(dailyRewardsExpiryDayKey("2026-10-27T16:59:59.999Z")).toBe("2026-10-27");
     expect(dailyRewardsExpiryDayKey("2026-10-27T17:00:00.001Z")).toBe("2026-10-28");
     expect(dailyRewardsExpiryDayKey("not-a-date")).toBeNull();
-  });
-
-  it("spend autolog occurred_on: YYYY-MM-DD from number, string, or Date", () => {
-    expect(spendOccurredOn(at("2026-09-27T17:00:00.000Z"))).toBe("2026-09-28");
-    expect(spendOccurredOn("2026-09-27T16:59:59.999Z")).toBe("2026-09-27");
-    expect(spendOccurredOn(new Date("2026-12-31T17:00:00.000Z"))).toBe("2027-01-01");
-    expect(spendOccurredOn("garbage")).toBe(bangkokDayKey(Date.now()));
   });
 
   it("wallet window start: Bangkok 00:00 of today minus N-1 days, NaN on NaN", () => {

@@ -471,6 +471,8 @@ describeLocalMongo(
           offers as never,
           deeplinks as never,
           conversions as never,
+          undefined as never,
+          lines as never,
         ),
         users as never,
         lifecycle,

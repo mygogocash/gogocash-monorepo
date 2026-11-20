@@ -66,9 +66,6 @@ const expectedRouteIds = [
   "membership",
   "creditScore",
   "missingOrders",
-  "spend",
-  "spendImport",
-  "spendAll",
   "ageVerification",
   "faqs",
   "language",
@@ -117,8 +114,10 @@ describe("GoGoCash mobile launch contract", () => {
     // 58 since #2611 added /coupons, the customer half of the coupon catalogue;
     // 59 with /welcome, the design mix's new-member page (guideNewMember);
     // 61 with the "GoGoCash updates" feed and the support thread (design mix
-    // updatesHub / supportChat); 63 with /how-it-works (design C1).
-    expect(mobileParityRoutes).toHaveLength(63);
+    // updatesHub / supportChat); 63 with /how-it-works (design C1); 60 once
+    // GoGoSpend's /spend, /spend/import and /spend/all left the catalogue
+    // (#6834; the three files now redirect to /profile).
+    expect(mobileParityRoutes).toHaveLength(60);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
@@ -155,9 +154,6 @@ describe("GoGoCash mobile launch contract", () => {
       "membership",
       "creditScore",
       "missingOrders",
-      "spend",
-      "spendImport",
-      "spendAll",
       "ageVerification",
       "faqs",
       "language",

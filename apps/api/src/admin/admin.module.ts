@@ -35,6 +35,7 @@ import { AdminService } from './admin.service';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import { AdminInviteService } from './admin-invite.service';
+import { CLOSED_BETA_INVITE_PORT_PROVIDER } from './closed-beta-invite.mongo.adapter';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { EmailModule } from 'src/email/email.module';
 import { AdminToken, AdminTokenSchema } from './schemas/admin-token.schema';
@@ -144,9 +145,12 @@ import { StuckReservationAdminController } from './stuck-reservations/stuck-rese
 import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
+import { UNIVERSAL_SEARCH_PORT_PROVIDER } from './universal-search/universal-search.mongo.adapter';
 import { UniversalSearchService } from './universal-search/universal-search.service';
 import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MEMBER_ACTIVITY_PORT_PROVIDER } from './member-activity/member-activity.mongo.adapter';
 import { MemberActivityService } from './member-activity/member-activity.service';
+import { MEMBER_MESSAGES_PORT_PROVIDER } from './member-activity/member-messages.mongo.adapter';
 import { MemberMessagesService } from './member-activity/member-messages.service';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
@@ -624,6 +628,8 @@ import {
     AdminSessionService,
     AdminInviteService,
     ClosedBetaInviteService,
+    // #6402 Part 8: the closed-beta invite's member read (User model).
+    CLOSED_BETA_INVITE_PORT_PROVIDER,
     DashboardService,
     WithdrawalDetailService,
     MemberSummaryService,
@@ -659,9 +665,17 @@ import {
     StuckReservationAdminService,
     AdminMoneyOperationsService,
     UniversalSearchService,
+    // #6402 Part 8: the universal search reads' port (Conversion, MissionOrder,
+    // TrackingTap, Withdraw and WalletAdjustment models).
+    UNIVERSAL_SEARCH_PORT_PROVIDER,
     MemberActivityService,
     // #5723 slice 2.4: the member's delivery ledger rows (MemberActivityService).
     MemberMessagesService,
+    // #6402 Part 7: the member page's timeline and Messages reads' ports (User,
+    // UserMyCashback, Withdraw, Conversion, WalletAdjustment, Point, FeeRate
+    // and NotificationDelivery models).
+    MEMBER_ACTIVITY_PORT_PROVIDER,
+    MEMBER_MESSAGES_PORT_PROVIDER,
     MemberLookupService,
     AdminLookupService,
     AdminGoGoPassService,

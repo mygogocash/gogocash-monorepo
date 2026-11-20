@@ -117,7 +117,6 @@ export const ROBOTS_DISALLOW_PATHS = Object.freeze([
   "/missing-orders",
   "/gototrack",
   "/link-mycashback",
-  "/spend",
   "/favorite",
   "/referral",
   "/quest/history",

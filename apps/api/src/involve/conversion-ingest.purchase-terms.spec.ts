@@ -1,5 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -41,6 +43,15 @@ describe('ConversionIngestService purchase-time terms (#3106)', () => {
       providers: [
         ConversionIngestService,
         CONVERSION_INGEST_PORT_PROVIDER,
+        // #6466 Part 7: the adapter also takes the activation and
+        // wallet-adjustment models. The service is given neither here, as
+        // before, so both tokens resolve to nothing and its activation and
+        // compensation reads stay switched off.
+        {
+          provide: getModelToken(GototrackActivationEvent.name),
+          useValue: undefined,
+        },
+        { provide: getModelToken(WalletAdjustment.name), useValue: undefined },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         {
           provide: getModelToken(Offer.name),

@@ -27,7 +27,7 @@ const everything = resolveCustomerServices({
     features: { ...chrome.features, quest: "live", referral: "live" },
   },
   goLinkMode: "comingSoon",
-  allowedProfileHrefs: ["/membership", "/gototrack", "/spend", "/credit-score"],
+  allowedProfileHrefs: ["/membership", "/gototrack", "/credit-score"],
 });
 
 describe("v2 More > groups only what the registry resolved", () => {
@@ -36,7 +36,7 @@ describe("v2 More > groups only what the registry resolved", () => {
     expect(groups.map((group) => [group.id, group.services.map((s) => s.id)])).toEqual([
       ["shop", ["shop", "travel", "deals", "favorite", "golink", "gototrack"]],
       ["rewards", ["quest", "membership", "referral"]],
-      ["money", ["spend", "credit-score"]],
+      ["money", ["credit-score"]],
     ]);
     const listed = groups.flatMap((group) => group.services.map((s) => s.id));
     expect([...listed].sort()).toEqual(everything.map((s) => s.id).sort());
@@ -50,7 +50,7 @@ describe("v2 More > groups only what the registry resolved", () => {
     });
     const groups = groupCustomerServices(minimal);
     const ids = groups.flatMap((group) => group.services.map((s) => s.id));
-    for (const hidden of ["golink", "quest", "membership", "gototrack", "spend", "credit-score"]) {
+    for (const hidden of ["golink", "quest", "membership", "gototrack", "credit-score"]) {
       expect(ids).not.toContain(hidden);
     }
     expect(groups.map((group) => group.id)).not.toContain("money");
@@ -132,7 +132,6 @@ describe("v2 More copy speaks Thai and Vietnamese", () => {
     ["Paste a shop or product link to track cashback", "วางลิงก์ร้านค้าหรือสินค้าเพื่อติดตามเงินคืน", "Dán liên kết cửa hàng hoặc sản phẩm để theo dõi hoàn tiền"],
     ["Manage your membership", "จัดการสมาชิกของคุณ", "Quản lý gói thành viên của bạn"],
     ["Spot supported shops so you don't miss cashback", "ตรวจจับร้านค้าที่รองรับ เพื่อไม่ให้พลาดเงินคืน", "Nhận diện cửa hàng được hỗ trợ để không bỏ lỡ hoàn tiền"],
-    ["Track your spending", "ติดตามรายจ่ายของคุณ", "Theo dõi chi tiêu của bạn"],
     ["See your rating score", "ดูคะแนนเรตติ้งของคุณ", "Xem điểm xếp hạng của bạn"],
     ["Share your invite link with friends", "แชร์ลิงก์ชวนเพื่อนของคุณ", "Chia sẻ liên kết mời với bạn bè"],
     ["Invite friends", "ชวนเพื่อน", "Mời bạn bè"],
@@ -152,7 +151,8 @@ describe("v2 More copy speaks Thai and Vietnamese", () => {
     for (const match of sources.matchAll(/tc\(\s*"((?:[^"\\]|\\.)*)"/g)) {
       lines.add(match[1]);
     }
-    expect(lines.size).toBeGreaterThan(15);
+    // 16 lines until GoGoSpend's "Track your spending" left with its tile (#6834).
+    expect(lines.size).toBeGreaterThan(14);
     const untranslated = [...lines].filter(
       (line) =>
         translateCopy(line, "th") === line || translateCopy(line, "vi") === line,
@@ -163,7 +163,7 @@ describe("v2 More copy speaks Thai and Vietnamese", () => {
   it("every translated registry label resolves in th and vi", () => {
     const labels = everything
       .map((service) => serviceLabel(service, tc))
-      .filter((label) => !["GoLink", "GoGoPass", "GoGoTrack", "GoGoSpend"].includes(label));
+      .filter((label) => !["GoLink", "GoGoPass", "GoGoTrack"].includes(label));
     const untranslated = labels.filter(
       (label) =>
         translateCopy(label, "th") === label || translateCopy(label, "vi") === label,

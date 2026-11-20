@@ -160,11 +160,11 @@ describe("feature_badges", () => {
     const chrome = parsePublicAppChrome({
       market: "TH",
       bottom_nav_4: "quest",
-      features: { spend: "live" },
-      feature_badges: { spend: "beta" },
+      features: { gototrack: "live" },
+      feature_badges: { gototrack: "beta" },
     });
-    expect(chrome?.feature_badges.spend).toBe("beta");
-    expect(profileRowShowsBeta("/spend", chrome!)).toBe(true);
+    expect(chrome?.feature_badges.gototrack).toBe("beta");
+    expect(profileRowShowsBeta("/gototrack", chrome!)).toBe(true);
     expect(profileRowShowsBeta("/wallet", chrome!)).toBe(false);
   });
 

@@ -45,14 +45,20 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { MemberActivityController } from './member-activity.controller';
+import { MEMBER_ACTIVITY_PORT_PROVIDER } from './member-activity.mongo.adapter';
 import { MEMBER_ACTIVITY_TYPES } from './member-activity.types';
 import { MemberActivityService } from './member-activity.service';
+import { MEMBER_MESSAGES_PORT_PROVIDER } from './member-messages.mongo.adapter';
 import { MemberMessagesService } from './member-messages.service';
 import {
   ADJUSTMENTS,
   BILLING,
+  BILLING_LATER_TRIAL,
   CONVERSIONS,
+  CONVERSION_AT_A_SHOP_WITH_NO_NETWORK,
+  CONVERSION_ON_ANOTHER_NETWORK,
   CONVERSION_WITH_A_TEXT_PAYOUT,
+  CONVERSION_WITH_NO_OFFER,
   DELIVERIES,
   FEE_RATES,
   FRIENDS,
@@ -62,6 +68,8 @@ import {
   OFFERS,
   POINTS,
   SIGN_INS,
+  SIGN_IN_WITH_THE_PREFIX_INSIDE,
+  THAILAND_FRIENDS_OF_MEMBER_3,
   WITHDRAWS,
   adjustmentRow,
   at,
@@ -133,6 +141,9 @@ import {
   providers: [
     MemberActivityService,
     MemberMessagesService,
+    // #6402 Part 7: the services read through their ports.
+    MEMBER_ACTIVITY_PORT_PROVIDER,
+    MEMBER_MESSAGES_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
   ],
@@ -688,6 +699,22 @@ describeLocalMongo(
       ]),
       // -- member lookup and scope, route by route ---------------------------------
       ...ROUTES.flatMap(lookupSteps),
+      // -- the friends read under the admin's markets (#6823 review, L2) ----------
+      step(
+        120,
+        'timeline-of-a-vietnam-member-with-thailand-friends-for-head-office-lists-the-friends',
+        activity('', userHex(3)),
+        { setup: withExtra(User, () => THAILAND_FRIENDS_OF_MEMBER_3) },
+      ),
+      step(
+        121,
+        'timeline-of-a-vietnam-member-for-a-vietnam-admin-lists-their-rows-and-none-of-their-thailand-friends',
+        activity('', userHex(3)),
+        {
+          caller: { scope: VN_SCOPE },
+          setup: withExtra(User, () => THAILAND_FRIENDS_OF_MEMBER_3),
+        },
+      ),
       // -- the timeline: one event type at a time ---------------------------------
       ...EVENT_TYPES.map((type, index): Step =>
         step(300 + index, `${TYPE_SLUGS[type]}`, activity(`?type=${type}`)),
@@ -1082,6 +1109,34 @@ describeLocalMongo(
         activity('?type=wallet_credit,wallet_debit'),
         { setup: withExtra(Conversion, () => [CONVERSION_WITH_A_TEXT_PAYOUT]) },
       ),
+      // -- the timeline: which shop row sets the Max cap (#6823 review, L5) -------
+      step(
+        430,
+        'timeline-purchase-on-another-network-takes-the-cap-of-its-own-networks-shop-row',
+        activity('?type=cashback_tracked&search=another%20network'),
+        { setup: withExtra(Conversion, () => [CONVERSION_ON_ANOTHER_NETWORK]) },
+      ),
+      step(
+        431,
+        'timeline-purchase-at-a-shop-stored-twice-is-listed-once-with-the-cap-of-the-first-stored-row',
+        activity('?type=cashback_tracked&search=Synthetic%20Shop%20A'),
+      ),
+      step(
+        432,
+        'timeline-purchase-whose-shop-has-no-row-is-listed-with-the-global-cap',
+        activity('?type=cashback_tracked&search=no%20offer%20row'),
+        { setup: withExtra(Conversion, () => [CONVERSION_WITH_NO_OFFER]) },
+      ),
+      step(
+        433,
+        'timeline-purchase-at-a-shop-row-with-no-network-reads-it-as-involve',
+        activity('?type=cashback_tracked&search=Synthetic%20Shop%20E'),
+        {
+          setup: withExtra(Conversion, () => [
+            CONVERSION_AT_A_SHOP_WITH_NO_NETWORK,
+          ]),
+        },
+      ),
       // -- billing --------------------------------------------------------------------
       step(
         500,
@@ -1159,6 +1214,12 @@ describeLocalMongo(
         'billing-of-a-member-with-no-rows-at-all-is-empty-with-trial-unknown',
         billing('', userHex(1)),
         { setup: withoutRows(GoGoPassBillingEvent, { user_id: userId(1) }) },
+      ),
+      step(
+        517,
+        'billing-of-a-member-with-a-later-second-trial-dates-trial-use-from-the-first',
+        billing(),
+        { setup: withExtra(GoGoPassBillingEvent, () => [BILLING_LATER_TRIAL]) },
       ),
       // -- sign-ins -------------------------------------------------------------------
       step(
@@ -1273,6 +1334,16 @@ describeLocalMongo(
         628,
         'sign-ins-of-another-member-show-their-own-rows',
         signIns('', userHex(2)),
+      ),
+      step(
+        629,
+        'sign-ins-by-address-prefix-with-dots-leaves-out-an-address-that-holds-it-past-the-start',
+        signIns('?ip=203.0.113.'),
+        {
+          setup: withExtra(MemberSignInEvent, () => [
+            SIGN_IN_WITH_THE_PREFIX_INSIDE,
+          ]),
+        },
       ),
       // -- messages -------------------------------------------------------------------
       step(

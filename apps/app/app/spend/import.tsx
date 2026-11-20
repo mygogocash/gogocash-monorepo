@@ -1,5 +1,7 @@
-import { CustomerSpendImportScreen } from "@mobile/screens/CustomerSpendImportScreen";
+import { Redirect } from "expo-router";
 
-export default function SpendImportRoute() {
-  return <CustomerSpendImportScreen />;
+// GoGoSpend left the member app (#6834). Old links land on Profile, which is
+// where a member with Spend access Off was sent before.
+export default function SpendImportRedirect() {
+  return <Redirect href="/profile" />;
 }

@@ -276,7 +276,6 @@ describe("i18n screen copy coverage — linked MyCashback conditions (#1209)", (
 const BRAND_LABELS = new Set<string>([
   "GoGoPass",
   "GoGoTrack",
-  "GoGoSpend",
   "GoGoCompare",
 ]);
 
@@ -298,59 +297,6 @@ describe("i18n screen copy coverage — AccountPageShell (shared chrome)", () =>
       "Withdraw",
       "Profile avatar",
     ]);
-  });
-});
-
-describe("i18n screen copy coverage — GoGoSpend", () => {
-  it("translates migrate-hub and hand-add prose to Thai and Vietnamese", () => {
-    // The per-app guideline lines moved to `spendImportApps.ts` when the three
-    // cards became one picker; `spend-import-shelf` pins them there instead.
-    const copy = [
-      "Kasikorn and BAY rows come in that file. We never ask for a bank login.",
-      "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
-      "Share this month on LINE",
-      "Share unlocks after 20 successful imports",
-      "Could not open LINE to share this month.",
-      "Add my GoGoCash purchases",
-      "Could not add cashback purchases. Try again.",
-      "Added purchases from your cashback history.",
-      "No new cashback purchases to add.",
-      "Shop this with cashback",
-      "Compare next trip on GoGoCash",
-      "Add by hand",
-      "Amount in baht",
-      "Note for this expense",
-      "Save expense",
-      "Import queued. Stay on this page — we will refresh the pie.",
-      "Could not start the import. Try the file again.",
-      "Expense saved.",
-      "Could not save that expense. Try again.",
-      "Track spending from MeowJot or Spendee.",
-      "Open GoGoSpend",
-      "This month in GoGoSpend",
-      "GoGoSpend expenses",
-      "GoGoSpend income",
-      "That file is over 12 MB. Split the export into 12-month chunks.",
-      "Import failed. Check it is a MeowJot, Spendee, or Money Lover file.",
-      "Import finished. Your pie is up to date.",
-      "An import is already running. Wait a moment, then try again.",
-      "Import failed on our side. Try the same file again.",
-      "That file could not be read. Export again from MeowJot, Spendee, or Money Lover.",
-      "Import is still running. Stay here, or come back in a minute.",
-      "No PromptPay QR on that photo. Try a clearer slip.",
-      "That spreadsheet could not be read. Export XLSX or CSV.",
-      "We could not read an amount from that slip photo. Try a clearer picture.",
-    ] as const;
-    expectAllTranslatedToThai(copy);
-    /*
-     * The spot-check used to pin the page's old lead line, which the import
-     * picker replaced. It now pins the picker's own opening line — same purpose:
-     * one exact translation, so a silent fallback to English cannot pass.
-     */
-    expect(translateCopy("Move your history", "th")).toBe("ย้ายประวัติของคุณ");
-    expect(translateCopy("Move your history", "vi")).toBe(
-      "Chuyển lịch sử của bạn",
-    );
   });
 });
 

@@ -1,10 +1,9 @@
 import { Types } from 'mongoose';
 import { ADMIN_V2_MEMBER_MESSAGE_PROVIDER_ID_LENGTH } from '@gogocash/contracts';
 
-import {
-  MEMBER_MESSAGES_MAX_TIME_MS,
-  MemberMessagesService,
-} from './member-messages.service';
+import { MongoMemberMessagesAdapter } from './member-messages.mongo.adapter';
+import { MEMBER_MESSAGES_MAX_TIME_MS } from './member-messages.port';
+import { MemberMessagesService } from './member-messages.service';
 
 type Doc = Record<string, unknown>;
 
@@ -217,7 +216,10 @@ function rows(): Doc[] {
 
 function setup(docs: Doc[] = rows()) {
   const model = new FakeDeliveryModel(docs);
-  const service = new MemberMessagesService(model as never);
+  // #6402 Part 7: the stand-in is the model of the real adapter.
+  const service = new MemberMessagesService(
+    new MongoMemberMessagesAdapter(model as never),
+  );
   return { model, service };
 }
 

@@ -47,6 +47,7 @@ import {
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { UniversalSearchController } from './universal-search.controller';
+import { UNIVERSAL_SEARCH_PORT_PROVIDER } from './universal-search.mongo.adapter';
 import { UniversalSearchService } from './universal-search.service';
 import {
   CLAIMS,
@@ -110,7 +111,12 @@ import {
     UserDataModule,
   ],
   controllers: [UniversalSearchController],
-  providers: [UniversalSearchService, AdminActivityService, RolesGuard],
+  providers: [
+    UniversalSearchService,
+    UNIVERSAL_SEARCH_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class UniversalSearchRecordedModule {}
 
@@ -728,6 +734,13 @@ describeLocalMongo(
         79,
         'get-of-sixteen-digits-is-a-partner-record-and-an-order-number',
         find('1234567890123456'),
+      ),
+      // The phone shape's upper bound: 15 digits is still a phone (#6823
+      // review, L7).
+      step(
+        81,
+        'get-of-fifteen-digits-is-a-phone-a-partner-record-and-an-order-number',
+        find('123456789012345'),
       ),
       step(80, 'get-of-seven-digits-is-not-a-phone', find('1234567')),
 
@@ -1398,6 +1411,44 @@ describeLocalMongo(
         },
       ),
 
+      // -- a claim that links more partner records than the search follows (twenty) ----
+      // A claim with no member lists 21 record ids, 640240901 to 640240921, and
+      // records 901 and 921 exist with no member of their own. The read of the
+      // linked records asks for the first 20 ids only, so 921 is never read
+      // and 901 joins the claim's chain (#6823 review, L6).
+      step(
+        242,
+        'get-of-a-claim-that-links-21-partner-records-reads-the-first-20-ids',
+        find('LNK-2121'),
+        {
+          setup: together(
+            withExtra(MissionOrder, () => [
+              claimRow(760, {
+                user_id: undefined,
+                order_id: 'LNK-2121',
+                createdAt: at('2026-10-02T05:00:00.000Z'),
+                partner_record_conversion_ids: Array.from(
+                  { length: 21 },
+                  (_, i) => String(640240901 + i),
+                ),
+              }),
+            ]),
+            withExtra(Conversion, () => [
+              conversionRow(901, {
+                user_id: undefined,
+                adv_sub2: 'LNK-0901',
+                datetime_conversion: at('2026-10-02T05:00:00.000Z'),
+              }),
+              conversionRow(921, {
+                user_id: undefined,
+                adv_sub2: 'LNK-0921',
+                datetime_conversion: at('2026-10-02T06:00:00.000Z'),
+              }),
+            ]),
+          ),
+        },
+      ),
+
       // -- the order key read that comes back full ---------------------------------------
       step(
         245,
@@ -1456,6 +1507,43 @@ describeLocalMongo(
                   `2026-10-01T05:${String(n - 690).padStart(2, '0')}:00.000Z`,
                 ),
               }),
+            ),
+          ),
+        },
+      ),
+      // Member 34 files six claims of order MIS-0606 and holds six records of it
+      // that carry no order-number key. Five claims are traced (the trace cap),
+      // and each trace finds all six records, which the key read missed: the log
+      // counts six and lists the first five ids (#6823 review, L8). Six claims of
+      // six members with one record each would trace five and miss only five.
+      step(
+        244,
+        'get-of-an-order-whose-claimant-holds-six-unkeyed-records-logs-six-misses-and-lists-five',
+        find('MIS-0606', '20'),
+        {
+          setup: together(
+            withExtra(User, () => [memberRow(34)]),
+            withExtra(MissionOrder, () =>
+              many(6, 720, (n) =>
+                claimRow(n, {
+                  user_id: userId(34),
+                  order_id: 'MIS-0606',
+                  createdAt: at(
+                    `2026-10-03T05:${String(n - 700).padStart(2, '0')}:00.000Z`,
+                  ),
+                }),
+              ),
+            ),
+            withExtra(Conversion, () =>
+              many(6, 930, (n) =>
+                conversionRow(n, {
+                  user_id: userId(34),
+                  adv_sub2: 'MIS-0606',
+                  datetime_conversion: at(
+                    `2026-10-03T05:${String(n - 900).padStart(2, '0')}:00.000Z`,
+                  ),
+                }),
+              ),
             ),
           ),
         },
