@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/upsize",
+    "body": {
+      "upsize_start_date": "2026-11-20",
+      "upsize_end_date": "2026-11-22",
+      "upsize_special_commission": 3.2,
+      "upsize_max_cap": 50,
+      "upsize_max_cap_currency": "THB"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "208",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d0-sp5dCoezhCLtobD/BJZ0wBKs1vM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "timestamp": "2026-11-15T10:14:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/upsize"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "upsize_max_cap": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/upsize -> 503: Policy category mutations are unavailable until the integrity migration is complete.",
+          "ServiceUnavailableException: Policy category mutations are unavailable until the integrity migration is complete."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

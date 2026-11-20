@@ -1,0 +1,114 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/36010000000000000000000f/terms-history"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "592",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"250-UxDE9q4xkRM5NolJR/MC3WfljKg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "36060000000000000000000a",
+          "effective_from": "2026-11-03T00:00:00.000Z",
+          "actor": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid",
+            "role": "superadmin"
+          },
+          "before": {
+            "max_cap": 100,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 120,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          }
+        },
+        {
+          "id": "360600000000000000000009",
+          "effective_from": "2026-11-02T00:00:00.000Z",
+          "actor": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid",
+            "role": "superadmin"
+          },
+          "before": {
+            "max_cap": 100,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 120,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          }
+        }
+      ],
+      "total": 2
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "36010000000000000000000f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_terms_versions",
+        "filter": {
+          "scope": "offer",
+          "offer_source": "involve",
+          "offer_id": {
+            "$in": [
+              7015,
+              null
+            ]
+          },
+          "offer_ref": {
+            "$oid": "36010000000000000000000f"
+          }
+        },
+        "limit": null,
+        "sort": [
+          [
+            "effective_from",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "media": []
+  }
+}

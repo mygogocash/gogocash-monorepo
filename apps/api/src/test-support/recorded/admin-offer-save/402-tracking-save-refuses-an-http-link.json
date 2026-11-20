@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/tracking",
+    "body": {
+      "tracking_link": "http://involve.example.invalid/x"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-j+NRAz9SDyEWy+AOY/BWUJ7HExY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "tracking_link must match /^https:\\/\\/\\S+$/ regular expression",
+      "timestamp": "2026-11-15T11:42:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/tracking"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/tracking -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

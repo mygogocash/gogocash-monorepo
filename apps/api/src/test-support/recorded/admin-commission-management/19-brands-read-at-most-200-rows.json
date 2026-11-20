@@ -1,0 +1,72 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/commission-management/brands?networkId=involve_asia"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "391",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"187-jCQiVNpi2d7ruq7+CJHtTlKgHdc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "3601000000000000000000c8",
+          "name": "Synthetic Same Merchant 000",
+          "merchantId": 8999,
+          "currency": "THB",
+          "partnerRates": [],
+          "adminCommission": null,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/3601000000000000000000c8?currency=THB&affNetwork=involve_asia",
+          "affiliateNetworkId": "involve_asia",
+          "affiliateNetworkName": "Involve Asia"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$ne": "rejected"
+          },
+          "source": "involve"
+        },
+        "limit": 200,
+        "sort": [
+          [
+            "offer_name_display",
+            1
+          ],
+          [
+            "offer_name",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "getMore",
+        "collection": "offers",
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}

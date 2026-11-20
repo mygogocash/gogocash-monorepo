@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/not-an-id/terms-history"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-LSvTDWfCHCIZP1TVqLEUd3KYtsQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The id you provided is not valid.",
+      "timestamp": "2026-11-15T06:41:00.000Z",
+      "path": "/admin/offer/not-an-id/terms-history"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/offer/not-an-id/terms-history -> 400: The id you provided is not valid.",
+          "BadRequestException: The id you provided is not valid."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

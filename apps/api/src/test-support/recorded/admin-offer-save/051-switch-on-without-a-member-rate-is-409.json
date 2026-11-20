@@ -1,0 +1,105 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000004",
+    "body": {
+      "disabled": "false"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "266",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10a-9mVxLmO6MXOwYasX2o7MPaCxzT0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate.",
+      "code": "MEMBER_RATE_MISSING",
+      "timestamp": "2026-11-15T05:51:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "commission_store": 1,
+          "fee_mode": 1,
+          "competitor_rates": 1,
+          "max_cap": 1,
+          "product_type": 1,
+          "all_product_types": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "tracking_period_mode": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "flow_type": 1,
+          "tracking_subtitle": 1,
+          "confirm_subtitle": 1,
+          "custom_terms": 1,
+          "note_to_user": 1,
+          "affiliate_network_id": 1,
+          "deeplink_store_id": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1,
+          "shop_now_url": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000004 -> 409: Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate.",
+          "ConflictException: Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

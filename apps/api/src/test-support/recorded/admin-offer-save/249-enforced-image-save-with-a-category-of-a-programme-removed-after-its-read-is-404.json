@@ -1,0 +1,207 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000001",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary36"
+    },
+    "body": "--SyntheticBoundary36\r\nContent-Disposition: form-data; name=\"policy_category_id\"\r\n\r\ncustom\r\n--SyntheticBoundary36\r\nContent-Disposition: form-data; name=\"logo_desktop\"; filename=\"logo.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of logo.png\r\n--SyntheticBoundary36--\r\n"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-GuCWDG1pkCsZLtef3G28T7toZHw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Offer not found",
+      "timestamp": "2026-11-15T09:09:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "categories": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "logo": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                },
+                {
+                  "logo_desktop": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                },
+                {
+                  "logo_mobile": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                },
+                {
+                  "logo_circle": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                },
+                {
+                  "banner": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                },
+                {
+                  "banner_mobile": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                },
+                {
+                  "logo_asset.url": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                },
+                {
+                  "banner_asset.url": "https://media.example.invalid/brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000001"
+            },
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": false,
+            "fee_mode": "auto",
+            "is_platform": false,
+            "lookup_value": "synthetic-one",
+            "max_cap": 100,
+            "merchant_domains": [
+              "one.example.invalid"
+            ],
+            "merchant_id": 7001,
+            "offer_display_tags": [],
+            "offer_id": 7001,
+            "offer_name": "Synthetic Live One",
+            "preview_url": "https://one.example.invalid/",
+            "source": "involve",
+            "status": "approved",
+            "tracking_link": "https://involve.example.invalid/one",
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000001 -> 404: Offer not found",
+          "NotFoundException: Offer not found"
+        ]
+      }
+    ],
+    "media": [
+      [
+        "prepareCommandOwned",
+        {
+          "name": "logo.png",
+          "folder": "brands",
+          "owner_key": "offer-media:360100000000000000000001:00000000-0000-4000-8000-000000000001:logo",
+          "key_path": "synthetic-live-one/360100000000000000000001/logo"
+        }
+      ],
+      [
+        "putCommandOwned",
+        "brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+      ],
+      [
+        "deleteCommandOwnedStrict",
+        "brands/synthetic-live-one/360100000000000000000001/logo/00000000-0000-4000-8000-000000000003"
+      ]
+    ]
+  }
+}

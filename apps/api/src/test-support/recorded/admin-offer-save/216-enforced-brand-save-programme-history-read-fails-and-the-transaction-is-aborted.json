@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000001",
+    "body": {
+      "custom_terms": "Y"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-xt+hJwI8nA9/fgUyE8/yCGZZiKY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Brand update failed: mongo down",
+      "timestamp": "2026-11-15T08:36:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000001 -> 500: Brand update failed: mongo down",
+          "InternalServerErrorException: Brand update failed: mongo down"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

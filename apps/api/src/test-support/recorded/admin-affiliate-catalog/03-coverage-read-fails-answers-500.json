@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/affiliate/catalog-coverage"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-98pbxA3yjr2+7Auh+8eFWAoIhYI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:03:00.000Z",
+      "path": "/admin/affiliate/catalog-coverage"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/affiliate/catalog-coverage -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "calls": []
+  }
+}

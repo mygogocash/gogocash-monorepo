@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000009/partner-currency",
+    "body": {
+      "currency": "VND",
+      "max_cap": 5,
+      "upsize_max_cap": 2
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "267",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10b-Rc37RYEbtggZY5PrwNE1pJHk5hc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The currency guard is not on, so no partner currency is waiting to be accepted. Nothing was saved.",
+      "code": "PARTNER_CURRENCY_NOT_HELD",
+      "timestamp": "2026-11-15T13:27:00.000Z",
+      "path": "/admin/offer/360100000000000000000009/partner-currency"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000009/partner-currency -> 409: The currency guard is not on, so no partner currency is waiting to be accepted. Nothing was saved.",
+          "ConflictException: The currency guard is not on, so no partner currency is waiting to be accepted. Nothing was saved."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

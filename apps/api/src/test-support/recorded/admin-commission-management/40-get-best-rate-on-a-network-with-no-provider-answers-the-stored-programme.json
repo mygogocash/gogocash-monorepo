@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/commission-management/fetch-best",
+    "body": {
+      "offerId": "360100000000000000000002",
+      "affiliateNetworkId": "optimise"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "276",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"114-STflmqL7cn4h/cthzsfNLdP2TNY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "bestRatePercent": 3.5,
+      "currency": "SGD",
+      "suggestedDeeplink": "https://app.example.invalid/bravo",
+      "trackingModel": "CPS",
+      "partnerRates": [
+        "3.5%"
+      ],
+      "offerName": "Synthetic Bravo",
+      "affiliateNetworkId": "optimise",
+      "affiliateNetworkName": "Optimise",
+      "partnerMaxCap": null,
+      "adminMaxCap": 40
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}

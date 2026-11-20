@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/commission-management/fetch-best",
+    "body": {
+      "offerId": "360100000000000000000001",
+      "affiliateNetworkId": "involve_asia"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "355",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"163-SCJursA/b2wt50wwQM6hmngKiWo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "bestRatePercent": 5,
+      "currency": "THB",
+      "suggestedDeeplink": "https://app.gogocash.co/shop/360100000000000000000001?currency=THB&affNetwork=involve_asia",
+      "trackingModel": "CPS",
+      "partnerRates": [
+        "5%",
+        "Synthetic note"
+      ],
+      "offerName": "Synthetic Alpha",
+      "affiliateNetworkId": "involve_asia",
+      "affiliateNetworkName": "Involve Asia",
+      "partnerMaxCap": null,
+      "adminMaxCap": 100
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}
