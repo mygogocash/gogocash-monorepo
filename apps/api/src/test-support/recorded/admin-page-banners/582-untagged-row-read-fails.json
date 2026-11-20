@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-all-brand-page",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-uYPf+8XmoMMSM8Piw2pCvFcOli8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T14:42:00.000Z",
+      "path": "/admin/banner-all-brand-page"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-all-brand-page -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "SpecificPageBanner",
+        "method": "findOne",
+        "nth": 2,
+        "call": [
+          {
+            "target": "all-brands",
+            "market": {
+              "$exists": false
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

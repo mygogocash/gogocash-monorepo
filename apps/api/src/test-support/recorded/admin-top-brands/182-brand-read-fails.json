@@ -1,0 +1,85 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-W/KdKmnVy9NU1pyiERzdpa55ZpY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:02:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}}}",
+      "find topbrandconfigs {\"find\":\"topbrandconfigs\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/top-brands -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "Brand",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "_id": {
+              "$in": [
+                "24b002000000000000000001"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

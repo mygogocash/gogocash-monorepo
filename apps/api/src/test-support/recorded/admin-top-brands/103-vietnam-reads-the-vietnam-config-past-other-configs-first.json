@@ -1,0 +1,193 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands?market=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2734",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aae-ZJ51VuNfcfqtFFoLyiXjig+wqi0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "order": [
+        "24b001000000000000000002"
+      ],
+      "orderDesktop": [
+        "24b001000000000000000002"
+      ],
+      "orderMobile": [
+        "24b00100000000000000000a",
+        "24b001000000000000000002"
+      ],
+      "brands": [
+        {
+          "offerId": "24b001000000000000000002",
+          "cashback": "3%",
+          "brandId": "24b002000000000000000002"
+        }
+      ],
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000002",
+          "cashback": "3%",
+          "brandId": "24b002000000000000000002"
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b00100000000000000000a",
+          "cashback": "5%",
+          "brandId": "24b002000000000000000002"
+        },
+        {
+          "offerId": "24b001000000000000000002",
+          "cashback": "3%",
+          "brandId": "24b002000000000000000002"
+        }
+      ],
+      "items": [
+        {
+          "_id": "24b001000000000000000002",
+          "offer_id": 2402,
+          "merchant_id": 2402,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 2",
+          "countries_iso": [
+            "VN"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "brand_id": "24b002000000000000000002",
+          "commission_store": 3,
+          "logo": "https://media.example.invalid/brands/2/logo-asset.png",
+          "logo_desktop": "https://media.example.invalid/brands/2/logo-asset.png",
+          "logo_mobile": "https://media.example.invalid/brands/2/logo-asset.png",
+          "logo_circle": "https://media.example.invalid/brands/2/circle-asset.png",
+          "banner": "https://media.example.invalid/brands/2/banner-asset.png",
+          "banner_mobile": "https://media.example.invalid/brands/2/banner-asset.png",
+          "logo_asset": {
+            "url": "https://media.example.invalid/brands/2/logo-asset.png",
+            "content_type": "image/png",
+            "uploaded_at": "2026-11-01T05:00:00.000Z"
+          },
+          "banner_asset": {
+            "url": "https://media.example.invalid/brands/2/banner-asset.png",
+            "content_type": "image/png",
+            "uploaded_at": "2026-11-01T05:00:00.000Z"
+          }
+        },
+        {
+          "_id": "24b00100000000000000000a",
+          "offer_id": 2410,
+          "merchant_id": 2410,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 10",
+          "countries_iso": [
+            "VN"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "brand_id": "24b002000000000000000002",
+          "commission_store": 5,
+          "logo": "https://media.example.invalid/brands/2/logo-asset.png",
+          "logo_desktop": "https://media.example.invalid/brands/2/logo-asset.png",
+          "logo_mobile": "https://media.example.invalid/brands/2/logo-asset.png",
+          "logo_circle": "https://media.example.invalid/brands/2/circle-asset.png",
+          "banner": "https://media.example.invalid/brands/2/banner-asset.png",
+          "banner_mobile": "https://media.example.invalid/brands/2/banner-asset.png",
+          "logo_asset": {
+            "url": "https://media.example.invalid/brands/2/logo-asset.png",
+            "content_type": "image/png",
+            "uploaded_at": "2026-11-01T05:00:00.000Z"
+          },
+          "banner_asset": {
+            "url": "https://media.example.invalid/brands/2/banner-asset.png",
+            "content_type": "image/png",
+            "uploaded_at": "2026-11-01T05:00:00.000Z"
+          }
+        }
+      ],
+      "maxBrands": 30
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "VN"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000002"
+              },
+              {
+                "$oid": "24b00100000000000000000a"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b002000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find brands {\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b002000000000000000002\"}]}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000002\"},{\"$oid\":\"24b00100000000000000000a\"}]}}}",
+      "find topbrandconfigs {\"find\":\"topbrandconfigs\",\"filter\":{\"market\":\"VN\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

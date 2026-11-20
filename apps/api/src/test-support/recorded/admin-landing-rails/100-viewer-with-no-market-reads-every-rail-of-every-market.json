@@ -1,0 +1,293 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/landing-rails"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "4162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1042-FrunS4SvLrZZslUTP5792N+ocrg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Synthetic Rail 1",
+          "emoji": "",
+          "link": "/synthetic/1",
+          "cardVariant": "brandLogoBadge",
+          "position": 0,
+          "enabled": true,
+          "orderDesktop": [
+            "24b001000000000000000001"
+          ],
+          "orderMobile": [
+            "24b001000000000000000003"
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": "4%"
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": "2%"
+            }
+          ]
+        },
+        {
+          "railId": "trending",
+          "title": "Synthetic Rail 4",
+          "emoji": "",
+          "link": "/synthetic/4",
+          "cardVariant": "brandLogoBadge",
+          "position": 0,
+          "enabled": true,
+          "orderDesktop": [
+            "24b001000000000000000002"
+          ],
+          "orderMobile": [
+            "24b001000000000000000002"
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": "3%"
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": "3%"
+            }
+          ]
+        },
+        {
+          "railId": "travel",
+          "title": "Synthetic Rail 2",
+          "emoji": "",
+          "link": "/synthetic/2",
+          "cardVariant": "brandLogoBadge",
+          "position": 1,
+          "enabled": true,
+          "orderDesktop": [
+            "24b001000000000000000001"
+          ],
+          "orderMobile": [
+            "24b001000000000000000003"
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": "4%"
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": "2%"
+            }
+          ]
+        },
+        {
+          "railId": "makeup",
+          "title": "Synthetic Rail 3",
+          "emoji": "",
+          "link": "/synthetic/3",
+          "cardVariant": "brandLogoBadge",
+          "position": 2,
+          "enabled": true,
+          "orderDesktop": [
+            "24b001000000000000000001"
+          ],
+          "orderMobile": [
+            "24b001000000000000000003"
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": "4%"
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": "2%"
+            }
+          ]
+        }
+      ],
+      "items": [
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "24b001000000000000000001",
+          "offer_id": 2401,
+          "merchant_id": 2401,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 1",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "brand_id": "24b002000000000000000001",
+          "commission_store": 4,
+          "competitor_rates": []
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "24b001000000000000000003",
+          "offer_id": 2403,
+          "merchant_id": 2403,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 3",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "commission_store": 2,
+          "competitor_rates": []
+        },
+        {
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "commissions": [],
+          "special_commissions": [],
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "partner_availability": "unknown",
+          "partner_last_sync_state": "never",
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "is_global": false,
+          "is_platform": false,
+          "_id": "24b001000000000000000002",
+          "offer_id": 2402,
+          "merchant_id": 2402,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 2",
+          "countries_iso": [
+            "VN"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "commission_store": 3,
+          "competitor_rates": []
+        }
+      ],
+      "maxRails": 12,
+      "maxBrands": 30
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              },
+              {
+                "$oid": "24b001000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find landingrailconfigs {\"find\":\"landingrailconfigs\",\"filter\":{}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"},{\"$oid\":\"24b001000000000000000002\"}]}}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

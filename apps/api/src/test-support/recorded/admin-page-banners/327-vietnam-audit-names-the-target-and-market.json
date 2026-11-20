@@ -1,0 +1,148 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/all-shops?market=VN",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "59",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3b-r5PnzcMEK+VFBcaiC2jnR8dkhhA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Update all-shops specific page banner success"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "VN"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "VN"
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T10:27:00.000Z"
+            },
+            "__v": 0,
+            "link_4": "",
+            "link_5": "",
+            "link_kind_4": "external",
+            "link_kind_5": "external"
+          },
+          "$set": {
+            "target": "all-shops",
+            "market": "VN",
+            "image_1": "https://media.example.invalid/banner-specific-page/seed-1-1.png",
+            "image_2": "https://media.example.invalid/banner-specific-page/seed-1-2.png",
+            "link_1": "https://shop.example.invalid/new",
+            "link_kind_1": "external",
+            "link_2": "wallet",
+            "link_kind_2": "app",
+            "link_3": "",
+            "link_kind_3": "external",
+            "enabled_1": true,
+            "enabled_2": false,
+            "start_date_1": "2026-10-01",
+            "end_date_1": "2026-10-31",
+            "updatedAt": {
+              "$date": "2026-11-15T10:27:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":\"VN\"},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify specific_page_banners {\"findAndModify\":\"specific_page_banners\",\"query\":{\"target\":\"all-shops\",\"market\":\"VN\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T10:27:00.000Z\"},\"__v\":0,\"link_4\":\"\",\"link_5\":\"\",\"link_kind_4\":\"external\",\"link_kind_5\":\"external\"},\"$set\":{\"target\":\"all-shops\",\"market\":\"VN\",\"image_1\":\"https://media.example.invalid/banner-specific-page/seed-1-1.png\",\"image_2\":\"https://media.example.invalid/banner-specific-page/seed-1-2.png\",\"link_1\":\"https://shop.example.invalid/new\",\"link_kind_1\":\"external\",\"link_2\":\"wallet\",\"link_kind_2\":\"app\",\"link_3\":\"\",\"link_kind_3\":\"external\",\"enabled_1\":true,\"enabled_2\":false,\"start_date_1\":\"2026-10-01\",\"end_date_1\":\"2026-10-31\",\"updatedAt\":{\"$date\":\"2026-11-15T10:27:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "specific_page_banners": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b003000000000000000065"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "enabled_1": true,
+            "enabled_2": false,
+            "end_date_1": "2026-10-31",
+            "image_1": "https://media.example.invalid/banner-specific-page/seed-1-1.png",
+            "image_2": "https://media.example.invalid/banner-specific-page/seed-1-2.png",
+            "link_1": "https://shop.example.invalid/new",
+            "link_2": "wallet",
+            "link_3": "",
+            "link_kind_1": "external",
+            "link_kind_2": "app",
+            "link_kind_3": "external",
+            "market": "VN",
+            "start_date_1": "2026-10-01",
+            "target": "all-shops",
+            "updatedAt": {
+              "$date": "2026-11-15T10:27:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af988f40305060402000001"
+            },
+            "action": "banner.page.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "all-shops:VN",
+            "entity_type": "specific_page_banner",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "link_1",
+                  "from": "https://shop.example.invalid/page-1/1",
+                  "to": "https://shop.example.invalid/new"
+                }
+              ],
+              "market": "VN"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:27:00.000Z"
+            },
+            "summary": "link_1 https://shop.example.invalid/page-1/1 <U+2192> https://shop.example.invalid/new"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

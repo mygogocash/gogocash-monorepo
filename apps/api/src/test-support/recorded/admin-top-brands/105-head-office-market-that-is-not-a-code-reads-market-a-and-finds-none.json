@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands?market=Thailand"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-zmALE6idYhpDeE63Vnvbn7J5Es8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "order": [],
+      "orderDesktop": [],
+      "orderMobile": [],
+      "brands": [],
+      "brandsDesktop": [],
+      "brandsMobile": [],
+      "items": [],
+      "maxBrands": 30
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "a"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find topbrandconfigs {\"find\":\"topbrandconfigs\",\"filter\":{\"market\":\"a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

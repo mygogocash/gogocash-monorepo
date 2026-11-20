@@ -1,0 +1,251 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/top-brands",
+    "body": {
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000001",
+          "cashback": ""
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": ""
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-rbnvfpeCGtv3OIeAZasyB+XNd/M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:25:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_name": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b002000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T11:25:00.000Z"
+            },
+            "__v": 0,
+            "market": "TH"
+          },
+          "$set": {
+            "brands": [
+              {
+                "offerId": "24b001000000000000000001",
+                "brandId": "24b002000000000000000001",
+                "cashback": ""
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "offerId": "24b001000000000000000001",
+                "brandId": "24b002000000000000000001",
+                "cashback": ""
+              }
+            ],
+            "brandsMobile": [
+              {
+                "offerId": "24b001000000000000000003",
+                "cashback": ""
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T11:25:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find brands {\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b002000000000000000001\"}]}},\"projection\":{\"_id\":1,\"brand_name\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"brand_id\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"offer_name\":1,\"brand_id\":1}}",
+      "findAndModify topbrandconfigs {\"findAndModify\":\"topbrandconfigs\",\"query\":{},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T11:25:00.000Z\"},\"__v\":0,\"market\":\"TH\"},\"$set\":{\"brands\":[{\"offerId\":\"24b001000000000000000001\",\"brandId\":\"24b002000000000000000001\",\"cashback\":\"\"}],\"brandsDesktop\":[{\"offerId\":\"24b001000000000000000001\",\"brandId\":\"24b002000000000000000001\",\"cashback\":\"\"}],\"brandsMobile\":[{\"offerId\":\"24b001000000000000000003\",\"cashback\":\"\"}],\"updatedAt\":{\"$date\":\"2026-11-15T11:25:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "topbrandconfigs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b004000000000000000001"
+            },
+            "brands": [
+              {
+                "brandId": "24b002000000000000000001",
+                "cashback": "",
+                "offerId": "24b001000000000000000001"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "brandId": "24b002000000000000000001",
+                "cashback": "",
+                "offerId": "24b001000000000000000001"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000003"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T11:25:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/top-brands -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "Offer",
+        "method": "updateMany",
+        "nth": 1,
+        "call": [
+          {
+            "_id": {
+              "$in": [
+                "24b001000000000000000001",
+                "24b001000000000000000003"
+              ]
+            }
+          },
+          {
+            "$set": {
+              "extra_store": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

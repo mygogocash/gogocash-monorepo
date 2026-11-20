@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home?market=XX",
+    "body": {
+      "link_1": "x"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-aunycnsqisSjz4LM84wI1mZmxD0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be TH or a registered country",
+      "timestamp": "2026-11-15T06:50:00.000Z",
+      "path": "/admin/banner-home?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-home?market=[redacted] -> 400: market must be TH or a registered country",
+          "BadRequestException: market must be TH or a registered country"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}
