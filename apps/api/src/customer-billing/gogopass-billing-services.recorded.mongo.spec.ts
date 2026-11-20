@@ -400,9 +400,11 @@ function memberLedgerRows(): Row[] {
       environment: 'production',
       observed_at: date('2026-10-06T00:00:00.000Z'),
     }),
-    // A row whose RevenueCat id is blank text: no member's.
+    // A row whose RevenueCat id is empty text: no member's. A blank member id
+    // is cast to empty text (the schema trims), so a clause for it would
+    // select this row.
     ledgerRow(17, {
-      app_user_id: '   ',
+      app_user_id: '',
       event_type: 'cancel',
       environment: 'production',
       observed_at: date('2026-10-07T00:00:00.000Z'),

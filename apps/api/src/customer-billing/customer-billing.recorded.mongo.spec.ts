@@ -1266,10 +1266,14 @@ describeLocalMongo(
           'g34-status-does-not-count-a-reservation-ending-now-or-a-free-slot',
           status(),
           {
+            // 99 seats: counting either decoy would make it 100, full.
             permits: [
-              ...takenSlots(98),
-              permit(99, held(idOf(7, 99), seatApp(2, 99), OTHER_ATTEMPT, NOW)),
-              permit(100),
+              ...takenSlots(99),
+              permit(
+                100,
+                held(idOf(7, 100), seatApp(2, 100), OTHER_ATTEMPT, NOW),
+              ),
+              permit(101),
             ],
           },
         ],
@@ -2027,6 +2031,29 @@ describeLocalMongo(
                 activated_at: SEEDED,
               }),
             ],
+          },
+        ],
+        [
+          'y42-sync-badge-write-misses-when-another-request-changed-the-members-revenuecat-id',
+          sync(),
+          {
+            permits: [
+              permit(1, {
+                status: 'activated',
+                user_id: M.member,
+                app_user_id: app(1),
+                activated_at: SEEDED,
+              }),
+            ],
+            around: f.secondWriter('User', 'findOneAndUpdate', 1, (rows) =>
+              rows
+                .collection('users')
+                .updateOne(
+                  { _id: M.member },
+                  { $set: { revenuecat_app_user_id: app(71) } },
+                )
+                .then(() => undefined),
+            ),
           },
         ],
         // ---------------- POST /customer-billing/gogopass/permit ----------------
