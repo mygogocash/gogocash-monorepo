@@ -1,0 +1,138 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "withInvolveCategoryAssignment",
+    "args": [
+      "Old Deals",
+      "writer"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "written": {
+          "categories_normalized": null
+        }
+      }
+    },
+    "caller": [
+      {
+        "call": "writer",
+        "assignment": {
+          "categories_normalized": null
+        },
+        "session": "a session in a transaction"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646290000000000000000090"
+          },
+          "assignment": {
+            "categories_normalized": null
+          },
+          "categories": "Old Travel",
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "name": "Recorded offer 90",
+          "offer_id": "recorded-offer-90",
+          "source": "recorded",
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "written": true
+        }
+      }
+    ],
+    "policies": [],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646290000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "old deals",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "646290000000000000000090"
+          }
+        },
+        "update": {
+          "$set": {
+            "assignment": {
+              "categories_normalized": null
+            },
+            "written": true
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

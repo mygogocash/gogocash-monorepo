@@ -11,10 +11,16 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
  * MongoDB side. A caller-owned MongoDB session stays on
  * `CategoryIntegrityCallerSession`, not here.
  *
- * The enforced create's and the metadata update's reads and writes run only
- * inside `TransactionPort.run` and take `tx: TransactionToken`. The latch read
- * and the legacy create run outside one. The reference-count reads take an
- * optional `tx`, and with one they read inside that transaction.
+ * Since #6462 Part 9 it also serves the policy-category assignment (the
+ * revision touches, the retained alias), the policy content mutation's
+ * revision read and compare-and-set, and the Involve category assignment
+ * (the alias tombstones and the Involve alias and tombstone).
+ *
+ * The enforced create's, the metadata update's and the Part 9 runs' reads and
+ * writes run only inside `TransactionPort.run` and take `tx: TransactionToken`.
+ * The latch read and the legacy create run outside one. The reference-count
+ * reads and `activeCategory` take an optional `tx`, and with one they read
+ * inside that transaction.
  *
  * Rows are plain objects. Ids are the values the caller stored, passed
  * through unchanged. A missing row is `null` or an empty list, an update that
@@ -104,6 +110,25 @@ export type CategoryMetadataChange = {
 export type LegacyCategoryCreate =
   { outcome: 'created'; category: CategoryRow } | { outcome: 'duplicate' };
 
+/**
+ * An Involve alias, inserted once on its source key and never changed after:
+ * an Involve alias already stored for the key is left as it is (#6462 Part 9).
+ */
+export type InvolveAliasReservation = {
+  category_id: unknown;
+  source_key: string;
+  request_key: string;
+};
+
+/**
+ * An Involve tombstone, inserted once on its source key, inactive and
+ * tombstoned from its first write. An Involve alias already stored for the
+ * key is left as it is.
+ */
+export type InvolveTombstoneReservation = InvolveAliasReservation & {
+  retired_at: Date;
+};
+
 export abstract class CategoryIntegrityPort {
   /**
    * The activation latch, read from the primary on every call (it is never
@@ -168,10 +193,14 @@ export abstract class CategoryIntegrityPort {
     tx: TransactionToken,
   ): Promise<void>;
 
-  /** The category when it is active, or `null`. */
+  /**
+   * The category when it is active, or `null`. With `tx` it reads inside that
+   * transaction; without one, outside any (the content mutation's revision
+   * read, #6462 Part 9).
+   */
   abstract activeCategory(
     categoryId: unknown,
-    tx: TransactionToken,
+    tx?: TransactionToken,
   ): Promise<CategoryRow | null>;
 
   /** Another category that holds this normalized name, or `null`. */
@@ -211,4 +240,63 @@ export abstract class CategoryIntegrityPort {
     change: CategoryMetadataChange,
     tx: TransactionToken,
   ): Promise<CategoryRow | null>;
+
+  // #6462 Part 9: the policy-category assignment, the policy content
+  // mutation and the Involve category assignment, inside a run.
+
+  /**
+   * Bumps the category's revision while it is active at revision 1 or more,
+   * and answers it after the update, or `null` when nothing matched.
+   */
+  abstract touchActiveCategory(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null>;
+
+  /**
+   * The same touch, for the category that holds this normalized name.
+   */
+  abstract touchActiveCategoryByName(
+    normalized: string,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null>;
+
+  /** An active alias with this source key that is not tombstoned, or `null`. */
+  abstract retainedAlias(
+    sourceKey: string,
+    tx: TransactionToken,
+  ): Promise<CategorySourceRow | null>;
+
+  /**
+   * Bumps the revision only while the category is active and still at
+   * `expectedRevision`. Answers the category after the update, or `null`
+   * when nothing matched.
+   */
+  abstract bumpCategoryRevision(
+    categoryId: unknown,
+    expectedRevision: number,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null>;
+
+  /**
+   * Marks every alias of the category inactive and tombstoned, retired at
+   * `retiredAt`, and bumps each one's revision.
+   */
+  abstract retireCategoryAliases(
+    categoryId: unknown,
+    retiredAt: Date,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  /** Stores the Involve alias unless one is stored for its source key. */
+  abstract reserveInvolveAlias(
+    reservation: InvolveAliasReservation,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  /** Stores the Involve tombstone unless an Involve alias holds its key. */
+  abstract reserveInvolveTombstone(
+    reservation: InvolveTombstoneReservation,
+    tx: TransactionToken,
+  ): Promise<void>;
 }

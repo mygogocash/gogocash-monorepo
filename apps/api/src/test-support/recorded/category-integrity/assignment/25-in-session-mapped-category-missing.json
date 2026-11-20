@@ -1,0 +1,63 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "policyCategoryAssignmentInSession",
+    "args": [
+      "646290000000000000000099",
+      "Travel Deals",
+      "the caller session"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "statusCode": 409,
+        "code": "POLICY_CATEGORY_INACTIVE",
+        "message": "Policy category is inactive; refresh and choose another."
+      }
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646290000000000000000099"
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$gte": 1
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

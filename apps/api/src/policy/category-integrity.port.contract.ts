@@ -1037,5 +1037,451 @@ export function describeCategoryIntegrityPortContract(
         );
       });
     });
+
+    // #6462 Part 9: the assignment, content and Involve methods.
+
+    describe('activeCategory outside a run', () => {
+      it('answers the active category as stored, as a plain row', async () => {
+        await harness.storeCategories([
+          category(categoryId),
+          category(otherId, { name: 'Other', name_normalized: 'other' }),
+        ]);
+
+        const answer = await port().activeCategory(categoryId);
+
+        expectPlainRow(answer);
+        expect(answer).toEqual(category(categoryId));
+      });
+
+      it('a category retired, or another active category, answers null', async () => {
+        await harness.storeCategories([
+          category(categoryId, { lifecycle_status: 'retired' }),
+        ]);
+        await expect(port().activeCategory(categoryId)).resolves.toBeNull();
+        await expect(port().activeCategory(otherId)).resolves.toBeNull();
+      });
+
+      it('a broken store throws', async () => {
+        await expectStoreFailure(() =>
+          harness.brokenPort().activeCategory(categoryId),
+        );
+      });
+    });
+
+    describe.each([
+      [
+        'touchActiveCategory',
+        (target: CategoryIntegrityPort, tx: TransactionToken) =>
+          target.touchActiveCategory(categoryId, tx),
+      ],
+      [
+        'touchActiveCategoryByName',
+        (target: CategoryIntegrityPort, tx: TransactionToken) =>
+          target.touchActiveCategoryByName('travel deals', tx),
+      ],
+    ] as const)('%s', (method, touch) => {
+      const byName = method === 'touchActiveCategoryByName';
+
+      it('bumps the revision of the active category and answers it after, as a plain row', async () => {
+        const other = category(otherId, {
+          name: 'Other',
+          name_normalized: 'other',
+        });
+        await harness.storeCategories([category(categoryId), other]);
+
+        const answer = await run((tx) => touch(port(), tx));
+
+        expectPlainRow(answer);
+        expect(harness.withoutBookkeeping(answer as Row)).toEqual(
+          category(categoryId, { revision: 4 }),
+        );
+        expect(await harness.categoryRows()).toEqual(
+          expect.arrayContaining([
+            category(categoryId, { revision: 4 }),
+            other,
+          ]),
+        );
+      });
+
+      it.each([
+        [
+          'retired',
+          () => category(categoryId, { lifecycle_status: 'retired' }),
+        ],
+        ['at revision 0', () => category(categoryId, { revision: 0 })],
+        [
+          'with no revision',
+          () => {
+            const row = category(categoryId);
+            delete row.revision;
+            return row;
+          },
+        ],
+        [
+          'with its revision stored as text',
+          () => category(categoryId, { revision: '3' }),
+        ],
+      ])(
+        'the category %s matches nothing and changes nothing',
+        async (_name, row) => {
+          await harness.storeCategories([row()]);
+          const before = await harness.categoryRows();
+
+          await expect(run((tx) => touch(port(), tx))).resolves.toBeNull();
+
+          expect(await harness.categoryRows()).toEqual(before);
+        },
+      );
+
+      it(
+        byName
+          ? 'another category with another name, or a legacy row with the display name only, matches nothing'
+          : 'another active category matches nothing',
+        async () => {
+          await harness.storeCategories(
+            byName
+              ? [
+                  category(categoryId, {
+                    name: 'Travel Deals Abroad',
+                    name_normalized: 'travel deals abroad',
+                  }),
+                  { _id: otherId, name: 'travel deals', revision: 3 },
+                ]
+              : [category(otherId)],
+          );
+          const before = await harness.categoryRows();
+
+          await expect(run((tx) => touch(port(), tx))).resolves.toBeNull();
+
+          expect(await harness.categoryRows()).toEqual(before);
+        },
+      );
+
+      it('rolls back with its run', async () => {
+        await harness.storeCategories([category(categoryId)]);
+        const before = await harness.categoryRows();
+
+        await rolledBack((tx) => touch(port(), tx));
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          touch(harness.brokenPort(), tx),
+        );
+      });
+    });
+
+    describe('retainedAlias', () => {
+      it('answers an active alias of the key that is not tombstoned, from any source, as a plain row', async () => {
+        const held = alias(categoryId, otherId, 'policy-admin', 'old travel');
+        await harness.storeAliases([
+          held,
+          alias(harness.newId(), otherId, 'legacy', 'other key'),
+        ]);
+
+        const answer = await run((tx) =>
+          port().retainedAlias('old travel', tx),
+        );
+
+        expectPlainRow(answer);
+        expect(answer).toEqual(held);
+      });
+
+      it.each([
+        ['inactive', { active: false }],
+        ['tombstoned', { tombstoned: true }],
+      ])(
+        'an alias of the key that is %s answers null',
+        async (_name, fields) => {
+          await harness.storeAliases([
+            alias(categoryId, otherId, 'policy-admin', 'old travel', fields),
+          ]);
+
+          await expect(
+            run((tx) => port().retainedAlias('old travel', tx)),
+          ).resolves.toBeNull();
+        },
+      );
+
+      it('an active alias of another key answers null', async () => {
+        await harness.storeAliases([
+          alias(categoryId, otherId, 'policy-admin', 'old travels'),
+        ]);
+
+        await expect(
+          run((tx) => port().retainedAlias('old travel', tx)),
+        ).resolves.toBeNull();
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().retainedAlias('old travel', tx),
+        );
+      });
+    });
+
+    describe('bumpCategoryRevision', () => {
+      it('bumps the revision of the active category at the expected revision and answers it after', async () => {
+        const other = category(otherId, {
+          name: 'Other',
+          name_normalized: 'other',
+        });
+        await harness.storeCategories([category(categoryId), other]);
+
+        const answer = await run((tx) =>
+          port().bumpCategoryRevision(categoryId, 3, tx),
+        );
+
+        expectPlainRow(answer);
+        expect(harness.withoutBookkeeping(answer as Row)).toEqual(
+          category(categoryId, { revision: 4 }),
+        );
+        expect(await harness.categoryRows()).toEqual(
+          expect.arrayContaining([
+            category(categoryId, { revision: 4 }),
+            other,
+          ]),
+        );
+      });
+
+      it.each([
+        ['another category', () => category(otherId)],
+        [
+          'the category retired',
+          () => category(categoryId, { lifecycle_status: 'retired' }),
+        ],
+        [
+          'the category at another revision',
+          () => category(categoryId, { revision: 4 }),
+        ],
+        [
+          'the revision stored as text',
+          () => category(categoryId, { revision: '3' }),
+        ],
+      ])('%s matches nothing and changes nothing', async (_name, row) => {
+        await harness.storeCategories([row()]);
+        const before = await harness.categoryRows();
+
+        await expect(
+          run((tx) => port().bumpCategoryRevision(categoryId, 3, tx)),
+        ).resolves.toBeNull();
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await harness.storeCategories([category(categoryId)]);
+        const before = await harness.categoryRows();
+
+        await rolledBack((tx) =>
+          port().bumpCategoryRevision(categoryId, 3, tx),
+        );
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().bumpCategoryRevision(categoryId, 3, tx),
+        );
+      });
+    });
+
+    describe('retireCategoryAliases', () => {
+      const retiredAt = new Date('2026-11-20T05:00:00.000Z');
+
+      it("marks every alias of the category inactive and tombstoned at the time, bumping each revision, and leaves others' alone", async () => {
+        const own = [
+          alias(harness.newId(), categoryId, 'legacy', 'travel deals'),
+          alias(harness.newId(), categoryId, 'involve', 'trips', {
+            active: false,
+            revision: 4,
+          }),
+        ];
+        const others = [
+          alias(harness.newId(), otherId, 'legacy', 'other key'),
+          alias(
+            harness.newId(),
+            harness.idText(categoryId),
+            'policy-admin',
+            'held by the id as text',
+          ),
+        ];
+        await harness.storeAliases([...own, ...others]);
+
+        await run((tx) =>
+          port().retireCategoryAliases(categoryId, retiredAt, tx),
+        );
+
+        const rows = await harness.aliasRows();
+        expect(rows).toHaveLength(4);
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            ...others,
+            {
+              ...own[0],
+              active: false,
+              tombstoned: true,
+              retired_at: retiredAt,
+              revision: 2,
+            },
+            {
+              ...own[1],
+              active: false,
+              tombstoned: true,
+              retired_at: retiredAt,
+              revision: 5,
+            },
+          ]),
+        );
+      });
+
+      it('a category with no alias changes nothing', async () => {
+        await harness.storeAliases([
+          alias(harness.newId(), otherId, 'legacy', 'other key'),
+        ]);
+        const before = await harness.aliasRows();
+
+        await run((tx) =>
+          port().retireCategoryAliases(categoryId, retiredAt, tx),
+        );
+
+        expect(await harness.aliasRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await harness.storeAliases([
+          alias(harness.newId(), categoryId, 'legacy', 'travel deals'),
+        ]);
+        const before = await harness.aliasRows();
+
+        await rolledBack((tx) =>
+          port().retireCategoryAliases(categoryId, retiredAt, tx),
+        );
+
+        expect(await harness.aliasRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().retireCategoryAliases(categoryId, retiredAt, tx),
+        );
+      });
+    });
+
+    describe.each([
+      [
+        'reserveInvolveAlias',
+        (target: CategoryIntegrityPort, tx: TransactionToken) =>
+          target.reserveInvolveAlias(
+            {
+              category_id: categoryId,
+              source_key: 'new arrivals',
+              request_key: 'involve:new arrivals',
+            },
+            tx,
+          ),
+        () => ({
+          category_id: categoryId,
+          source: 'involve',
+          source_key: 'new arrivals',
+          request_key: 'involve:new arrivals',
+          active: true,
+          tombstoned: false,
+          revision: 1,
+        }),
+      ],
+      [
+        'reserveInvolveTombstone',
+        (target: CategoryIntegrityPort, tx: TransactionToken) =>
+          target.reserveInvolveTombstone(
+            {
+              category_id: categoryId,
+              source_key: 'new arrivals',
+              request_key: 'involve-tombstone:new arrivals',
+              retired_at: new Date('2026-11-20T05:00:00.000Z'),
+            },
+            tx,
+          ),
+        () => ({
+          category_id: categoryId,
+          source: 'involve',
+          source_key: 'new arrivals',
+          request_key: 'involve-tombstone:new arrivals',
+          active: false,
+          tombstoned: true,
+          revision: 1,
+          retired_at: new Date('2026-11-20T05:00:00.000Z'),
+        }),
+      ],
+    ] as const)('%s', (_method, reserve, reserved) => {
+      const withoutId = (row: Row) =>
+        Object.fromEntries(
+          Object.entries(row).filter(([key]) => key !== '_id'),
+        );
+
+      it('stores the row when no involve alias holds its key', async () => {
+        await run((tx) => reserve(port(), tx));
+
+        expect((await harness.aliasRows()).map(withoutId)).toEqual([
+          reserved(),
+        ]);
+      });
+
+      it('leaves the involve alias that holds its key as it is', async () => {
+        await harness.storeAliases([
+          alias(otherId, otherId, 'involve', 'new arrivals', {
+            request_key: 'the first reservation',
+            revision: 4,
+          }),
+        ]);
+        const before = await harness.aliasRows();
+
+        await run((tx) => reserve(port(), tx));
+
+        expect(await harness.aliasRows()).toEqual(before);
+      });
+
+      it('an alias of its key from another source does not stop it', async () => {
+        const held = alias(otherId, otherId, 'legacy', 'new arrivals');
+        await harness.storeAliases([held]);
+
+        await run((tx) => reserve(port(), tx));
+
+        const rows = await harness.aliasRows();
+        expect(rows).toHaveLength(2);
+        expect(rows).toEqual(expect.arrayContaining([held]));
+        expect(rows.map(withoutId)).toEqual(
+          expect.arrayContaining([reserved()]),
+        );
+      });
+
+      it('an involve alias of another key does not stop it', async () => {
+        const held = alias(otherId, otherId, 'involve', 'another key');
+        await harness.storeAliases([held]);
+
+        await run((tx) => reserve(port(), tx));
+
+        const rows = await harness.aliasRows();
+        expect(rows).toHaveLength(2);
+        expect(rows.map(withoutId)).toEqual(
+          expect.arrayContaining([reserved(), withoutId(held)]),
+        );
+      });
+
+      it('rolls back with its run', async () => {
+        await rolledBack((tx) => reserve(port(), tx));
+
+        expect(await harness.aliasRows()).toEqual([]);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          reserve(harness.brokenPort(), tx),
+        );
+      });
+    });
   });
 }

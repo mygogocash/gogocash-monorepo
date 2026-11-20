@@ -16,7 +16,11 @@ import {
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { TransactionPort } from 'src/data-access/transaction.port';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   Category,
   CategoryMediaAsset,
@@ -25,6 +29,8 @@ import {
 import {
   CategoryIntegrityPort,
   type CategoryMetadataChange,
+  type CategoryRow,
+  type CategorySourceRow,
 } from './category-integrity.port';
 import { CategoryIntegrityCallerSession } from './category-integrity.session';
 import { CategoryLifecycleCommandDto } from './dto/category-lifecycle-command.dto';
@@ -62,6 +68,15 @@ export type CategoryAssignment = {
 };
 
 type RawCategoryLoader = (session: ClientSession) => Promise<unknown>;
+type RawCategoryTokenLoader = (tx: TransactionToken) => Promise<unknown>;
+
+/** The assignment's reads and touches, in a run or in the caller's session. */
+type AssignmentStore = {
+  touchActiveCategory(categoryId: unknown): Promise<CategoryRow | null>;
+  touchActiveCategoryByName(normalized: string): Promise<CategoryRow | null>;
+  tombstonedAlias(sourceKey: string): Promise<CategorySourceRow | null>;
+  retainedAlias(sourceKey: string): Promise<CategorySourceRow | null>;
+};
 
 type LifecycleOperation = 'delete-content' | 'retire' | 'purge';
 type LifecycleResponse = Record<string, unknown> & {
@@ -533,6 +548,9 @@ export class CategoryIntegrityService {
    * Reserve a normalized legacy alias inside a caller-owned transaction.
    * The caller must merge the returned fields into its single category CAS;
    * the alias reservation rolls back automatically if that CAS loses.
+   * The reads and the reservation use the caller's session as given
+   * (`CategoryIntegrityCallerSession`), and a store error leaves as the store
+   * threw it.
    */
   async reserveLegacyCategoryRenameInSession(
     categoryIdValue: string,
@@ -545,48 +563,39 @@ export class CategoryIntegrityService {
     const identity = normalizeCategoryIdentity(nameValue);
     if (!identity) throw new BadRequestException('name is required');
     const categoryId = new Types.ObjectId(categoryIdValue);
-    const duplicate = await this.categoryModel
-      .findOne({
-        _id: { $ne: categoryId },
-        name_normalized: identity.normalized,
-      })
-      .session(session)
-      .lean();
-    const tombstone = await this.sourceModel
-      .findOne({ source_key: identity.normalized, tombstoned: true })
-      .session(session)
-      .lean();
-    const inactive = await this.sourceModel
-      .findOne({ source_key: identity.normalized, active: false })
-      .session(session)
-      .lean();
-    const reservedByAnotherCategory = await this.sourceModel
-      .findOne({
-        source_key: identity.normalized,
-        category_id: { $ne: categoryId },
-      })
-      .session(session)
-      .lean();
+    const duplicate =
+      await this.callerSessions.otherCategoryByNormalizedNameInSession(
+        categoryId,
+        identity.normalized,
+        session,
+      );
+    const tombstone = await this.callerSessions.tombstonedAliasInSession(
+      identity.normalized,
+      session,
+    );
+    const inactive = await this.callerSessions.inactiveAliasInSession(
+      identity.normalized,
+      session,
+    );
+    const reservedByAnotherCategory =
+      await this.callerSessions.aliasOfAnotherCategoryInSession(
+        identity.normalized,
+        categoryId,
+        session,
+      );
     if (duplicate || tombstone || inactive || reservedByAnotherCategory) {
       throw new ConflictException(
         `A category named "${identity.display}" already exists or is reserved.`,
       );
     }
 
-    await this.sourceModel.findOneAndUpdate(
-      { source: 'legacy', source_key: identity.normalized },
+    await this.callerSessions.reserveLegacyAliasInSession(
       {
-        $setOnInsert: {
-          category_id: categoryId,
-          source: 'legacy',
-          source_key: identity.normalized,
-          request_key: `legacy-category-rename:${randomUUID()}`,
-          active: true,
-          tombstoned: false,
-          revision: 1,
-        },
+        category_id: categoryId,
+        source_key: identity.normalized,
+        request_key: `legacy-category-rename:${randomUUID()}`,
       },
-      { upsert: true, returnDocument: 'after', session },
+      session,
     );
     return {
       name: identity.display,
@@ -594,6 +603,14 @@ export class CategoryIntegrityService {
     };
   }
 
+  /**
+   * The session bridge of `withPolicyCategoryAssignmentWithTx`, for callers
+   * whose writer and raw-category loader still take a `ClientSession`
+   * (admin's offer update). Each gets the session of the run
+   * (`mongoSessionOf`), or none on the bypass. A duplicate key that ends the
+   * run leaves as the store threw it, as it left `withTransaction` before;
+   * what the writer or the loader threw leaves as it was thrown.
+   */
   async withPolicyCategoryAssignment<T>(
     policyCategoryId: unknown,
     rawCategory: unknown | RawCategoryLoader,
@@ -602,9 +619,58 @@ export class CategoryIntegrityService {
       session?: ClientSession,
     ) => Promise<T>,
   ): Promise<T> {
+    let callerError: unknown;
+    const loader =
+      typeof rawCategory === 'function'
+        ? async (tx: TransactionToken) => {
+            const session = mongoSessionOf(tx);
+            try {
+              return await (rawCategory as RawCategoryLoader)(session);
+            } catch (error) {
+              callerError = error;
+              throw error;
+            }
+          }
+        : rawCategory;
+    try {
+      return await this.withPolicyCategoryAssignmentWithTx(
+        policyCategoryId,
+        loader,
+        async (assignment, tx) => {
+          const session = tx === undefined ? undefined : mongoSessionOf(tx);
+          try {
+            return await writer(assignment, session);
+          } catch (error) {
+            callerError = error;
+            throw error;
+          }
+        },
+      );
+    } catch (error) {
+      throw error === callerError ? error : storeErrorOf(error);
+    }
+  }
+
+  /**
+   * Resolve and fence a policy-category assignment in one transaction, for a
+   * caller that speaks the token (#6463 Parts 16 and 17). The raw-category
+   * loader and the writer get the run's token; the writer gets none on the
+   * bypass (no mapped id, no loader and no raw category), which opens no
+   * transaction. Both follow the transaction port's rules: they may run more
+   * than once, they do not catch a database error, and a duplicate key ends
+   * the run with `DuplicateKeyError`.
+   */
+  async withPolicyCategoryAssignmentWithTx<T>(
+    policyCategoryId: unknown,
+    rawCategory: unknown | RawCategoryTokenLoader,
+    writer: (
+      assignment: CategoryAssignment,
+      tx?: TransactionToken,
+    ) => Promise<T>,
+  ): Promise<T> {
     const rawCategoryLoader =
       typeof rawCategory === 'function'
-        ? (rawCategory as RawCategoryLoader)
+        ? (rawCategory as RawCategoryTokenLoader)
         : undefined;
     const staticRawIdentity = rawCategoryLoader
       ? null
@@ -626,104 +692,32 @@ export class CategoryIntegrityService {
     }
     await this.assertReady();
     const categoryId = isMapped ? new Types.ObjectId(raw) : undefined;
-    const session = await this.connection.startSession();
     let result: T | undefined;
-    try {
-      await session.withTransaction(async () => {
-        result = undefined;
-        await this.fenceReady(session);
-        const currentRawCategory = rawCategoryLoader
-          ? await rawCategoryLoader(session)
-          : rawCategory;
-        const rawIdentity = normalizeCategoryIdentity(currentRawCategory);
-        let mappedCategory: Record<string, unknown> | null = null;
-        if (categoryId) {
-          mappedCategory = (await this.categoryModel
-            .findOneAndUpdate(
-              {
-                _id: categoryId,
-                lifecycle_status: 'active',
-                revision: { $gte: 1 },
-              },
-              { $inc: { revision: 1 } },
-              { returnDocument: 'after', session },
-            )
-            .lean()) as unknown as Record<string, unknown> | null;
-          if (!mappedCategory) {
-            throw new ConflictException({
-              statusCode: 409,
-              code: 'POLICY_CATEGORY_INACTIVE',
-              message:
-                'Policy category is inactive; refresh and choose another.',
-            });
-          }
-        }
-
-        let categoriesNormalized: string | null = null;
-        if (rawIdentity) {
-          const tombstone = await this.sourceModel
-            .findOne({
-              source_key: rawIdentity.normalized,
-              tombstoned: true,
-            })
-            .session(session)
-            .lean();
-          if (!tombstone) {
-            const mappedIdentity = normalizeCategoryIdentity(
-              mappedCategory?.name_normalized ?? mappedCategory?.name,
-            )?.normalized;
-            const retainedAlias = await this.sourceModel
-              .findOne({
-                source_key: rawIdentity.normalized,
-                active: true,
-                tombstoned: false,
-              })
-              .session(session)
-              .lean();
-            const retainedCategoryId = retainedAlias?.category_id
-              ? String(retainedAlias.category_id)
-              : undefined;
-            if (
-              mappedCategory &&
-              (mappedIdentity === rawIdentity.normalized ||
-                retainedCategoryId === String(categoryId))
-            ) {
-              categoriesNormalized = rawIdentity.normalized;
-            } else {
-              const rawCategory = await this.categoryModel
-                .findOneAndUpdate(
-                  {
-                    ...(retainedAlias
-                      ? { _id: retainedAlias.category_id }
-                      : { name_normalized: rawIdentity.normalized }),
-                    lifecycle_status: 'active',
-                    revision: { $gte: 1 },
-                  },
-                  { $inc: { revision: 1 } },
-                  { returnDocument: 'after', session },
-                )
-                .lean();
-              if (rawCategory) categoriesNormalized = rawIdentity.normalized;
-            }
-          }
-        }
-        result = await writer(
-          {
-            ...(categoryId
-              ? { policy_category_id: String(categoryId) }
-              : raw === 'custom'
-                ? { policy_category_id: 'custom' }
-                : rawCategoryLoader
-                  ? { unset_policy_category_id: true as const }
-                  : {}),
-            categories_normalized: categoriesNormalized,
-          },
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
+    await this.transactions.run(async (tx) => {
+      result = undefined;
+      await this.integrityFence.fenceReady(tx);
+      const currentRawCategory = rawCategoryLoader
+        ? await rawCategoryLoader(tx)
+        : rawCategory;
+      const categoriesNormalized = await this.resolveAssignment(
+        categoryId,
+        normalizeCategoryIdentity(currentRawCategory),
+        this.assignmentStoreIn(tx),
+      );
+      result = await writer(
+        {
+          ...(categoryId
+            ? { policy_category_id: String(categoryId) }
+            : raw === 'custom'
+              ? { policy_category_id: 'custom' }
+              : rawCategoryLoader
+                ? { unset_policy_category_id: true as const }
+                : {}),
+          categories_normalized: categoriesNormalized,
+        },
+        tx,
+      );
+    });
     return result as T;
   }
 
@@ -734,14 +728,62 @@ export class CategoryIntegrityService {
   }
 
   /**
+   * One fenced transaction for a caller that speaks the token (#6463 Parts
+   * 16 and 17, #6465 Part 10): the fence's own `withIntegrityMutationWithTx`.
+   */
+  async withIntegrityMutationWithTx<T>(
+    fn: (tx: TransactionToken) => Promise<T>,
+  ): Promise<T> {
+    return this.integrityFence.withIntegrityMutationWithTx(fn);
+  }
+
+  /**
    * Resolve and fence a policy-category assignment inside a transaction owned
    * by another integrity service (for example the durable media writer).
-   * The caller must have already called `fenceReady(session)`.
+   * The caller must have already called `fenceReady(session)`. The reads and
+   * touches use the caller's session as given
+   * (`CategoryIntegrityCallerSession`).
    */
   async policyCategoryAssignmentInSession(
     policyCategoryId: unknown,
     rawCategory: unknown,
     session: ClientSession,
+  ): Promise<CategoryAssignment> {
+    return this.assignmentFor(policyCategoryId, rawCategory, {
+      touchActiveCategory: (categoryId) =>
+        this.callerSessions.touchActiveCategoryInSession(categoryId, session),
+      touchActiveCategoryByName: (normalized) =>
+        this.callerSessions.touchActiveCategoryByNameInSession(
+          normalized,
+          session,
+        ),
+      tombstonedAlias: (sourceKey) =>
+        this.callerSessions.tombstonedAliasInSession(sourceKey, session),
+      retainedAlias: (sourceKey) =>
+        this.callerSessions.retainedAliasInSession(sourceKey, session),
+    });
+  }
+
+  /**
+   * The same, inside the transaction of a caller that speaks the token
+   * (#6463 Parts 16 and 17). The caller must have already fenced the run.
+   */
+  async policyCategoryAssignment(
+    policyCategoryId: unknown,
+    rawCategory: unknown,
+    tx: TransactionToken,
+  ): Promise<CategoryAssignment> {
+    return this.assignmentFor(
+      policyCategoryId,
+      rawCategory,
+      this.assignmentStoreIn(tx),
+    );
+  }
+
+  private async assignmentFor(
+    policyCategoryId: unknown,
+    rawCategory: unknown,
+    store: AssignmentStore,
   ): Promise<CategoryAssignment> {
     const raw =
       typeof policyCategoryId === 'string' ? policyCategoryId.trim() : '';
@@ -750,20 +792,49 @@ export class CategoryIntegrityService {
       throw new BadRequestException('policy_category_id is invalid');
     }
     const categoryId = isMapped ? new Types.ObjectId(raw) : undefined;
-    const rawIdentity = normalizeCategoryIdentity(rawCategory);
-    let mappedCategory: Record<string, unknown> | null = null;
+    const categoriesNormalized = await this.resolveAssignment(
+      categoryId,
+      normalizeCategoryIdentity(rawCategory),
+      store,
+    );
+    return {
+      ...(categoryId
+        ? { policy_category_id: String(categoryId) }
+        : raw === 'custom'
+          ? { policy_category_id: 'custom' }
+          : {}),
+      categories_normalized: categoriesNormalized,
+    };
+  }
+
+  /** The assignment's reads and touches, inside the run of `tx`. */
+  private assignmentStoreIn(tx: TransactionToken): AssignmentStore {
+    return {
+      touchActiveCategory: (categoryId) =>
+        this.categories.touchActiveCategory(categoryId, tx),
+      touchActiveCategoryByName: (normalized) =>
+        this.categories.touchActiveCategoryByName(normalized, tx),
+      tombstonedAlias: (sourceKey) =>
+        this.categories.tombstonedAlias(sourceKey, tx),
+      retainedAlias: (sourceKey) =>
+        this.categories.retainedAlias(sourceKey, tx),
+    };
+  }
+
+  /**
+   * Touches the mapped category (it must be active), then resolves the raw
+   * category to the normalized key the writer stores, touching the category
+   * it names. Answers that key, or `null` when the raw category is blank,
+   * tombstoned, or names no active category.
+   */
+  private async resolveAssignment(
+    categoryId: Types.ObjectId | undefined,
+    rawIdentity: { normalized: string } | null,
+    store: AssignmentStore,
+  ): Promise<string | null> {
+    let mappedCategory: CategoryRow | null = null;
     if (categoryId) {
-      mappedCategory = (await this.categoryModel
-        .findOneAndUpdate(
-          {
-            _id: categoryId,
-            lifecycle_status: 'active',
-            revision: { $gte: 1 },
-          },
-          { $inc: { revision: 1 } },
-          { returnDocument: 'after', session },
-        )
-        .lean()) as unknown as Record<string, unknown> | null;
+      mappedCategory = await store.touchActiveCategory(categoryId);
       if (!mappedCategory) {
         throw new ConflictException({
           statusCode: 409,
@@ -775,22 +846,12 @@ export class CategoryIntegrityService {
 
     let categoriesNormalized: string | null = null;
     if (rawIdentity) {
-      const tombstone = await this.sourceModel
-        .findOne({ source_key: rawIdentity.normalized, tombstoned: true })
-        .session(session)
-        .lean();
+      const tombstone = await store.tombstonedAlias(rawIdentity.normalized);
       if (!tombstone) {
         const mappedIdentity = normalizeCategoryIdentity(
           mappedCategory?.name_normalized ?? mappedCategory?.name,
         )?.normalized;
-        const retainedAlias = await this.sourceModel
-          .findOne({
-            source_key: rawIdentity.normalized,
-            active: true,
-            tombstoned: false,
-          })
-          .session(session)
-          .lean();
+        const retainedAlias = await store.retainedAlias(rawIdentity.normalized);
         const retainedCategoryId = retainedAlias?.category_id
           ? String(retainedAlias.category_id)
           : undefined;
@@ -801,74 +862,81 @@ export class CategoryIntegrityService {
         ) {
           categoriesNormalized = rawIdentity.normalized;
         } else {
-          const currentRawCategory = await this.categoryModel
-            .findOneAndUpdate(
-              {
-                ...(retainedAlias
-                  ? { _id: retainedAlias.category_id }
-                  : { name_normalized: rawIdentity.normalized }),
-                lifecycle_status: 'active',
-                revision: { $gte: 1 },
-              },
-              { $inc: { revision: 1 } },
-              { returnDocument: 'after', session },
-            )
-            .lean();
-          if (currentRawCategory) categoriesNormalized = rawIdentity.normalized;
+          const rawCategory = retainedAlias
+            ? await store.touchActiveCategory(retainedAlias.category_id)
+            : await store.touchActiveCategoryByName(rawIdentity.normalized);
+          if (rawCategory) categoriesNormalized = rawIdentity.normalized;
         }
       }
     }
-    return {
-      ...(categoryId
-        ? { policy_category_id: String(categoryId) }
-        : raw === 'custom'
-          ? { policy_category_id: 'custom' }
-          : {}),
-      categories_normalized: categoriesNormalized,
-    };
+    return categoriesNormalized;
   }
 
+  /**
+   * The session bridge of `withPolicyContentMutationWithTx`, for a writer
+   * that still takes a `ClientSession` (`PolicyController.upsert`, until
+   * #6462 Part 11). It gets the session of the run (`mongoSessionOf`). A
+   * duplicate key that ends the run leaves as the store threw it; what the
+   * writer threw leaves as it was thrown.
+   */
   async withPolicyContentMutation<T>(
     categoryIdValue: string,
     writer: (session: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    let writerError: unknown;
+    try {
+      return await this.withPolicyContentMutationWithTx(
+        categoryIdValue,
+        async (tx) => {
+          const session = mongoSessionOf(tx);
+          try {
+            return await writer(session);
+          } catch (error) {
+            writerError = error;
+            throw error;
+          }
+        },
+      );
+    } catch (error) {
+      throw error === writerError ? error : storeErrorOf(error);
+    }
+  }
+
+  /**
+   * Fence a policy content write against lifecycle changes, for a writer that
+   * speaks the token (#6462 Part 11). The category's revision is read once,
+   * before the run, and every attempt of the run compares against that value:
+   * a category changed after the read answers 409. The writer follows the
+   * transaction port's rules.
+   */
+  async withPolicyContentMutationWithTx<T>(
+    categoryIdValue: string,
+    writer: (tx: TransactionToken) => Promise<T>,
   ): Promise<T> {
     if (!Types.ObjectId.isValid(categoryIdValue)) {
       throw new BadRequestException('Invalid category id');
     }
     await this.assertReady();
     const categoryId = new Types.ObjectId(categoryIdValue);
-    const current = await this.categoryModel
-      .findOne({ _id: categoryId, lifecycle_status: 'active' })
-      .lean();
+    const current = await this.categories.activeCategory(categoryId);
     if (!current) throw new NotFoundException('Category not found or inactive');
     const expectedRevision = Number(current.revision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
       throw readinessError('Category revision backfill is incomplete');
     }
 
-    const session = await this.connection.startSession();
     let result: T | undefined;
-    try {
-      await session.withTransaction(async () => {
-        result = undefined;
-        await this.fenceReady(session);
-        const fenced = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: categoryId,
-              lifecycle_status: 'active',
-              revision: expectedRevision,
-            },
-            { $inc: { revision: 1 } },
-            { returnDocument: 'after', session },
-          )
-          .lean();
-        if (!fenced) this.revisionConflict();
-        result = await writer(session);
-      });
-    } finally {
-      await session.endSession();
-    }
+    await this.transactions.run(async (tx) => {
+      result = undefined;
+      await this.integrityFence.fenceReady(tx);
+      const fenced = await this.categories.bumpCategoryRevision(
+        categoryId,
+        expectedRevision,
+        tx,
+      );
+      if (!fenced) this.revisionConflict();
+      result = await writer(tx);
+    });
     return result as T;
   }
 
@@ -884,6 +952,13 @@ export class CategoryIntegrityService {
     await this.assertReady();
   }
 
+  /**
+   * Resolve an Involve category for a writer that still takes a
+   * `ClientSession`, in one fenced transaction; a blank category runs the
+   * writer through `withIntegrityMutation`. The writer gets the session of
+   * the run (`mongoSessionOf`). A duplicate key that ends the run leaves as
+   * the store threw it; what the writer threw leaves as it was thrown.
+   */
   async withInvolveCategoryAssignment<T>(
     rawCategory: unknown,
     writer: (
@@ -898,108 +973,80 @@ export class CategoryIntegrityService {
       );
     }
     await this.assertReady();
-    const session = await this.connection.startSession();
     let result: T | undefined;
+    let writerError: unknown;
     try {
-      await session.withTransaction(async () => {
+      await this.transactions.run(async (tx) => {
         result = undefined;
-        await this.fenceReady(session);
-        const globalTombstone = await this.sourceModel
-          .findOne({
-            source_key: identity.normalized,
-            tombstoned: true,
-          })
-          .session(session)
-          .lean();
+        await this.integrityFence.fenceReady(tx);
+        const write = async (assignment: CategoryAssignment) => {
+          const session = mongoSessionOf(tx);
+          try {
+            return await writer(assignment, session);
+          } catch (error) {
+            writerError = error;
+            throw error;
+          }
+        };
+        const globalTombstone = await this.categories.tombstonedAlias(
+          identity.normalized,
+          tx,
+        );
         if (globalTombstone) {
-          result = await writer({ categories_normalized: null }, session);
+          result = await write({ categories_normalized: null });
           return;
         }
-        let sourceQuery = this.sourceModel.findOne({
-          source_key: identity.normalized,
-          active: true,
-          tombstoned: false,
-        });
-        sourceQuery = sourceQuery.session(session);
-        const alias = await sourceQuery.lean();
+        const alias = await this.categories.retainedAlias(
+          identity.normalized,
+          tx,
+        );
 
         if (alias) {
-          const category = await this.categoryModel
-            .findOneAndUpdate(
-              {
-                _id: alias.category_id,
-                lifecycle_status: 'active',
-                revision: { $gte: 1 },
-              },
-              { $inc: { revision: 1 } },
-              { returnDocument: 'after', session },
-            )
-            .lean();
+          const category = await this.categories.touchActiveCategory(
+            alias.category_id,
+            tx,
+          );
           if (!category) {
-            await this.sourceModel.updateMany(
-              { category_id: alias.category_id },
-              {
-                $set: {
-                  active: false,
-                  tombstoned: true,
-                  retired_at: new Date(),
-                },
-                $inc: { revision: 1 },
-              },
-              { session },
+            await this.categories.retireCategoryAliases(
+              alias.category_id,
+              new Date(),
+              tx,
             );
-            result = await writer({ categories_normalized: null }, session);
+            result = await write({ categories_normalized: null });
             return;
           }
-          result = await writer(
-            { categories_normalized: identity.normalized },
-            session,
-          );
+          result = await write({ categories_normalized: identity.normalized });
           return;
         }
 
-        const existingCategory = await this.categoryModel
-          .findOne({ name_normalized: identity.normalized })
-          .session(session)
-          .lean();
+        const existingCategory = await this.categories.categoryByNormalizedName(
+          identity.normalized,
+          tx,
+        );
         if (
           existingCategory &&
           existingCategory.lifecycle_status !== 'active'
         ) {
-          await this.sourceModel.findOneAndUpdate(
-            { source: 'involve', source_key: identity.normalized },
+          await this.categories.reserveInvolveTombstone(
             {
-              $setOnInsert: {
-                category_id: existingCategory._id,
-                source: 'involve',
-                source_key: identity.normalized,
-                request_key: `involve-tombstone:${identity.normalized}`,
-                active: false,
-                tombstoned: true,
-                revision: 1,
-                retired_at: new Date(),
-              },
+              category_id: existingCategory._id,
+              source_key: identity.normalized,
+              request_key: `involve-tombstone:${identity.normalized}`,
+              retired_at: new Date(),
             },
-            { upsert: true, returnDocument: 'after', session },
+            tx,
           );
-          result = await writer({ categories_normalized: null }, session);
+          result = await write({ categories_normalized: null });
           return;
         }
 
-        let categoryId: Types.ObjectId;
+        let categoryId: unknown;
         if (existingCategory) {
-          categoryId = existingCategory._id as Types.ObjectId;
-          const touched = await this.categoryModel
-            .findOneAndUpdate(
-              {
-                _id: categoryId,
-                lifecycle_status: 'active',
-                revision: { $gte: 1 },
-              },
-              { $inc: { revision: 1 } },
-              { returnDocument: 'after', session },
-            )
-            .lean();
+          categoryId = existingCategory._id;
+          const touched = await this.categories.touchActiveCategory(
+            categoryId,
+            tx,
+          );
           if (!touched) {
             throw new ConflictException(
               'Involve category changed concurrently; retry the sync.',
@@ -1007,41 +1054,29 @@ export class CategoryIntegrityService {
           }
         } else {
           categoryId = new Types.ObjectId();
-          await this.categoryModel.create(
-            [
-              {
-                _id: categoryId,
-                name: identity.display,
-                name_normalized: identity.normalized,
-                lifecycle_status: 'active',
-                revision: 1,
-              },
-            ],
-            { session },
-          );
-        }
-        await this.sourceModel.findOneAndUpdate(
-          { source: 'involve', source_key: identity.normalized },
-          {
-            $setOnInsert: {
-              category_id: categoryId,
-              source: 'involve',
-              source_key: identity.normalized,
-              request_key: `involve:${identity.normalized}`,
-              active: true,
-              tombstoned: false,
+          await this.categories.insertCategory(
+            {
+              _id: categoryId,
+              name: identity.display,
+              name_normalized: identity.normalized,
+              lifecycle_status: 'active',
               revision: 1,
             },
+            tx,
+          );
+        }
+        await this.categories.reserveInvolveAlias(
+          {
+            category_id: categoryId,
+            source_key: identity.normalized,
+            request_key: `involve:${identity.normalized}`,
           },
-          { upsert: true, returnDocument: 'after', session },
+          tx,
         );
-        result = await writer(
-          { categories_normalized: identity.normalized },
-          session,
-        );
+        result = await write({ categories_normalized: identity.normalized });
       });
-    } finally {
-      await session.endSession();
+    } catch (error) {
+      throw error === writerError ? error : storeErrorOf(error);
     }
     return result as T;
   }
