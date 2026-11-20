@@ -1,0 +1,45 @@
+{
+  "call": {
+    "service": "ClosedBetaInviteService",
+    "method": "sendInvites",
+    "input": {
+      "url": "https://play.example.invalid/apps/testing/synthetic",
+      "appVersion": "0.3.1",
+      "recipients": [
+        {
+          "email": "known.member@example.invalid",
+          "userId": "  synthetic-chip-id  "
+        }
+      ]
+    }
+  },
+  "output": {
+    "answer": {
+      "dryRun": false,
+      "sent": 1,
+      "failed": 0,
+      "results": [
+        {
+          "email": "known.member@example.invalid",
+          "status": "sent",
+          "userId": "synthetic-chip-id",
+          "providerMessageId": "synthetic-message-1"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [],
+    "sends": [
+      {
+        "to": "known.member@example.invalid",
+        "locale": "en",
+        "url": "https://play.example.invalid/apps/testing/synthetic",
+        "userId": "synthetic-chip-id",
+        "appVersion": "0.3.1"
+      }
+    ],
+    "logs": [],
+    "failedCalls": []
+  }
+}

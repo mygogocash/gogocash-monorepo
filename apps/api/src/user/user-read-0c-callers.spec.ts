@@ -76,10 +76,6 @@ describe('admin member searches call the User port', () => {
     const service = new UniversalSearchService(
       { [listed.name]: listed.fn, [byIds.name]: byIds.fn } as never,
       {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
     ) as unknown as {
       findMembers(
         query: string,

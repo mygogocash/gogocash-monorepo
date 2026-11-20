@@ -1,0 +1,47 @@
+{
+  "call": {
+    "service": "ClosedBetaInviteService",
+    "method": "sendInvites",
+    "input": {
+      "url": "https://play.example.invalid/apps/testing/synthetic",
+      "appVersion": "0.3.1",
+      "recipients": [
+        {
+          "email": "plus+tag.synthetic@example.invalid",
+          "locale": "en"
+        }
+      ]
+    }
+  },
+  "output": {
+    "answer": {
+      "dryRun": false,
+      "sent": 1,
+      "failed": 0,
+      "results": [
+        {
+          "email": "plus+tag.synthetic@example.invalid",
+          "status": "sent",
+          "userId": "64028c010000000000000002",
+          "providerMessageId": "synthetic-message-1"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"email\":{\"$regex\":\"^plus\\\\+tag\\\\.synthetic@example\\\\.invalid$\",\"$options\":\"i\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "sends": [
+      {
+        "to": "plus+tag.synthetic@example.invalid",
+        "locale": "en",
+        "url": "https://play.example.invalid/apps/testing/synthetic",
+        "userId": "64028c010000000000000002",
+        "appVersion": "0.3.1"
+      }
+    ],
+    "logs": [],
+    "failedCalls": []
+  }
+}
