@@ -1,7 +1,7 @@
 ---
 name: gogocash-founder-decisions
 description: >
-  How the GoGoCash founder makes decisions, distilled from 199 catalogue
+  How the GoGoCash founder makes decisions, distilled from 200 catalogue
   rows (Aug to Nov 2026). Use it BEFORE you ask the founder anything, before you
   recommend an option, and whenever you must work out whether a choice is
   yours to make or his. Triggers: options or tradeoffs, "which option should
@@ -20,7 +20,7 @@ This skill does two jobs:
 - tells you which decisions are already made, or are yours under a standing rule;
 - shows how to put the rest to the founder so he can answer in one word.
 
-The evidence is in `references/precedents.md` (199 catalogue rows, with sources). Read it when you need a precedent for a specific case.
+The evidence is in `references/precedents.md` (200 catalogue rows, with sources). Read it when you need a precedent for a specific case.
 
 He took the written recommendation in 171 of 181 recorded cases (94%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
 
@@ -165,7 +165,7 @@ Framing rules:
 - **Default to "do it now, with safeguards"** for live flows and work already decided: there, do not recommend a pause, a hold or a wait unless harm is measured. New or partner-dependent capability still parks until it is proven, and switches still step up (patterns 3 and 6). Never recommend loosening a check.
 - **Put the option with no new cost first.**
 - **Give the strongest reason against** your recommendation in every ask, and end it with a reply line he can paste.
-- **Ask nothing about a parked area** until he reopens it. Send him nothing at night unless production is down.
+- **Ask nothing about a parked area** until he reopens it. Send him nothing at night unless production is down, a security round fails, money is at risk, or a credential, key or token is exposed (his "night path yes", 20 Nov 2026, 08:02 ICT; R200).
 
 **Routine he adopted on 19 Nov 2026 (R199).** None of it grants authority:
 
@@ -216,7 +216,7 @@ Production steps in the batch still need their own go (pattern 2).
 
 ## Gaps: no precedent, so ask neutrally
 
-- **When he will override a recommendation.** 7 overrides in 6 rows of `references/precedents.md` (R02, R64, R66, two answers in R128, R129 and R170), counted from its "Was it the recommendation?" column over R01 to R199. R02, R64 and R66 lean toward keeping members served and revenue flowing; R128 chose a dependency security upgrade now over a wait; R129 kept the full upgrade over a smaller fix that closed the same alert, accepting an OTA freeze; and R170 chose a fix before the port. Too few, and too mixed, to predict a rejection.
+- **When he will override a recommendation.** 7 overrides in 6 rows of `references/precedents.md` (R02, R64, R66, two answers in R128, R129 and R170), counted from its "Was it the recommendation?" column over R01 to R200. R02, R64 and R66 lean toward keeping members served and revenue flowing; R128 chose a dependency security upgrade now over a wait; R129 kept the full upgrade over a smaller fix that closed the same alert, accepting an OTA freeze; and R170 chose a fix before the port. Too few, and too mixed, to predict a rejection.
 - **His reasons.** He rarely states them, so do not invent them in briefs.
 - **Policy, legal and PDPA:** deleted-account money, retention, recycled phone numbers, leaderboard credits.
 - **Design and brand**, beyond white-on-mint.
