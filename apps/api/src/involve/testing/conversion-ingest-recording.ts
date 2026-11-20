@@ -1004,6 +1004,8 @@ export function useIngestRig(options: IngestRigOptions) {
           models.offers as never,
           models.deeplinks as never,
           models.conversions as never,
+          models.activations as never,
+          models.walletadjustments as never,
         ),
         models.users as never,
         (kind === 'bare' ? undefined : lifecycle(kind === 'v2')) as never,

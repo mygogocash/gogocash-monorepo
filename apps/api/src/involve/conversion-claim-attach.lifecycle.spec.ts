@@ -168,6 +168,8 @@ function build() {
       offerModel as never,
       { exists: jest.fn().mockResolvedValue(null) } as never,
       store.model as never,
+      undefined as never,
+      undefined as never,
     ),
     {
       findById: jest.fn((id: unknown) =>
