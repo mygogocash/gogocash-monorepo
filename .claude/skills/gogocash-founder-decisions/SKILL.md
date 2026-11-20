@@ -159,13 +159,13 @@ Framing rules:
 - **Keep heavy policy items small.** Split them from routine defaults.
 - **Never bury a production go** inside an approval. Ask for it on its own line.
 
-**How to write a recommendation to him** (process the orchestrator set on 19 Nov 2026 with R199; it grants no authority):
+**How to write a recommendation to him** (process the orchestrator set on 19 Nov 2026 with R199; it grants no authority. The night rule in the last bullet is his own answer of 20 Nov, R200):
 
 - **Lead with one progress line, above the TL;DR:** the share of Stage 1 calls moved, the Parts left, and how many things need him.
 - **Default to "do it now, with safeguards"** for live flows and work already decided: there, do not recommend a pause, a hold or a wait unless harm is measured. New or partner-dependent capability still parks until it is proven, and switches still step up (patterns 3 and 6). Never recommend loosening a check.
 - **Put the option with no new cost first.**
 - **Give the strongest reason against** your recommendation in every ask, and end it with a reply line he can paste.
-- **Ask nothing about a parked area** until he reopens it. Send him nothing at night unless production is down, a security round fails, money is at risk, or a credential, key or token is exposed (his "night path yes", 20 Nov 2026, 08:02 ICT; R200).
+- **Ask nothing about a parked area** until he reopens it. At night, send him something only when it is clear that production is down, a security round fails, money is at risk, or a credential (a password, key or token) is exposed. Hold an unclear case, with what is unsure noted, for the 07:30 morning item. His words, 20 Nov 2026: "night path yes" (08:02 ICT), then "Hold unclear cases until 07:30; wake me only when it's clear." (about 08:14 ICT); R200.
 
 **Routine he adopted on 19 Nov 2026 (R199).** None of it grants authority:
 
