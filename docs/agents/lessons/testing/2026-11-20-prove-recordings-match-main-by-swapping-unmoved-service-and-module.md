@@ -1,5 +1,5 @@
 # Swap main's unmoved service and module via Nest tokens to replay recorded and race specs
 
-- Lesson: To prove recordings on a squashed PR match `main`, swap `git show origin/main:<path>` over the unmoved service and module in a scratch copy (or restore with `git checkout HEAD -- <paths>` in `finally` and verify `git hash-object` and clean `git status`), and run the committed recorded and race specs.
-- Why: On #6822 (81 of 81) and #6827 (36 of 36), Nest-token resolution allowed the head's recorded and race specs to pass unchanged against `main`'s service and module.
-- Source: #6822 (6822-a23a4d6-firstpass), #6827 (6827-1878a89-firstpass)
+- Lesson: To show a squashed PR's recordings are `main`'s behaviour, swap `git show origin/main:<path>` over the unmoved service and module in the head's tree, run the committed recorded and race specs (they resolve the service by Nest tokens), restore with `git checkout HEAD -- <paths>` in a `finally` block, and check that `git hash-object` equals the head blob and `git status` is empty.
+- Why: On #6822 the main-side replay passed 81 of 81 and showed the 46 recordings describe main's own wire commands, and on #6827 36 of 36 passed; a recorded spec that only replays on the moved code cannot show the recordings were taken on main.
+- Source: #6822 (6822-a23a4d6-firstpass), #6827 (6827-1878a89-firstpass). See also [resolve-the-service-by-its-tokens-so-one-recorded-spec-runs-before-and-after-a-new-dependency](./2026-11-20-resolve-the-service-by-its-tokens-so-one-recorded-spec-runs-before-and-after-a-new-dependency.md) and [prove-recordings-match-pre-move-code-by-replaying-or-rerecording](./2026-11-17-prove-recordings-match-pre-move-code-by-replaying-or-rerecording.md).
