@@ -1,0 +1,5 @@
+# A command log of concurrent reads must not keep their start order
+
+- Lesson: When a recorded spec logs the driver commands of reads a service starts together (`Promise.all`), compare them as a sorted set, as `admin/member-activity/testing/recorded-effects.ts` (`commandLog`) does, never in `commandStarted` order. If a replay fails only on two concurrent reads swapped, in a module your change does not touch, rerun that spec alone before suspecting the change, and name the flake in the PR.
+- Why: `product-access/product-access.services.recorded.mongo.spec.ts` keeps commands in start order (`mongoCommandLog`, `seen.push` per `commandStarted`), while `product-access.service.ts:123`, `:127` and `:276` start the `spend` and `compare` reads together. During #6402 Part 7's first full replay of the 118 recorded specs (machine load about 20, a mutant session beside it), step `05 me denies guests and members when nothing is stored` failed once with `product: 'spend'` and `'compare'` swapped; the next full replay, with `product-access` unchanged, passed 5176 of 5176.
+- Source: #6402 Part 7 (`apps/api/src/product-access/product-access.services.recorded.mongo.spec.ts`)

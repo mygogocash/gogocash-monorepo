@@ -133,6 +133,22 @@ export const FRIENDS: Row[] = [
 ];
 
 /**
+ * Not seeded: two Thailand friends of member 3 (Vietnam). Two steps add them:
+ * head office lists them, and a Vietnam admin, whose markets leave Thailand
+ * out, lists none (#6823 review, L2).
+ */
+export const THAILAND_FRIENDS_OF_MEMBER_3: Row[] = [
+  friendRow(28, {
+    referred_by: userHex(3),
+    createdAt: at('2026-11-11T05:00:00.000Z'),
+  }),
+  friendRow(29, {
+    referred_by: userHex(3),
+    createdAt: at('2026-11-13T05:00:00.000Z'),
+  }),
+];
+
+/**
  * 1: linked to member 5. 2: unlinked. 3: named only as a string by member 6.
  * 4: linked to member 3 (Vietnam).
  */
@@ -166,6 +182,31 @@ export const OFFERS: Row[] = [
     offer_id: 102,
     source: 'involve',
     offer_name: 'Synthetic Shop B',
+  },
+  // 3 to 5 (#6823 review, L5). 3: shop A's offer id on another network, with
+  // its own Max cap: a purchase joins its own network's row only.
+  {
+    _id: objectId(KIND.offer, 3),
+    offer_id: 101,
+    source: 'accesstrade',
+    offer_name: 'Synthetic Shop A on another network',
+    max_cap: 7,
+  },
+  // 4: shop A stored a second time with another cap: the join takes the first
+  // stored row, once.
+  {
+    _id: objectId(KIND.offer, 4),
+    offer_id: 101,
+    source: 'involve',
+    offer_name: 'Synthetic Shop A stored twice',
+    max_cap: 60,
+  },
+  // 5: a legacy row with no network, which the join reads as Involve.
+  {
+    _id: objectId(KIND.offer, 5),
+    offer_id: 103,
+    offer_name: 'Synthetic Shop E',
+    max_cap: 30,
   },
 ];
 
@@ -416,6 +457,34 @@ export const CONVERSIONS: Row[] = [
 export const CONVERSION_WITH_A_TEXT_PAYOUT: Row = conversionRow(16, {
   payout: 'abc',
   datetime_conversion: at('2026-10-29T05:00:00.000Z'),
+});
+
+/**
+ * Not seeded: purchases of 100 at a 10% fee that show which shop row the
+ * timeline joins for the Max cap (offers 3 to 5). Each step adds one (#6823
+ * review, L5).
+ */
+// Shop A's offer id on the other network: offer 3, cap 7.
+export const CONVERSION_ON_ANOTHER_NETWORK: Row = conversionRow(31, {
+  offer_id: 101,
+  source: 'accesstrade',
+  offer_name: 'Synthetic Shop A on another network',
+  payout: 100,
+  datetime_conversion: at('2026-10-28T05:00:00.000Z'),
+});
+// An offer id no shop row has: no shop cap, so the global cap.
+export const CONVERSION_WITH_NO_OFFER: Row = conversionRow(32, {
+  offer_id: 199,
+  offer_name: 'Synthetic Shop F with no offer row',
+  payout: 100,
+  datetime_conversion: at('2026-10-27T05:00:00.000Z'),
+});
+// An Involve purchase at the shop with no network: offer 5, cap 30.
+export const CONVERSION_AT_A_SHOP_WITH_NO_NETWORK: Row = conversionRow(33, {
+  offer_id: 103,
+  offer_name: 'Synthetic Shop E',
+  payout: 100,
+  datetime_conversion: at('2026-10-26T05:00:00.000Z'),
 });
 
 // ---- wallet adjustments -------------------------------------------------------
@@ -702,6 +771,10 @@ export const DELIVERIES: Row[] = [
   // Member 5 and member 3: one row each.
   deliveryRow(40, 5, { createdAt: at05('14', 40) }),
   deliveryRow(41, 3, { createdAt: at05('14', 41) }),
+  // 42: no member at all (`user_id` left out). An id that names no member
+  // reads no delivery; a read of `user_id: null` would list this row (#6823
+  // review, L4).
+  deliveryRow(42, 1, { user_id: undefined, createdAt: at05('14', 42) }),
 ];
 
 // ---- sign-ins --------------------------------------------------------------------
@@ -796,6 +869,16 @@ export const SIGN_INS: Row[] = [
   signInRow(30, 5, { at: at('2026-11-14T05:00:00.000Z'), ip: '192.0.2.50' }),
   signInRow(31, 3, { at: at('2026-11-14T06:00:00.000Z'), ip: '192.0.2.60' }),
 ];
+
+/**
+ * Not seeded: an address that holds the dotted prefix `203.0.113.` after its
+ * start (IPv6 with its last 32 bits written as IPv4). One step adds it, and only
+ * the anchored prefix search leaves it out (#6823 review, L1).
+ */
+export const SIGN_IN_WITH_THE_PREFIX_INSIDE: Row = signInRow(14, 1, {
+  at: at('2026-11-14T02:00:00.000Z'),
+  ip: '2001:db8::203.0.113.7',
+});
 
 // ---- GoGoPass billing ledger -------------------------------------------------------
 const billingRow = (n: number, over: Row = {}): Row => ({
@@ -940,3 +1023,14 @@ export const BILLING: Row[] = [
     observed_at: at('2026-11-02T05:00:00.000Z'),
   }),
 ];
+
+/**
+ * Not seeded: a second real trial of member 1, later than the first (row 1).
+ * One step adds it: trial use is still dated from the earliest real trial
+ * (#6823 review, L3).
+ */
+export const BILLING_LATER_TRIAL: Row = billingRow(10, {
+  period_type: 'trial',
+  price_minor: 0,
+  observed_at: at('2026-11-09T05:00:00.000Z'),
+});

@@ -258,6 +258,8 @@ function build(
       offerModel as never,
       deeplinks as never,
       store.model as never,
+      undefined as never,
+      undefined as never,
     ),
     { findById: findMember } as never,
     lifecycle,

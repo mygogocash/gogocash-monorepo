@@ -190,10 +190,7 @@ import {
 import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 import { RejectionReasonService } from './rejection-reason.service';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import {
-  orderCompensationKeysFilter,
-  orderNumberKeysOf,
-} from 'src/admin/rewards/compensation-order';
+import { orderNumberKeysOf } from 'src/admin/rewards/compensation-order';
 import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-keys';
 
 /**
@@ -924,6 +921,20 @@ type ManualOfferActivationIdentity = ManualCatalogPolicy & {
   provider_merchant_id: number;
 };
 
+/**
+ * A GoGoTrack activation as the port hands it back (the whole stored row),
+ * typed with the fields the linkage reads (#6466 Part 7).
+ */
+type StoredActivation = {
+  _id: Types.ObjectId;
+  user_id: string;
+  source: string;
+  offer_id: number;
+  provider_offer_id?: number;
+  provider_merchant_id?: number;
+  expires_at?: Date;
+};
+
 function resolveManualCatalogPolicy(
   value: Record<string, unknown>,
 ): ManualCatalogPolicy | null {
@@ -1261,7 +1272,9 @@ export class ConversionIngestService {
     private readonly notifications?: NotificationService,
     // Phase D — Optional because InvolveModule is imported from many places
     // and older wirings may not yet register the GoGoTrack schema. Missing
-    // model = feature no-op, not a crash.
+    // model = feature no-op, not a crash. #6466 Part 7: the activation reads
+    // go through the port; this model is now only the switch that turns them
+    // on, so a wiring without it still skips them.
     @Optional()
     @InjectModel(GototrackActivationEvent.name)
     private readonly activationEventModel?: Model<GototrackActivationEventDocument>,
@@ -1291,7 +1304,9 @@ export class ConversionIngestService {
     // #3114: a member's compensations, read to hold a partner row for an order
     // already compensated. Missing = no new hold (a row already held keeps its
     // hold, see heldCompensationOf), so InvolveModule registers the model and
-    // involve.module.spec asserts it is registered.
+    // involve.module.spec asserts it is registered. #6466 Part 7: the read goes
+    // through the port; this model is the switch that turns it on, and it is
+    // still handed to applyPartnerReversal.
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
@@ -1856,8 +1871,9 @@ export class ConversionIngestService {
 
   /**
    * #3114: the member's compensation for any of the order keys, or null. One
-   * `$in` read on the `user_id` index, scoped to one member. Null without the
-   * model, a member or a key: no keys means no read.
+   * `$in` read on the `user_id` index, scoped to one member, through the port
+   * (#6466 Part 7). Null without the model, a member or a key: no keys means
+   * no read.
    */
   private async findOrderCompensation(
     orderNumberKeys: readonly string[],
@@ -1871,16 +1887,7 @@ export class ConversionIngestService {
     ) {
       return null;
     }
-    const found = (await this.walletAdjustmentModel
-      .findOne(
-        orderCompensationKeysFilter(
-          new Types.ObjectId(userId),
-          orderNumberKeys,
-        ) as never,
-      )
-      .sort({ createdAt: 1 })
-      .select('_id createdAt')
-      .lean()) as unknown as { _id?: unknown; createdAt?: unknown } | null;
+    const found = await this.store.orderCompensation(userId, orderNumberKeys);
     if (!found) return null;
     const at =
       found.createdAt instanceof Date
@@ -2427,7 +2434,9 @@ export class ConversionIngestService {
   /**
    * Manual offers use an already-tracked short link, so their synthetic
    * catalogue id cannot match the provider's postback offer id. A fresh,
-   * server-created activation id is the durable ownership proof instead.
+   * server-created activation id is the durable ownership proof instead. The
+   * receipt is read through the port (#6466 Part 7) and judged live at the
+   * time read here.
    */
   private async findOwnedManualOfferActivation(
     userId: string,
@@ -2441,15 +2450,12 @@ export class ConversionIngestService {
     ) {
       return null;
     }
-    const activation = await this.activationEventModel
-      .findOne({
-        _id: new Types.ObjectId(activationId),
-        user_id: userId,
-        source: MANUAL_OFFER_ACTIVATION_SOURCE,
-        provider_offer_id: providerOfferId,
-        expires_at: { $gt: new Date() },
-      })
-      .lean<ManualOfferActivationIdentity | null>();
+    const activation = (await this.store.ownedManualOfferActivation(
+      activationId,
+      userId,
+      providerOfferId,
+      new Date(),
+    )) as ManualOfferActivationIdentity | null;
     const policy = activation
       ? resolveManualCatalogPolicy(
           activation as unknown as Record<string, unknown>,
@@ -4327,9 +4333,9 @@ export class ConversionIngestService {
       );
     }
 
-    const activation = await this.activationEventModel
-      .findOne({ _id: new Types.ObjectId(affSub2) })
-      .lean();
+    const activation = (await this.store.activationEvent(
+      affSub2,
+    )) as StoredActivation | null;
     if (!activation) {
       const recovered = await this.recoverPersistedManualAttribution(
         payload,

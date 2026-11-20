@@ -212,6 +212,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // GoGoPassBenefitRedemption and Point are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
   'admin/gogopass',
+  // #6402 Part 7: the admin member page's timeline and Messages reads. User,
+  // UserMyCashback, Withdraw, Conversion, WalletAdjustment, Point, FeeRate
+  // and NotificationDelivery are owned by other modules and injected only
+  // inside the two adapters (#6402 question 2, option A).
+  'admin/member-activity',
   // #6402 Part 8: the admin universal search. Conversion, MissionOrder,
   // TrackingTap, Withdraw and WalletAdjustment are injected only inside the
   // adapter; members are read through UserReadPort (#6402 question 2, option A).
@@ -418,7 +423,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(GototrackActivationEvent.name)',
     ticket: '#6466',
-    why: 'The activation reads move in Part 7.',
+    why: 'The activation reads are behind ConversionIngestPort (Part 7). The service keeps the optional model only as the switch that turns them on (the guards of findOwnedManualOfferActivation and applyActivationLinkage), and the Plan names no Part that removes it.',
   },
   {
     file: 'involve/conversion-ingest.service.ts',
@@ -430,7 +435,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'involve/conversion-ingest.service.ts',
     call: '@InjectModel(WalletAdjustment.name)',
     ticket: '#6466',
-    why: 'The compensation read moves in Part 7. The service also hands the model to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
+    why: 'The compensation read is behind ConversionIngestPort (Part 7). The service keeps the optional model as the switch that turns it on (the guard of findOrderCompensation) and hands it to applyPartnerReversal, which moves in Part 9 (Part 11 with a session).',
   },
   {
     file: 'involve/conversion-ingest.service.ts',

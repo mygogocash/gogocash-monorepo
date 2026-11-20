@@ -1,0 +1,5 @@
+# Add decoy rows per step, so a re-record changes no existing recording
+
+- Lesson: When a recorded suite needs new decoys, seed globally only the rows no existing read can reach (a joined row no seeded row joins first, a row with no member), and add every other row through the step's own set-up (`withExtra`), with a new step that reads it. Then replay without `RECORD_RESPONSES`: the only failures should be `No recording at` for the new steps, and the diff of the recordings folder holds added files only.
+- Why: The five Lows of the #6823 review needed a sign-in, two friends, a trial, three purchases and three offers. Seeded for member 1, the sign-in and the trial alone would have changed every recording that lists member 1's sign-ins or billing page. Added per step (and the offers and the memberless delivery seeded, since no existing read reaches them), all 290 existing recordings replayed byte for byte and the re-record wrote 8 new files.
+- Source: #6823 (review L1 to L5), fixed in #6402 Part 7 (`apps/api/src/admin/member-activity/member-activity.recorded.mongo.spec.ts`, steps 120, 121, 430 to 433, 517, 629)

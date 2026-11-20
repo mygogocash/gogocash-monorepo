@@ -3,8 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types, type PipelineStage } from 'mongoose';
+import { Types } from 'mongoose';
 import type {
   AdminV2MemberMessagesQuery,
   AdminV2MemberMessagesResponse,
@@ -12,45 +11,30 @@ import type {
   AdminV2MemberSignInsResponse,
 } from '@gogocash/contracts';
 
-import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
-import {
-  anomalousApprovedConversionStatusMongoMatch,
-  canonicalConversionStatus,
-} from 'src/common/conversion-status';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { canonicalConversionStatus } from 'src/common/conversion-status';
 import {
   GoGoPassBillingMemberDataService,
   type GoGoPassBillingMemberPage,
 } from 'src/customer-billing/gogopass-billing-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { referralBonusTakenBackOf } from 'src/point/referral-bonus-state';
-import { Point } from 'src/point/schemas/point.schema';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { User } from 'src/user/schemas/user.schema';
 import { UserReadPort } from 'src/user/user-read.port';
-import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
-import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
-import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import {
-  QUEST_REWARD_OFFER_NAME,
-  REFERRAL_BONUS_OFFER_NAME,
-  isSyntheticPayoutConversion,
-  notASyntheticPayoutFilter,
-} from 'src/withdraw/synthetic-payout-conversion';
-import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
 import {
   HQ_ACCESS,
   assertInScope,
   marketCodesOf,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { MemberMessagesService } from './member-messages.service';
+import {
+  MEMBER_ACTIVITY_EVENT_READS,
+  MemberActivityPort,
+  type MemberActivityEventQuery,
+  type MemberActivitySource,
+} from './member-activity.port';
 import {
   MEMBER_ACTIVITY_TYPES,
   type MemberActivityEvent,
@@ -61,13 +45,6 @@ import {
 
 export const MEMBER_ACTIVITY_MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
-
-/**
- * Friends are listed for Thailand only, the same pin as the Referrals tab
- * (`REFERRAL_LIST_MARKET` in referrals.service.ts), so the timeline never
- * shows a friend the tab would not.
- */
-const REFERRAL_LIST_MARKET = 'TH';
 
 export type MemberActivityQuery = {
   type?: readonly string[];
@@ -82,205 +59,63 @@ export type MemberActivityQuery = {
 
 type Row = Record<string, unknown> & { _id: unknown };
 
-type Source = 'withdraw' | 'conversion' | 'adjustment' | 'point' | 'friend';
-
 /**
- * One event type = one query. A withdrawal makes up to four events, each with
- * its own timestamp field, so each type is fetched sorted by ITS time. That is
- * what keeps the bounded merge below correct.
+ * One event type = one query (#6402 Part 7: the port's `eventRows` and
+ * `countEvents`). A withdrawal makes up to four events, each with its own
+ * timestamp field (`MEMBER_ACTIVITY_EVENT_READS`), so each type is fetched
+ * sorted by ITS time. That is what keeps the bounded merge below correct.
  */
 type EventSpec = {
   type: MemberActivityType;
   title: string;
-  source: Source;
+  source: MemberActivitySource;
   timeField: string;
-  /** The extra condition this type adds to the member's rows. */
-  where: Record<string, unknown>;
-  /** Text fields the search box matches with an escaped regex. */
-  searchFields: readonly string[];
   idSuffix: string;
 };
 
-const PURCHASE: Record<string, unknown> = { ...notASyntheticPayoutFilter };
+const eventSpec = (
+  type: MemberActivityType,
+  title: string,
+  idSuffix: string,
+): EventSpec => ({
+  type,
+  title,
+  ...MEMBER_ACTIVITY_EVENT_READS[type],
+  idSuffix,
+});
 
 const EVENT_SPECS: readonly EventSpec[] = [
-  {
-    type: 'withdrawal_requested',
-    title: 'Withdrawal requested',
-    source: 'withdraw',
-    timeField: 'createdAt',
-    where: {},
-    searchFields: [],
-    idSuffix: 'requested',
-  },
-  {
-    type: 'withdrawal_approved',
-    title: 'Withdrawal approved',
-    source: 'withdraw',
-    timeField: 'approved_at',
-    where: {},
-    searchFields: [],
-    idSuffix: 'approved',
-  },
-  {
-    type: 'withdrawal_paid',
-    title: 'Withdrawal paid',
-    source: 'withdraw',
-    timeField: 'paid_at',
-    where: {},
-    searchFields: [],
-    idSuffix: 'paid',
-  },
-  {
-    // No `rejected_at` exists on a withdrawal; `updatedAt` is the closest
-    // record of when it was rejected.
-    type: 'withdrawal_rejected',
-    title: 'Withdrawal rejected',
-    source: 'withdraw',
-    timeField: 'updatedAt',
-    where: { status: 'rejected' },
-    searchFields: [],
-    idSuffix: 'rejected',
-  },
-  {
-    type: 'withdrawal_returned',
-    title: 'Withdrawal returned',
-    source: 'withdraw',
-    timeField: 'returned_at',
-    where: {},
-    searchFields: [],
-    idSuffix: 'returned',
-  },
-  {
-    type: 'cashback_tracked',
-    title: 'Cashback tracked',
-    source: 'conversion',
-    timeField: 'datetime_conversion',
-    where: PURCHASE,
-    searchFields: ['offer_name'],
-    idSuffix: 'tracked',
-  },
-  {
-    // Only when the row recorded when it changed; otherwise the tracked
-    // event carries the current status.
-    type: 'cashback_approved',
-    title: 'Cashback approved',
-    source: 'conversion',
-    timeField: 'lifecycle_occurred_at',
-    where: {
-      ...PURCHASE,
-      conversion_status: anomalousApprovedConversionStatusMongoMatch(),
-    },
-    searchFields: ['offer_name'],
-    idSuffix: 'approved',
-  },
-  {
-    // Quest prizes and admin "Create Reward" share this until #3114 gives
-    // admin rewards their own record.
-    type: 'reward',
-    title: 'Reward',
-    source: 'conversion',
-    timeField: 'datetime_conversion',
-    where: {
-      offer_name: { $ne: REFERRAL_BONUS_OFFER_NAME },
-      $or: [
-        { offer_name: QUEST_REWARD_OFFER_NAME },
-        { quest_synthetic_reward: true },
-      ],
-    },
-    searchFields: [],
-    idSuffix: 'reward',
-  },
-  {
-    // The wallet credit is the event. Its `referralpayouts` row is the audit
-    // trail of the same money, so it is not listed a second time.
-    type: 'invite_reward',
-    title: 'Invite reward',
-    source: 'conversion',
-    timeField: 'datetime_conversion',
-    where: { offer_name: REFERRAL_BONUS_OFFER_NAME },
-    searchFields: [],
-    idSuffix: 'invite_reward',
-  },
-  {
-    type: 'wallet_credit',
-    title: 'Admin credit',
-    source: 'adjustment',
-    timeField: 'createdAt',
-    where: { type: 'credit' },
-    searchFields: ['reason'],
-    idSuffix: 'credit',
-  },
-  {
-    type: 'wallet_debit',
-    title: 'Admin debit',
-    source: 'adjustment',
-    timeField: 'createdAt',
-    where: { type: 'debit' },
-    searchFields: ['reason'],
-    idSuffix: 'debit',
-  },
-  {
-    type: 'points_earned',
-    title: 'Points earned',
-    source: 'point',
-    timeField: 'createdAt',
-    where: { type: 'add' },
-    searchFields: [],
-    idSuffix: 'earned',
-  },
-  {
-    type: 'points_removed',
-    title: 'Points removed',
-    source: 'point',
-    timeField: 'createdAt',
-    where: { type: 'remove' },
-    searchFields: [],
-    idSuffix: 'removed',
-  },
-  {
-    type: 'invite_joined',
-    title: 'Friend joined',
-    source: 'friend',
-    timeField: 'createdAt',
-    where: {},
-    searchFields: [],
-    idSuffix: 'joined',
-  },
+  eventSpec('withdrawal_requested', 'Withdrawal requested', 'requested'),
+  eventSpec('withdrawal_approved', 'Withdrawal approved', 'approved'),
+  eventSpec('withdrawal_paid', 'Withdrawal paid', 'paid'),
+  // No `rejected_at` exists on a withdrawal; `updatedAt` is the closest
+  // record of when it was rejected.
+  eventSpec('withdrawal_rejected', 'Withdrawal rejected', 'rejected'),
+  eventSpec('withdrawal_returned', 'Withdrawal returned', 'returned'),
+  eventSpec('cashback_tracked', 'Cashback tracked', 'tracked'),
+  // Only when the row recorded when it changed; otherwise the tracked event
+  // carries the current status.
+  eventSpec('cashback_approved', 'Cashback approved', 'approved'),
+  // Quest prizes and admin "Create Reward" share this until #3114 gives admin
+  // rewards their own record.
+  eventSpec('reward', 'Reward', 'reward'),
+  // The wallet credit is the event. Its `referralpayouts` row is the audit
+  // trail of the same money, so it is not listed a second time.
+  eventSpec('invite_reward', 'Invite reward', 'invite_reward'),
+  eventSpec('wallet_credit', 'Admin credit', 'credit'),
+  eventSpec('wallet_debit', 'Admin debit', 'debit'),
+  eventSpec('points_earned', 'Points earned', 'earned'),
+  eventSpec('points_removed', 'Points removed', 'removed'),
+  eventSpec('invite_joined', 'Friend joined', 'joined'),
 ];
 
-const RELATED_TYPE: Record<Source, MemberActivityRelatedType> = {
+const RELATED_TYPE: Record<MemberActivitySource, MemberActivityRelatedType> = {
   withdraw: 'withdraw',
   conversion: 'conversion',
   adjustment: 'wallet_adjustment',
   point: 'point',
   friend: 'user',
 };
-
-/** Explicit field lists: nothing else (bank details, keys, contact) is read. */
-const WITHDRAW_FIELDS =
-  'status amount_total amount_net currency createdAt updatedAt approved_at paid_at returned_at';
-// 18B (#4812, R119): of a line's `partner_reversal`, only the two fields that
-// say it is the nightly clawback's take-back or give-back of a referral bonus.
-const ADJUSTMENT_FIELDS =
-  'type amount currency reason createdAt partner_reversal.kind partner_reversal.subject';
-const POINT_FIELDS = 'type point action createdAt';
-const FRIEND_FIELDS = 'createdAt';
-const CONVERSION_PROJECTION = {
-  _id: 1,
-  offer_name: 1,
-  quest_synthetic_reward: 1,
-  conversion_status: 1,
-  currency: 1,
-  payout: 1,
-  payoutNew: 1,
-  datetime_conversion: 1,
-  lifecycle_occurred_at: 1,
-  // 18B (#4812, R119): the clawback's markers on a referral bonus, read only to
-  // title a paid invite reward it took back.
-  referral_bonus_reversal_open_at: 1,
-  referral_bonus_reversal_final_at: 1,
-} as const;
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -293,21 +128,13 @@ type MemberRef = { _id: Types.ObjectId };
  * (withdrawals, conversions, wallet adjustments, points, invited friends).
  * Nothing new is stored. #4069: it also reads the member's GoGoPass billing
  * page through GoGoPassBillingMemberDataService, and #3478 the member's
- * sign-ins through MemberSignInService.
+ * sign-ins through MemberSignInService. #6402 Part 7: the timeline's own
+ * reads are MemberActivityPort's.
  */
 @Injectable()
 export class MemberActivityService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private readonly userMyCashbackModel: Model<UserMyCashback>,
-    @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(WalletAdjustment.name)
-    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
-    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
+    private readonly store: MemberActivityPort,
     // #4069: the member's GoGoPass billing rows, under the member read rules.
     private readonly billingData: GoGoPassBillingMemberDataService,
     // #3478: the member's sign-in log rows, under the member read rules.
@@ -341,16 +168,15 @@ export class MemberActivityService {
     const fee = EVENT_SPECS.some(
       (spec) => spec.source === 'conversion' && wanted.has(spec.type),
     )
-      ? await this.feeRateModel.findOne().lean().exec()
+      ? await this.store.firstFeeRate()
       : null;
 
     const results = await Promise.all(
       EVENT_SPECS.filter((spec) => wanted.has(spec.type)).map(async (spec) => {
-        const filter = this.buildFilter(spec, member, range, search, access);
-        if (!filter) return { total: 0, events: [] as MemberActivityEvent[] };
+        const ask = this.eventQuery(spec, member, range, search, access);
         const [rows, total] = await Promise.all([
-          this.fetchRows(spec, filter, fetchCount, fee),
-          this.countRows(spec, filter),
+          this.store.eventRows(ask, fetchCount, fee),
+          this.store.countEvents(ask),
         ]);
         return {
           total,
@@ -477,11 +303,9 @@ export class MemberActivityService {
     let user = await this.users.findActivityMemberById(objectId.toHexString());
 
     if (!user) {
-      const myCashback = await this.userMyCashbackModel
-        .findById(objectId)
-        .select('_id')
-        .lean()
-        .exec();
+      const myCashback = await this.store.findMyCashbackAccount(
+        objectId.toHexString(),
+      );
       if (myCashback) {
         const linkFilter = buildMyCashbackLinkOwnerFilter(myCashback._id);
         user = linkFilter
@@ -504,193 +328,29 @@ export class MemberActivityService {
     return { _id: new Types.ObjectId(String(user._id)) };
   }
 
-  /** `null` when the search cannot match this type at all. */
-  private buildFilter(
+  /**
+   * One type's read. The search applies only when the type's title does not
+   * already hold it (a search for a title keeps every event of that title),
+   * and the title is the fixed one, never the one a row is shown with.
+   */
+  private eventQuery(
     spec: EventSpec,
     member: MemberRef,
     range: { start?: Date; endExclusive?: Date },
     search: string,
     access: AdminGeoAccess,
-  ): Record<string, unknown> | null {
-    const clauses: Record<string, unknown>[] = [
-      this.memberClause(spec, member),
-    ];
-    if (Object.keys(spec.where).length) clauses.push(spec.where);
-    clauses.push({
-      [spec.timeField]: {
-        $type: 'date',
-        ...(range.start ? { $gte: range.start } : {}),
-        ...(range.endExclusive ? { $lt: range.endExclusive } : {}),
-      },
-    });
-
-    if (search && !spec.title.toLowerCase().includes(search.toLowerCase())) {
-      const anyOf: Record<string, unknown>[] = [];
-      if (OBJECT_ID_HEX.test(search)) {
-        anyOf.push({ _id: new Types.ObjectId(search) });
-      }
-      const pattern = escapeRegexLiteral(search);
-      for (const field of spec.searchFields) {
-        anyOf.push({ [field]: { $regex: pattern, $options: 'i' } });
-      }
-      if (!anyOf.length) return null;
-      clauses.push({ $or: anyOf });
-    }
-
-    const filter: Record<string, unknown> = { $and: clauses };
-    return spec.source === 'friend'
-      ? mergeMarketScope(
-          { ...filter, market: REFERRAL_LIST_MARKET },
-          access.countrySet,
-        )
-      : filter;
-  }
-
-  private memberClause(
-    spec: EventSpec,
-    member: MemberRef,
-  ): Record<string, unknown> {
-    switch (spec.source) {
-      case 'conversion':
-        return buildUserConversionScopeFilter(member._id);
-      case 'friend':
-        return { referred_by: member._id.toHexString() };
-      default:
-        return { user_id: member._id };
-    }
-  }
-
-  private async fetchRows(
-    spec: EventSpec,
-    filter: Record<string, unknown>,
-    fetchCount: number,
-    fee: { system?: number; max_cap?: number } | null,
-  ): Promise<Row[]> {
-    // Any event at merged rank < page*limit is within the newest page*limit
-    // of its own type, so that many per type is enough to build the page.
-    const sort = { [spec.timeField]: -1 as const, _id: -1 as const };
-    switch (spec.source) {
-      case 'conversion':
-        return (await this.conversionModel
-          .aggregate(this.conversionPipeline(filter, sort, fetchCount, fee))
-          .exec()) as Row[];
-      case 'withdraw':
-        return this.findRows(
-          this.withdrawModel,
-          filter,
-          sort,
-          fetchCount,
-          WITHDRAW_FIELDS,
-        );
-      case 'adjustment':
-        return this.findRows(
-          this.walletAdjustmentModel,
-          filter,
-          sort,
-          fetchCount,
-          ADJUSTMENT_FIELDS,
-        );
-      case 'point':
-        return this.findRows(
-          this.pointModel,
-          filter,
-          sort,
-          fetchCount,
-          POINT_FIELDS,
-        );
-      case 'friend':
-        return this.findRows(
-          this.userModel,
-          filter,
-          sort,
-          fetchCount,
-          FRIEND_FIELDS,
-        );
-    }
-  }
-
-  private async findRows(
-    model: Model<any>,
-    filter: Record<string, unknown>,
-    sort: Record<string, -1>,
-    fetchCount: number,
-    fields: string,
-  ): Promise<Row[]> {
-    return (await model
-      .find(filter)
-      .select(fields)
-      .sort(sort)
-      .limit(fetchCount)
-      .lean()
-      .exec()) as Row[];
-  }
-
-  /**
-   * The member's amount is `payoutNew` from the shared payout stages (#2848),
-   * the number the wallet pays: after the fee and Max cap for a purchase, in
-   * full for a payout. Without a FeeRate row a purchase's amount is unknown,
-   * so it is `null` rather than the brand's raw payout.
-   */
-  private conversionPipeline(
-    filter: Record<string, unknown>,
-    sort: Record<string, -1>,
-    fetchCount: number,
-    fee: { system?: number; max_cap?: number } | null,
-  ): PipelineStage[] {
-    const pipeline: PipelineStage[] = [
-      { $match: filter },
-      { $sort: sort },
-      { $limit: fetchCount },
-    ];
-    if (fee) {
-      pipeline.push(
-        {
-          // Source-pinned offer join, the same as listCheckWithdrawNew.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        ...buildConversionPayoutStages({
-          feeSystemPercent: Number(fee.system ?? 0),
-          feeMaxCap: Number(fee.max_cap ?? 0),
-          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
-            process.env.MAX_CAP_ENFORCE_FROM,
-          ),
-        }),
-      );
-    }
-    pipeline.push({ $project: CONVERSION_PROJECTION });
-    return pipeline;
-  }
-
-  private countRows(
-    spec: EventSpec,
-    filter: Record<string, unknown>,
-  ): Promise<number> {
-    const model: Model<any> = {
-      conversion: this.conversionModel,
-      withdraw: this.withdrawModel,
-      adjustment: this.walletAdjustmentModel,
-      point: this.pointModel,
-      friend: this.userModel,
-    }[spec.source];
-    return model.countDocuments(filter).exec();
+  ): MemberActivityEventQuery {
+    return {
+      type: spec.type,
+      memberId: member._id.toHexString(),
+      start: range.start,
+      endExclusive: range.endExclusive,
+      search:
+        search && !spec.title.toLowerCase().includes(search.toLowerCase())
+          ? search
+          : '',
+      countrySet: access.countrySet,
+    };
   }
 
   private toEvent(

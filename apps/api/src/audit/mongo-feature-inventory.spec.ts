@@ -929,7 +929,9 @@ describe('mongo feature inventory (#6362)', () => {
         ['RewardsService.listHistory', ['$lookup', '$unionWith', '$facet']],
         ['RewardsService.listGivers', ['$lookup', '$unionWith']],
         ['DashboardService.readCurrencyShare', ['$lookup']],
-        ['MemberActivityService.fetchRows', ['$lookup']],
+        // #6402 Part 7 moved the timeline's purchases read behind its port:
+        // the pipeline is still built by a helper the call passes on.
+        ['MongoMemberActivityAdapter.eventRows', ['$lookup']],
         // #6402 Part 9b moved the members page behind the GoGoPass port: the
         // pipeline is still built in steps before the call.
         ['MongoAdminGoGoPassAdapter.pageMembers', ['$facet']],
