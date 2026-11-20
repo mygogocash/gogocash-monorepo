@@ -1,18 +1,21 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
-import type { Connection } from 'mongoose';
 import {
   GOGOPASS_REQUIRED_INDEXES,
   gogopassIndexMatches,
-  type GoGoPassIndexInfo,
 } from './gogopass-index.contract';
+import { GoGoPassIndexReadinessPort } from './gogopass-index-readiness.port';
 
+/**
+ * Fails closed (503) unless every index in GOGOPASS_REQUIRED_INDEXES is in
+ * place, reading one collection at a time through GoGoPassIndexReadinessPort
+ * (#6404 Part 1b) and stopping at the first collection that fails: an index
+ * missing or different, the collection missing, or a listing that fails.
+ */
 @Injectable()
 export class GoGoPassIndexReadinessService {
-  constructor(@InjectConnection() private readonly connection: Connection) {}
+  constructor(private readonly indexes: GoGoPassIndexReadinessPort) {}
 
   async assertReady(): Promise<void> {
-    if (!this.connection.db) this.failClosed();
     const byCollection = new Map(
       GOGOPASS_REQUIRED_INDEXES.map((required) => [
         required.collection,
@@ -23,21 +26,8 @@ export class GoGoPassIndexReadinessService {
     );
     try {
       for (const [collectionName, requiredIndexes] of byCollection) {
-        let indexes: GoGoPassIndexInfo[];
-        try {
-          indexes = (await this.connection
-            .db!.collection(collectionName)
-            .indexes()) as GoGoPassIndexInfo[];
-        } catch (error) {
-          const mongoError = error as { code?: unknown; codeName?: unknown };
-          if (
-            mongoError?.code === 26 ||
-            mongoError?.codeName === 'NamespaceNotFound'
-          ) {
-            this.failClosed();
-          }
-          throw error;
-        }
+        const indexes = await this.indexes.listIndexes(collectionName);
+        if (indexes === 'missing') this.failClosed();
         if (
           requiredIndexes.some(
             (required) =>
