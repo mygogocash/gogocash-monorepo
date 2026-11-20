@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000005/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "284",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11c-Z7uDf+vWEXoJ2T4qlyAMEdX0EkI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640510000000000000000005",
+      "type": "conversion",
+      "user_id": "",
+      "amount": 74835839.85,
+      "currency": "THB",
+      "status": "rejected",
+      "date": "2099-11-10T03:00:00.000Z",
+      "offer_name": "Synthetic Shop 5",
+      "flagged": true,
+      "flag_source": "system",
+      "admin_flag_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:21:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.flag",
+        "entity_type": "conversion",
+        "entity_id": "640510000000000000000005",
+        "summary": "Flagged conversion with an admin note",
+        "metadata": {
+          "flagged": true,
+          "admin_flag_reason": "Synthetic reason the admin typed",
+          "flag_source": "system",
+          "market": "TH",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000005\"},\"flagged\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"flag_source\":\"admin\",\"updatedAt\":{\"$date\":\"2099-11-15T07:21:00.000Z\"}}}}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000005\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"updatedAt\":{\"$date\":\"2099-11-15T07:21:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:21:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.flag\",\"entity_type\":\"conversion\",\"entity_id\":\"640510000000000000000005\",\"summary\":\"Flagged conversion with an admin note\",\"metadata\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"flag_source\":\"system\",\"market\":\"TH\",\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"f448c7dc0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640510000000000000000005"
+            },
+            "admin_flag_reason": "Synthetic reason the admin typed",
+            "admin_flag_reason_flagged": true,
+            "conversion_id": 6405105,
+            "conversion_status": "rejected",
+            "createdAt": {
+              "$date": "2099-11-10T03:00:00.000Z"
+            },
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-11-10T03:00:00.000Z"
+            },
+            "flag_reason": "amount_out_of_range",
+            "flag_source": "system",
+            "flagged": true,
+            "market": "TH",
+            "offer_id": 505,
+            "offer_name": "Synthetic Shop 5",
+            "payout": 74835839.85,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T07:21:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

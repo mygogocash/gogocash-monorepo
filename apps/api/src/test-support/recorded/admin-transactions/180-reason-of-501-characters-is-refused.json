@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000001/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-w3T1HgEWgOb1IbMI71yIat2PLY0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The flag reason you provided is not valid.",
+      "timestamp": "2099-11-15T08:00:00.000Z",
+      "path": "/admin/transactions/640510000000000000000001/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640510000000000000000001/flag -> 400: The flag reason you provided is not valid.",
+          "BadRequestException: The flag reason you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/held-conversions"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "141",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8d-O9GbTUxSgvQ+yXQ6BXlgyNdo/0A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T05:10:00.000Z",
+      "path": "/admin/money-operations/held-conversions"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":{\"$in\":[\"unmatched_attribution\",\"predates_mint\",\"unconfirmed_first_approval\"]}},\"sort\":{\"createdAt\":1},\"projection\":{\"conversion_id\":1,\"offer_id\":1,\"offer_name\":1,\"user_id\":1,\"aff_sub1\":1,\"payout\":1,\"conversion_status\":1,\"sale_amount\":1,\"currency\":1,\"market\":1,\"flag_reason\":1,\"ingest_fx_pending\":1,\"createdAt\":1,\"datetime_conversion\":1,\"hold_release\":1,\"hold_keep\":1,\"raw\":1,\"merchant_id\":1,\"source\":1},\"limit\":501}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000001\",{\"$oid\":\"640521000000000000000001\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000001\",{\"$oid\":\"640521000000000000000001\"}]}}]},\"projection\":{\"offer_id\":1}}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000002\",{\"$oid\":\"640521000000000000000002\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000002\",{\"$oid\":\"640521000000000000000002\"}]}}]},\"projection\":{\"offer_id\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/money-operations/held-conversions -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

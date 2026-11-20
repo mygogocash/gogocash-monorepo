@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?search=Shop%204"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "188",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"bc-F5upiVv4zBhDYakyiYKl4kYDMdQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged\n640510000000000000000004,conversion,640512000000000000000004,100,VND,pending,2099-11-11T03:00:00.000Z,Synthetic Shop 4,false"
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"640510000000000000000004\"}]}},{\"aff_sub1\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$regex\":\"^\\\\s*tmn\\\\.\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1,\"aff_sub1\":1}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":100}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Shop 4\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

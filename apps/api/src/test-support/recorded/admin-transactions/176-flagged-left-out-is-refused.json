@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000006/flag",
+    "body": {
+      "type": "conversion",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-R/gw4j2iOZnHLy0H97ISmGUlX8g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "flagged must be a boolean value",
+      "timestamp": "2099-11-15T07:56:00.000Z",
+      "path": "/admin/transactions/640510000000000000000006/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640510000000000000000006/flag -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

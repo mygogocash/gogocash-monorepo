@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/adjudicate",
+    "body": {
+      "account_id": "640524000000000000000001",
+      "user_id": "640521000000000000000013",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0342-no-0001",
+      "idempotency_key": "recorded-request-0342-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "413",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19d-uRMWgTimrSM+h7TlJLtanc8dGE4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "linked": true,
+      "user_id": "640521000000000000000013",
+      "account_id": "640524000000000000000001",
+      "warnings": [
+        "CONTESTED: 3 other user(s) also match this account (64052100000000000000000b, 64052100000000000000000d, 64052100000000000000000e). Linking it here means deciding they do NOT own it. Record what verified the choice."
+      ],
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0342-a",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0342-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

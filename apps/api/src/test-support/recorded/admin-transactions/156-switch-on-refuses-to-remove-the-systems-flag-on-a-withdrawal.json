@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640511000000000000000006/flag",
+    "body": {
+      "type": "withdrawal",
+      "flagged": false,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "233",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e9-NCQfxPCOwvs4qNoTV6t3eSMMBt0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The system flagged this withdrawal, so the flag cannot be removed here.",
+      "code": "TRANSACTION_SYSTEM_HOLD",
+      "timestamp": "2099-11-15T07:36:00.000Z",
+      "path": "/admin/transactions/640511000000000000000006/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:36:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.flag_refused",
+        "entity_type": "withdrawal",
+        "entity_id": "640511000000000000000006",
+        "summary": "Refused to remove the system's flag on a withdrawal",
+        "metadata": {
+          "flagged": false,
+          "admin_flag_reason": "Synthetic reason the admin typed",
+          "flag_source": "system",
+          "flag_reason": "chain_record",
+          "refusal": "TRANSACTION_SYSTEM_HOLD",
+          "market": "TH",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000006\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:36:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.flag_refused\",\"entity_type\":\"withdrawal\",\"entity_id\":\"640511000000000000000006\",\"summary\":\"Refused to remove the system's flag on a withdrawal\",\"metadata\":{\"flagged\":false,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"flag_source\":\"system\",\"flag_reason\":\"chain_record\",\"refusal\":\"TRANSACTION_SYSTEM_HOLD\",\"market\":\"TH\",\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"f448cb600305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640511000000000000000006/flag -> 409: The system flagged this withdrawal, so the flag cannot be removed here.",
+          "ConflictException: The system flagged this withdrawal, so the flag cannot be removed here."
+        ]
+      }
+    ]
+  }
+}

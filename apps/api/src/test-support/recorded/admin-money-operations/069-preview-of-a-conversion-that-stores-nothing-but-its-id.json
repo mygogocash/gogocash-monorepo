@@ -1,0 +1,124 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/preview",
+    "body": {
+      "conversion_id": "9026"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "716",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2cc-s1O+xO+ePnFBdlgCWS8crwxPars\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0069-no-0001",
+      "expires_at": "2099-11-15T06:24:00.000Z",
+      "summary": {
+        "conversion_id": 9026,
+        "offer_id": null,
+        "offer_name": null,
+        "member_ref": "...00001a",
+        "market": null,
+        "payout": null,
+        "currency": null,
+        "conversion_status": null,
+        "flag_reason": null,
+        "awaiting_fx": false,
+        "held_since": null,
+        "ordered_at": null,
+        "source": null,
+        "evidence": "no_user",
+        "open_hold": false,
+        "original_conversion_status": null,
+        "release": {
+          "possible": false,
+          "restores_to": null,
+          "refusal": "not_quarantined"
+        },
+        "release_refused_reason": null,
+        "kept": null,
+        "rule": null,
+        "keep": {
+          "possible": false,
+          "effect": "Stays held and unpaid. A later reviewed release is still possible.",
+          "refusal": "not_an_open_hold",
+          "note_only": false,
+          "current_note": null
+        }
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9026},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0069-no-0001\",\"kind\":\"held_conversion\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9026\\\"}\",\"state_hash\":\"0dd14a07ac6d136882ca7687b1ad29aa9f799ca25f9834ff6d5c8ec8245a3801\",\"summary\":{\"conversion_id\":9026,\"offer_id\":null,\"offer_name\":null,\"member_ref\":\"...00001a\",\"market\":null,\"payout\":null,\"currency\":null,\"conversion_status\":null,\"flag_reason\":null,\"awaiting_fx\":false,\"held_since\":null,\"ordered_at\":null,\"source\":null,\"evidence\":\"no_user\",\"open_hold\":false,\"original_conversion_status\":null,\"release\":{\"possible\":false,\"restores_to\":null,\"refusal\":\"not_quarantined\"},\"release_refused_reason\":null,\"kept\":null,\"rule\":null,\"keep\":{\"possible\":false,\"effect\":\"Stays held and unpaid. A later reviewed release is still possible.\",\"refusal\":\"not_an_open_hold\",\"note_only\":false,\"current_note\":null}},\"expires_at\":{\"$date\":\"2099-11-15T06:24:00.000Z\"},\"_id\":{\"$oid\":\"f448b6fc0305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T06:09:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:09:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448b6fc0305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T06:09:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T06:24:00.000Z"
+            },
+            "kind": "held_conversion",
+            "params_key": "{\"conversion_id\":\"9026\"}",
+            "state_hash": "0dd14a07ac6d136882ca7687b1ad29aa9f799ca25f9834ff6d5c8ec8245a3801",
+            "summary": {
+              "awaiting_fx": false,
+              "conversion_id": 9026,
+              "conversion_status": null,
+              "currency": null,
+              "evidence": "no_user",
+              "flag_reason": null,
+              "held_since": null,
+              "keep": {
+                "current_note": null,
+                "effect": "Stays held and unpaid. A later reviewed release is still possible.",
+                "note_only": false,
+                "possible": false,
+                "refusal": "not_an_open_hold"
+              },
+              "kept": null,
+              "market": null,
+              "member_ref": "...00001a",
+              "offer_id": null,
+              "offer_name": null,
+              "open_hold": false,
+              "ordered_at": null,
+              "original_conversion_status": null,
+              "payout": null,
+              "release": {
+                "possible": false,
+                "refusal": "not_quarantined",
+                "restores_to": null
+              },
+              "release_refused_reason": null,
+              "rule": null,
+              "source": null
+            },
+            "token": "recorded-token-step-0069-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T06:09:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

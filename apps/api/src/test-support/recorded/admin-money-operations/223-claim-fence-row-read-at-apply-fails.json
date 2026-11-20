@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach",
+    "body": {
+      "conversion_id": "9101",
+      "user_id": "640521000000000000000006",
+      "order_id": "6405000000000001",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0223-no-0001",
+      "idempotency_key": "recorded-request-0223-a"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-YeoI19TKYT+oJ27vscBhfLF679g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:43:00.000Z",
+      "path": "/admin/money-operations/claim-attach"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0223-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0223-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"claim_attach:9101\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0223-a\",\"operation\":\"conversion.claim_attach\",\"lock_key\":\"claim_attach:9101\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9101\\\",\\\"order_id\\\":\\\"6405000000000001\\\",\\\"user_id\\\":\\\"640521000000000000000006\\\"}\",\"preview_token\":\"recorded-token-step-0223-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T08:43:00.000Z\"},\"_id\":{\"$oid\":\"f448db140305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T08:43:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:43:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0223-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"failed\",\"error\":\"mongo down\",\"finished_at\":{\"$date\":\"2099-11-15T08:43:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:43:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448db140305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T08:43:00.000Z"
+            },
+            "error": "mongo down",
+            "finished_at": {
+              "$date": "2099-11-15T08:43:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0223-a",
+            "lock_key": "claim_attach:9101",
+            "operation": "conversion.claim_attach",
+            "params_key": "{\"conversion_id\":\"9101\",\"order_id\":\"6405000000000001\",\"user_id\":\"640521000000000000000006\"}",
+            "preview_token": "recorded-token-step-0223-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason the reviewer checked",
+            "started_at": {
+              "$date": "2099-11-15T08:43:00.000Z"
+            },
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2099-11-15T08:43:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/claim-attach -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

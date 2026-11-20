@@ -1,0 +1,199 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?type=withdrawal"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3320",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf8-JUZh3HnEzAGhblG6q394nPnAWyA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640511000000000000000001",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-11-14T06:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000002",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 24.951,
+          "currency": "THB",
+          "status": "paid",
+          "date": "2099-11-12T12:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000003",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000004",
+          "amount": 100,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-10T12:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000004",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 6.369999999999999,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-09T00:00:00.000Z",
+          "flagged": false,
+          "rejection_code": "payout_details_expired"
+        },
+        {
+          "_id": "640511000000000000000005",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000002",
+          "amount": 100,
+          "currency": "THB",
+          "status": "awaiting_payout_details",
+          "date": "2099-11-08T17:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000010",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-11-08T16:59:59.999Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000006",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-30T03:00:00.000Z",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "64051100000000000000000c",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-16T17:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "64051100000000000000000d",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-16T16:59:59.999Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000007",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "returned",
+          "date": "2099-10-10T03:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000008",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000005",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-09T03:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000009",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-08T03:00:00.000Z",
+          "flagged": true,
+          "flag_source": "admin",
+          "admin_flag_reason": "Synthetic note on a withdrawal"
+        },
+        {
+          "_id": "64051100000000000000000a",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "paid",
+          "date": "2099-10-07T03:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "64051100000000000000000b",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-10-06T03:00:00.000Z",
+          "flagged": false,
+          "rejection_code": "other_code"
+        },
+        {
+          "_id": "64051100000000000000000e",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-08-17T17:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "64051100000000000000000f",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-08-17T16:59:59.999Z",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 16,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

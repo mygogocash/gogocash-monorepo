@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": "true",
+      "preview_token": "recorded-token-step-0219-no-0001",
+      "idempotency_key": "recorded-request-0219",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-ubUR8VNd/e5vF2AFAK0D9lh/3fY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "confirm must be equal to true",
+      "timestamp": "2099-11-15T08:39:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

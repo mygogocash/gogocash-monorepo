@@ -1,0 +1,5 @@
+# A recorded step clock past the real date keeps the rows of a TTL collection alive
+
+- Lesson: When a recorded route writes a row whose expiry the code sets from the clock into a collection with a TTL index (`expireAfterSeconds: 0` on that date), give every step a clock far past the real date, as `STEP_CLOCK` (15/11/2099) in `admin/money-operations/testing/recording-effects.ts` does. The harness freezes `Date` at 15/11/2026, which is already behind the server's clock, so the server's TTL monitor (every 60 s) may delete a preview between the request that makes it and the apply that reads it, and the step answers `PREVIEW_REQUIRED` on some runs only. An access-log read row (`expire_at`, 365 days after the clock) has the same trap a year later.
+- Why: in #6405 Part 1 every money-operations apply step makes its preview first (`admin_money_operation_previews`, TTL index `ttl_expires_at`, 15 minutes after the clock) and reads it in the next request. The paused lane chose the 2099 clock for this reason, and the resumed Part kept it.
+- Source: #6405 Part 1

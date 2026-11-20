@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000006/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "280",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"118-XM/sdvOE5zCrSBzgugs1qDMuato\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640510000000000000000006",
+      "type": "conversion",
+      "user_id": "",
+      "amount": 2.675,
+      "currency": "THB",
+      "status": "quarantined",
+      "date": "2099-11-09T12:00:00.000Z",
+      "offer_name": "Synthetic Shop 6",
+      "flagged": true,
+      "flag_source": "admin",
+      "admin_flag_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:22:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.flag",
+        "entity_type": "conversion",
+        "entity_id": "640510000000000000000006",
+        "summary": "Flagged conversion with an admin note",
+        "metadata": {
+          "flagged": true,
+          "admin_flag_reason": "Synthetic reason the admin typed",
+          "flag_source": "admin",
+          "market": "TH",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000006\"},\"flagged\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"flag_source\":\"admin\",\"updatedAt\":{\"$date\":\"2099-11-15T07:22:00.000Z\"}}}}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000006\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"updatedAt\":{\"$date\":\"2099-11-15T07:22:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:22:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.flag\",\"entity_type\":\"conversion\",\"entity_id\":\"640510000000000000000006\",\"summary\":\"Flagged conversion with an admin note\",\"metadata\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"flag_source\":\"admin\",\"market\":\"TH\",\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"f448c8180305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640510000000000000000006"
+            },
+            "admin_flag_reason": "Synthetic reason the admin typed",
+            "admin_flag_reason_flagged": true,
+            "conversion_id": 6405106,
+            "conversion_status": "quarantined",
+            "createdAt": {
+              "$date": "2099-11-09T12:00:00.000Z"
+            },
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-11-09T12:00:00.000Z"
+            },
+            "flag_source": "admin",
+            "flagged": true,
+            "market": "TH",
+            "offer_id": 506,
+            "offer_name": "Synthetic Shop 6",
+            "payout": 2.675,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T07:22:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

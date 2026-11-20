@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "optimise",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-1uIb7Md8UX45y8NdRz4aL0fftR8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T13:51:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/preview -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

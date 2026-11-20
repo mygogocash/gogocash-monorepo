@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?range=7d&limit=4"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "869",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"365-cw+cC2VOqBcIil5VrQVPxKLjWOk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "64051000000000000000005a",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 1,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-15T05:20:00.000Z",
+          "offer_name": "Synthetic Shop 90",
+          "flagged": false
+        },
+        {
+          "_id": "64051100000000000000005a",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 1,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-11-15T05:20:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000001",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-11-14T06:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000001",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-14T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 1",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 15,
+        "page": 1,
+        "limit": 4,
+        "totalPages": 4
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:20:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:20:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:20:00.000Z\"}}},\"sort\":{\"datetime_conversion\":-1},\"limit\":4}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"createdAt\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:20:00.000Z\"}}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":4}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

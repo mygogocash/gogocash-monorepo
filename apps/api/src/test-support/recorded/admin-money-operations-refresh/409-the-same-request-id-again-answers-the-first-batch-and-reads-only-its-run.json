@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-reread-ids/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0409-no-0001",
+      "idempotency_key": "recorded-request-0409",
+      "conversion_ids": [
+        "9801",
+        "9802"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "300",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12c-zIKgoBCMcMU6a96ugza56xfbuJc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "conversion_id": "9801",
+          "ok": true,
+          "outcome": "changed",
+          "before": "pending",
+          "after": "approved"
+        },
+        {
+          "conversion_id": "9802",
+          "ok": true,
+          "outcome": "unchanged",
+          "before": "approved",
+          "after": "approved"
+        }
+      ],
+      "read": 2,
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0409",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0409\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "partnerReads": []
+  }
+}

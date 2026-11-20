@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/preview",
+    "body": {
+      "account_id": "640524000000000000000002",
+      "user_id": "640521000000000000000013"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1085",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"43d-+J4RzZLEpkRy9kOU6uxxMXIV/Fc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "account": {
+          "account_id": "640524000000000000000002",
+          "buyer_id": "tmn.0800000102",
+          "phone": "***0102",
+          "email": "b***@example.invalid",
+          "balance_thb": "97.87",
+          "owner_user_id": "64052100000000000000000c"
+        },
+        "claimants": [
+          {
+            "user_id": "64052100000000000000000c",
+            "exists": true,
+            "mobile": "(none)",
+            "email": "(none)",
+            "joined_at": "2099-03-12T05:00:00.000Z",
+            "disabled": false,
+            "matches_account_contact": false,
+            "holds_this_account": true,
+            "holds_other_links": false,
+            "settled_withdrawals": 1,
+            "settled_amount_by_currency": {
+              "THB": "24.951"
+            }
+          },
+          {
+            "user_id": "640521000000000000000013",
+            "exists": true,
+            "mobile": "(none)",
+            "email": "(none)",
+            "joined_at": "2099-03-19T05:00:00.000Z",
+            "disabled": false,
+            "matches_account_contact": false,
+            "holds_this_account": false,
+            "holds_other_links": false,
+            "settled_withdrawals": 0,
+            "settled_amount_by_currency": {}
+          }
+        ],
+        "apply_enabled": false,
+        "subject_user_id": "640521000000000000000013",
+        "verdict": {
+          "ok": false,
+          "refusal": "account_already_owned",
+          "message": "MyCashback account 640524000000000000000002 is already linked to user 64052100000000000000000c. Release that link first if this is a correction."
+        }
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"mycashback_id\":{\"$in\":[{\"$oid\":\"640524000000000000000002\"},\"640524000000000000000002\"]}}},{\"$match\":{\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]},\"mycashback_id.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":0,\"user_id\":1,\"mycashback_id\":1,\"status\":1,\"amount_net\":1,\"currency\":1}},{\"$unwind\":\"$mycashback_id\"},{\"$group\":{\"_id\":{\"userId\":\"$user_id\",\"mycashbackId\":\"$mycashback_id\",\"currency\":\"$currency\"},\"statuses\":{\"$addToSet\":\"$status\"},\"withdrawCount\":{\"$sum\":1},\"amountNet\":{\"$sum\":\"$amount_net\"}}},{\"$project\":{\"_id\":0,\"userId\":\"$_id.userId\",\"mycashbackId\":\"$_id.mycashbackId\",\"currency\":\"$_id.currency\",\"statuses\":1,\"withdrawCount\":1,\"amountNet\":1}},{\"$sort\":{\"userId\":1,\"mycashbackId\":1,\"currency\":1}}],\"cursor\":{}}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640524000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"mobile\":{\"$in\":[\"0800000102\",\"00800000102\",\"+66800000102\",\"66800000102\"]}},{\"verified_phone_e164\":{\"$in\":[\"0800000102\",\"00800000102\",\"+66800000102\",\"66800000102\"]}},{\"email\":{\"$regex\":\"^buyer\\\\.2@example\\\\.invalid$\",\"$options\":\"i\"}}]},\"projection\":{\"_id\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64052100000000000000000c\"},{\"$oid\":\"640521000000000000000013\"}]}},\"projection\":{\"_id\":1,\"mobile\":1,\"email\":1,\"verified_phone_e164\":1,\"createdAt\":1,\"disabled\":1,\"mycashback_linked_ids\":1,\"anonymized_at\":1,\"deletion_requested_at\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64052100000000000000000c\"}]},\"anonymized_at\":{\"$ne\":null}},\"projection\":{\"_id\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"640524000000000000000002\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

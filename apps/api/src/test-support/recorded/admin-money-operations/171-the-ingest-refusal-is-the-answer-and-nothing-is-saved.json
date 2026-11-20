@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach/preview",
+    "body": {
+      "conversion_id": "9101",
+      "user_id": "640521000000000000000006",
+      "order_id": "6405000000000001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "228",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e4-POG4jKr/E0k7ekR80gXRPbDu8cg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "conversion_id": "9101",
+        "user_id": "640521000000000000000006",
+        "order_id": "6405000000000001",
+        "attachable": false,
+        "refusal": "already_attributed",
+        "attached_user_id": "640521000000000000000009",
+        "original_status": "approved"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "previewClaimAttach",
+        "9101",
+        "640521000000000000000006"
+      ]
+    ]
+  }
+}

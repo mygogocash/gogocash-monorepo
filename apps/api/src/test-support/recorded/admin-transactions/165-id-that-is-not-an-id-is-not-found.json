@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/not-an-id/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-ahuoFVBN2E5mLoQOGX7c3yQspFU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Transaction not-an-id not found",
+      "timestamp": "2099-11-15T07:45:00.000Z",
+      "path": "/admin/transactions/not-an-id/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/not-an-id/flag -> 404: Transaction not-an-id not found",
+          "NotFoundException: Transaction not-an-id not found"
+        ]
+      }
+    ]
+  }
+}

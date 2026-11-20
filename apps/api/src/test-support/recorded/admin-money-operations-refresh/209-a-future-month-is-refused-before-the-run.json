@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0209-no-0001",
+      "idempotency_key": "recorded-request-0209",
+      "cohort": "2099-12"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-dKZ+HaOmX0sjTMuEuBYXIZCQKTw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "cohort cannot be a future month.",
+      "timestamp": "2099-11-15T08:29:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 400: cohort cannot be a future month.",
+          "BadRequestException: cohort cannot be a future month."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

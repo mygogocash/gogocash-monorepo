@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0121-no-0001",
+      "idempotency_key": "recorded-request-0121-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-n8ZdgcaVI2akZrfos+PbfgwDt3s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": true,
+      "conversion_id": "9001",
+      "restored_status": "approved",
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0121-a",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0121-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0121-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9001\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0121-a\",\"operation\":\"held_conversion.release\",\"lock_key\":\"held:9001\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9001\\\",\\\"decision\\\":\\\"release\\\"}\",\"preview_token\":\"recorded-token-step-0121-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T07:01:00.000Z\"},\"_id\":{\"$oid\":\"f448c32c0305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T07:01:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:01:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0121-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "640527000000000000000003"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0121-a",
+            "lock_key": "held:9001",
+            "operation": "held_conversion.release",
+            "params_key": "{\"conversion_id\":\"9001\",\"decision\":\"release\"}",
+            "preview_token": "recorded-token-of-a-seeded-run-01",
+            "reason": "Synthetic reason the reviewer checked",
+            "result": {
+              "conversion_id": "9001",
+              "released": true,
+              "restored_status": "approved"
+            },
+            "started_at": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            },
+            "status": "completed",
+            "updatedAt": {
+              "$date": "2099-11-15T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

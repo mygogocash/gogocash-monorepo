@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded?q=080-000%200101"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-aMdfHbK7cjmlUuaEsWX/MEyx7RE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": [
+        {
+          "account_id": "640524000000000000000001",
+          "buyer_id": "tmn.0800000101",
+          "phone": "***0101",
+          "email": "b***@example.invalid",
+          "balance_thb": "122.828"
+        }
+      ],
+      "total": 1,
+      "truncated": false,
+      "total_thb": "122.828",
+      "q": "080-000 0101"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T09:17:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "mycashback.stranded_searched",
+        "entity_type": "usermycashback",
+        "summary": "Searched stranded MyCashback accounts",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "phone",
+          "query_len": 12,
+          "subject_ids": [
+            "640524000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T09:17:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$lookup\":{\"from\":\"users\",\"localField\":\"_id\",\"foreignField\":\"mycashback_linked_ids\",\"pipeline\":[{\"$project\":{\"_id\":1}}],\"as\":\"owners\"}},{\"$match\":{\"owners\":{\"$size\":0},\"balance.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":1,\"buyerId\":1,\"phoneNumber\":1,\"email\":1,\"balance\":1}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T09:17:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"mycashback.stranded_searched\",\"entity_type\":\"usermycashback\",\"summary\":\"Searched stranded MyCashback accounts\",\"metadata\":{\"result_count\":1,\"query_kind\":\"phone\",\"query_len\":12,\"subject_ids\":[\"640524000000000000000001\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T09:17:00.000Z\"},\"_id\":{\"$oid\":\"f448e30c0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

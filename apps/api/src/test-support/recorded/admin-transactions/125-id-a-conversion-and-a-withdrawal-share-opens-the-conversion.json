@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640510000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "643",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"283-p/VUYbGdCPFCkzy6MKTC027Hbqs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640510000000000000000001",
+      "type": "conversion",
+      "user_id": "640512000000000000000001",
+      "amount": 97.87,
+      "currency": "THB",
+      "status": "approved",
+      "date": "2099-11-14T03:00:00.000Z",
+      "offer_name": "Synthetic Shop 1",
+      "flagged": false,
+      "raw": {
+        "_id": "640510000000000000000001",
+        "conversion_id": 6405101,
+        "source": "involve",
+        "offer_id": 501,
+        "offer_name": "Synthetic Shop 1",
+        "payout": 97.87,
+        "currency": "THB",
+        "conversion_status": "approved",
+        "datetime_conversion": "2099-11-14T03:00:00.000Z",
+        "market": "TH",
+        "createdAt": "2099-11-14T03:00:00.000Z",
+        "updatedAt": "2099-11-14T03:00:00.000Z",
+        "user_id": "640512000000000000000001",
+        "aff_sub1": "user_id:640512000000000000000001"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

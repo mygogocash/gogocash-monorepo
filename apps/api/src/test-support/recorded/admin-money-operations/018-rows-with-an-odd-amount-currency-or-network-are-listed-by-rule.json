@@ -1,0 +1,133 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/held-conversions?include_review=true"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1638",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"666-VLr0YG/S0lpByVFZALYHQa+OUbs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": [
+        {
+          "conversion_id": 9024,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000002",
+          "user_id": "640521000000000000000002",
+          "memberName": {
+            "displayName": "Synthetic Held Two",
+            "source": "username"
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": null,
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-02T03:00:00.000Z",
+          "ordered_at": "2099-11-02T02:00:00.000Z",
+          "source": null,
+          "evidence": "same_brand_other_offer",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 0,
+            "other_clicks": 0,
+            "first_link_at": null
+          },
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9025,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000019",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": null,
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-02T04:00:00.000Z",
+          "ordered_at": "2099-11-02T03:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "integrity_hold"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        }
+      ],
+      "total": 2,
+      "truncated": false,
+      "evidence": {
+        "same_offer": 0,
+        "same_brand_other_offer": 1,
+        "other_brand_only": 0,
+        "no_deeplink": 0,
+        "no_user": 1
+      },
+      "by_reason": {
+        "unmatched_attribution": 2,
+        "predates_mint": 0,
+        "unconfirmed_first_approval": 0
+      },
+      "payout_by_currency": {
+        "unknown": "97.87"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":{\"$in\":[\"unmatched_attribution\",\"predates_mint\",\"unconfirmed_first_approval\"]}},\"sort\":{\"createdAt\":1},\"projection\":{\"conversion_id\":1,\"offer_id\":1,\"offer_name\":1,\"user_id\":1,\"aff_sub1\":1,\"payout\":1,\"conversion_status\":1,\"sale_amount\":1,\"currency\":1,\"market\":1,\"flag_reason\":1,\"ingest_fx_pending\":1,\"createdAt\":1,\"datetime_conversion\":1,\"hold_release\":1,\"hold_keep\":1,\"raw\":1,\"merchant_id\":1,\"source\":1},\"limit\":501}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000002\",{\"$oid\":\"640521000000000000000002\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000002\",{\"$oid\":\"640521000000000000000002\"}]}}]},\"projection\":{\"offer_id\":1,\"click_date\":1,\"createdAt\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[301,302]}},\"projection\":{\"offer_id\":1,\"brand_id\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640521000000000000000002\"}]}},\"projection\":{\"username\":1}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "issuedMintIds",
+        "640521000000000000000002",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000002",
+        301,
+        "involve",
+        77
+      ]
+    ]
+  }
+}

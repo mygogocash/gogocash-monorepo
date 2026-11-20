@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/preview",
+    "body": {
+      "conversion_id": "9004"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-VnIEYuZ8HOu/W09+YzmZgWQhkBE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T05:59:00.000Z",
+      "path": "/admin/money-operations/held-conversions/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/preview -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

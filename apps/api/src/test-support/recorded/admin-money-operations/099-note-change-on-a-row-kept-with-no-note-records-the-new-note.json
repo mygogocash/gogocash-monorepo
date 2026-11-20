@@ -1,0 +1,172 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9027",
+      "decision": "keep",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0099-no-0001",
+      "idempotency_key": "recorded-request-0099-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-9xm8/DzWRjzuqVEg/Cel5iWnPtk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "kept": true,
+      "note_updated": true,
+      "conversion_id": "9027",
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0099-a",
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T06:39:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.quarantine_keep_note",
+        "entity_type": "conversion",
+        "entity_id": "9027",
+        "summary": "Changed the note on held conversion 9027; it stays on hold",
+        "metadata": {
+          "idempotency_key": "recorded-request-0099-a",
+          "reason": "Synthetic reason the reviewer checked",
+          "before_note": "",
+          "after_note": "Synthetic reason the reviewer checked",
+          "version": 1,
+          "before": {
+            "conversion_status": "quarantined",
+            "flag_reason": "unmatched_attribution",
+            "original_conversion_status": "approved",
+            "payout": "97.87",
+            "currency": "THB",
+            "ingest_fx_pending": false,
+            "keep_note": ""
+          },
+          "after": {
+            "conversion_status": "quarantined",
+            "flag_reason": "unmatched_attribution",
+            "original_conversion_status": "approved",
+            "payout": "97.87",
+            "currency": "THB",
+            "ingest_fx_pending": false,
+            "keep_note": "Synthetic reason the reviewer checked",
+            "keep_note_by": "recorder@example.invalid"
+          }
+        }
+      }
+    ],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0099-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0099-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9027\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0099-a\",\"operation\":\"held_conversion.keep\",\"lock_key\":\"held:9027\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9027\\\",\\\"decision\\\":\\\"keep\\\"}\",\"preview_token\":\"recorded-token-step-0099-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T06:39:00.000Z\"},\"_id\":{\"$oid\":\"f448be040305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T06:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:39:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9027},\"limit\":1,\"singleBatch\":true}",
+      "insert recorded_stand_in_writes {\"insert\":\"recorded_stand_in_writes\",\"documents\":[{\"call\":\"recordQuarantineKeepNote\",\"conversion_id\":\"9027\",\"_id\":{\"$oid\":\"f448be040305060402000003\"}}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:39:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.quarantine_keep_note\",\"entity_type\":\"conversion\",\"entity_id\":\"9027\",\"summary\":\"Changed the note on held conversion 9027; it stays on hold\",\"metadata\":{\"idempotency_key\":\"recorded-request-0099-a\",\"reason\":\"Synthetic reason the reviewer checked\",\"before_note\":\"\",\"after_note\":\"Synthetic reason the reviewer checked\",\"version\":1,\"before\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\",\"original_conversion_status\":\"approved\",\"payout\":\"97.87\",\"currency\":\"THB\",\"ingest_fx_pending\":false,\"keep_note\":\"\"},\"after\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\",\"original_conversion_status\":\"approved\",\"payout\":\"97.87\",\"currency\":\"THB\",\"ingest_fx_pending\":false,\"keep_note\":\"Synthetic reason the reviewer checked\",\"keep_note_by\":\"recorder@example.invalid\"}},\"_id\":{\"$oid\":\"f448be040305060402000004\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0099-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"completed\",\"result\":{\"kept\":true,\"note_updated\":true,\"conversion_id\":\"9027\"},\"before\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\",\"original_conversion_status\":\"approved\",\"payout\":\"97.87\",\"currency\":\"THB\",\"ingest_fx_pending\":false,\"keep_note\":\"\"},\"after\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\",\"original_conversion_status\":\"approved\",\"payout\":\"97.87\",\"currency\":\"THB\",\"ingest_fx_pending\":false,\"keep_note\":\"Synthetic reason the reviewer checked\",\"keep_note_by\":\"recorder@example.invalid\"},\"finished_at\":{\"$date\":\"2099-11-15T06:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:39:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448be040305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "after": {
+              "conversion_status": "quarantined",
+              "currency": "THB",
+              "flag_reason": "unmatched_attribution",
+              "ingest_fx_pending": false,
+              "keep_note": "Synthetic reason the reviewer checked",
+              "keep_note_by": "recorder@example.invalid",
+              "original_conversion_status": "approved",
+              "payout": "97.87"
+            },
+            "before": {
+              "conversion_status": "quarantined",
+              "currency": "THB",
+              "flag_reason": "unmatched_attribution",
+              "ingest_fx_pending": false,
+              "keep_note": "",
+              "original_conversion_status": "approved",
+              "payout": "97.87"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T06:39:00.000Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T06:39:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0099-a",
+            "lock_key": "held:9027",
+            "operation": "held_conversion.keep",
+            "params_key": "{\"conversion_id\":\"9027\",\"decision\":\"keep\"}",
+            "preview_token": "recorded-token-step-0099-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason the reviewer checked",
+            "result": {
+              "conversion_id": "9027",
+              "kept": true,
+              "note_updated": true
+            },
+            "started_at": {
+              "$date": "2099-11-15T06:39:00.000Z"
+            },
+            "status": "completed",
+            "updatedAt": {
+              "$date": "2099-11-15T06:39:00.000Z"
+            }
+          }
+        }
+      ],
+      "recorded_stand_in_writes": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448be040305060402000003"
+            },
+            "call": "recordQuarantineKeepNote",
+            "conversion_id": "9027"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "recordQuarantineKeepNote",
+        "9027",
+        {
+          "by": "recorder@example.invalid",
+          "note": "Synthetic reason the reviewer checked",
+          "now": "2099-11-15T06:39:00.000Z",
+          "version": 0,
+          "legacy": {
+            "at": "2099-11-03T03:00:00.000Z",
+            "by": "keeper@example.invalid",
+            "note": null
+          }
+        },
+        "a session in a transaction"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/123456789012"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-ObNASx583Z1HEP0jguq+CS+xyQM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Transaction 123456789012 not found",
+      "timestamp": "2099-11-15T07:07:00.000Z",
+      "path": "/admin/transactions/123456789012"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions/123456789012 -> 404: Transaction 123456789012 not found",
+          "NotFoundException: Transaction 123456789012 not found"
+        ]
+      }
+    ]
+  }
+}

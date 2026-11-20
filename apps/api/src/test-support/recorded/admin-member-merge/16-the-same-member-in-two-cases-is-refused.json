@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/member-merges/preview?userId=640501000000000000000001&otherUserId=640501000000000000000001"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "179",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b3-WOLxfa4BSWn3e5CuAAl0dgMFMj4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Choose two different accounts.",
+      "timestamp": "2099-11-15T05:16:00.000Z",
+      "path": "/admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted] -> 400: Choose two different accounts.",
+          "BadRequestException: Choose two different accounts."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

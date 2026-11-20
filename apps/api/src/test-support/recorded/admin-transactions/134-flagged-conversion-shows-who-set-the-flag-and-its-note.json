@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640510000000000000000006"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "741",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2e5-dQcuHhlZqXIbNssH57Q8eVE7/ck\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640510000000000000000006",
+      "type": "conversion",
+      "user_id": "",
+      "amount": 2.675,
+      "currency": "THB",
+      "status": "quarantined",
+      "date": "2099-11-09T12:00:00.000Z",
+      "offer_name": "Synthetic Shop 6",
+      "flagged": true,
+      "flag_source": "admin",
+      "admin_flag_reason": "Synthetic note of an admin flag",
+      "raw": {
+        "_id": "640510000000000000000006",
+        "conversion_id": 6405106,
+        "source": "involve",
+        "offer_id": 506,
+        "offer_name": "Synthetic Shop 6",
+        "payout": 2.675,
+        "currency": "THB",
+        "conversion_status": "quarantined",
+        "datetime_conversion": "2099-11-09T12:00:00.000Z",
+        "market": "TH",
+        "createdAt": "2099-11-09T12:00:00.000Z",
+        "updatedAt": "2099-11-09T12:00:00.000Z",
+        "flagged": true,
+        "flag_source": "admin",
+        "admin_flag_reason": "Synthetic note of an admin flag",
+        "admin_flag_reason_flagged": true
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000006\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

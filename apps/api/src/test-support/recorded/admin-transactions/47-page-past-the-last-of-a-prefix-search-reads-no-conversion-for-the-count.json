@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=tmn.&page=2&type=conversion"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "65",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41-gyTUJmAEKrkmMZ4R8i9Xipiijsw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "meta": {
+        "total": 4,
+        "page": 2,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"tmn\\\\.\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"tmn\\\\.\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"tmn\\\\.\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"tmn\\\\.\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":40}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

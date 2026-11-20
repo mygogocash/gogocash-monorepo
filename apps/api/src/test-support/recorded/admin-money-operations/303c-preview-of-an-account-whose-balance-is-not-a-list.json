@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/preview",
+    "body": {
+      "account_id": "64052400000000000000000b"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "218",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da-zzAsvGgfyEACzkOOqUPy9ubyDJI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "account": {
+          "account_id": "64052400000000000000000b",
+          "buyer_id": "tmn.0800000111",
+          "phone": "***0111",
+          "email": "b***@example.invalid",
+          "balance_thb": "0",
+          "owner_user_id": null
+        },
+        "claimants": [],
+        "apply_enabled": false
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"mycashback_id\":{\"$in\":[{\"$oid\":\"64052400000000000000000b\"},\"64052400000000000000000b\"]}}},{\"$match\":{\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]},\"mycashback_id.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":0,\"user_id\":1,\"mycashback_id\":1,\"status\":1,\"amount_net\":1,\"currency\":1}},{\"$unwind\":\"$mycashback_id\"},{\"$group\":{\"_id\":{\"userId\":\"$user_id\",\"mycashbackId\":\"$mycashback_id\",\"currency\":\"$currency\"},\"statuses\":{\"$addToSet\":\"$status\"},\"withdrawCount\":{\"$sum\":1},\"amountNet\":{\"$sum\":\"$amount_net\"}}},{\"$project\":{\"_id\":0,\"userId\":\"$_id.userId\",\"mycashbackId\":\"$_id.mycashbackId\",\"currency\":\"$_id.currency\",\"statuses\":1,\"withdrawCount\":1,\"amountNet\":1}},{\"$sort\":{\"userId\":1,\"mycashbackId\":1,\"currency\":1}}],\"cursor\":{}}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"64052400000000000000000b\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"mobile\":{\"$in\":[\"0800000111\",\"00800000111\",\"+66800000111\",\"66800000111\"]}},{\"verified_phone_e164\":{\"$in\":[\"0800000111\",\"00800000111\",\"+66800000111\",\"66800000111\"]}},{\"email\":{\"$regex\":\"^buyer\\\\.11@example\\\\.invalid$\",\"$options\":\"i\"}}]},\"projection\":{\"_id\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[]}},\"projection\":{\"_id\":1,\"mobile\":1,\"email\":1,\"verified_phone_e164\":1,\"createdAt\":1,\"disabled\":1,\"mycashback_linked_ids\":1,\"anonymized_at\":1,\"deletion_requested_at\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"64052400000000000000000b\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

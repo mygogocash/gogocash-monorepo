@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640510000000000000000063"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-cauPnw940DL1daLSFa1k5k1uRL0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Transaction 640510000000000000000063 not found",
+      "timestamp": "2099-11-15T07:00:00.000Z",
+      "path": "/admin/transactions/640510000000000000000063"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000063\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000063\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions/640510000000000000000063 -> 404: Transaction 640510000000000000000063 not found",
+          "NotFoundException: Transaction 640510000000000000000063 not found"
+        ]
+      }
+    ]
+  }
+}

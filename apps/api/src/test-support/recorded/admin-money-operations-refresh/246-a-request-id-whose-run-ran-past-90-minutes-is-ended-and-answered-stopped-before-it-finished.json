@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0246-no-0001",
+      "idempotency_key": "recorded-request-0246",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "304",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"130-hT4CBHe85UjK5LYB8DeF0jc6goc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.",
+      "code": "OPERATION_FAILED_EARLIER",
+      "timestamp": "2099-11-15T09:06:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0246\"},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0246\",\"status\":\"running\",\"started_at\":{\"$lt\":{\"$date\":\"2099-11-15T07:36:00.000Z\"}}},\"u\":{\"$set\":{\"status\":\"abandoned\",\"finished_at\":{\"$date\":\"2099-11-15T09:06:00.000Z\"},\"error\":\"lock expired\",\"updatedAt\":{\"$date\":\"2099-11-15T09:06:00.000Z\"}}},\"multi\":true}],\"ordered\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0246\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "f448e0780305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T09:06:00.000Z"
+            },
+            "error": "lock expired",
+            "finished_at": {
+              "$date": "2099-11-15T09:06:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0246",
+            "lock_key": "reread:involve:month:2099-10",
+            "operation": "involve.refresh",
+            "params_key": "{\"cohort\":\"2099-10\"}",
+            "preview_token": "recorded-token-step-0246-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason: checked against the partner export",
+            "started_at": {
+              "$date": "2099-11-15T07:35:00.000Z"
+            },
+            "status": "abandoned",
+            "updatedAt": {
+              "$date": "2099-11-15T09:06:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 409: This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.",
+          "ConflictException: This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

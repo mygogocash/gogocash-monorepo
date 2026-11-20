@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0244-no-0001",
+      "idempotency_key": "recorded-request-0244",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "224",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e0-SIidoDPrh4YPNL/W0iyt/f88T0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This change is still running. Refresh in a moment to see the result.",
+      "code": "OPERATION_IN_PROGRESS",
+      "timestamp": "2099-11-15T09:04:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0244\"},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0244\",\"status\":\"running\",\"started_at\":{\"$lt\":{\"$date\":\"2099-11-15T07:34:00.000Z\"}}},\"u\":{\"$set\":{\"status\":\"abandoned\",\"finished_at\":{\"$date\":\"2099-11-15T09:04:00.000Z\"},\"error\":\"lock expired\",\"updatedAt\":{\"$date\":\"2099-11-15T09:04:00.000Z\"}}},\"multi\":true}],\"ordered\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0244\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 409: This change is still running. Refresh in a moment to see the result.",
+          "ConflictException: This change is still running. Refresh in a moment to see the result."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

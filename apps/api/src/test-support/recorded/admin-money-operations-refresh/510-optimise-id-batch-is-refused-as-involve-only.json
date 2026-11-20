@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "optimise",
+      "conversion_ids": [
+        "9801"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "216",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d8-MmvMnw4QKHfOOgp51B7bf1xt2Io\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Per-conversion-id refresh is Involve-only until other partners gain a single-record sync.",
+      "timestamp": "2099-11-15T13:30:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/preview -> 400: Per-conversion-id refresh is Involve-only until other partners gain a single-record sync.",
+          "BadRequestException: Per-conversion-id refresh is Involve-only until other partners gain a single-record sync."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

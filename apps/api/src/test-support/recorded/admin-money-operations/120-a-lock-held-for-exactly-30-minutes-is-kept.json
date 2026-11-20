@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0120-no-0001",
+      "idempotency_key": "recorded-request-0120-a"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "266",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10a-yOGe73VmD58GSvWbAH+/KCip7fc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Another admin is already running this on the same record. Nothing was written. Refresh and check the result.",
+      "code": "OPERATION_IN_PROGRESS",
+      "timestamp": "2099-11-15T07:00:00.000Z",
+      "path": "/admin/money-operations/held-conversions/decide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0120-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0120-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9001\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-seeded-2\",\"status\":\"running\",\"started_at\":{\"$lt\":{\"$date\":\"2099-11-15T06:30:00.000Z\"}}},\"u\":{\"$set\":{\"status\":\"abandoned\",\"finished_at\":{\"$date\":\"2099-11-15T07:00:00.000Z\"},\"error\":\"lock expired\",\"updatedAt\":{\"$date\":\"2099-11-15T07:00:00.000Z\"}}},\"multi\":true}],\"ordered\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0120-a\",\"operation\":\"held_conversion.release\",\"lock_key\":\"held:9001\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9001\\\",\\\"decision\\\":\\\"release\\\"}\",\"preview_token\":\"recorded-token-step-0120-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T07:00:00.000Z\"},\"_id\":{\"$oid\":\"f448c2f00305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T07:00:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:00:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0120-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/decide -> 409: Another admin is already running this on the same record. Nothing was written. Refresh and check the result.",
+          "ConflictException: Another admin is already running this on the same record. Nothing was written. Refresh and check the result."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

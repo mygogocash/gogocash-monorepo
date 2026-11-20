@@ -1,0 +1,5 @@
+# Build a service's own index fence before the first recorded step
+
+- Lesson: A service that builds its collections' indexes on first use (`ensureIndexReady` in `AdminMoneyOperationsService`, for two `autoIndex: false` schemas) sends its `createIndexes` commands in whichever recorded step runs first, so that step answers differently when it runs alone. Keep the instance Nest built (`capturedProvider` in `admin/money-operations/testing/recording-effects.ts`), run the fence once in `beforeAll` (`buildIndexFence`), and record the fence in steps of its own that reset it first (`forgetIndexFence`) and build it again after. The fence builds two collections in a `Promise.all`, one command per index, so the command log sorts a run of `createIndexes` among themselves, as it does a run of reads.
+- Why: #6405 Part 1, steps 063 (the first preview builds the fence: five `createIndexes` commands, three for the runs and two for the previews, before the preview is saved) and 064 (a fence that cannot be built answers 503 and saves nothing). Unbuilt, those five commands would land in whichever step ran first.
+- Source: #6405 Part 1
