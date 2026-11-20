@@ -1,3 +1,4 @@
+import { MongoSearchTermsAdapter } from './search-terms.mongo.adapter';
 import { SearchService } from './search.service';
 
 const OFFER_ID = '507f1f77bcf86cd799439011';
@@ -47,9 +48,11 @@ describe('SearchService persistent rules', () => {
       }),
     });
     service = new SearchService(
-      featuredModel as never,
+      new MongoSearchTermsAdapter(
+        featuredModel as never,
+        blacklistModel as never,
+      ),
       boostModel as never,
-      blacklistModel as never,
       offerModel as never,
       adminActivity as never,
     );
