@@ -644,6 +644,12 @@ export function describeDashboardMoneyPortContract(
           counted(6, { currency: ' usd ', payout: 10 }),
           // Text that reads as a number: the wallet's stages price the number.
           counted(18, { currency: 'TXT', payout: '20' }),
+          // Kept through `pending` alone.
+          counted(19, {
+            currency: 'PND',
+            conversion_status: 'pending',
+            payout: 3,
+          }),
           counted(7, { datetime_conversion: T(5), payout: 50 }),
           counted(8, { datetime_conversion: T(1), payout: 30 }),
           counted(9, { datetime_conversion: T(8), payout: 40 }),
@@ -665,6 +671,7 @@ export function describeDashboardMoneyPortContract(
             share('current', 'THB', 14_000, 9_800),
             share('current', 'USD', 1_000, 700),
             share('current', 'TXT', 2_000, 1_400),
+            share('current', 'PND', 300, 210),
             share('prior', 'THB', 12_000, 8_400),
           ]),
         );
@@ -1011,6 +1018,14 @@ export function describeDashboardMoneyPortContract(
             payout: 4,
             sale_amount: 40,
           }),
+          // Kept through `paid` alone, trimmed and in lower case.
+          counted(first + 9, {
+            datetime_conversion: T(day),
+            currency: 'GBP',
+            conversion_status: '  PAID  ',
+            payout: 6,
+            sale_amount: 60,
+          }),
         ];
         await harness.store('conversions', ...lines(15, 1), ...lines(5, 21));
         const expected = [
@@ -1018,13 +1033,104 @@ export function describeDashboardMoneyPortContract(
           { _id: 'EUR', conversions: 2, gmv: 30, payout: 3 },
           { _id: 'USD', conversions: 2, gmv: 100, payout: 10 },
           { _id: '', conversions: 1, gmv: 40, payout: 4 },
+          { _id: 'GBP', conversions: 1, gmv: 60, payout: 6 },
           { _id: 'JPY', conversions: 1, gmv: 30, payout: 3 },
         ];
         const facets = await insights(WINDOW);
         expect(money(facets.currencyBreakdown)).toEqual(expected);
         expect(money(facets.priorCurrencyBreakdown)).toEqual(expected);
         // The totals keep THB-eligible money only.
-        expect(facets.currentTotals).toEqual([totals(9, 15, 150)]);
+        expect(facets.currentTotals).toEqual([totals(10, 15, 150)]);
+      });
+
+      it('adds the money of each eligible status in every money facet, and keeps USD out of the THB money', async () => {
+        const order = (n: number, day: number, fields: Row) =>
+          counted(n, {
+            datetime_conversion: T(day),
+            source: 'involve',
+            offer_id: 61,
+            ...fields,
+          });
+        // One order per eligible status, each kept through it alone, then
+        // two counted with no THB money: one not eligible, one in USD.
+        const orders = (day: number, first: number) => [
+          order(first, day, { payout: 1, sale_amount: 10 }),
+          order(first + 1, day, {
+            conversion_status: 'pending',
+            payout: 2,
+            sale_amount: 20,
+          }),
+          order(first + 2, day, {
+            conversion_status: 'paid',
+            payout: 4,
+            sale_amount: 40,
+          }),
+          order(first + 3, day, {
+            conversion_status: 'yet to consume',
+            payout: 8,
+            sale_amount: 80,
+          }),
+          order(first + 4, day, {
+            conversion_status: 'rejected',
+            payout: 16,
+            sale_amount: 160,
+          }),
+          order(first + 5, day, {
+            currency: 'USD',
+            payout: 32,
+            sale_amount: 320,
+          }),
+        ];
+        await harness.store('conversions', ...orders(15, 1), ...orders(5, 11));
+        const facets = await insights(WINDOW);
+        // THB-eligible money: 1 + 2 + 4 + 8, and 10 + 20 + 40 + 80.
+        expect(facets.currentTotals).toEqual([totals(6, 15, 150)]);
+        expect(facets.priorTotals).toEqual([totals(6, 15, 150)]);
+        expect(facets.timeSeries).toEqual([
+          {
+            _id: '2026-11-15',
+            count: 6,
+            totalPayout: 15,
+            totalSaleAmount: 150,
+          },
+        ]);
+        expect(
+          facets.topOffers.map((row) => [row.conversions, row.gmv, row.payout]),
+        ).toEqual([[6, 150, 15]]);
+        expect(
+          facets.networkBreakdown.map((row) => [
+            row._id,
+            row.conversions,
+            row.gmv,
+            row.payout,
+          ]),
+        ).toEqual([['involve', 6, 150, 15]]);
+        // Eligible money in its own currency.
+        const thb = { conversions: 5, gmv: 150, payout: 15 };
+        const usd = { conversions: 1, gmv: 320, payout: 32 };
+        const lines = [
+          { _id: 'THB', ...thb },
+          { _id: 'USD', ...usd },
+        ];
+        expect(facets.currencyBreakdown).toEqual(lines);
+        expect(facets.priorCurrencyBreakdown).toEqual(lines);
+        const brand = {
+          networkId: 'involve',
+          providerAccount: 'default',
+          offerId: 61,
+        };
+        expect(byId(facets.topOfferCurrencies)).toEqual(
+          byId([
+            { _id: { ...brand, currency: 'THB' }, ...thb },
+            { _id: { ...brand, currency: 'USD' }, ...usd },
+          ]),
+        );
+        expect(byId(facets.networkCurrencies)).toEqual(
+          byId([
+            { _id: { networkId: 'involve', currency: 'THB' }, ...thb },
+            { _id: { networkId: 'involve', currency: 'USD' }, ...usd },
+          ]),
+        );
       });
 
       it('gives each Top brands identity and each partner its money per currency key', async () => {

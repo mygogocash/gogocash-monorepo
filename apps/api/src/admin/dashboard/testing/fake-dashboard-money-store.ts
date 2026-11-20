@@ -15,8 +15,9 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *   comparisons follow MongoDB's order across types, `$cond`, `$and` and
  *   `$or` treat false, null, missing and 0 as false, `$trim` takes text only,
  *   `$$name.field` reads a variable's field, `$dateToString` works at a fixed
- *   offset (UTC when none is given), and a document of expressions leaves out
- *   a key whose value is missing;
+ *   offset (UTC when none is given), a `$regexMatch` pattern ending in `$`
+ *   also matches before a final newline (as PCRE reads it), and a document of
+ *   expressions leaves out a key whose value is missing;
  * - a pipeline runs `$match`, `$project` (inclusions, `_id: 0`),
  *   `$addFields`, `$lookup` (by a local and a foreign field, or by `let`,
  *   each with its own pipeline), `$unwind`, `$group` (`$sum`, `$top`,
@@ -179,6 +180,20 @@ function numbers(values: unknown[], what: string): number[] | null {
     throw new Error(`the fake store does ${what} on numbers only`);
   }
   return values as number[];
+}
+
+/**
+ * A `$regexMatch` pattern as MongoDB's PCRE reads its end: a `$` that ends the
+ * pattern, unescaped, also matches before a final newline, where JavaScript's
+ * `$` matches only at the very end. A multiline pattern is left as it is.
+ */
+function pcreEnd(regex: string, options: string): string {
+  if (options.includes('m') || !regex.endsWith('$')) return regex;
+  let slashes = 0;
+  for (let at = regex.length - 2; at >= 0 && regex[at] === '\\'; at -= 1) {
+    slashes += 1;
+  }
+  return slashes % 2 === 0 ? `${regex.slice(0, -1)}(?=\\n?$)` : regex;
 }
 
 function convert(spec: Row, doc: Row, vars: Vars): unknown {
@@ -345,7 +360,8 @@ function expr(e: unknown, doc: Row, vars: Vars): unknown {
       if (typeof input !== 'string') {
         throw new Error('$regexMatch needs text');
       }
-      return new RegExp(String(spec.regex), String(spec.options ?? '')).test(
+      const options = String(spec.options ?? '');
+      return new RegExp(pcreEnd(String(spec.regex), options), options).test(
         input,
       );
     }
