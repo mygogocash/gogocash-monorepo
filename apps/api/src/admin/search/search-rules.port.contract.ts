@@ -16,6 +16,11 @@ import type { SearchRulesPort } from './search-rules.port';
  *   row a plausible added predicate would drop (an inactive or blocked rule,
  *   a rejected shop), so an adapter that narrows a read or a write by id
  *   fails too.
+ * - The id no row has sorts below every stored rule and shop, and each
+ *   unknown-id test stores a row above it, so a read or a write whose id
+ *   clause is widened upward (`_id: { $gte: id }`) reaches that row and
+ *   fails. The decoy stored before each target catches an id clause that is
+ *   dropped or widened downward (`$lte`).
  * - The two filtered reads have a decoy for each clause: an inactive rule
  *   beside rules that are active, missing or null; for the boost list, a row
  *   that matches only through each branch of its `$or` (a `'boost'` rule, and
@@ -52,8 +57,12 @@ const hexOf = (prefix: string, n: number) =>
 const ruleId = (n: number) => hexOf('6425e1', n);
 /** A shop's id, as the port takes and answers it. */
 const offerId = (n: number) => hexOf('6425e2', n);
-/** An id no stored row has. */
-const NO_SUCH_ID = hexOf('6425ef', 1);
+/**
+ * An id no stored row has. It sorts below every stored rule (`6425e1...`)
+ * and shop (`6425e2...`), so an adapter that widens an id clause upward
+ * (`_id: { $gte: id }`) finds a stored row for it (#6858 review L1).
+ */
+const NO_SUCH_ID = hexOf('6425e0', 1);
 
 /** A stored rule with every field the schema has. */
 function rule(n: number, overrides: Row = {}): Row {
@@ -335,6 +344,7 @@ export function describeSearchRulesPortContract(
       });
 
       it('answers null for an id no rule has', async () => {
+        // Rule 1 sorts above this id, so a read widened to `$gte` finds it.
         await harness.store('rules', rule(1));
         await harness.store(
           'offers',
@@ -380,6 +390,7 @@ export function describeSearchRulesPortContract(
       });
 
       it('answers null for an id no rule has', async () => {
+        // Rule 1 sorts above this id, so a read widened to `$gte` finds it.
         await harness.store('rules', rule(1));
         await harness.store(
           'offers',
@@ -614,6 +625,7 @@ export function describeSearchRulesPortContract(
       });
 
       it('answers null for an id no rule has, and writes and creates nothing', async () => {
+        // Rule 1 sorts above this id, so a write widened to `$gte` changes it.
         await harness.store('rules', rule(1));
 
         await expect(
@@ -658,6 +670,7 @@ export function describeSearchRulesPortContract(
       });
 
       it('changes nothing for an id no rule has, and does not fail', async () => {
+        // Rule 1 sorts above this id, so a delete widened to `$gte` removes it.
         await harness.store('rules', rule(1));
 
         await expect(port.deleteRule(NO_SUCH_ID)).resolves.toBeUndefined();
@@ -713,6 +726,7 @@ export function describeSearchRulesPortContract(
       });
 
       it('answers null for an id no shop has', async () => {
+        // Shop 1 sorts above this id, so a read widened to `$gte` finds it.
         await harness.store('offers', offer(1));
         await harness.store(
           'rules',

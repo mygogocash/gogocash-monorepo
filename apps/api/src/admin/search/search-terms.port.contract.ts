@@ -15,6 +15,11 @@ import type { SearchTermsPort } from './search-terms.port';
  * - Every read by id and every write has a decoy row stored BEFORE the row it
  *   targets, so a call that loses its id reaches the decoy, and each test
  *   checks the decoy is untouched.
+ * - The id no row has sorts below every stored term and entry, and each
+ *   unknown-id test stores a row above it, so a read or a write whose id
+ *   clause is widened upward (`_id: { $gte: id }`) reaches that row and
+ *   fails. The decoy stored before each target catches an id clause that is
+ *   dropped or widened downward (`$lte`).
  * - The import's one filter, the term, has decoys that differ from the
  *   imported word in case alone, each next to a row that matches it.
  * - Each list pins its sort with rows stored against it, values of every
@@ -47,8 +52,12 @@ const hexOf = (prefix: string, n: number) =>
 const termId = (n: number) => hexOf('6425a1', n);
 /** A blacklist entry's id, as the port takes and answers it. */
 const entryId = (n: number) => hexOf('6425b2', n);
-/** An id no stored row has. */
-const NO_SUCH_ID = hexOf('6425ff', 1);
+/**
+ * An id no stored row has. It sorts below every stored term (`6425a1...`)
+ * and entry (`6425b2...`), so an adapter that widens an id clause upward
+ * (`_id: { $gte: id }`) finds a stored row for it (#6858 review L1).
+ */
+const NO_SUCH_ID = hexOf('6425a0', 1);
 
 /** A stored featured term with every field the schema has. */
 function term(n: number, overrides: Row = {}): Row {
@@ -271,6 +280,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('answers null for an id no term has', async () => {
+        // Term 1 sorts above this id, so a read widened to `$gte` finds it.
         await harness.store('featured', term(1));
         await harness.store(
           'blacklist',
@@ -359,6 +369,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('answers null for an id no term has, and writes and creates nothing', async () => {
+        // Term 1 sorts above this id, so a write widened to `$gte` changes it.
         await harness.store('featured', term(1));
 
         await expect(
@@ -401,6 +412,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('changes nothing for an id no term has, and does not fail', async () => {
+        // Term 1 sorts above this id, so a delete widened to `$gte` removes it.
         await harness.store('featured', term(1));
 
         await expect(
@@ -457,6 +469,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('changes and creates nothing for an id no term has, and still places the others', async () => {
+        // Term 1 sorts above this id, so a filter widened to `$gte` moves it.
         await harness.store('featured', term(1), term(2));
 
         await port.reorderFeaturedTerms([NO_SUCH_ID, termId(2)]);
@@ -632,6 +645,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('answers null for an id no entry has', async () => {
+        // Entry 1 sorts above this id, so a read widened to `$gte` finds it.
         await harness.store('blacklist', entry(1));
         await harness.store(
           'featured',
@@ -660,6 +674,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('changes nothing for an id no entry has, and does not fail', async () => {
+        // Entry 1 sorts above this id, so a delete widened to `$gte` removes it.
         await harness.store('blacklist', entry(1));
 
         await expect(
