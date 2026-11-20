@@ -38,6 +38,18 @@ function read(path: string): string {
 
 const CONTRACT = read("packages/contracts/src/admin-v2-money-home.ts");
 const API_SERVICE = read("apps/api/src/admin/dashboard/dashboard.service.ts");
+// #6402 Part 11 moved the money reads' rules and pipelines out of the
+// service: the port holds the money words, the adapter the queries.
+const API_MONEY_PORT = read(
+  "apps/api/src/admin/dashboard/dashboard-money.port.ts",
+);
+const API_MONEY_ADAPTER = read(
+  "apps/api/src/admin/dashboard/dashboard-money.mongo.adapter.ts",
+);
+/** The dashboard's three files, so a pin finds its rule wherever it lives. */
+const API_DASHBOARD = [API_SERVICE, API_MONEY_PORT, API_MONEY_ADAPTER].join(
+  "\n",
+);
 const API_CONTROLLER = read(
   "apps/api/src/admin/dashboard/dashboard.controller.ts",
 );
@@ -94,26 +106,28 @@ function literalKeys(block: string, indent: number): string[] {
   return [...new Set([...block.matchAll(pattern)].map((m) => m[1]))].sort();
 }
 
-/** What a pattern's first group captures in the API's dashboard service. */
+/** What a pattern's first group captures in the API's dashboard files. */
 function serviceBlock(pattern: RegExp, label: string): string {
-  const match = API_SERVICE.match(pattern);
-  expect(match, `${label} not found in dashboard.service.ts`).toBeTruthy();
+  const match = API_DASHBOARD.match(pattern);
+  expect(match, `${label} not found in the dashboard files`).toBeTruthy();
   return match![1];
 }
 
 /**
- * The one match of a pattern in the API's dashboard service, as its first
+ * The one match of a pattern in the API's dashboard files, as its first
  * group. Zero or several matches fail: a renamed site fails here instead of
- * matching a copy of its rule somewhere else in the file.
+ * matching a copy of its rule somewhere else in them.
  */
 function onlyCapture(pattern: RegExp, label: string): string {
   const flags = pattern.flags.includes("g")
     ? pattern.flags
     : `${pattern.flags}g`;
-  const matches = [...API_SERVICE.matchAll(new RegExp(pattern.source, flags))];
+  const matches = [
+    ...API_DASHBOARD.matchAll(new RegExp(pattern.source, flags)),
+  ];
   expect(
     matches.length,
-    `${label}: exactly one match in dashboard.service.ts`,
+    `${label}: exactly one match in the dashboard files`,
   ).toBe(1);
   return matches[0][1];
 }
@@ -124,19 +138,22 @@ const functionText = (name: string) =>
     new RegExp(`\\n(function ${name}\\([\\s\\S]*?\\n\\})\\n`),
     `function ${name}`,
   );
-/** A top-level one-line `const`, by name. */
+/** A top-level one-line `const`, by name, exported or not. */
 const constText = (name: string) =>
-  onlyCapture(new RegExp(`\\n(const ${name} = [^\\n]*;)\\n`), `const ${name}`);
-/** A `$facet` stage's array, by key (the key and its closing `],` sit at twelve spaces). */
+  onlyCapture(
+    new RegExp(`\\n(?:export )?(const ${name} = [^\\n]*;)\\n`),
+    `const ${name}`,
+  );
+/** A `$facet` stage's array, by key (the key and its closing `],` sit at ten spaces). */
 const facetText = (key: string) =>
   onlyCapture(
-    new RegExp(`\\n( {12}${key}: \\[[\\s\\S]*?\\n {12}\\],)`),
+    new RegExp(`\\n( {10}${key}: \\[[\\s\\S]*?\\n {10}\\],)`),
     `the ${key} facet`,
   );
 /** The Top brands facet, from its key up to its logo join. */
 const topOffersFacetText = () =>
   onlyCapture(
-    /\n( {12}topOffers: \[[\s\S]*?topOfferLogoLookup\(\),)/,
+    /\n( {10}topOffers: \[[\s\S]*?topOfferLogoLookup\(\),)/,
     "the Top brands facet",
   );
 /** The prior-period money stages (`priorCurrencyBreakdownStages`). */
@@ -530,7 +547,7 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     // #5456: `yet to consume` (a travel booking before its stay) is open money.
     expect(
       onlyCapture(
-        /\n(const FINANCIAL_INCLUDED_STATUSES = \[[\s\S]*?\] as const;)\n/,
+        /\n(?:export )?(const FINANCIAL_INCLUDED_STATUSES = \[[\s\S]*?\] as const;)\n/,
         "const FINANCIAL_INCLUDED_STATUSES",
       ),
     ).toBe(
@@ -615,10 +632,10 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     const topFacet = topOffersFacetText();
     expect(topFacet).toContain("sortBy: { datetime_conversion: -1, _id: -1 },");
     expect(topFacet).toContain(
-      "conversions: -1,\n                  '_id.networkId': 1,\n                  '_id.providerAccount': 1,\n                  '_id.offerId': 1,",
+      "conversions: -1,\n                '_id.networkId': 1,\n                '_id.providerAccount': 1,\n                '_id.offerId': 1,",
     );
     expect(topFacet).toContain(
-      `{ $limit: ${ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT} },\n              topOfferLogoLookup(),`,
+      `{ $limit: ${ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT} },\n            topOfferLogoLookup(),`,
     );
     // The row order of the lines, and the partner names.
     expect(functionText("byConversionsThenCurrency")).toContain(
@@ -658,8 +675,10 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(API_SERVICE).toContain(
       "return fee ? this.readCurrencyShare(window, countrySet, fee) : null;",
     );
-    expect(API_SERVICE).toContain("{ maxTimeMS: SHARE_READ_MAX_TIME_MS },");
-    expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
+    expect(API_MONEY_ADAPTER).toContain(
+      "{ maxTimeMS: SHARE_READ_MAX_TIME_MS },",
+    );
+    expect(API_DASHBOARD).not.toContain("currencyShare: currencyShareStages(");
     // #4965: the money waiting on member bank details, in a bounded read of
     // its own: every currency in the admin's countries, requests only, each
     // with every live MyCashback half whose money is still to be sent
@@ -704,7 +723,7 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(awaitingLines).toContain(
       "currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),",
     );
-    expect(API_SERVICE).toContain(
+    expect(API_MONEY_ADAPTER).toContain(
       "{ maxTimeMS: AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS },",
     );
     expect(constText("AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS")).toBe(

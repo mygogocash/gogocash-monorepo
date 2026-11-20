@@ -1,0 +1,5 @@
+# A fake built on the payout evaluator is more lenient than MongoDB
+
+- Lesson: `evaluate` in `test-support/payout-new-evaluator.ts` was written for the wallet's payout stages, and three of its readings are looser than MongoDB's. `$$half.amount_total` reads a variable named `half.amount_total` (undefined, so `$convert` answers its `onNull`). Arithmetic lets JavaScript coerce text (`'20' * 30` is 600, where MongoDB refuses `$multiply` on a string and fails the read). And it has no `$lte`, so a mutant that writes one dies as a refusal, not an assertion. A fake store that runs a contract's pipelines should read expressions itself: numbers-only arithmetic, `$$name.field`, MongoDB's truthiness and its order across types.
+- Why: #6402 Part 11. The bank-details contract first failed on the fake only (every half added 0). A mutant that dropped the share read's `numericMongoField` on `payout` passed both contract runs until a text payout row and a strict fake were added. The two age-bucket `$lt` to `$lte` mutants died on the fake only as refusals.
+- Source: #6851 (#6402 Part 11, the dashboard money reads)

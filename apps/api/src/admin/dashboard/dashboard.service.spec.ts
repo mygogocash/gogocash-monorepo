@@ -16,6 +16,7 @@ import {
 } from '../../withdraw/withdraw-status';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
 import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
+import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
 import {
   DashboardService,
   buildQuestCountsPipeline,
@@ -97,8 +98,10 @@ describe('DashboardService response contract', () => {
         pointModel as never,
         withdrawModel as never,
       ),
-      conversionModel as never,
-      withdrawModel as never,
+      new MongoDashboardMoneyAdapter(
+        conversionModel as never,
+        withdrawModel as never,
+      ),
       questModel as never,
       deeplinkModel as never,
       offerModel as never,
@@ -1836,15 +1839,17 @@ describe('DashboardService response contract', () => {
           pointModel as never,
           withdrawModel as never,
         ),
-        conversionModel as never,
-        withdrawModel as never,
+        new MongoDashboardMoneyAdapter(
+          conversionModel as never,
+          withdrawModel as never,
+          model as never,
+        ),
         questModel as never,
         deeplinkModel as never,
         offerModel as never,
         favoriteOfferModel as never,
         pointModel as never,
         cacheManager as never,
-        model as never,
       );
     }
 

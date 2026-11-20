@@ -12,7 +12,6 @@ import { Quest } from 'src/point/schemas/quest.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import { AdminModule } from '../admin.module';
@@ -82,17 +81,15 @@ describe("the dashboard member port's wiring (#6402 Part 10)", () => {
     )
       .sort((a, b) => a.index - b.index)
       .map((entry) => entry.param);
-    // The models Part 11 moves, the cache, and the optional Fee Structure.
+    // #6402 Part 11 moved the Conversion, Withdraw and Fee Structure reads
+    // behind the money port: the models Part 11b moves, and the cache.
     expect(declared).toEqual([
-      getModelToken(Conversion.name),
-      getModelToken(Withdraw.name),
       getModelToken(Quest.name),
       getModelToken(Deeplink.name),
       getModelToken(Offer.name),
       getModelToken(FavoriteOffer.name),
       getModelToken(Point.name),
       CACHE_MANAGER,
-      getModelToken(FeeRate.name),
     ]);
   });
 
