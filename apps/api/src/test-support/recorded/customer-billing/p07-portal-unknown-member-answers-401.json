@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/portal"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-lqcF7DlDn0+smrxm4jwE0b80FpQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User email is required for billing",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/portal"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000063\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/portal → 401: User email is required for billing",
+        "UnauthorizedException: User email is required for billing"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

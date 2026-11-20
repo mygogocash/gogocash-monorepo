@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/gogopass"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "127",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7f-YeQ4rVIVX/37XQXYeiQ8YjKky4I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "GET /customer-billing/gogopass → 500: mongo down",
+        "Error: mongo down"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

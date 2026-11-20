@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/checkout",
+    "body": {
+      "tier": "gold",
+      "interval": "month"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-ppsKMuQjDHkXOfX6b4QXZnYeMwA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "tier must be one of the following values: starter, plus, pro",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/checkout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/checkout → 400: Bad Request Exception",
+        "BadRequestException: Bad Request Exception"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

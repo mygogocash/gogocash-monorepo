@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "GoGoPassIndexReadinessService",
+    "method": "assertReady",
+    "state": "uniq_gogopass_withdraw_benefit with the en collation"
+  },
+  "output": {
+    "threw": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "message": "Membership storage is not ready. Run the controlled GoGoPass index migration before enabling billing.",
+      "error": "Service Unavailable",
+      "statusCode": 503
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"users\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

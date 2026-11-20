@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/checkout",
+    "body": {
+      "tier": "starter",
+      "interval": "month"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-Stkvqb7oBS7dm9wxyON+t7CO1AI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Missing authenticated user",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/checkout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/checkout → 401: Missing authenticated user",
+        "UnauthorizedException: Missing authenticated user"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

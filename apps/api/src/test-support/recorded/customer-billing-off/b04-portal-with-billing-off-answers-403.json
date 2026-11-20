@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/portal"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-PK9ZNlen08lxC2w3BbsgzZBR8nQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Billing is temporarily unavailable. Please try again later or contact support.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/portal"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/portal → 403: Billing is temporarily unavailable. Please try again later or contact support.",
+        "ForbiddenException: Billing is temporarily unavailable. Please try again later or contact support."
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

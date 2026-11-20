@@ -1,0 +1,18 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "gatherForUser",
+    "state": "users findById rejects",
+    "userId": "640401000000000000000001"
+  },
+  "output": {
+    "threw": "Error",
+    "message": "mongo down"
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

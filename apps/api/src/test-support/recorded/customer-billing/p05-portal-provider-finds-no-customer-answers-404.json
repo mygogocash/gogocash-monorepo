@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/portal"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-+Bv59gQYiI5xc2hQ0gr7benst+M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "No Stripe customer found for this account. Subscribe once from membership first.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/portal"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/portal → 404: No Stripe customer found for this account. Subscribe once from membership first.",
+        "NotFoundException: No Stripe customer found for this account. Subscribe once from membership first."
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [
+      {
+        "call": "createBillingPortalSession",
+        "input": {
+          "customerEmail": "member.1@example.invalid",
+          "returnUrl": "https://shop.example.invalid/en/membership",
+          "userId": "640401000000000000000001"
+        }
+      }
+    ],
+    "revenuecat": [],
+    "quest": []
+  }
+}

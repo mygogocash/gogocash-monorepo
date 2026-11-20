@@ -1,0 +1,26 @@
+{
+  "call": {
+    "service": "GoGoPassIndexReadinessService",
+    "method": "assertReady",
+    "state": "gogopass_enrollment_permits.gogopass_permit_status_expiry missing"
+  },
+  "output": {
+    "threw": "ServiceUnavailableException",
+    "status": 503,
+    "response": {
+      "message": "Membership storage is not ready. Run the controlled GoGoPass index migration before enabling billing.",
+      "error": "Service Unavailable",
+      "statusCode": 503
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"users\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/subscription"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "43",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2b-LQnUSREdNpRX6iOrIDC2zFbS7UE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "enabled": false,
+      "status": "email_required"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000009\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

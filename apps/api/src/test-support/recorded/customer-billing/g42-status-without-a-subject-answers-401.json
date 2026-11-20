@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/gogopass"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-WSSosBOuiwQswYf9lt3g1rFaoAA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Missing authenticated user",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "GET /customer-billing/gogopass → 401: Missing authenticated user",
+        "UnauthorizedException: Missing authenticated user"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

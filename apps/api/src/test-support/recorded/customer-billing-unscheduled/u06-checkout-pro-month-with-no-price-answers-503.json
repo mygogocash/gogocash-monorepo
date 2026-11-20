@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/checkout",
+    "body": {
+      "tier": "pro",
+      "interval": "month"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "185",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b9-5OWpydW8IvtdZr0Ap+ygPJe4bRI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "This plan isn't available right now. Please try again later or contact support.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/checkout"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "Billing price is not configured for plan \"pro:month\"."
+      ],
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/checkout → 503: This plan isn't available right now. Please try again later or contact support.",
+        "ServiceUnavailableException: This plan isn't available right now. Please try again later or contact support."
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

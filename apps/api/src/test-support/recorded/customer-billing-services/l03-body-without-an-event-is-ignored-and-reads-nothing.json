@@ -1,0 +1,23 @@
+{
+  "call": {
+    "service": "GoGoPassBillingLedgerService",
+    "method": "recordWebhookEvent",
+    "state": "no event",
+    "payload": {
+      "api_version": "1.0"
+    },
+    "receivedAt": "2026-11-15T05:00:00.000Z",
+    "env": {
+      "GOGOPASS_BILLING_LEDGER_ENABLED": "1"
+    }
+  },
+  "output": {
+    "returned": "ignored"
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "gatherForUser",
+    "state": "no revenuecat_app_user_id",
+    "userId": "64040100000000000000000a"
+  },
+  "output": {
+    "returned": {
+      "goGoPassBilling": [
+        {
+          "eventType": "initial",
+          "occurredAt": "2026-10-05T00:00:00.000Z",
+          "store": "app_store",
+          "environment": "production"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64040100000000000000000a\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64040100000000000000000a\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64040100000000000000000a\"}]}}]},\"sort\":{\"observed_at\":1,\"_id\":1},\"projection\":{\"_id\":1,\"event_type\":1,\"observed_at\":1,\"product_id\":1,\"new_product_id\":1,\"period_type\":1,\"store\":1,\"environment\":1,\"price_minor\":1,\"currency\":1,\"reason\":1,\"is_family_share\":1,\"purchased_at\":1,\"expires_at\":1}}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

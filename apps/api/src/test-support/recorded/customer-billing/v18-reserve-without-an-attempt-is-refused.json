@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/gogopass/permit",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "253",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fd-2sS7E4lvDvzY5dswRsl4Z4Pycys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "attemptId must match /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i regular expression, attemptId must be a string",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass/permit"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/gogopass/permit → 400: Bad Request Exception",
+        "BadRequestException: Bad Request Exception"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

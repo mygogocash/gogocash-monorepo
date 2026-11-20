@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/gogopass"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "434",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b2-m1daeaIlxLoaDPR1DWrR9OLLloI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "allowedProductIds": [
+        "gogopass_annual_thb_v2",
+        "gogopass_monthly_thb_v2"
+      ],
+      "appUserId": "00000000-0000-4000-8000-000000000001",
+      "enabled": true,
+      "entitlementId": "gogopass",
+      "isActive": false,
+      "status": "none",
+      "purchaseOpensAt": "2026-11-15T04:00:00.000Z",
+      "enrollment": {
+        "enrollmentOpen": true,
+        "maxMembers": 100
+      },
+      "benefits": {
+        "active": false,
+        "questBoostPercent": 20,
+        "ratingBoostPercent": 20,
+        "withdrawFeeWaiverCapThb": 20,
+        "withdrawFeeWaiversPerMonth": 2
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"aggregate\":\"gogopass_enrollment_permits\",\"pipeline\":[{\"$match\":{\"$or\":[{\"status\":\"activated\"},{\"status\":\"purchase_started\"},{\"status\":\"reserved\",\"reserved_until\":{\"$gt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"quests\",\"pipeline\":[{\"$match\":{\"$or\":[{\"reward_model\":{\"$ne\":\"task_v2\"}},{\"provisional_scoring.state\":{\"$in\":[\"live\",\"frozen\"]}},{\"tasks\":{\"$elemMatch\":{\"enabled\":{\"$ne\":false},\"task_type\":\"brand_purchase\",\"$or\":[{\"points\":{\"$gt\":0}},{\"extra_point\":{\"$gt\":0}}]}}}],\"publication_status\":{\"$ne\":\"draft\"},\"status\":{\"$ne\":\"close\"},\"end_date\":{\"$gte\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"gogopass_enrollment_permits\",\"filter\":{\"user_id\":{\"$oid\":\"640401000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"640401000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"membershiptiers\",\"filter\":{\"_id\":{\"$oid\":\"640402000000000000000001\"}},\"projection\":{\"assignment_fence\":0},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"users\",\"query\":{\"$or\":[{\"revenuecat_app_user_id\":{\"$exists\":false}},{\"revenuecat_app_user_id\":null},{\"revenuecat_app_user_id\":\"\"}],\"_id\":{\"$oid\":\"640401000000000000000002\"},\"anonymized_at\":null,\"deletion_requested_at\":null,\"disabled\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"revenuecat_app_user_id\":1},\"update\":{\"$set\":{\"revenuecat_app_user_id\":\"00000000-0000-4000-8000-000000000001\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640401000000000000000002"
+          },
+          "id_firebase": "synthetic-firebase-2",
+          "email": "member.2@example.invalid",
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "revenuecat_app_user_id": "00000000-0000-4000-8000-000000000001"
+        }
+      }
+    ],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": [
+      {
+        "call": "enabled",
+        "answered": true
+      },
+      {
+        "call": "durableJournalRequired",
+        "answered": "required"
+      }
+    ]
+  }
+}

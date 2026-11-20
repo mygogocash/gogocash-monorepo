@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/gogopass"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-5+aoibaRPTMmPH7bXihcwPu6ptM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000002\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"users\",\"query\":{\"$or\":[{\"revenuecat_app_user_id\":{\"$exists\":false}},{\"revenuecat_app_user_id\":null},{\"revenuecat_app_user_id\":\"\"}],\"_id\":{\"$oid\":\"640401000000000000000002\"},\"anonymized_at\":null,\"deletion_requested_at\":null,\"disabled\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"revenuecat_app_user_id\":1},\"update\":{\"$set\":{\"revenuecat_app_user_id\":\"00000000-0000-4000-8000-000000000001\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "GET /customer-billing/gogopass → 401: User not found",
+        "UnauthorizedException: User not found"
+      ]
+    ],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640401000000000000000002"
+          },
+          "id_firebase": "synthetic-firebase-2",
+          "email": "member.2@example.invalid",
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "deletion_requested_at": {
+            "$date": "2026-11-15T04:59:00.000Z"
+          }
+        }
+      }
+    ],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

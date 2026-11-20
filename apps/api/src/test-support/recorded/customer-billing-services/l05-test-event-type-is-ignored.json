@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "GoGoPassBillingLedgerService",
+    "method": "recordWebhookEvent",
+    "state": "type TEST",
+    "payload": {
+      "api_version": "1.0",
+      "event": {
+        "id": "synthetic-event-0105",
+        "type": "TEST",
+        "app_user_id": "6404abcd-0000-4000-8000-000000000001"
+      }
+    },
+    "receivedAt": "2026-11-15T05:00:00.000Z",
+    "env": {
+      "GOGOPASS_BILLING_LEDGER_ENABLED": "1"
+    }
+  },
+  "output": {
+    "returned": "ignored"
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

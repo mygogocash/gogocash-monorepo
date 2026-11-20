@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/gogopass/sync"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-Bg3YUDXfJ21NHB9rg9y2Mnfu/R4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This account has a manual membership that must be reconciled before billing sync.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass/sync"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"disabled\":1,\"deletion_requested_at\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"findAndModify\":\"gogopass_enrollment_permits\",\"query\":{\"$or\":[{\"last_provider_inactive_at\":{\"$exists\":false}},{\"last_provider_inactive_at\":null},{\"last_provider_inactive_at\":{\"$lte\":{\"$date\":\"2026-11-15T04:30:00.000Z\"}}}],\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\",\"status\":\"purchase_started\",\"user_id\":{\"$oid\":\"640401000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"last_provider_inactive_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"last_provider_status\":\"expired\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$inc\":{\"provider_inactive_observations\":1}}}",
+      "{\"findAndModify\":\"gogopass_enrollment_permits\",\"query\":{\"app_user_id\":\"6404abcd-0000-4000-8000-000000000001\",\"status\":\"purchase_started\",\"user_id\":{\"$oid\":\"640401000000000000000001\"},\"last_provider_inactive_at\":{\"$lte\":{\"$date\":\"2026-11-15T04:30:00.000Z\"}},\"provider_inactive_observations\":{\"$gte\":11},\"purchase_started_at\":{\"$lte\":{\"$date\":\"2026-11-12T05:00:00.000Z\"}}},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$unset\":{\"activated_at\":\"\",\"app_user_id\":\"\",\"last_provider_inactive_at\":\"\",\"last_provider_status\":\"\",\"provider_inactive_observations\":\"\",\"purchase_started_at\":\"\",\"reservation_attempt_id\":\"\",\"reserved_until\":\"\",\"user_id\":\"\"},\"$set\":{\"status\":\"available\",\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}},\"$push\":{\"reconciliation_history\":{\"$each\":[{\"action\":\"released_after_provider_inactive\",\"at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"eligible_after\":{\"$date\":\"2026-11-12T05:00:00.000Z\"},\"inactive_observations\":12,\"provider_status\":\"expired\"}],\"$slice\":-20}}}}",
+      "{\"findAndModify\":\"memberships\",\"query\":{\"$or\":[{\"provider_observed_at\":{\"$exists\":false}},{\"provider_observed_at\":{\"$lte\":{\"$date\":\"2026-11-15T04:59:00.000Z\"}}}],\"benefits_terminated_at\":{\"$exists\":false},\"user_id\":{\"$oid\":\"640401000000000000000001\"},\"source\":\"revenuecat\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"end_date\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"last_verified_at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"provider_entitlement_periods\":[{\"start_date\":{\"$date\":\"2026-09-16T05:00:00.000Z\"},\"end_date\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"tier_id\":{\"$oid\":\"640402000000000000000001\"},\"entitlement_id\":\"gogopass\",\"product_id\":\"gogopass_monthly_thb_v2\",\"environment\":\"production\"}],\"provider_management_url\":\"https://billing.example.invalid/manage\",\"provider_status\":\"expired\",\"provider_observed_at\":{\"$date\":\"2026-11-15T04:59:00.000Z\"},\"status\":\"expired\",\"will_renew\":false,\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"users\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/gogopass/sync → 409: This account has a manual membership that must be reconciled before billing sync.",
+        "ConflictException: This account has a manual membership that must be reconciled before billing sync."
+      ]
+    ],
+    "users": [],
+    "memberships": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "640404000000000000000001"
+          },
+          "user_id": {
+            "$oid": "640401000000000000000001"
+          },
+          "tier_id": {
+            "$oid": "640402000000000000000001"
+          },
+          "tier_assignment_started_at": {
+            "$date": "2026-09-16T05:00:00.000Z"
+          },
+          "status": "active",
+          "start_date": {
+            "$date": "2026-09-16T05:00:00.000Z"
+          },
+          "end_date": {
+            "$date": "2026-11-25T05:00:00.000Z"
+          },
+          "cancelled_at": null,
+          "cancellation_reason": null,
+          "source": "admin",
+          "provider_app_user_id": "6404abcd-0000-4000-8000-000000000001",
+          "provider_entitlement_id": "gogopass",
+          "provider_product_id": "gogopass_monthly_thb_v2",
+          "provider_store": "app_store",
+          "provider_management_url": "https://billing.example.invalid/manage",
+          "provider_environment": "production",
+          "provider_status": "active",
+          "will_renew": true,
+          "original_purchase_at": {
+            "$date": "2026-09-16T05:00:00.000Z"
+          },
+          "last_verified_at": {
+            "$date": "2026-11-15T04:50:00.000Z"
+          },
+          "provider_observed_at": {
+            "$date": "2026-11-14T05:00:00.000Z"
+          },
+          "provider_entitlement_periods": [],
+          "createdAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [
+      {
+        "call": "getEntitlement",
+        "appUserId": "6404abcd-0000-4000-8000-000000000001"
+      }
+    ],
+    "quest": []
+  }
+}

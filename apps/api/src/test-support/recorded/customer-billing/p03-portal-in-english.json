@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/portal",
+    "body": {
+      "locale": "en"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "63",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3f-fVkeXpyYMnq5XIlHsbfiiCl9EV4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "url": "https://billing.example.invalid/portal/synthetic-0001"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [
+      {
+        "call": "createBillingPortalSession",
+        "input": {
+          "customerEmail": "member.1@example.invalid",
+          "returnUrl": "https://shop.example.invalid/en/membership",
+          "userId": "640401000000000000000001"
+        }
+      }
+    ],
+    "revenuecat": [],
+    "quest": []
+  }
+}

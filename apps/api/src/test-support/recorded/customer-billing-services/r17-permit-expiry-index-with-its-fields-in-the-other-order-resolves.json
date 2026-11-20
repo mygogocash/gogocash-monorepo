@@ -1,0 +1,24 @@
+{
+  "call": {
+    "service": "GoGoPassIndexReadinessService",
+    "method": "assertReady",
+    "state": "gogopass_permit_status_expiry on reserved_until then status"
+  },
+  "output": {
+    "returned": {
+      "$undefined": true
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"users\",\"cursor\":{}}",
+      "{\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_enrollment_permits\",\"cursor\":{}}",
+      "{\"listIndexes\":\"revenuecat_webhook_inbox\",\"cursor\":{}}",
+      "{\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

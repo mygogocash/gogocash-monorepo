@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/portal",
+    "body": {
+      "locale": "vi"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-aa0kQk+kgeKquMs5abck5ppH2BY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "locale must be one of the following values: en, th",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/portal"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/portal → 400: Bad Request Exception",
+        "BadRequestException: Bad Request Exception"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

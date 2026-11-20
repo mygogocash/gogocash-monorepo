@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/portal"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-cYJpC9t0m0pk6BR6raOOCtLYB9g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/portal"
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640401000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/portal → 500: stripe stand-in refused",
+        "Error: stripe stand-in refused"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [
+      {
+        "call": "createBillingPortalSession",
+        "input": {
+          "customerEmail": "member.1@example.invalid",
+          "returnUrl": "https://shop.example.invalid/en/membership",
+          "userId": "640401000000000000000001"
+        },
+        "threw": "stripe stand-in refused"
+      }
+    ],
+    "revenuecat": [],
+    "quest": []
+  }
+}

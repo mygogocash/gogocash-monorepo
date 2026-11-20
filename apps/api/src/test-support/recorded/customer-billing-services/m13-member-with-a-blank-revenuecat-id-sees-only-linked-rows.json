@@ -1,0 +1,59 @@
+{
+  "call": {
+    "service": "GoGoPassBillingMemberDataService",
+    "method": "pageForMember",
+    "state": "revenuecat_app_user_id blank",
+    "userId": "64040100000000000000000b",
+    "page": {
+      "$undefined": true
+    },
+    "limit": {
+      "$undefined": true
+    },
+    "env": {}
+  },
+  "output": {
+    "returned": {
+      "data": [
+        {
+          "id": "640403000000000000000012",
+          "event_type": "initial",
+          "occurred_at": "2026-10-08T00:00:00.000Z",
+          "product_id": null,
+          "new_product_id": null,
+          "period_type": null,
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": null,
+          "currency": null,
+          "reason": null,
+          "is_family_share": null,
+          "purchased_at": null,
+          "expires_at": null
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      },
+      "trial": {
+        "status": "unknown",
+        "first_event_at": null
+      },
+      "recording": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "{\"aggregate\":\"gogopass_billing_events\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64040100000000000000000b\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64040100000000000000000b\"}]}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64040100000000000000000b\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64040100000000000000000b\"}]}}]},{\"period_type\":\"trial\"},{\"environment\":{\"$ne\":\"sandbox\"}}]},\"sort\":{\"observed_at\":1,\"_id\":1},\"projection\":{\"observed_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64040100000000000000000b\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64040100000000000000000b\"}]}}]},\"sort\":{\"observed_at\":-1,\"_id\":-1},\"projection\":{\"_id\":1,\"event_type\":1,\"observed_at\":1,\"product_id\":1,\"new_product_id\":1,\"period_type\":1,\"store\":1,\"environment\":1,\"price_minor\":1,\"currency\":1,\"reason\":1,\"is_family_share\":1,\"purchased_at\":1,\"expires_at\":1},\"skip\":0,\"limit\":20}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64040100000000000000000b\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

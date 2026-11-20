@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/customer-billing/gogopass/permit/start",
+    "body": {
+      "attemptId": "aaaaaaaa-6404-4aaa-8aaa-000000000001"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-Ch/gcFofTBvX/nOJvj3paqW2IWA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "GoGoPass enrollment is temporarily unavailable.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/gogopass/permit/start"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "POST /customer-billing/gogopass/permit/start → 503: GoGoPass enrollment is temporarily unavailable.",
+        "ServiceUnavailableException: GoGoPass enrollment is temporarily unavailable."
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}

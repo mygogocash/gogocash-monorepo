@@ -1,0 +1,47 @@
+{
+  "call": {
+    "service": "GoGoPassBillingLedgerService",
+    "method": "recordWebhookEvent",
+    "state": "gogopass_billing_app_user missing",
+    "payload": {
+      "api_version": "1.0",
+      "event": {
+        "id": "synthetic-event-0127",
+        "type": "INITIAL_PURCHASE",
+        "app_user_id": "6404abcd-0000-4000-8000-000000000001",
+        "product_id": "gogopass_monthly_thb_v2",
+        "period_type": "NORMAL",
+        "purchased_at_ms": 1794718740000,
+        "expiration_at_ms": 1797310740000,
+        "event_timestamp_ms": 1794718770000,
+        "environment": "PRODUCTION",
+        "store": "APP_STORE",
+        "transaction_id": "txn-synthetic-event-0127",
+        "original_transaction_id": "txn-synthetic-event-0127",
+        "currency": "THB",
+        "price_in_purchased_currency": 49,
+        "is_family_share": false
+      }
+    },
+    "receivedAt": "2026-11-15T05:00:00.000Z",
+    "env": {
+      "GOGOPASS_BILLING_LEDGER_ENABLED": "1"
+    }
+  },
+  "output": {
+    "returned": "not_ready"
+  },
+  "effects": {
+    "commands": [
+      "{\"listIndexes\":\"gogopass_billing_events\",\"cursor\":{}}"
+    ],
+    "logs": [
+      [
+        "Logger.prototype.warn",
+        "GoGoPass billing ledger skipped initial: its indexes are not in place. Run migrate:gogopass-billing-ledger."
+      ]
+    ],
+    "ledgerRows": [],
+    "standIns": []
+  }
+}

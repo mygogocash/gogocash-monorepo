@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/customer-billing/subscription"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-VLvP4eTNMgd2r2J0LKXS3NARsi4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Missing authenticated user",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/customer-billing/subscription"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "logs": [
+      [
+        "Logger.prototype.error",
+        "GET /customer-billing/subscription → 401: Missing authenticated user",
+        "UnauthorizedException: Missing authenticated user"
+      ]
+    ],
+    "users": [],
+    "memberships": [],
+    "permits": [],
+    "stripe": [],
+    "revenuecat": [],
+    "quest": []
+  }
+}
