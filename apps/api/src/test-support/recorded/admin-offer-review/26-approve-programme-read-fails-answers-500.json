@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/36010000000000000000000c/approve"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-EPPfPlUE9DSUq37U+0PUmxmi0yU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:26:00.000Z",
+      "path": "/admin/offer/36010000000000000000000c/approve"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/36010000000000000000000c/approve -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

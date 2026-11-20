@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/find-campaign",
+    "body": {
+      "partner": "impact",
+      "link": "https://shop.example.invalid/c/alpha?aff=1"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "90",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5a-savSVqaWQ7V3gSjAFi/ckWVfMK0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "not_supported",
+      "message": "Impact is not supported for Find (no campaign API)."
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [],
+    "optimise": []
+  }
+}

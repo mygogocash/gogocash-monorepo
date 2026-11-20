@@ -1,0 +1,191 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/commission-management/fetch-best",
+    "body": {
+      "offerId": "360100000000000000000014",
+      "affiliateNetworkId": "involve_asia"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "343",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"157-xj1PVyRBMZzUk5cW62MyYf9t/E0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "bestRatePercent": 4,
+      "currency": "THB",
+      "suggestedDeeplink": "https://app.gogocash.co/shop/360100000000000000000014?currency=THB&affNetwork=involve_asia",
+      "trackingModel": "CPA",
+      "partnerRates": [
+        "4%"
+      ],
+      "offerName": "Synthetic Manual 20",
+      "affiliateNetworkId": "involve_asia",
+      "affiliateNetworkName": "Involve Asia",
+      "partnerMaxCap": null,
+      "adminMaxCap": null
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:51:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "offer.member_rate.above_partner",
+        "entity_type": "offer",
+        "entity_id": "360100000000000000000014",
+        "summary": "The partner's new rate puts the Manual member rate above partner x 70% (over_ceiling)",
+        "metadata": {
+          "trigger": "partner_sync",
+          "fee_mode": "manual",
+          "source": "involve",
+          "offer_id": 8020,
+          "market": "TH",
+          "brand_id": "360200000000000000000002",
+          "subject_ids": [
+            "360200000000000000000002"
+          ],
+          "fee_percent": 30,
+          "status": "over_ceiling",
+          "percent_ceiling": 2.8,
+          "findings": [
+            {
+              "field": "commission_store",
+              "member": "3%",
+              "ceiling": "2.8%"
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000014"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000014"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "fee_mode": 1,
+          "commission_store": 1,
+          "commissions": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000014"
+          }
+        },
+        "update": {
+          "$set": {
+            "commissions": [
+              {
+                "Commission": "4%"
+              }
+            ],
+            "tracking_link": "https://involve.example.invalid/alpha-refreshed",
+            "commission_tracking": "CPA",
+            "updatedAt": {
+              "$date": "2026-11-15T05:51:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000014"
+            },
+            "brand_id": {
+              "$oid": "360200000000000000000002"
+            },
+            "commission_store": 3,
+            "commission_tracking": "CPA",
+            "commissions": [
+              {
+                "Commission": "4%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "fee_mode": "manual",
+            "merchant_id": 8020,
+            "offer_id": 8020,
+            "offer_name": "Synthetic Manual 20",
+            "source": "involve",
+            "status": "approved",
+            "tracking_link": "https://involve.example.invalid/alpha-refreshed",
+            "updatedAt": {
+              "$date": "2026-11-15T05:51:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partner": [
+      [
+        "refreshOffer",
+        "involve",
+        "360100000000000000000014"
+      ]
+    ]
+  }
+}

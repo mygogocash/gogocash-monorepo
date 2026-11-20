@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/commission-management/fetch-best",
+    "body": {
+      "offerId": "360100000000000000000001",
+      "affiliateNetworkId": ""
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-8ApFoUJPoonbD4n1K2mCQc5q0/g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "affiliateNetworkId should not be empty",
+      "timestamp": "2026-11-15T05:32:00.000Z",
+      "path": "/admin/commission-management/fetch-best"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/commission-management/fetch-best -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "partner": []
+  }
+}

@@ -1,0 +1,236 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/sync-offers"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1053",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41d-f0nBKFU3QFlUs4nMhtJmO9uwMZM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "providers": [
+        {
+          "source": "involve",
+          "status": "upserted",
+          "upserted": 1
+        },
+        {
+          "source": "optimise",
+          "status": "skipped",
+          "reason": "disabled"
+        },
+        {
+          "source": "accesstrade",
+          "status": "skipped",
+          "reason": "disabled"
+        },
+        {
+          "source": "impact",
+          "status": "skipped",
+          "reason": "disabled"
+        }
+      ],
+      "pendingReviewAlerted": 0,
+      "coverage": [
+        {
+          "source": "involve",
+          "enabled": true,
+          "total": 5,
+          "approved": 2,
+          "pending_review": 2,
+          "rejected": 1,
+          "last_synced_at": "2026-11-13T01:00:00.000Z"
+        },
+        {
+          "source": "optimise",
+          "enabled": false,
+          "total": 2,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 1,
+          "last_synced_at": "2026-11-09T01:00:00.000Z"
+        },
+        {
+          "source": "accesstrade",
+          "enabled": false,
+          "total": 1,
+          "approved": 0,
+          "pending_review": 1,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "impact",
+          "enabled": false,
+          "total": 1,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "manual",
+          "enabled": false,
+          "total": 1,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "synthetic-partner",
+          "enabled": false,
+          "total": 1,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": "2026-11-08T01:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": {
+                "$cond": [
+                  {
+                    "$or": [
+                      {
+                        "$eq": [
+                          "$source",
+                          null
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$source",
+                          ""
+                        ]
+                      }
+                    ]
+                  },
+                  "involve",
+                  "$source"
+                ]
+              },
+              "total": {
+                "$sum": 1
+              },
+              "approved": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$and": [
+                        {
+                          "$ne": [
+                            "$status",
+                            "pending_review"
+                          ]
+                        },
+                        {
+                          "$ne": [
+                            "$status",
+                            "rejected"
+                          ]
+                        }
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "pending_review": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$status",
+                        "pending_review"
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "rejected": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$status",
+                        "rejected"
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "last_synced_at": {
+                "$max": "$partner_last_synced_at"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "affiliate sync: involve upserted 1"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "affiliate sync: optimise skipped (disabled)"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "affiliate sync: accesstrade skipped (disabled)"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "affiliate sync: impact skipped (disabled)"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "affiliate sync: pending-review ops alert failed",
+          "Error: alert stand-in refused"
+        ]
+      }
+    ],
+    "calls": [
+      [
+        "syncOffers",
+        "involve",
+        0
+      ],
+      [
+        "sweepAndAlert"
+      ]
+    ]
+  }
+}

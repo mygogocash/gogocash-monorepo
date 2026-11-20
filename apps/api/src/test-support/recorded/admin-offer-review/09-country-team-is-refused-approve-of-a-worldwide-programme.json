@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000009/approve"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-6UoXk36IkegsNVGXQhE5o0pUPVc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:09:00.000Z",
+      "path": "/admin/offer/360100000000000000000009/approve"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/360100000000000000000009/approve -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

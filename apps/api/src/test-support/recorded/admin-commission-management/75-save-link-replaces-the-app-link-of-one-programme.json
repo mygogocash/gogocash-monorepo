@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/commission-management/deeplink",
+    "body": {
+      "offerId": " 360100000000000000000006 ",
+      "deeplink": "https://app.example.invalid/delta"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "111",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"6f-9PCk6X1IiAA5wW3Z9VD5pw/5jZ8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "offerId": " 360100000000000000000006 ",
+        "deeplink": "https://app.example.invalid/delta"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000006"
+          }
+        },
+        "update": {
+          "$set": {
+            "app_deeplink": "https://app.example.invalid/delta",
+            "updatedAt": {
+              "$date": "2026-11-15T06:15:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000006"
+            },
+            "app_deeplink": "https://app.example.invalid/delta",
+            "commission_store": 0,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "deeplink_store_id": "synthetic_line_cps",
+            "lookup_value": "synthetic-delta",
+            "merchant_id": 8006,
+            "offer_id": 8006,
+            "offer_name": "Synthetic Delta",
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2026-11-15T06:15:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partner": []
+  }
+}

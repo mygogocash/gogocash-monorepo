@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000004",
+    "body": {
+      "disabled": "false"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "266",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10a-IbX21pPVKq6NT7t+IhLkW8mhdlQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate.",
+      "code": "MEMBER_RATE_MISSING",
+      "timestamp": "2026-11-15T08:25:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000004 -> 409: Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate.",
+          "ConflictException: Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000001",
+    "body": {
+      "upsize_max_cap": "50"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "275",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"113-w3NSCyqkHX9c8HLqDtCf4um+OM8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This page is out of date. Reload it, check the upsize Max cap against the currency it shows, then save again.",
+      "code": "UPSIZE_MAX_CAP_CURRENCY_REQUIRED",
+      "timestamp": "2026-11-15T06:46:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000001 -> 400: This page is out of date. Reload it, check the upsize Max cap against the currency it shows, then save again.",
+          "BadRequestException: This page is out of date. Reload it, check the upsize Max cap against the currency it shows, then save again."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

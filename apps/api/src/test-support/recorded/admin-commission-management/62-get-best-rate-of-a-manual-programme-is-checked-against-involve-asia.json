@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/commission-management/fetch-best",
+    "body": {
+      "offerId": "360100000000000000000023",
+      "affiliateNetworkId": "optimise"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "197",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c5-S8b4aedRTYbmQkzg/jHJ6QPRMfk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This merchant is on Involve Asia. Select that network above, then fetch again.",
+      "timestamp": "2026-11-15T06:02:00.000Z",
+      "path": "/admin/commission-management/fetch-best"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000023"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/commission-management/fetch-best -> 400: This merchant is on Involve Asia. Select that network above, then fetch again.",
+          "BadRequestException: This merchant is on Involve Asia. Select that network above, then fetch again."
+        ]
+      }
+    ],
+    "partner": []
+  }
+}

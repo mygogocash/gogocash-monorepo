@@ -1,0 +1,313 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000010",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary36"
+    },
+    "body": "--SyntheticBoundary36\r\nContent-Disposition: form-data; name=\"logo_desktop\"; filename=\"logo.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of logo.png\r\n--SyntheticBoundary36--\r\n"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2293",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f5-NlqXBnSMwA0bZZs2Uqb1wg1+2y8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "is_require_approval": 0,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "marketplace_store_offer": false,
+      "special_commissions": [],
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "is_global": false,
+      "_id": "360100000000000000000010",
+      "offer_id": 7016,
+      "merchant_id": 7016,
+      "source": "involve",
+      "offer_name": "!!!",
+      "countries_iso": [
+        "TH"
+      ],
+      "currency": "THB",
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T09:07:00.000Z",
+      "status": "approved",
+      "disabled": false,
+      "cashback_allowed": true,
+      "brand_id": "360200000000000000000001",
+      "commission_store": 3,
+      "commissions": [
+        {
+          "Commission": "5%"
+        }
+      ],
+      "max_cap": 100,
+      "fee_mode": "auto",
+      "extra_store": false,
+      "is_platform": false,
+      "tracking_link": "https://involve.example.invalid/one",
+      "preview_url": "https://one.example.invalid/",
+      "merchant_domains": [
+        "one.example.invalid"
+      ],
+      "offer_display_tags": [],
+      "logo": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+      "logo_asset": {
+        "provider": "r2",
+        "ownership": "command-owned",
+        "owner_key": "offer-media:360100000000000000000010:00000000-0000-4000-8000-000000000001:logo",
+        "owner_attempt_token": "00000000-0000-4000-8000-000000000003",
+        "url": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+        "bucket": "synthetic-bucket",
+        "object_key": "brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+        "sha256": "3636363636363636363636363636363636363636363636363636363636363636",
+        "original_name": "logo.png",
+        "content_type": "image/png",
+        "uploaded_at": "2026-11-15T09:07:00.000Z",
+        "size_bytes": 33
+      },
+      "logo_circle": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+      "logo_desktop": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+      "logo_mobile": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+      "competitor_rates": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000010"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000010"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000010"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "commission_store": 1,
+          "fee_mode": 1,
+          "competitor_rates": 1,
+          "max_cap": 1,
+          "product_type": 1,
+          "all_product_types": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "tracking_period_mode": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "flow_type": 1,
+          "tracking_subtitle": 1,
+          "confirm_subtitle": 1,
+          "custom_terms": 1,
+          "note_to_user": 1,
+          "affiliate_network_id": 1,
+          "deeplink_store_id": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1,
+          "shop_now_url": 1,
+          "disabled": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000010"
+          }
+        },
+        "update": {
+          "$set": {
+            "logo_desktop": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "logo_mobile": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "logo": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "logo_asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "offer-media:360100000000000000000010:00000000-0000-4000-8000-000000000001:logo",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000003",
+              "url": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+              "bucket": "synthetic-bucket",
+              "object_key": "brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+              "sha256": "3636363636363636363636363636363636363636363636363636363636363636",
+              "original_name": "logo.png",
+              "content_type": "image/png",
+              "uploaded_at": {
+                "$date": "2026-11-15T09:07:00.000Z"
+              },
+              "size_bytes": 33
+            },
+            "logo_circle": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "offer_display_tags": [],
+            "disabled": false,
+            "commission_store": 3,
+            "max_cap": 100,
+            "extra_store": false,
+            "is_platform": false,
+            "tracking_link": "https://involve.example.invalid/one",
+            "updatedAt": {
+              "$date": "2026-11-15T09:07:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000010"
+            },
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": false,
+            "fee_mode": "auto",
+            "is_platform": false,
+            "logo": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "logo_asset": {
+              "bucket": "synthetic-bucket",
+              "content_type": "image/png",
+              "object_key": "brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+              "original_name": "logo.png",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000003",
+              "owner_key": "offer-media:360100000000000000000010:00000000-0000-4000-8000-000000000001:logo",
+              "ownership": "command-owned",
+              "provider": "r2",
+              "sha256": "3636363636363636363636363636363636363636363636363636363636363636",
+              "size_bytes": 33,
+              "uploaded_at": {
+                "$date": "2026-11-15T09:07:00.000Z"
+              },
+              "url": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003"
+            },
+            "logo_circle": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "logo_desktop": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "logo_mobile": "https://media.example.invalid/brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003",
+            "max_cap": 100,
+            "merchant_domains": [
+              "one.example.invalid"
+            ],
+            "merchant_id": 7016,
+            "offer_display_tags": [],
+            "offer_id": 7016,
+            "offer_name": "!!!",
+            "preview_url": "https://one.example.invalid/",
+            "source": "involve",
+            "status": "approved",
+            "tracking_link": "https://involve.example.invalid/one",
+            "updatedAt": {
+              "$date": "2026-11-15T09:07:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [
+      [
+        "prepareCommandOwned",
+        {
+          "name": "logo.png",
+          "folder": "brands",
+          "owner_key": "offer-media:360100000000000000000010:00000000-0000-4000-8000-000000000001:logo",
+          "key_path": "offer-36010000/360100000000000000000010/logo"
+        }
+      ],
+      [
+        "putCommandOwned",
+        "brands/offer-36010000/360100000000000000000010/logo/00000000-0000-4000-8000-000000000003"
+      ]
+    ]
+  }
+}

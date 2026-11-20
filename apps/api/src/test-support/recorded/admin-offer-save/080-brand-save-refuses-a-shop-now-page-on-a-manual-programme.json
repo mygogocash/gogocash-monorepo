@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/36010000000000000000000d",
+    "body": {
+      "shop_now_url": "https://one.example.invalid/sale"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "277",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"115-W+Nwu9tq5B0uydAxg1Ohh7p02VU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A Shop now page only applies to an offer that mints through a partner network. A manual offer opens its own tracking link.",
+      "code": "SHOP_NOW_PAGE_REFUSED",
+      "timestamp": "2026-11-15T06:20:00.000Z",
+      "path": "/admin/update-offer/36010000000000000000000d"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "36010000000000000000000d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/36010000000000000000000d -> 400: A Shop now page only applies to an offer that mints through a partner network. A manual offer opens its own tracking link.",
+          "BadRequestException: A Shop now page only applies to an offer that mints through a partner network. A manual offer opens its own tracking link."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

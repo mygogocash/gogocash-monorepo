@@ -1,0 +1,252 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/affiliate/sync-offers"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1072",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"430-NCOvgiva4yw1wm8Gd8LM3rdAxr8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "providers": [
+        {
+          "source": "involve",
+          "status": "upserted",
+          "upserted": 3
+        },
+        {
+          "source": "optimise",
+          "status": "failed",
+          "error": "optimise stand-in refused"
+        },
+        {
+          "source": "accesstrade",
+          "status": "failed",
+          "error": "SYNTHETIC_UPSTREAM_DOWN"
+        },
+        {
+          "source": "impact",
+          "status": "upserted",
+          "upserted": 0
+        }
+      ],
+      "pendingReviewAlerted": 2,
+      "coverage": [
+        {
+          "source": "involve",
+          "enabled": true,
+          "total": 5,
+          "approved": 2,
+          "pending_review": 2,
+          "rejected": 1,
+          "last_synced_at": "2026-11-13T01:00:00.000Z"
+        },
+        {
+          "source": "optimise",
+          "enabled": true,
+          "total": 2,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 1,
+          "last_synced_at": "2026-11-09T01:00:00.000Z"
+        },
+        {
+          "source": "accesstrade",
+          "enabled": true,
+          "total": 1,
+          "approved": 0,
+          "pending_review": 1,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "impact",
+          "enabled": true,
+          "total": 1,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "manual",
+          "enabled": false,
+          "total": 1,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": null
+        },
+        {
+          "source": "synthetic-partner",
+          "enabled": false,
+          "total": 1,
+          "approved": 1,
+          "pending_review": 0,
+          "rejected": 0,
+          "last_synced_at": "2026-11-08T01:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "offers",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": {
+                "$cond": [
+                  {
+                    "$or": [
+                      {
+                        "$eq": [
+                          "$source",
+                          null
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$source",
+                          ""
+                        ]
+                      }
+                    ]
+                  },
+                  "involve",
+                  "$source"
+                ]
+              },
+              "total": {
+                "$sum": 1
+              },
+              "approved": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$and": [
+                        {
+                          "$ne": [
+                            "$status",
+                            "pending_review"
+                          ]
+                        },
+                        {
+                          "$ne": [
+                            "$status",
+                            "rejected"
+                          ]
+                        }
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "pending_review": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$status",
+                        "pending_review"
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "rejected": {
+                "$sum": {
+                  "$cond": [
+                    {
+                      "$eq": [
+                        "$status",
+                        "rejected"
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              },
+              "last_synced_at": {
+                "$max": "$partner_last_synced_at"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "affiliate sync: involve upserted 3"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "affiliate sync: optimise failed: optimise stand-in refused",
+          "Error: optimise stand-in refused"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "affiliate sync: accesstrade failed: SYNTHETIC_UPSTREAM_DOWN",
+          "BadGatewayException: Bad Gateway Exception"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "affiliate sync: impact upserted 0"
+        ]
+      },
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          "affiliate sync: alerted ops about 2 pending offer(s)"
+        ]
+      }
+    ],
+    "calls": [
+      [
+        "syncOffers",
+        "involve",
+        0
+      ],
+      [
+        "syncOffers",
+        "optimise",
+        0
+      ],
+      [
+        "syncOffers",
+        "accesstrade",
+        0
+      ],
+      [
+        "syncOffers",
+        "impact",
+        0
+      ],
+      [
+        "sweepAndAlert"
+      ]
+    ]
+  }
+}

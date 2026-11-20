@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000009/partner-currency",
+    "body": {
+      "currency": "VND",
+      "max_cap": 1.234,
+      "upsize_max_cap": 2
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-B+vQeR8UU/i6kN7Ifz0QLGt80II\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Max cap: up to 7 digits and 2 decimals.",
+      "timestamp": "2026-11-15T13:32:00.000Z",
+      "path": "/admin/offer/360100000000000000000009/partner-currency"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000009/partner-currency -> 400: Max cap: up to 7 digits and 2 decimals.",
+          "BadRequestException: Max cap: up to 7 digits and 2 decimals."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

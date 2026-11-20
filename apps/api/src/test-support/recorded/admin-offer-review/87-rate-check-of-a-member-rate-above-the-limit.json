@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/36010000000000000000000e/member-rate-check"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "296",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"128-65ssG1EEWAvjXZOLd/E4L3nqtaQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "fee_percent": 30,
+      "member_share_percent": 70,
+      "has_member_rate": true,
+      "above_partner": true,
+      "status": "over_ceiling",
+      "percent_ceiling": 3.5,
+      "amount_ceilings": {},
+      "findings": [
+        {
+          "field": "commission_store",
+          "member": "4%",
+          "ceiling": "3.5%",
+          "fix": "Set commission_store to at most 3.5%."
+        }
+      ],
+      "refuses_above": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "36010000000000000000000e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "commission_store": 1,
+          "commissions": 1,
+          "product_type": 1,
+          "upsize_special_commission": 1,
+          "upsize_product_types": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "involve_shops",
+        "filter": {
+          "offerId": {
+            "$oid": "36010000000000000000000e"
+          },
+          "active": true,
+          "source": "involve_shopeextra"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "shopId": 1,
+          "shopName": 1,
+          "cashbackRate": 1,
+          "commissionRateRaw": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "media": []
+  }
+}

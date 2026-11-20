@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/find-campaign",
+    "body": {
+      "partner": "synthetic",
+      "link": "https://shop.example.invalid/c/alpha?aff=1"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-3fB9BuEeKuQlFpZI+A3WP4wag14\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "partner must be one of the following values: involve, accesstrade, optimise, impact",
+      "timestamp": "2026-11-15T05:05:00.000Z",
+      "path": "/admin/find-campaign"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/find-campaign -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "optimise": []
+  }
+}

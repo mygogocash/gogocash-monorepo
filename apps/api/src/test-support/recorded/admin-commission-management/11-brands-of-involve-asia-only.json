@@ -1,0 +1,112 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/commission-management/brands?networkId=involve_asia"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1583",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"62f-80FAnSt2DgI7NO2Ixm5+vvHIjb8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "360100000000000000000006",
+          "name": "Synthetic Delta",
+          "merchantId": 8006,
+          "currency": "THB",
+          "partnerRates": [],
+          "adminCommission": 0,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/360100000000000000000006?currency=THB&affNetwork=involve_asia&store=synthetic_line_cps",
+          "affiliateNetworkId": "involve_asia",
+          "affiliateNetworkName": "Involve Asia"
+        },
+        {
+          "id": "36010000000000000000000a",
+          "name": "Synthetic Global Token",
+          "merchantId": 8010,
+          "currency": "THB",
+          "partnerRates": [],
+          "adminCommission": null,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/36010000000000000000000a?currency=THB&affNetwork=involve_asia",
+          "affiliateNetworkId": "involve_asia",
+          "affiliateNetworkName": "Involve Asia"
+        },
+        {
+          "id": "36010000000000000000000b",
+          "name": "Synthetic International Token",
+          "merchantId": 8011,
+          "currency": "THB",
+          "partnerRates": [],
+          "adminCommission": null,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/36010000000000000000000b?currency=THB&affNetwork=involve_asia",
+          "affiliateNetworkId": "involve_asia",
+          "affiliateNetworkName": "Involve Asia"
+        },
+        {
+          "id": "360100000000000000000001",
+          "name": "Synthetic Alpha",
+          "merchantId": 8001,
+          "currency": "THB",
+          "partnerRates": [
+            "5%",
+            "Synthetic note"
+          ],
+          "adminCommission": 3,
+          "maxCap": 100,
+          "partnerMaxCap": null,
+          "trackingLink": "https://involve.example.invalid/alpha",
+          "appDeeplink": "https://app.gogocash.co/shop/360100000000000000000001?currency=THB&affNetwork=involve_asia",
+          "affiliateNetworkId": "involve_asia",
+          "affiliateNetworkName": "Involve Asia"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$ne": "rejected"
+          },
+          "source": "involve"
+        },
+        "limit": 200,
+        "sort": [
+          [
+            "offer_name_display",
+            1
+          ],
+          [
+            "offer_name",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}
