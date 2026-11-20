@@ -4,17 +4,9 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { fenceAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
-import {
-  flagManualMemberRateAfterPartnerSync,
-  manualFeeFlagBefore,
-  manualFeeFlagPercent,
-} from 'src/offer/program-fee-mode';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { flagManualMemberRateAfterPartnerSync } from 'src/offer/program-fee-mode';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   affiliateNetworkIdForSource,
@@ -27,12 +19,12 @@ import {
   buildSuggestedAppDeeplink,
   formatPartnerRateLabels,
 } from './commission-partner.util';
+import { CommissionManagementPort } from './commission-management.port';
 import { FetchBestCommissionDto } from './dto/fetch-best.dto';
 import { UpdateCommissionDeeplinkDto } from './dto/update-deeplink.dto';
 import {
   HQ_ACCESS,
   assertOfferWritable,
-  countrySetInClause,
   isEmptyCountryAssignment,
   tokensFromOffer,
   type AdminGeoAccess,
@@ -60,17 +52,19 @@ const FETCH_BEST_ACTOR = {
   label: 'Fetch best',
 };
 
+/**
+ * #6402 Part 41: every store read and write goes through
+ * `CommissionManagementPort`; the market checks, the network check and the
+ * Manual fee flag's activity entry stay here.
+ */
 @Injectable()
 export class CommissionManagementService {
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly port: CommissionManagementPort,
     private readonly registry: AffiliateProviderRegistry,
-    // #4969: the Manual fee flag's activity log and Fee Structure, both in
-    // AdminModule. Optional only for hand-built specs.
+    // #4969: the Manual fee flag's activity log, in AdminModule. Optional
+    // only for hand-built specs. Fee Structure is read through the port.
     @Optional() private readonly adminActivity?: AdminActivityService,
-    @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   getNetworks() {
@@ -92,25 +86,7 @@ export class CommissionManagementService {
       return { data: [] };
     }
 
-    const query: Record<string, unknown> = {
-      disabled: { $ne: true },
-      status: { $ne: 'rejected' },
-    };
-    if (source) {
-      query.source = source;
-    } else {
-      query.source = { $in: ['involve', 'optimise'] };
-    }
-    const countryClause = countrySetInClause(access.countrySet);
-    if (countryClause) {
-      Object.assign(query, countryClause);
-    }
-
-    const offers = await this.offerModel
-      .find(query)
-      .sort({ offer_name_display: 1, offer_name: 1 })
-      .limit(200)
-      .lean();
+    const offers = await this.port.findBrandRows(source, access.countrySet);
 
     const seen = new Set<number>();
     const data: CommissionBrandRowDto[] = [];
@@ -210,22 +186,16 @@ export class CommissionManagementService {
   ) {
     const offer = await this.loadOffer(dto.offerId);
     assertOfferWritable(tokensFromOffer(offer), access);
-    await this.offerModel.updateOne(
-      { _id: offer._id },
-      { $set: { app_deeplink: dto.deeplink.trim() } },
-    );
+    await this.port.saveAppLink(offer._id, dto.deeplink.trim());
     return {
       success: true,
       data: { offerId: dto.offerId, deeplink: dto.deeplink.trim() },
     };
   }
 
+  /** An id the store cannot read as an id is not found, as a missing one. */
   private async loadOffer(offerId: string) {
-    const id = offerId.trim();
-    if (!isValidObjectId(id)) {
-      throw new NotFoundException('Offer not found');
-    }
-    const offer = await this.offerModel.findById(new Types.ObjectId(id)).lean();
+    const offer = await this.port.findProgramme(offerId.trim());
     if (!offer) {
       throw new NotFoundException('Offer not found');
     }
@@ -297,13 +267,12 @@ export class CommissionManagementService {
     // partner call: a scheduled sync or another Fetch best may have saved
     // the same partner rate meanwhile, or an admin set it to Manual. Both
     // reads happen only while the switch is on, and neither throws.
-    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
-    const manualBefore = await manualFeeFlagBefore(
-      this.offerModel,
-      { _id: offer._id },
+    const manualFeePercent = await this.port.manualFeePercent();
+    const manualBefore = await this.port.manualFeeBefore(
+      offer._id,
       manualFeePercent,
     );
-    await this.offerModel.updateOne({ _id: offer._id }, { $set: patch });
+    await this.port.savePartnerRefresh(offer._id, patch);
     // #4969: a new partner rate above a Manual program's typed rate is
     // flagged for ops, as a scheduled resync flags it. It never throws.
     await flagManualMemberRateAfterPartnerSync(this.adminActivity, {

@@ -104,15 +104,18 @@ import { FeatureStatusService } from './feature-status/feature-status.service';
 // Phase 5: Subscriptions
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
 import { SubscriptionsService } from './subscriptions/subscriptions.service';
+import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscriptions/subscription-plans.mongo.adapter';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
 import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
+import { SEARCH_TERMS_PORT_PROVIDER } from './search/search-terms.mongo.adapter';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
 import { CommissionManagementService } from './commission-management/commission-management.service';
+import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management/commission-management.mongo.adapter';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
 import { AdminActivityModule } from './activity/admin-activity.module';
@@ -123,6 +126,8 @@ import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
 import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
@@ -130,8 +135,10 @@ import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { FIND_CAMPAIGN_PORT_PROVIDER } from './find-campaign/find-campaign.mongo.adapter';
 import { BrandMatchController } from './brand-match/brand-match.controller';
 import { BrandMatchService } from './brand-match/brand-match.service';
+import { BRAND_MATCH_PORT_PROVIDER } from './brand-match/brand-match.mongo.adapter';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { CategoryOrderService } from './category-order/category-order.service';
 import {
@@ -183,6 +190,7 @@ import {
 import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
 import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
 import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-catalog-admin.service';
+import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog/affiliate-catalog.mongo.adapter';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
@@ -408,6 +416,9 @@ import {
     // WithdrawService is re-provided.
     MarketAvailabilityModule,
     CountriesModule,
+    // #6402 Part 22: the pool the transaction port reads when the store is
+    // Postgres, as every module that provides the port imports it.
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminRefreshChain.name, schema: AdminRefreshChainSchema },
@@ -623,10 +634,16 @@ import {
     MainLinkAutoPickCron,
     FindCampaignService,
     BrandMatchService,
+    // #6402 Part 41: Find a campaign's and the brand match's reads' ports
+    // (Offer and Brand models).
+    FIND_CAMPAIGN_PORT_PROVIDER,
+    BRAND_MATCH_PORT_PROVIDER,
     CategoryOrderService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
+    // #6402 Part 41: the catalogue coverage read's port (Offer model).
+    AFFILIATE_CATALOG_PORT_PROVIDER,
     UserAdminService,
     AdminLoginLockout,
     AdminMyCashbackClaimService,
@@ -673,10 +690,18 @@ import {
     TrackingLinksService,
     FeatureStatusService,
     SubscriptionsService,
+    // #6402 Part 22: the subscription plans' port (SubscriptionPlan model), and
+    // the transaction port each plan save and its activity event run in.
+    SUBSCRIPTION_PLANS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
+    SEARCH_TERMS_PORT_PROVIDER,
     CommissionManagementService,
+    // #6402 Part 41: the commission brand list, Get best rate and Save link
+    // port (Offer and FeeRate models).
+    COMMISSION_MANAGEMENT_PORT_PROVIDER,
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
     AdminMoneyOperationsService,

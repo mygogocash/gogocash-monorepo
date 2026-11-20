@@ -8,11 +8,14 @@ import type {
   AdminV2SearchRuleClashPeer,
   AdminV2SearchRuleTreatment,
 } from '@gogocash/contracts';
-import { requireObjectId } from 'src/common/mongo-query';
-import { FeaturedSearchTerm } from './schemas/featured-term.schema';
+import { requireObjectId, requireObjectIdHex } from 'src/common/mongo-query';
 import { SearchBoostRule } from './schemas/boost-rule.schema';
-import { SearchBlacklist } from './schemas/blacklist.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  SearchTermsPort,
+  type BlacklistEntryFields,
+  type FeaturedTermFields,
+} from './search-terms.port';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -109,12 +112,10 @@ function blacklistAuditRow(row: Record<string, unknown>) {
 @Injectable()
 export class SearchService {
   constructor(
-    @InjectModel(FeaturedSearchTerm.name)
-    private readonly featuredModel: Model<FeaturedSearchTerm>,
+    /** The featured terms and the blacklist (#6402 Part 25a). */
+    private readonly terms: SearchTermsPort,
     @InjectModel(SearchBoostRule.name)
     private readonly boostModel: Model<SearchBoostRule>,
-    @InjectModel(SearchBlacklist.name)
-    private readonly blacklistModel: Model<SearchBlacklist>,
     @InjectModel(Offer.name)
     private readonly offerModel: Model<Offer>,
     private readonly adminActivity: AdminActivityService,
@@ -486,21 +487,19 @@ export class SearchService {
   // ── Featured Terms ──
   async getFeaturedTerms() {
     return {
-      data: await this.featuredModel.find().sort({ sort_order: 1 }).lean(),
+      data: await this.terms.listFeaturedTerms(),
     };
   }
 
   async createFeaturedTerm(
-    data: Partial<FeaturedSearchTerm>,
+    data: FeaturedTermFields,
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const created = await this.featuredModel.create(data);
+    const created = await this.terms.addFeaturedTerm(data);
     if (actor?.id) {
-      const after = featuredTermAuditRow(
-        created.toObject() as unknown as Record<string, unknown>,
-      );
+      const after = featuredTermAuditRow(created);
       const changes = diffActivityFields(
         Object.fromEntries(
           FEATURED_TERM_AUDIT_FIELDS.map((field) => [field, null]),
@@ -524,28 +523,22 @@ export class SearchService {
 
   async updateFeaturedTerm(
     id: string,
-    data: Partial<FeaturedSearchTerm>,
+    data: FeaturedTermFields,
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const termId = requireObjectId(id, 'featured term id');
-    const before = await this.featuredModel.findById(termId).lean().exec();
-    const patch: Partial<FeaturedSearchTerm> = {};
+    const termId = requireObjectIdHex(id, 'featured term id');
+    const before = await this.terms.featuredTerm(termId);
+    const patch: FeaturedTermFields = {};
     if (data.term !== undefined) patch.term = data.term;
     if (data.sort_order !== undefined) patch.sort_order = data.sort_order;
     if (data.is_active !== undefined) patch.is_active = data.is_active;
-    const updated = await this.featuredModel.findByIdAndUpdate(
-      termId,
-      { $set: patch },
-      { returnDocument: 'after' },
-    );
+    const updated = await this.terms.updateFeaturedTerm(termId, patch);
     if (actor?.id && before && updated) {
       const changes = diffActivityFields(
-        featuredTermAuditRow(before as unknown as Record<string, unknown>),
-        featuredTermAuditRow(
-          updated.toObject() as unknown as Record<string, unknown>,
-        ),
+        featuredTermAuditRow(before),
+        featuredTermAuditRow(updated),
         Object.keys(patch),
       );
       if (changes.length > 0) {
@@ -570,12 +563,12 @@ export class SearchService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const termId = requireObjectId(id, 'featured term id');
-    const before = await this.featuredModel.findById(termId).lean().exec();
-    await this.featuredModel.findByIdAndDelete(termId);
+    const termId = requireObjectIdHex(id, 'featured term id');
+    const before = await this.terms.featuredTerm(termId);
+    await this.terms.deleteFeaturedTerm(termId);
     if (actor?.id && before) {
       const changes = diffActivityFields(
-        featuredTermAuditRow(before as unknown as Record<string, unknown>),
+        featuredTermAuditRow(before),
         Object.fromEntries(
           FEATURED_TERM_AUDIT_FIELDS.map((field) => [field, null]),
         ),
@@ -601,13 +594,10 @@ export class SearchService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const ops = order.map((id, i) => ({
-      updateOne: {
-        filter: { _id: requireObjectId(id, 'featured term id') },
-        update: { $set: { sort_order: i } },
-      },
-    }));
-    await this.featuredModel.bulkWrite(ops);
+    const termIds = order.map((id) =>
+      requireObjectIdHex(id, 'featured term id'),
+    );
+    await this.terms.reorderFeaturedTerms(termIds);
     if (actor?.id) {
       await this.adminActivity.append({
         actor_type: 'admin',
@@ -704,21 +694,19 @@ export class SearchService {
   // ── Blacklist ──
   async getBlacklist() {
     return {
-      data: await this.blacklistModel.find().sort({ createdAt: -1 }).lean(),
+      data: await this.terms.listBlacklist(),
     };
   }
 
   async createBlacklistEntry(
-    data: { term: string; reason?: string },
+    data: BlacklistEntryFields,
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const created = await this.blacklistModel.create(data);
+    const created = await this.terms.addBlacklistEntry(data);
     if (actor?.id) {
-      const after = blacklistAuditRow(
-        created.toObject() as unknown as Record<string, unknown>,
-      );
+      const after = blacklistAuditRow(created);
       const changes = diffActivityFields(
         Object.fromEntries(
           BLACKLIST_AUDIT_FIELDS.map((field) => [field, null]),
@@ -746,12 +734,12 @@ export class SearchService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const entryId = requireObjectId(id, 'blacklist id');
-    const before = await this.blacklistModel.findById(entryId).lean().exec();
-    await this.blacklistModel.findByIdAndDelete(entryId);
+    const entryId = requireObjectIdHex(id, 'blacklist id');
+    const before = await this.terms.blacklistEntry(entryId);
+    await this.terms.deleteBlacklistEntry(entryId);
     if (actor?.id && before) {
       const changes = diffActivityFields(
-        blacklistAuditRow(before as unknown as Record<string, unknown>),
+        blacklistAuditRow(before),
         Object.fromEntries(
           BLACKLIST_AUDIT_FIELDS.map((field) => [field, null]),
         ),
@@ -777,15 +765,8 @@ export class SearchService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const ops = keywords.map((term) => ({
-      updateOne: {
-        filter: { term },
-        update: { $setOnInsert: { term, reason: 'bulk import' } },
-        upsert: true,
-      },
-    }));
-    const result = await this.blacklistModel.bulkWrite(ops);
-    if (actor?.id && result.upsertedCount > 0) {
+    const result = await this.terms.importBlacklist(keywords, 'bulk import');
+    if (actor?.id && result.inserted > 0) {
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -793,18 +774,18 @@ export class SearchService {
         action: 'search_blacklist.imported',
         entity_type: 'search_blacklist',
         entity_id: 'blacklist',
-        summary: `Imported ${result.upsertedCount} blacklist terms`,
+        summary: `Imported ${result.inserted} blacklist terms`,
         metadata: {
           changes: [
             {
               field: 'imported_count',
               from: null,
-              to: result.upsertedCount,
+              to: result.inserted,
             },
           ],
         },
       });
     }
-    return { imported: result.upsertedCount, existing: result.modifiedCount };
+    return { imported: result.inserted, existing: result.touched };
   }
 }

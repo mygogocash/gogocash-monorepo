@@ -6,6 +6,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
@@ -21,6 +22,7 @@ import {
   SubscriptionSchema,
 } from './schemas/subscription.schema';
 import { SubscriptionsService } from './subscriptions.service';
+import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
 
 /**
  * #3960 against a REAL replica set: a plan create, edit or delete and its
@@ -81,9 +83,10 @@ suite('Plan saves on a real replica set (#3960)', () => {
       new MongoUserReadAdapter(
         connection.model<User>(User.name, UserSchema) as never,
       ),
-      planModel,
+      new MongoSubscriptionPlansAdapter(planModel),
       connection.model<Subscription>(Subscription.name, SubscriptionSchema),
       new AdminActivityService(activityModel),
+      new MongoTransactionAdapter(connection),
     );
   });
 

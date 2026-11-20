@@ -123,10 +123,10 @@ this list stale. `#` tells apart sites in the same function.
 | opening | `admin/stuck-reservations/stuck-reservation-admin.service.ts` | `StuckReservationAdminService.adoptExistingDeeplink` | `withTransaction` | 1 | `deeplinkModel` |  | `currentWriteFence()?.assertInSession`, `this.adminActivity.appendRequired`, `this.cachedDeeplinkEvidence`, `this.reservations().findOne`, `this.reservations().updateOne` |
 | wrapper-caller (unresolved) | `admin/stuck-reservations/stuck-reservation-admin.service.ts` | `StuckReservationAdminService.clear` | `clearRows` | 1 |  |  | `(the wrapper's own work)` |
 | wrapper | `admin/stuck-reservations/stuck-reservation-admin.service.ts` | `StuckReservationAdminService.clearRows` | `withTransaction` | 1 | `deeplinkModel` |  | `this.adminActivity.appendRequired`, `this.cachedDeeplinkEvidence`, `this.reservations().findOne`, `this.reservations().updateOne` |
-| wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.createPlan` | `inTransaction` | 1 | `subscriptionPlanModel` |  | `this.adminActivity.appendRequired` |
-| wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.updatePlan` | `inTransaction` | 1 | `subscriptionPlanModel` |  | `this.adminActivity.appendRequired` |
-| wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.deletePlan` | `inTransaction` | 1 | `subscriptionPlanModel` |  | `this.adminActivity.appendRequired` |
-| wrapper (unresolved) | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.inTransaction` | `withTransaction` | 1 |  |  | `work` |
+| wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.createPlan` | `inTransaction` | 1 | `plans` |  | `this.appendPlanActivity` |
+| wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.updatePlan` | `inTransaction` | 1 | `plans` |  | `this.appendPlanActivity`, `this.plans.update` |
+| wrapper-caller | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.deletePlan` | `inTransaction` | 1 | `plans` |  | `this.appendPlanActivity`, `this.plans.deleteById` |
+| wrapper (unresolved) | `admin/subscriptions/subscriptions.service.ts` | `SubscriptionsService.inTransaction` | `TransactionPort.run` | 1 |  |  | `work (work passed in)` |
 | opening | `admin/user-admin/user-admin-service.ts` | `UserAdminService.changeOwnPassword` | `withTransaction` | 1 | `userAdmin` |  | `this.adminActivity.appendRequired` |
 | wrapper | `admin/wallets/wallet-adjustment-command.ts` | `commitWalletAdjustmentWithOutcome` | `withTransaction` | 1 | `userModel`, `walletAdjustmentModel` |  | `deps.adminActivity.appendRequired`, `input.beforeWrite`, `mergedKeyOwners`, `recordPayoutSource` |
 | wrapper (unresolved) | `admin/wallets/wallet-adjustment-command.ts` | `commitWalletAdjustment` | `commitWalletAdjustmentWithOutcome` | 1 |  |  | `(the wrapper's own work)` |

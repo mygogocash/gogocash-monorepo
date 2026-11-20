@@ -115,6 +115,7 @@ describe('admin member searches call the User port', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     ) as unknown as {
       membersIn(
         holderIds: Types.ObjectId[],

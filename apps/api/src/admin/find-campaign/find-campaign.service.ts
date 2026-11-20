@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import {
   ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
   ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
@@ -8,8 +6,6 @@ import {
   type AdminV2FindCampaignPartner,
   type AdminV2FindCampaignResponse,
 } from '@gogocash/contracts';
-import { Brand } from 'src/brand/schemas/brand.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { OptimiseService } from 'src/optimise/optimise.service';
 import {
   offerIsReadable,
@@ -17,37 +13,20 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
+  FindCampaignPort,
+  type FindCampaignBrandRow,
+} from './find-campaign.port';
+import {
   optimiseCashbackFromLive,
   presentFoundCampaign,
   presentOwnerInYourMarkets,
   type OwnerRow,
 } from './find-campaign.present';
-import {
-  trackingLinkHostPattern,
-  trackingLinkMatches,
-} from './tracking-link-match';
-
-/** What a holder needs: its brand, name and countries (#5486). */
-const OWNER_FIELDS =
-  'brand_id offer_name offer_name_display countries countries_iso is_global';
-
-const FIND_PROJECTION = [
-  'offer_id offer_name partner_display_name commissions countries tracking_days confirm_days validation_terms payment_terms partner_description description source tracking_link',
-  // #5486: the partner's tracking model, max cap, currency and category.
-  'commission_tracking max_cap currency categories',
-  OWNER_FIELDS,
-].join(' ');
-
-const MANUAL_OWNER_PROJECTION = `${OWNER_FIELDS} tracking_link`;
+import { trackingLinkMatches } from './tracking-link-match';
 
 type StoredRow = Record<string, unknown>;
 
-type BrandRead = {
-  _id: unknown;
-  brand_name?: unknown;
-  disabled?: unknown;
-  switched_off?: unknown;
-};
+type BrandRead = FindCampaignBrandRow;
 
 function inABrand(row: StoredRow): boolean {
   return row.brand_id !== undefined && row.brand_id !== null;
@@ -70,11 +49,11 @@ function isDeletedBrand(brand: BrandRead): boolean {
   return brand.disabled === true && !brand.switched_off;
 }
 
+/** #6402 Part 41: every store read goes through `FindCampaignPort`. */
 @Injectable()
 export class FindCampaignService {
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    private readonly port: FindCampaignPort,
     private readonly optimiseService: OptimiseService,
   ) {}
 
@@ -107,19 +86,7 @@ export class FindCampaignService {
       };
     }
 
-    const sourceFilter =
-      partner === 'involve'
-        ? { source: { $in: ['involve', null] } }
-        : { source: partner };
-
-    const rows = (await this.offerModel
-      .find({
-        ...sourceFilter,
-        tracking_link: { $type: 'string', $ne: '' },
-      } as Record<string, unknown>)
-      .select(FIND_PROJECTION)
-      .lean()
-      .exec()) as unknown as StoredRow[];
+    const rows = await this.port.findPartnerRows(partner);
 
     const matches = rows
       .filter((row) => trackingLinkMatches(row.tracking_link, pasted))
@@ -178,21 +145,11 @@ export class FindCampaignService {
   /**
    * Manual programs in a brand whose stored link the paste matches, oldest
    * first. The read keeps only links on the pasted host
-   * (`trackingLinkHostPattern`, anchored), so it does not grow with every
-   * manual program; the full rule then decides as before.
+   * (`trackingLinkHostPattern`, anchored, in the port), so it does not grow
+   * with every manual program; the full rule then decides as before.
    */
   private async manualHolders(pasted: string): Promise<StoredRow[]> {
-    const onHost = trackingLinkHostPattern(pasted);
-    if (!onHost) return [];
-    const manual = (await this.offerModel
-      .find({
-        source: 'manual',
-        brand_id: { $ne: null },
-        tracking_link: { $type: 'string', $regex: onHost },
-      } as Record<string, unknown>)
-      .select(MANUAL_OWNER_PROJECTION)
-      .lean()
-      .exec()) as unknown as StoredRow[];
+    const manual = await this.port.findManualHolders(pasted);
     return manual
       .filter((row) => trackingLinkMatches(row.tracking_link, pasted))
       .sort(byId);
@@ -208,11 +165,7 @@ export class FindCampaignService {
   private async ownerInYourMarkets(
     holder: StoredRow,
   ): Promise<AdminV2FindCampaignOwner> {
-    const brand = (await this.brandModel
-      .findOne({ _id: holder.brand_id })
-      .select('brand_name disabled switched_off')
-      .lean()
-      .exec()) as BrandRead | null;
+    const brand = await this.port.findBrand(holder.brand_id);
     return presentOwnerInYourMarkets(
       holder as OwnerRow,
       brand && !isDeletedBrand(brand) ? brand : null,

@@ -35,6 +35,7 @@ import {
 import { offerId, SEEDED_AT } from '../testing/offer-routes-app';
 import { AffiliateCatalogAdminController } from './affiliate-catalog-admin.controller';
 import { AffiliateCatalogAdminService } from './affiliate-catalog-admin.service';
+import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog.mongo.adapter';
 
 /**
  * #6402 Part 36: what the two affiliate catalogue routes answer, recorded on
@@ -86,6 +87,7 @@ function partner(source: string) {
   controllers: [AffiliateCatalogAdminController],
   providers: [
     AffiliateCatalogAdminService,
+    AFFILIATE_CATALOG_PORT_PROVIDER,
     AffiliateProviderRegistry,
     {
       provide: AFFILIATE_PROVIDERS,

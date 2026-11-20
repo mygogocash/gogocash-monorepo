@@ -5,12 +5,17 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import {
   mongoFilter,
   requireObjectId,
   requireOneOf,
 } from 'src/common/mongo-query';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { UserReadPort, type MemberTextSearch } from 'src/user/user-read.port';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -20,8 +25,8 @@ import {
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { SubscriptionPlan } from './schemas/subscription-plan.schema';
 import { Subscription } from './schemas/subscription.schema';
+import { SubscriptionPlansPort } from './subscription-plans.port';
 import {
   CreateSubscriptionPlanDto,
   UpdateSubscriptionPlanDto,
@@ -68,11 +73,13 @@ const SUBSCRIPTION_PLAN_AUDIT_FIELDS = [
 export class SubscriptionsService {
   constructor(
     private readonly users: UserReadPort,
-    @InjectModel(SubscriptionPlan.name)
-    private readonly subscriptionPlanModel: Model<SubscriptionPlan>,
+    // #6402 Part 22: the plans are read and written only through their port,
+    // and a plan save runs in one transaction of the transaction port.
+    private readonly plans: SubscriptionPlansPort,
     @InjectModel(Subscription.name)
     private readonly subscriptionModel: Model<Subscription>,
     private readonly adminActivity: AdminActivityService,
+    private readonly transactions: TransactionPort,
   ) {}
 
   /**
@@ -131,11 +138,7 @@ export class SubscriptionsService {
    * no markets still sees every plan, each at 0.
    */
   async getPlans(access: AdminGeoAccess = HQ_ACCESS) {
-    const plans = await this.subscriptionPlanModel
-      .find()
-      .sort({ price: 1 })
-      .lean()
-      .exec();
+    const plans = await this.plans.listCheapestFirst();
     const counts = new Map<string, number>();
     if (!isEmptyCountryAssignment(access.countrySet)) {
       const scope = await this.membersInScope(access, { status: 'active' });
@@ -236,11 +239,8 @@ export class SubscriptionsService {
    * records nothing.
    */
   async createPlan(data: CreateSubscriptionPlanDto, actor: AdminActor) {
-    return this.inTransaction(async (session) => {
-      const [plan] = await this.subscriptionPlanModel.create([data], {
-        session,
-      });
-      const row = plan.toObject() as unknown as Record<string, unknown>;
+    return this.inTransaction(async (tx) => {
+      const row = await this.plans.create(data, tx);
       const changes = diffActivityFields(
         Object.fromEntries(
           SUBSCRIPTION_PLAN_AUDIT_FIELDS.map((field) => [field, null]),
@@ -250,18 +250,18 @@ export class SubscriptionsService {
         ),
         SUBSCRIPTION_PLAN_AUDIT_FIELDS,
       );
-      await this.adminActivity.appendRequired(
+      await this.appendPlanActivity(
         {
           actor_type: 'admin',
           actor_id: actor.id,
           actor_label: actor.label,
           action: 'subscription_plan.created',
           entity_type: 'subscription_plan',
-          entity_id: String(plan._id),
+          entity_id: String(row._id),
           summary: summarizeActivityChanges(changes),
           metadata: { changes },
         },
-        session,
+        tx,
       );
       return row;
     });
@@ -272,7 +272,7 @@ export class SubscriptionsService {
     data: UpdateSubscriptionPlanDto,
     actor: AdminActor,
   ) {
-    const planId = requireObjectId(id, 'plan id');
+    const planId = requireObjectId(id, 'plan id').toHexString();
     const patch: Partial<UpdateSubscriptionPlanDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.description !== undefined) patch.description = data.description;
@@ -286,35 +286,20 @@ export class SubscriptionsService {
 
     // The read is in the transaction, so the before values are the ones the
     // save replaced.
-    return this.inTransaction(async (session) => {
-      const before = await this.subscriptionPlanModel
-        .findById(planId)
-        .session(session)
-        .lean()
-        .exec();
+    return this.inTransaction(async (tx) => {
+      const before = await this.plans.findById(planId, tx);
       if (!before) {
         throw new NotFoundException(`Plan ${id} not found`);
       }
 
-      const plan = await this.subscriptionPlanModel
-        .findByIdAndUpdate(
-          planId,
-          { $set: patch },
-          { returnDocument: 'after', session },
-        )
-        .lean()
-        .exec();
+      const plan = await this.plans.update(planId, patch, tx);
       if (!plan) {
         throw new NotFoundException(`Plan ${id} not found`);
       }
 
-      const changes = diffActivityFields(
-        before as unknown as Record<string, unknown>,
-        plan as unknown as Record<string, unknown>,
-        Object.keys(patch),
-      );
+      const changes = diffActivityFields(before, plan, Object.keys(patch));
       if (changes.length > 0) {
-        await this.adminActivity.appendRequired(
+        await this.appendPlanActivity(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -325,7 +310,7 @@ export class SubscriptionsService {
             summary: summarizeActivityChanges(changes),
             metadata: { changes },
           },
-          session,
+          tx,
         );
       }
       return plan;
@@ -333,33 +318,27 @@ export class SubscriptionsService {
   }
 
   async deletePlan(id: string, actor: AdminActor) {
-    const planId = requireObjectId(id, 'plan id');
+    const planId = requireObjectId(id, 'plan id').toHexString();
 
-    return this.inTransaction(async (session) => {
-      const plan = await this.subscriptionPlanModel
-        .findById(planId)
-        .session(session)
-        .lean()
-        .exec();
+    return this.inTransaction(async (tx) => {
+      const plan = await this.plans.findById(planId, tx);
       if (!plan) {
         throw new NotFoundException(`Plan ${id} not found`);
       }
 
-      const { deletedCount } = await this.subscriptionPlanModel
-        .deleteOne({ _id: planId }, { session })
-        .exec();
+      const deletedCount = await this.plans.deleteById(planId, tx);
       if (deletedCount !== 1) {
         throw new NotFoundException(`Plan ${id} not found`);
       }
 
       const changes = diffActivityFields(
-        plan as unknown as Record<string, unknown>,
+        plan,
         Object.fromEntries(
           SUBSCRIPTION_PLAN_AUDIT_FIELDS.map((field) => [field, null]),
         ),
         SUBSCRIPTION_PLAN_AUDIT_FIELDS,
       );
-      await this.adminActivity.appendRequired(
+      await this.appendPlanActivity(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -370,22 +349,37 @@ export class SubscriptionsService {
           summary: summarizeActivityChanges(changes),
           metadata: { changes },
         },
-        session,
+        tx,
       );
       return { deleted: true };
     });
   }
 
-  /** `work` in one transaction on the plan collection's connection. */
+  /**
+   * `work` in one transaction of the transaction port (#6402 Part 22). Every
+   * plan write in it takes the run's token, and the run retries `work` on a
+   * transient error, as `withTransaction` did.
+   */
   private async inTransaction<T>(
-    work: (session: ClientSession) => Promise<T>,
+    work: (tx: TransactionToken) => Promise<T>,
   ): Promise<T> {
-    const session = await this.subscriptionPlanModel.db.startSession();
-    try {
-      return await session.withTransaction(() => work(session));
-    } finally {
-      await session.endSession();
-    }
+    return this.transactions.run(work);
+  }
+
+  /**
+   * A plan save's Platform activity event, written in the save's run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so the
+   * run's token hands its session over until the admin activity module moves
+   * behind the data-access layer (#6402 Part 3). This is the one reference to
+   * `mongoSessionOf` in this file, the named exception the lint will list when
+   * this folder joins it (#6402 Part 22b). A failed write is not caught: it
+   * ends the run.
+   */
+  private appendPlanActivity(
+    entry: Parameters<AdminActivityService['appendRequired']>[0],
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
   }
 
   async getSubscriptions(

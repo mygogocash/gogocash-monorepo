@@ -42,6 +42,7 @@ import {
   SEEDED_AT,
 } from '../testing/offer-routes-app';
 import { CommissionManagementController } from './commission-management.controller';
+import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management.mongo.adapter';
 import { CommissionManagementService } from './commission-management.service';
 
 /**
@@ -103,6 +104,7 @@ function partner(source: string) {
   controllers: [CommissionManagementController],
   providers: [
     CommissionManagementService,
+    COMMISSION_MANAGEMENT_PORT_PROVIDER,
     AffiliateProviderRegistry,
     // Involve and AccessTrade are registered; Optimise is not, as a network
     // with no provider today.

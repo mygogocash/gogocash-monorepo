@@ -15,6 +15,7 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { SEA_ADMIN_REGION } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { CommissionManagementController } from './commission-management.controller';
+import { MongoCommissionManagementAdapter } from './commission-management.mongo.adapter';
 import { CommissionManagementService } from './commission-management.service';
 
 /*
@@ -241,7 +242,12 @@ describe("Commission page writes: the admin's own markets (#5465)", () => {
     ),
   };
   const service = new CommissionManagementService(
-    { findById, updateOne, find, ...otherCalls } as never,
+    new MongoCommissionManagementAdapter({
+      findById,
+      updateOne,
+      find,
+      ...otherCalls,
+    } as never),
     registry as never,
   );
   const regionModel = {

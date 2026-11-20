@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { syncEnabledAffiliateProviders } from 'src/affiliate/affiliate-sync.util';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
+
+import {
+  AffiliateCatalogPort,
+  type CatalogueCoverageRow,
+} from './affiliate-catalog.port';
 
 const COVERAGE_SOURCES = [
   'involve',
@@ -25,70 +27,24 @@ export type CatalogSourceCoverage = {
   last_synced_at: string | null;
 };
 
-type CoverageAggRow = {
-  _id: string;
-  total: number;
-  approved: number;
-  pending_review: number;
-  rejected: number;
-  last_synced_at?: Date | string | null;
-};
+type CoverageAggRow = CatalogueCoverageRow;
 
+/** #6402 Part 41: the coverage read goes through `AffiliateCatalogPort`. */
 @Injectable()
 export class AffiliateCatalogAdminService {
   private readonly logger = new Logger(AffiliateCatalogAdminService.name);
 
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly port: AffiliateCatalogPort,
     private readonly registry: AffiliateProviderRegistry,
     private readonly pendingReviewAlerts: OfferPendingReviewAlertService,
   ) {}
 
   async coverage(): Promise<{ sources: CatalogSourceCoverage[] }> {
-    const grouped = (await this.offerModel.aggregate<CoverageAggRow>([
-      {
-        $group: {
-          _id: {
-            $cond: [
-              {
-                $or: [{ $eq: ['$source', null] }, { $eq: ['$source', ''] }],
-              },
-              'involve',
-              '$source',
-            ],
-          },
-          total: { $sum: 1 },
-          approved: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $ne: ['$status', 'pending_review'] },
-                    { $ne: ['$status', 'rejected'] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-          pending_review: {
-            $sum: {
-              $cond: [{ $eq: ['$status', 'pending_review'] }, 1, 0],
-            },
-          },
-          rejected: {
-            $sum: {
-              $cond: [{ $eq: ['$status', 'rejected'] }, 1, 0],
-            },
-          },
-          last_synced_at: { $max: '$partner_last_synced_at' },
-        },
-      },
-    ])) as CoverageAggRow[];
+    const grouped = await this.port.coverageBySource();
 
     const bySource = new Map(
-      grouped.map((row) => [String(row._id || 'involve'), row]),
+      grouped.map((row) => [String(row.source || 'involve'), row]),
     );
     const sources: CatalogSourceCoverage[] = [];
     const seen = new Set<string>();

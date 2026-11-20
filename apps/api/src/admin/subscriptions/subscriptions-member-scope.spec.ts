@@ -14,6 +14,7 @@ import {
 } from '../scope/admin-geo-scope';
 import { SubscriptionsController } from './subscriptions.controller';
 import { SubscriptionsService } from './subscriptions.service';
+import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
 
 /*
  * #5514 item 1: an admin held to some markets is scoped from the
@@ -301,9 +302,10 @@ function build(extra: { users?: Doc[]; subscriptions?: Doc[] } = {}) {
   const activity = { append: jest.fn(), appendRequired: jest.fn() };
   const service = new SubscriptionsService(
     new MongoUserReadAdapter(userModel as never),
-    subscriptionPlanModel as never,
+    new MongoSubscriptionPlansAdapter(subscriptionPlanModel as never),
     subscriptionModel as never,
     activity as never,
+    {} as never,
   );
   return {
     service,
