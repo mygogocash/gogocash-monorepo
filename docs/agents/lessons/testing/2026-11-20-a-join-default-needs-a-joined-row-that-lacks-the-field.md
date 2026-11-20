@@ -1,0 +1,5 @@
+# A `$lookup` default on the joined side needs a joined row that lacks the field
+
+- Lesson: An `$ifNull: ['$field', 'default']` inside a `$lookup` sub-pipeline reads the JOINED document, so only a joined row with no `field` (or a null one) can show whether the default is right. Decoys on the outer side, or joined rows that carry the field with another value, never reach it. For each clause of a join, seed the joined row that differs in that clause alone, and add the outer row that joins through it, with a step or contract test that shows the joined value in the answer.
+- Why: The #6823 review asked for three decoys for the timeline's offers join (another network, a shop stored twice, a purchase with no shop). None of them kills OA5, the offer-side default `'involve'` changed to `'other'`: every seeded offer carried a `source`. A fourth decoy, a shop row with no network joined by an Involve purchase (step 433), made OA5 fail on the answer (amount 30 against 90) with the recorded commands ignored.
+- Source: #6823 (review L5), fixed in #6402 Part 7 (`apps/api/src/admin/member-activity/testing/member-activity-rows.ts`, offer 5)

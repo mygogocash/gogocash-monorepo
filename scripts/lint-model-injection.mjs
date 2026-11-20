@@ -212,6 +212,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // GoGoPassBenefitRedemption and Point are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
   'admin/gogopass',
+  // #6402 Part 7: the admin member page's timeline and Messages reads. User,
+  // UserMyCashback, Withdraw, Conversion, WalletAdjustment, Point, FeeRate
+  // and NotificationDelivery are owned by other modules and injected only
+  // inside the two adapters (#6402 question 2, option A).
+  'admin/member-activity',
 ]);
 
 /**

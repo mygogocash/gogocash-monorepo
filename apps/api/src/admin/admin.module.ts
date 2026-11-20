@@ -146,7 +146,9 @@ import { RejectionReasonsAdminController } from './rejection-reasons/rejection-r
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { UniversalSearchService } from './universal-search/universal-search.service';
 import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MEMBER_ACTIVITY_PORT_PROVIDER } from './member-activity/member-activity.mongo.adapter';
 import { MemberActivityService } from './member-activity/member-activity.service';
+import { MEMBER_MESSAGES_PORT_PROVIDER } from './member-activity/member-messages.mongo.adapter';
 import { MemberMessagesService } from './member-activity/member-messages.service';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
@@ -662,6 +664,11 @@ import {
     MemberActivityService,
     // #5723 slice 2.4: the member's delivery ledger rows (MemberActivityService).
     MemberMessagesService,
+    // #6402 Part 7: the member page's timeline and Messages reads' ports (User,
+    // UserMyCashback, Withdraw, Conversion, WalletAdjustment, Point, FeeRate
+    // and NotificationDelivery models).
+    MEMBER_ACTIVITY_PORT_PROVIDER,
+    MEMBER_MESSAGES_PORT_PROVIDER,
     MemberLookupService,
     AdminLookupService,
     AdminGoGoPassService,

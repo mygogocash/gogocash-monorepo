@@ -45,8 +45,10 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { MemberActivityController } from './member-activity.controller';
+import { MEMBER_ACTIVITY_PORT_PROVIDER } from './member-activity.mongo.adapter';
 import { MEMBER_ACTIVITY_TYPES } from './member-activity.types';
 import { MemberActivityService } from './member-activity.service';
+import { MEMBER_MESSAGES_PORT_PROVIDER } from './member-messages.mongo.adapter';
 import { MemberMessagesService } from './member-messages.service';
 import {
   ADJUSTMENTS,
@@ -139,6 +141,9 @@ import {
   providers: [
     MemberActivityService,
     MemberMessagesService,
+    // #6402 Part 7: the services read through their ports.
+    MEMBER_ACTIVITY_PORT_PROVIDER,
+    MEMBER_MESSAGES_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
   ],
