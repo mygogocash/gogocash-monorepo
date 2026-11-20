@@ -116,7 +116,7 @@
     "commands": [
       "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
       "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
-      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"},\"channel\":\"in_app\"},\"u\":{\"$set\":{\"support_block\":{\"$__parent\":{\"$undefined\":true},\"$__\":{\"activePaths\":{\"paths\":{\"by_label\":\"modify\",\"by_admin_id\":\"modify\",\"at\":\"modify\",\"reason\":\"modify\"},\"states\":{\"require\":{},\"modify\":{\"reason\":true,\"at\":true,\"by_admin_id\":true,\"by_label\":true}}}},\"_doc\":{\"reason\":\"made up second reason\",\"at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"by_admin_id\":\"recorder-admin-93\",\"by_label\":\"recorder@gogocash.co\"}},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
+      "{\"update\":\"support_threads\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"64f100000000000000000006\"},\"channel\":\"in_app\"},\"u\":{\"$set\":{\"support_block\":{\"reason\":\"made up second reason\",\"at\":{\"$date\":\"2026-11-15T05:00:00.000Z\"},\"by_admin_id\":\"recorder-admin-93\",\"by_label\":\"recorder@gogocash.co\"},\"updatedAt\":{\"$date\":\"2026-11-15T05:00:00.000Z\"}}}}],\"ordered\":true}"
     ]
   }
 }

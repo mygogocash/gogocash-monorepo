@@ -153,7 +153,10 @@ const DROPPED_COMMAND_FIELDS = new Set([
 /**
  * Extended JSON that keeps an ObjectId and a Date typed and a Map in order:
  * the driver sends a `find`'s sort as a Map, and without this branch it
- * would read as `{}`, so a changed sort key would not show.
+ * would read as `{}`, so a changed sort key would not show. A value with a
+ * `toBSON` function is recorded as what that returns, which is what the
+ * driver serializes: a Mongoose subdocument in an update reaches the command
+ * event as itself, and its own keys are Mongoose's internal state.
  */
 function exact(value: unknown): unknown {
   if (value === undefined) return { $undefined: true };
@@ -168,7 +171,11 @@ function exact(value: unknown): unknown {
   }
   if (Array.isArray(value)) return value.map(exact);
   if (value !== null && typeof value === 'object') {
-    const bson = value as { _bsontype?: string; toHexString?: () => string };
+    const bson = value as {
+      _bsontype?: string;
+      toHexString?: () => string;
+      toBSON?: () => unknown;
+    };
     if (
       bson._bsontype === 'ObjectId' &&
       typeof bson.toHexString === 'function'
@@ -178,6 +185,7 @@ function exact(value: unknown): unknown {
     if (typeof bson._bsontype === 'string') {
       return { $bson: bson._bsontype, value: String(value) };
     }
+    if (typeof bson.toBSON === 'function') return exact(bson.toBSON());
     return Object.fromEntries(
       Object.entries(value).map(([key, inner]) => [key, exact(inner)]),
     );
