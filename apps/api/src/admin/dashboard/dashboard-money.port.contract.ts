@@ -508,6 +508,38 @@ export function describeDashboardMoneyPortContract(
         expect([later.pendingUnder24h, later.pending24To48h]).toEqual([0, 1]);
       });
 
+      it('counts only the pending withdrawals in each age', async () => {
+        const at = (n: number, kept: string, createdAt: Date) =>
+          status(n, {
+            status: kept,
+            amount_total: 1,
+            amount_net: 1,
+            createdAt,
+          });
+        await harness.store(
+          'withdraws',
+          at(1, 'pending', T(15, -3_600_000)),
+          at(2, 'pending', T(14, -3_600_000)),
+          at(3, 'pending', T(13, -3_600_000)),
+          // The same ages, not pending: in no age count.
+          at(4, 'approved', T(15, -3_600_000)),
+          at(5, 'approved', T(14, -3_600_000)),
+          at(6, 'approved', T(13, -3_600_000)),
+        );
+        const rows = await port().withdrawalsByStatus(T(15), 'all');
+        expect(
+          byId(rows).map((row) => [
+            row._id,
+            row.pendingUnder24h,
+            row.pending24To48h,
+            row.pendingOver48h,
+          ]),
+        ).toEqual([
+          ['approved', 0, 0, 0],
+          ['pending', 1, 1, 1],
+        ]);
+      });
+
       it.each(MARKET_CASES)(
         'reads the withdrawals of %s',
         async (_name, set, kept) => {
@@ -706,6 +738,8 @@ export function describeDashboardMoneyPortContract(
           held(7, { user_id: hex }),
           held(8, { user_id: undefined, aff_sub1: `xuser_id:${hex}` }),
           held(9, { payout: -10 }),
+          // An aff_sub1 that is not text: in no wallet, and still priced.
+          held(10, { user_id: undefined, aff_sub1: 12345 }),
         );
         const rows = await port().currencyShare(NO_PRIOR, 'all', FEE);
         expect(byId(rows)).toEqual(
@@ -719,6 +753,7 @@ export function describeDashboardMoneyPortContract(
             share('current', 'H7', 1000, 0),
             share('current', 'H8', 1000, 0),
             share('current', 'H9', -1000, 0),
+            share('current', 'H10', 1000, 0),
           ]),
         );
       });
