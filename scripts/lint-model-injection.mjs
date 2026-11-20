@@ -231,6 +231,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'admin/member-summary',
   'admin/lookup',
   'admin/withdrawal-detail',
+  // #6402 Part 41: the brand match, Find a campaign, the catalogue coverage
+  // and commission management. Offer, Brand and FeeRate are owned by other
+  // modules and injected only inside the four adapters (#6402 question 2,
+  // option A).
+  'admin/brand-match',
+  'admin/find-campaign',
+  'admin/affiliate-catalog',
+  'admin/commission-management',
 ]);
 
 /**

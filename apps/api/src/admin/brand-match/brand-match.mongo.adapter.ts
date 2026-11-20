@@ -1,0 +1,128 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { plainRows } from 'src/offer/offer-plain-rows';
+import { Offer } from 'src/offer/schemas/offer.schema';
+
+import {
+  BRAND_MATCH_CLOSE_NAME_READ_LIMIT,
+  BRAND_MATCH_SAME_NAME_READ_LIMIT,
+  BrandMatchPort,
+  type BrandMatchBrandRow,
+  type BrandMatchCampaignRow,
+  type BrandMatchProgrammeRow,
+} from './brand-match.port';
+import { brandNameReadPatterns } from './brand-match.rule';
+
+/** A live brand or a switched-off one; a deleted brand is left out (#3981). */
+const LIVE_OR_SWITCHED_OFF = [
+  { disabled: false },
+  { disabled: true, switched_off: { $type: 'object' } },
+];
+
+export type BrandMatchRead = {
+  filter: Record<string, unknown>;
+  sort: Record<string, 1>;
+  limit: number;
+};
+
+/**
+ * The brand reads for a name key, same name first (exported so the
+ * real-Mongo spec explains these exact queries). Each is an anchored,
+ * case-insensitive pattern on `brand_name` over the `{ disabled,
+ * brand_name }` index (the Brands list search reads the same index): it
+ * scans index keys and fetches only matching brands. Sorted by name then
+ * `_id`, so a cap always keeps the same brands.
+ */
+export function brandMatchReads(key: string): BrandMatchRead[] {
+  const patterns = brandNameReadPatterns(key);
+  if (!patterns) return [];
+  const read = (pattern: string, limit: number): BrandMatchRead => ({
+    filter: {
+      brand_name: { $regex: pattern, $options: 'i' },
+      $or: LIVE_OR_SWITCHED_OFF,
+    },
+    sort: { brand_name: 1, _id: 1 },
+    limit,
+  });
+  return [
+    read(patterns.same, BRAND_MATCH_SAME_NAME_READ_LIMIT),
+    read(patterns.close, BRAND_MATCH_CLOSE_NAME_READ_LIMIT),
+  ];
+}
+
+/** The campaign row: identity, brand, the partner's name, countries, website. */
+const CAMPAIGN_FIELDS =
+  'source offer_id brand_id offer_name partner_display_name countries countries_iso is_global merchant_domains preview_url';
+const BRAND_FIELDS =
+  'brand_name logo is_global default_country disabled switched_off';
+const PROGRAM_FIELDS =
+  'brand_id source countries countries_iso is_global merchant_domains preview_url';
+
+/**
+ * #6402 Part 41: the MongoDB side of `BrandMatchPort`, and the only file of
+ * `admin/brand-match` that injects a model. Each read is the one
+ * `BrandMatchService` sent before the move: the same filter, projection,
+ * sort and limit, a lean read with `.exec()`, and no `maxTimeMS`, as before.
+ * The two brand reads are started together inside `Promise.all`, each in its
+ * own `async` function, so a read that cannot even be built rejects its own
+ * promise and the other read is still sent, as before. Rows leave through
+ * `plainRows`: every ObjectId as its hex text.
+ */
+@Injectable()
+export class MongoBrandMatchAdapter extends BrandMatchPort {
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+  ) {
+    super();
+  }
+
+  async findCampaignRows(
+    partner: string,
+    campaignId: number,
+  ): Promise<BrandMatchCampaignRow[]> {
+    const source = partner === 'involve' ? { $in: ['involve', null] } : partner;
+    const rows = await this.offerModel
+      .find({ source, offer_id: campaignId } as Record<string, unknown>)
+      .select(CAMPAIGN_FIELDS)
+      .limit(2)
+      .lean()
+      .exec();
+    return plainRows(rows);
+  }
+
+  async findBrandsByName(key: string): Promise<BrandMatchBrandRow[][]> {
+    const results = await Promise.all(
+      brandMatchReads(key).map(
+        async (read) =>
+          await this.brandModel
+            .find(read.filter)
+            .select(BRAND_FIELDS)
+            .sort(read.sort)
+            .limit(read.limit)
+            .lean()
+            .exec(),
+      ),
+    );
+    return results.map((rows) => plainRows(rows) as BrandMatchBrandRow[]);
+  }
+
+  async findProgrammesOfBrands(
+    brandIds: readonly unknown[],
+  ): Promise<BrandMatchProgrammeRow[]> {
+    const programs = await this.offerModel
+      .find({ brand_id: { $in: brandIds } } as Record<string, unknown>)
+      .select(PROGRAM_FIELDS)
+      .lean()
+      .exec();
+    return plainRows(programs);
+  }
+}
+
+export const BRAND_MATCH_PORT_PROVIDER = {
+  provide: BrandMatchPort,
+  useClass: MongoBrandMatchAdapter,
+};

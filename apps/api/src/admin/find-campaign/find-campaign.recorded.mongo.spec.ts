@@ -34,6 +34,7 @@ import {
 } from '../brand-grouping/testing/recording-kit';
 import { brandId, offerId, SEEDED_AT } from '../testing/offer-routes-app';
 import { FindCampaignController } from './find-campaign.controller';
+import { FIND_CAMPAIGN_PORT_PROVIDER } from './find-campaign.mongo.adapter';
 import { FindCampaignService } from './find-campaign.service';
 
 /**
@@ -71,6 +72,7 @@ let optimiseAnswer: () => Promise<Row | null> = async () => null;
   controllers: [FindCampaignController],
   providers: [
     FindCampaignService,
+    FIND_CAMPAIGN_PORT_PROVIDER,
     RolesGuard,
     {
       provide: OptimiseService,
