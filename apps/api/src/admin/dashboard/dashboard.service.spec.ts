@@ -15,6 +15,7 @@ import {
   isUnsentReservedWithdrawStatus,
 } from '../../withdraw/withdraw-status';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
+import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
 import {
   DashboardService,
   buildQuestCountsPipeline,
@@ -88,8 +89,14 @@ describe('DashboardService response contract', () => {
     cacheManager.get.mockResolvedValue(undefined);
     cacheManager.set.mockResolvedValue(undefined);
     service = new DashboardService(
-      userModel as never,
-      myCashbackModel as never,
+      new MongoDashboardMembersAdapter(
+        userModel as never,
+        myCashbackModel as never,
+        deeplinkModel as never,
+        conversionModel as never,
+        pointModel as never,
+        withdrawModel as never,
+      ),
       conversionModel as never,
       withdrawModel as never,
       questModel as never,
@@ -1821,8 +1828,14 @@ describe('DashboardService response contract', () => {
 
     function serviceWithFee(model: unknown = feeRateModel) {
       return new DashboardService(
-        userModel as never,
-        myCashbackModel as never,
+        new MongoDashboardMembersAdapter(
+          userModel as never,
+          myCashbackModel as never,
+          deeplinkModel as never,
+          conversionModel as never,
+          pointModel as never,
+          withdrawModel as never,
+        ),
         conversionModel as never,
         withdrawModel as never,
         questModel as never,

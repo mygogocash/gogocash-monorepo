@@ -7,6 +7,7 @@ import {
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
 import { DashboardService } from './dashboard.service';
 
 /*
@@ -128,8 +129,14 @@ describeLocalMongo(
         distinct: async () => [],
       };
       service = new DashboardService(
-        empty as never,
-        empty as never,
+        new MongoDashboardMembersAdapter(
+          empty as never,
+          empty as never,
+          empty as never,
+          empty as never,
+          empty as never,
+          recorded as never,
+        ),
         empty as never,
         recorded as never,
         empty as never,
