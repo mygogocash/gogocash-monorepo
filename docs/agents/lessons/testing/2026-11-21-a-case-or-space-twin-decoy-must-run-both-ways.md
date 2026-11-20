@@ -2,4 +2,4 @@
 
 - Lesson: For a filter on a text key (an upsert by `term`, a lookup by name), give each word the contract sends a stored twin that differs from it in case the OTHER way too, and one that differs only in spaces: store `synthetic spam` and send `Synthetic Spam`, as well as store `Synthetic Fresh` and send `synthetic fresh`, and store `Synthetic Spaced` beside a send of ` Synthetic Spaced `. A twin in one direction only (a stored upper-case word against a lower-case send) leaves a filter that lower-cases or trims the word alive on both stores, because the transform does not change the word that was sent.
 - Why: In #6402 Part 25a the first draft of the blacklist import contract had its case twins one way only; `filter: { term: term.toLowerCase() }` and `filter: { term: term.trim() }` passed every import test on the fake and on MongoDB, since an upsert's `$setOnInsert` still stores the word as sent. The reworked tests send the upper-case and padded words against stored lower-case and trimmed twins, and both mutants now fail them on both stores.
-- Source: #6402 (Part 25a)
+- Source: #6852 (#6402 Part 25a)

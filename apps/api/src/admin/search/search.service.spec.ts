@@ -1,3 +1,4 @@
+import { MongoSearchRulesAdapter } from './search-rules.mongo.adapter';
 import { MongoSearchTermsAdapter } from './search-terms.mongo.adapter';
 import { SearchService } from './search.service';
 
@@ -52,8 +53,7 @@ describe('SearchService persistent rules', () => {
         featuredModel as never,
         blacklistModel as never,
       ),
-      boostModel as never,
-      offerModel as never,
+      new MongoSearchRulesAdapter(boostModel as never, offerModel as never),
       adminActivity as never,
     );
   });

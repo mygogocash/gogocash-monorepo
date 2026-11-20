@@ -239,6 +239,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',
+  // #6402 Part 25b: the admin search folder. The featured terms and the
+  // blacklist are behind SearchTermsPort (Part 25a), the rules behind
+  // SearchRulesPort. Offer is owned by the offer module and injected only
+  // inside the rules adapter (#6402 question 2, option A).
+  'admin/search',
 ]);
 
 /**
