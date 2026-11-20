@@ -239,6 +239,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',
+  // #6402 Part 22b: the admin subscriptions and their plans. SubscriptionPlan
+  // and Subscription are injected only inside the two adapters; members are
+  // read through UserReadPort. The plan saves' activity event is the one
+  // named exception below.
+  'admin/subscriptions',
 ]);
 
 /**
@@ -457,6 +462,13 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+  },
+  // #6402 Part 22b
+  {
+    file: 'admin/subscriptions/subscriptions.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 

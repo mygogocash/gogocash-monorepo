@@ -124,7 +124,11 @@
 
 {"file":"apps/api/src/admin/subscriptions/subscription-plans.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoSubscriptionPlansAdapter.update","count":1}]}
 
-{"file":"apps/api/src/admin/subscriptions/subscriptions.service.ts","aggregations":[{"enclosing":"SubscriptionsService.getStats","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"SubscriptionsService.getStats","ordinal":2,"stages":["$match","$lookup","$unwind","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"SubscriptionsService.getPlans","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"SubscriptionsService.holdersWhere","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"populate","enclosing":"SubscriptionsService.getDetail","count":2},{"kind":"populate","enclosing":"SubscriptionsService.getSubscriptions","count":2}]}
+{"file":"apps/api/src/admin/subscriptions/subscriptions.mongo.adapter.ts","aggregations":[{"enclosing":"MongoSubscriptionsAdapter.countByStatus","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoSubscriptionsAdapter.planRevenue","ordinal":1,"stages":["$match","$lookup","$unwind","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoSubscriptionsAdapter.countByPlan","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoSubscriptionsAdapter.holders","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"populate","enclosing":"MongoSubscriptionsAdapter.findById","count":1},{"kind":"populate","enclosing":"MongoSubscriptionsAdapter.listNewestFirst","count":1}]}
+
+{"file":"apps/api/src/admin/subscriptions/subscriptions.port.contract.ts","countedUses":[{"kind":"populate","enclosing":"describeSubscriptionsPortContract","count":7},{"kind":"populate","enclosing":"describeSubscriptionsTextReferenceCases","count":2}]}
+
+{"file":"apps/api/src/admin/subscriptions/subscriptions.service.ts","countedUses":[{"kind":"populate","enclosing":"SubscriptionsService.getDetail","count":2},{"kind":"populate","enclosing":"SubscriptionsService.getSubscriptions","count":2}]}
 
 {"file":"apps/api/src/admin/tracking-links/tracking-links.service.ts","countedUses":[{"kind":"populate","enclosing":"TrackingLinksService.list","count":1}]}
 

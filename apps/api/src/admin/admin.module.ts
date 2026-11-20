@@ -104,6 +104,7 @@ import { FeatureStatusService } from './feature-status/feature-status.service';
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
 import { SubscriptionsService } from './subscriptions/subscriptions.service';
 import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscriptions/subscription-plans.mongo.adapter';
+import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions/subscriptions.mongo.adapter';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
@@ -690,6 +691,8 @@ import {
     // the transaction port each plan save and its activity event run in.
     SUBSCRIPTION_PLANS_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
+    // #6402 Part 22b: the subscriptions' port (Subscription model).
+    SUBSCRIPTIONS_PORT_PROVIDER,
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,

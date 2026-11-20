@@ -254,12 +254,14 @@ export function describeSubscriptionPlansPortContract(
         expect(inside).toStrictEqual(wanted);
       });
 
-      it('answers null for an id no plan has, with other plans stored', async () => {
-        await h.insert([plan(1), plan(2)]);
+      it('answers null for an id no plan has, with a plan stored on each side of it', async () => {
+        // A read whose _id clause were widened to a range ($gte or $lte)
+        // would take the plan above or below the id asked for (#6853 L1).
+        await h.insert([plan(1), plan(3)]);
 
-        await expect(h.port().findById(hexAt(3))).resolves.toBeNull();
+        await expect(h.port().findById(hexAt(2))).resolves.toBeNull();
         await expect(
-          inRun((tx) => h.port().findById(hexAt(3), tx)),
+          inRun((tx) => h.port().findById(hexAt(2), tx)),
         ).resolves.toBeNull();
       });
 
@@ -291,7 +293,9 @@ export function describeSubscriptionPlansPortContract(
       it("sets only the patch's fields on the plan with this id, moves its updatedAt and answers it after the write; its twin is left alone", async () => {
         const target = plan(1);
         const twin = plan(2);
-        await h.insert([target, twin]);
+        // The twin is stored first: a write that acts on its first match
+        // would take it if the _id clause were dropped or widened (#6853 L1).
+        await h.insert([twin, target]);
         const before = Date.now();
 
         const updated = await inRun((tx) =>
@@ -341,15 +345,21 @@ export function describeSubscriptionPlansPortContract(
         expect(updated?.updatedAt).not.toEqual(SEEDED);
       });
 
-      it('answers null for an id no plan has and writes nothing', async () => {
-        const kept = plan(1);
-        await h.insert([kept]);
+      it('answers null for an id no plan has and writes nothing, with a plan stored on each side of it', async () => {
+        // An update whose _id clause were widened to a range ($gte or $lte)
+        // would take the plan above or below the id asked for: on MongoDB the
+        // range reads the _id index, so the twin stored first above cannot
+        // show it when the target exists (#6853 L1).
+        const below = plan(1);
+        const above = plan(3);
+        await h.insert([below, above]);
 
         await expect(
           inRun((tx) => h.port().update(hexAt(2), { price: 1 }, tx)),
         ).resolves.toBeNull();
-        expect(await h.storedIds()).toEqual([hexAt(1)]);
-        expect(await h.storedPlan(hexAt(1))).toStrictEqual(kept);
+        expect(await h.storedIds()).toEqual([hexAt(1), hexAt(3)]);
+        expect(await h.storedPlan(hexAt(1))).toStrictEqual(below);
+        expect(await h.storedPlan(hexAt(3))).toStrictEqual(above);
       });
 
       it('an update in a run that fails after it leaves the plan as it was', async () => {
@@ -365,7 +375,8 @@ export function describeSubscriptionPlansPortContract(
     describe('deleteById', () => {
       it('deletes the plan with this id and answers 1; its twin stays', async () => {
         const twin = plan(2);
-        await h.insert([plan(1), twin]);
+        // Stored first, as the update's twin is (#6853 L1).
+        await h.insert([twin, plan(1)]);
 
         await expect(
           inRun((tx) => h.port().deleteById(hexAt(1), tx)),
@@ -375,14 +386,15 @@ export function describeSubscriptionPlansPortContract(
         expect(await h.storedPlan(hexAt(2))).toStrictEqual(twin);
       });
 
-      it('answers 0 for an id no plan has and deletes nothing', async () => {
-        await h.insert([plan(1)]);
+      it('answers 0 for an id no plan has and deletes nothing, with a plan stored on each side of it', async () => {
+        // As the update's: a range would take a plan above or below (#6853 L1).
+        await h.insert([plan(1), plan(3)]);
 
         await expect(
           inRun((tx) => h.port().deleteById(hexAt(2), tx)),
         ).resolves.toBe(0);
 
-        expect(await h.storedIds()).toEqual([hexAt(1)]);
+        expect(await h.storedIds()).toEqual([hexAt(1), hexAt(3)]);
       });
 
       it('a delete in a run that fails after it keeps the plan', async () => {

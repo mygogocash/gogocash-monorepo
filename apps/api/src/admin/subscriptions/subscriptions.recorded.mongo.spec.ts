@@ -52,6 +52,7 @@ import {
 import { SubscriptionsController } from './subscriptions.controller';
 import { SubscriptionsService } from './subscriptions.service';
 import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscription-plans.mongo.adapter';
+import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions.mongo.adapter';
 
 /**
  * #6402 Part 20: what the eight `admin/subscription` routes answer, recorded
@@ -102,6 +103,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
   providers: [
     SubscriptionsService,
     SUBSCRIPTION_PLANS_PORT_PROVIDER,
+    SUBSCRIPTIONS_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,

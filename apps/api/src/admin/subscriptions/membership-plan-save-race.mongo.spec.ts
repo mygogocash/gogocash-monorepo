@@ -23,6 +23,7 @@ import {
 } from './schemas/subscription.schema';
 import { SubscriptionsService } from './subscriptions.service';
 import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
+import { MongoSubscriptionsAdapter } from './subscriptions.mongo.adapter';
 import { MembershipService } from '../membership/membership.service';
 import {
   MembershipTier,
@@ -72,7 +73,9 @@ suite('rev 3960 races', () => {
     subs = new SubscriptionsService(
       new MongoUserReadAdapter(c.model<User>(User.name, UserSchema) as never),
       new MongoSubscriptionPlansAdapter(plan),
-      c.model<Subscription>(Subscription.name, SubscriptionSchema),
+      new MongoSubscriptionsAdapter(
+        c.model<Subscription>(Subscription.name, SubscriptionSchema),
+      ),
       activity,
       new MongoTransactionAdapter(c),
     );
