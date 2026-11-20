@@ -64,7 +64,7 @@
 
 {"module":"admin/shop-links","calls":14,"passingSession":1,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":4,"files":2,"models":[{"model":"ShopLink","calls":8,"passingSession":1},{"model":"Offer","calls":4,"passingSession":0},{"model":"Conversion","calls":1,"passingSession":0},{"model":"InvolveShop","calls":1,"passingSession":0}]}
 
-{"module":"admin/subscriptions","calls":14,"passingSession":5,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":2,"files":1,"models":[{"model":"Subscription","calls":8,"passingSession":0},{"model":"SubscriptionPlan","calls":6,"passingSession":5}]}
+{"module":"admin/subscriptions","calls":13,"passingSession":4,"movedCalls":5,"movedPassingSession":4,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":2,"files":2,"models":[{"model":"Subscription","calls":8,"passingSession":0},{"model":"SubscriptionPlan","calls":5,"passingSession":4}]}
 
 {"module":"admin/tracking-links","calls":3,"passingSession":0,"movedCalls":0,"movedPassingSession":0,"lockedCalls":0,"lockedPassingSession":0,"lockedRemainingCalls":0,"lockedRemainingPassingSession":0,"distinctModels":2,"files":1,"models":[{"model":"Deeplink","calls":2,"passingSession":0},{"model":"Offer","calls":1,"passingSession":0}]}
 

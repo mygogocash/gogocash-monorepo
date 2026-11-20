@@ -103,6 +103,7 @@ import { FeatureStatusService } from './feature-status/feature-status.service';
 // Phase 5: Subscriptions
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
 import { SubscriptionsService } from './subscriptions/subscriptions.service';
+import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscriptions/subscription-plans.mongo.adapter';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
@@ -122,6 +123,8 @@ import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
 import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
@@ -407,6 +410,9 @@ import {
     // WithdrawService is re-provided.
     MarketAvailabilityModule,
     CountriesModule,
+    // #6402 Part 22: the pool the transaction port reads when the store is
+    // Postgres, as every module that provides the port imports it.
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminRefreshChain.name, schema: AdminRefreshChainSchema },
@@ -669,6 +675,10 @@ import {
     TrackingLinksService,
     FeatureStatusService,
     SubscriptionsService,
+    // #6402 Part 22: the subscription plans' port (SubscriptionPlan model), and
+    // the transaction port each plan save and its activity event run in.
+    SUBSCRIPTION_PLANS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,

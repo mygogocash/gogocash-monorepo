@@ -500,6 +500,7 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     ) as unknown as {
       membersIn(
         holderIds: Types.ObjectId[],

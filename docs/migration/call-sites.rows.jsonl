@@ -64,7 +64,7 @@
 
 {"module":"admin/shop-links","calls":14,"inTransaction":1}
 
-{"module":"admin/subscriptions","calls":14,"inTransaction":5}
+{"module":"admin/subscriptions","calls":13,"inTransaction":4}
 
 {"module":"admin/tracking-links","calls":3,"inTransaction":0}
 
