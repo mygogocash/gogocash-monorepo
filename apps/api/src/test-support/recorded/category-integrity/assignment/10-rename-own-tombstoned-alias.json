@@ -1,0 +1,93 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "reserveLegacyCategoryRenameInSession",
+    "args": [
+      "646290000000000000000011",
+      "Buried",
+      "the caller session"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "ConflictException",
+      "status": 409,
+      "response": {
+        "message": "A category named \"Buried\" already exists or is reserved.",
+        "error": "Conflict",
+        "statusCode": 409
+      }
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "646290000000000000000011"
+            }
+          },
+          "name_normalized": "buried"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "buried",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "buried",
+          "active": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "buried",
+          "category_id": {
+            "$ne": {
+              "$oid": "646290000000000000000011"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

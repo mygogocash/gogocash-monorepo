@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "reserveLegacyCategoryRenameInSession",
+    "args": [
+      "646290000000000000000011",
+      "   ",
+      "the caller session"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "name is required",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": []
+  }
+}

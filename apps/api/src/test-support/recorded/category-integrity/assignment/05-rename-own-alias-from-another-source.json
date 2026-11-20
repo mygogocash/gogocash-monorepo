@@ -1,0 +1,144 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "reserveLegacyCategoryRenameInSession",
+    "args": [
+      "646290000000000000000011",
+      "Old Travel",
+      "the caller session"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "name": "Old Travel",
+        "name_normalized": "old travel"
+      }
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [
+      {
+        "op": "inserted",
+        "row": {
+          "active": true,
+          "category_id": {
+            "$oid": "646290000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "request_key": "legacy-category-rename:<random uuid>",
+          "revision": 1,
+          "source": "legacy",
+          "source_key": "old travel",
+          "tombstoned": false,
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "646290000000000000000011"
+            }
+          },
+          "name_normalized": "old travel"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "old travel",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "old travel",
+          "active": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "old travel",
+          "category_id": {
+            "$ne": {
+              "$oid": "646290000000000000000011"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source": "legacy",
+          "source_key": "old travel"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "category_id": {
+              "$oid": "646290000000000000000011"
+            },
+            "source": "legacy",
+            "source_key": "old travel",
+            "request_key": "legacy-category-rename:<random uuid>",
+            "active": true,
+            "tombstoned": false,
+            "revision": 1,
+            "createdAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

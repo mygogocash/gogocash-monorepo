@@ -19,6 +19,8 @@ import {
   type CategoryNamesRow,
   type CategoryRow,
   type CategorySourceRow,
+  type InvolveAliasReservation,
+  type InvolveTombstoneReservation,
   type LegacyAliasReservation,
   type LegacyCategoryCreate,
 } from './category-integrity.port';
@@ -33,14 +35,74 @@ function rethrowInRun(tx: TransactionToken, error: unknown): never {
   throw error;
 }
 
+// One builder per filter and update that a port method and its
+// caller-session twin both send (#6462 Part 9): a predicate lives in one
+// place, so the store-neutral contract, run on the token path, checks it for
+// both. Each call builds a new object, because Mongoose adds the timestamps to
+// the update it is given.
+
+function otherCategoryFilter(categoryId: unknown, normalized: string) {
+  return { _id: { $ne: categoryId }, name_normalized: normalized };
+}
+
+function tombstonedAliasFilter(sourceKey: string) {
+  return { source_key: sourceKey, tombstoned: true };
+}
+
+function inactiveAliasFilter(sourceKey: string) {
+  return { source_key: sourceKey, active: false };
+}
+
+function otherCategoryAliasFilter(sourceKey: string, categoryId: unknown) {
+  return { source_key: sourceKey, category_id: { $ne: categoryId } };
+}
+
+function retainedAliasFilter(sourceKey: string) {
+  return { source_key: sourceKey, active: true, tombstoned: false };
+}
+
+/** The revision touch: +1 while the category is active at revision 1 or more. */
+function activeTouchFilter(
+  match: { _id: unknown } | { name_normalized: string },
+) {
+  return { ...match, lifecycle_status: 'active', revision: { $gte: 1 } };
+}
+
+function revisionBump() {
+  return { $inc: { revision: 1 } };
+}
+
+function legacyAliasFilter(reservation: LegacyAliasReservation) {
+  return { source: 'legacy' as const, source_key: reservation.source_key };
+}
+
+function legacyAliasInsert(reservation: LegacyAliasReservation) {
+  return {
+    $setOnInsert: {
+      category_id: reservation.category_id,
+      source: 'legacy' as const,
+      source_key: reservation.source_key,
+      request_key: reservation.request_key,
+      active: true,
+      tombstoned: false,
+      revision: 1,
+    },
+  };
+}
+
 /**
  * `CategoryIntegrityPort` on MongoDB (#6462 Part 8). Its queries are the ones
  * `CategoryIntegrityService` ran itself, call for call: the activation latch
  * read, the four reference-count reads (`referenceCounts` keeps its
  * `distinct`), the legacy create and its duplicate check, and the enforced
- * create's and the legacy metadata update's reads and writes. It also serves
- * `CategoryIntegrityCallerSession`, the reference-count reads of a caller that
- * still owns its MongoDB session.
+ * create's and the legacy metadata update's reads and writes. #6462 Part 9
+ * adds the policy-category assignment's touches and alias reads, the policy
+ * content mutation's revision read and compare-and-set, and the Involve
+ * category assignment's alias tombstones and Involve alias and tombstone. It
+ * also serves `CategoryIntegrityCallerSession`, the reads and writes of a
+ * caller that still owns its MongoDB session: each twin sends the very query
+ * of its port method (one builder for both), in that session, and lets a
+ * store error leave as the store threw it.
  */
 @Injectable()
 export class MongoCategoryIntegrityAdapter
@@ -231,18 +293,8 @@ export class MongoCategoryIntegrityAdapter
   ): Promise<void> {
     try {
       await this.sourceModel.findOneAndUpdate(
-        { source: 'legacy', source_key: reservation.source_key },
-        {
-          $setOnInsert: {
-            category_id: reservation.category_id,
-            source: 'legacy',
-            source_key: reservation.source_key,
-            request_key: reservation.request_key,
-            active: true,
-            tombstoned: false,
-            revision: 1,
-          },
-        },
+        legacyAliasFilter(reservation),
+        legacyAliasInsert(reservation),
         { upsert: true, returnDocument: 'after', session: mongoSessionOf(tx) },
       );
     } catch (error) {
@@ -250,17 +302,30 @@ export class MongoCategoryIntegrityAdapter
     }
   }
 
-  // The legacy metadata update, inside a run.
+  async reserveLegacyAliasInSession(
+    reservation: LegacyAliasReservation,
+    session: ClientSession,
+  ): Promise<void> {
+    await this.sourceModel.findOneAndUpdate(
+      legacyAliasFilter(reservation),
+      legacyAliasInsert(reservation),
+      { upsert: true, returnDocument: 'after', session },
+    );
+  }
+
+  // The legacy metadata update and the rename reservation, inside a run or
+  // in the caller's session.
 
   async activeCategory(
     categoryId: unknown,
-    tx: TransactionToken,
+    tx?: TransactionToken,
   ): Promise<CategoryRow | null> {
-    const category = await this.categoryModel
-      .findOne({ _id: categoryId, lifecycle_status: 'active' })
-      .session(mongoSessionOf(tx))
-      .lean();
-    return category as unknown as CategoryRow | null;
+    let query = this.categoryModel.findOne({
+      _id: categoryId,
+      lifecycle_status: 'active',
+    });
+    if (tx) query = query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as CategoryRow | null;
   }
 
   async otherCategoryByNormalizedName(
@@ -269,8 +334,20 @@ export class MongoCategoryIntegrityAdapter
     tx: TransactionToken,
   ): Promise<CategoryRow | null> {
     const category = await this.categoryModel
-      .findOne({ _id: { $ne: categoryId }, name_normalized: normalized })
+      .findOne(otherCategoryFilter(categoryId, normalized))
       .session(mongoSessionOf(tx))
+      .lean();
+    return category as unknown as CategoryRow | null;
+  }
+
+  async otherCategoryByNormalizedNameInSession(
+    categoryId: unknown,
+    normalized: string,
+    session: ClientSession,
+  ): Promise<CategoryRow | null> {
+    const category = await this.categoryModel
+      .findOne(otherCategoryFilter(categoryId, normalized))
+      .session(session)
       .lean();
     return category as unknown as CategoryRow | null;
   }
@@ -280,8 +357,19 @@ export class MongoCategoryIntegrityAdapter
     tx: TransactionToken,
   ): Promise<CategorySourceRow | null> {
     const alias = await this.sourceModel
-      .findOne({ source_key: sourceKey, tombstoned: true })
+      .findOne(tombstonedAliasFilter(sourceKey))
       .session(mongoSessionOf(tx))
+      .lean();
+    return alias as unknown as CategorySourceRow | null;
+  }
+
+  async tombstonedAliasInSession(
+    sourceKey: string,
+    session: ClientSession,
+  ): Promise<CategorySourceRow | null> {
+    const alias = await this.sourceModel
+      .findOne(tombstonedAliasFilter(sourceKey))
+      .session(session)
       .lean();
     return alias as unknown as CategorySourceRow | null;
   }
@@ -291,8 +379,19 @@ export class MongoCategoryIntegrityAdapter
     tx: TransactionToken,
   ): Promise<CategorySourceRow | null> {
     const alias = await this.sourceModel
-      .findOne({ source_key: sourceKey, active: false })
+      .findOne(inactiveAliasFilter(sourceKey))
       .session(mongoSessionOf(tx))
+      .lean();
+    return alias as unknown as CategorySourceRow | null;
+  }
+
+  async inactiveAliasInSession(
+    sourceKey: string,
+    session: ClientSession,
+  ): Promise<CategorySourceRow | null> {
+    const alias = await this.sourceModel
+      .findOne(inactiveAliasFilter(sourceKey))
+      .session(session)
       .lean();
     return alias as unknown as CategorySourceRow | null;
   }
@@ -303,11 +402,20 @@ export class MongoCategoryIntegrityAdapter
     tx: TransactionToken,
   ): Promise<CategorySourceRow | null> {
     const alias = await this.sourceModel
-      .findOne({
-        source_key: sourceKey,
-        category_id: { $ne: categoryId },
-      } as never)
+      .findOne(otherCategoryAliasFilter(sourceKey, categoryId) as never)
       .session(mongoSessionOf(tx))
+      .lean();
+    return alias as unknown as CategorySourceRow | null;
+  }
+
+  async aliasOfAnotherCategoryInSession(
+    sourceKey: string,
+    categoryId: unknown,
+    session: ClientSession,
+  ): Promise<CategorySourceRow | null> {
+    const alias = await this.sourceModel
+      .findOne(otherCategoryAliasFilter(sourceKey, categoryId) as never)
+      .session(session)
       .lean();
     return alias as unknown as CategorySourceRow | null;
   }
@@ -337,6 +445,193 @@ export class MongoCategoryIntegrityAdapter
         )
         .lean();
       return category as unknown as CategoryRow | null;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  // #6462 Part 9: the policy-category assignment (inside a run, or in the
+  // caller's session), the policy content mutation and the Involve category
+  // assignment.
+
+  async touchActiveCategory(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null> {
+    try {
+      const category = await this.categoryModel
+        .findOneAndUpdate(
+          activeTouchFilter({ _id: categoryId }) as never,
+          revisionBump(),
+          { returnDocument: 'after', session: mongoSessionOf(tx) },
+        )
+        .lean();
+      return category as unknown as CategoryRow | null;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async touchActiveCategoryInSession(
+    categoryId: unknown,
+    session: ClientSession,
+  ): Promise<CategoryRow | null> {
+    const category = await this.categoryModel
+      .findOneAndUpdate(
+        activeTouchFilter({ _id: categoryId }) as never,
+        revisionBump(),
+        { returnDocument: 'after', session },
+      )
+      .lean();
+    return category as unknown as CategoryRow | null;
+  }
+
+  async touchActiveCategoryByName(
+    normalized: string,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null> {
+    try {
+      const category = await this.categoryModel
+        .findOneAndUpdate(
+          activeTouchFilter({ name_normalized: normalized }) as never,
+          revisionBump(),
+          { returnDocument: 'after', session: mongoSessionOf(tx) },
+        )
+        .lean();
+      return category as unknown as CategoryRow | null;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async touchActiveCategoryByNameInSession(
+    normalized: string,
+    session: ClientSession,
+  ): Promise<CategoryRow | null> {
+    const category = await this.categoryModel
+      .findOneAndUpdate(
+        activeTouchFilter({ name_normalized: normalized }) as never,
+        revisionBump(),
+        { returnDocument: 'after', session },
+      )
+      .lean();
+    return category as unknown as CategoryRow | null;
+  }
+
+  async retainedAlias(
+    sourceKey: string,
+    tx: TransactionToken,
+  ): Promise<CategorySourceRow | null> {
+    const alias = await this.sourceModel
+      .findOne(retainedAliasFilter(sourceKey))
+      .session(mongoSessionOf(tx))
+      .lean();
+    return alias as unknown as CategorySourceRow | null;
+  }
+
+  async retainedAliasInSession(
+    sourceKey: string,
+    session: ClientSession,
+  ): Promise<CategorySourceRow | null> {
+    const alias = await this.sourceModel
+      .findOne(retainedAliasFilter(sourceKey))
+      .session(session)
+      .lean();
+    return alias as unknown as CategorySourceRow | null;
+  }
+
+  async bumpCategoryRevision(
+    categoryId: unknown,
+    expectedRevision: number,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null> {
+    try {
+      const category = await this.categoryModel
+        .findOneAndUpdate(
+          {
+            _id: categoryId,
+            lifecycle_status: 'active',
+            revision: expectedRevision,
+          } as never,
+          revisionBump(),
+          { returnDocument: 'after', session: mongoSessionOf(tx) },
+        )
+        .lean();
+      return category as unknown as CategoryRow | null;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async retireCategoryAliases(
+    categoryId: unknown,
+    retiredAt: Date,
+    tx: TransactionToken,
+  ): Promise<void> {
+    try {
+      await this.sourceModel.updateMany(
+        { category_id: categoryId } as never,
+        {
+          $set: {
+            active: false,
+            tombstoned: true,
+            retired_at: retiredAt,
+          },
+          $inc: { revision: 1 },
+        },
+        { session: mongoSessionOf(tx) },
+      );
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async reserveInvolveAlias(
+    reservation: InvolveAliasReservation,
+    tx: TransactionToken,
+  ): Promise<void> {
+    try {
+      await this.sourceModel.findOneAndUpdate(
+        { source: 'involve', source_key: reservation.source_key },
+        {
+          $setOnInsert: {
+            category_id: reservation.category_id,
+            source: 'involve',
+            source_key: reservation.source_key,
+            request_key: reservation.request_key,
+            active: true,
+            tombstoned: false,
+            revision: 1,
+          },
+        },
+        { upsert: true, returnDocument: 'after', session: mongoSessionOf(tx) },
+      );
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async reserveInvolveTombstone(
+    reservation: InvolveTombstoneReservation,
+    tx: TransactionToken,
+  ): Promise<void> {
+    try {
+      await this.sourceModel.findOneAndUpdate(
+        { source: 'involve', source_key: reservation.source_key },
+        {
+          $setOnInsert: {
+            category_id: reservation.category_id,
+            source: 'involve',
+            source_key: reservation.source_key,
+            request_key: reservation.request_key,
+            active: false,
+            tombstoned: true,
+            revision: 1,
+            retired_at: reservation.retired_at,
+          },
+        },
+        { upsert: true, returnDocument: 'after', session: mongoSessionOf(tx) },
+      );
     } catch (error) {
       rethrowInRun(tx, error);
     }

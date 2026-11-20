@@ -383,6 +383,37 @@ describe('outbound call inventory', () => {
       );
       expect(paths()).toEqual([]);
     });
+
+    // #6462 Part 9: a caller that speaks the token hands its work to the
+    // token-native twin of a policy-integrity wrapper, and the text scan
+    // reads that callback as it reads the session twin's.
+    it('reads the callback of each token-native policy-integrity wrapper', () => {
+      const names = [
+        'withIntegrityMutationWithTx',
+        'withPolicyContentMutationWithTx',
+        'withPolicyCategoryAssignmentWithTx',
+      ];
+      names.forEach((name, index) => {
+        write(
+          `t${index}/t${index}.ts`,
+          `export async function go(integrity) {
+             return integrity.${name}('id', async (tx) => fetch('https://x.example'));
+           }`,
+        );
+      });
+      write(
+        'after/after.ts',
+        `export async function go(integrity) {
+           await integrity.withPolicyContentMutationWithTx('id', async (tx) => 1);
+           return fetch('https://x.example');
+         }`,
+      );
+      expect(scanOutboundCallsInTransactions(dir).sort()).toEqual([
+        't0/t0.ts',
+        't1/t1.ts',
+        't2/t2.ts',
+      ]);
+    });
   });
 
   it('finds the push senders, which import their client at run time', () => {

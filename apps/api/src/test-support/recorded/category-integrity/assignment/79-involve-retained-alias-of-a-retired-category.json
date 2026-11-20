@@ -1,0 +1,231 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "withInvolveCategoryAssignment",
+    "args": [
+      "Retired Picks",
+      "writer"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "written": {
+          "categories_normalized": null
+        }
+      }
+    },
+    "caller": [
+      {
+        "call": "writer",
+        "assignment": {
+          "categories_normalized": null
+        },
+        "session": "a session in a transaction"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646290000000000000000027"
+          },
+          "active": false,
+          "category_id": {
+            "$oid": "646290000000000000000013"
+          },
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "request_key": "seeded-source-27",
+          "retired_at": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "revision": 2,
+          "source": "involve",
+          "source_key": "retired picks",
+          "tombstoned": true,
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646290000000000000000090"
+          },
+          "assignment": {
+            "categories_normalized": null
+          },
+          "categories": "Old Travel",
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "name": "Recorded offer 90",
+          "offer_id": "recorded-offer-90",
+          "source": "recorded",
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "written": true
+        }
+      }
+    ],
+    "policies": [],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646290000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "retired picks",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "retired picks",
+          "active": true,
+          "tombstoned": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646290000000000000000013"
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$gte": 1
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "policy_category_sources",
+        "filter": {
+          "category_id": {
+            "$oid": "646290000000000000000013"
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "active": false,
+            "tombstoned": true,
+            "retired_at": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "646290000000000000000090"
+          }
+        },
+        "update": {
+          "$set": {
+            "assignment": {
+              "categories_normalized": null
+            },
+            "written": true
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

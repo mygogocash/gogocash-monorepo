@@ -1,0 +1,140 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "withInvolveCategoryAssignment",
+    "args": [
+      "New Arrivals",
+      "writer"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "MongoServerError",
+      "code": 121
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "new arrivals",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "new arrivals",
+          "active": true,
+          "tombstoned": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "name_normalized": "new arrivals"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "categories",
+        "document": {
+          "name": "New Arrivals",
+          "name_normalized": "new arrivals",
+          "lifecycle_status": "active",
+          "revision": 1,
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source": "involve",
+          "source_key": "new arrivals"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "category_id": {
+              "$oid": "generated-1"
+            },
+            "source": "involve",
+            "source_key": "new arrivals",
+            "request_key": "involve:new arrivals",
+            "active": true,
+            "tombstoned": false,
+            "revision": 1,
+            "createdAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

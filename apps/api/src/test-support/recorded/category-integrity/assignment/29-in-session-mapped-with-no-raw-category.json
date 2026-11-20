@@ -1,0 +1,79 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "policyCategoryAssignmentInSession",
+    "args": [
+      "646290000000000000000012",
+      null,
+      "the caller session"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "policy_category_id": "646290000000000000000012",
+        "categories_normalized": null
+      }
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646290000000000000000012"
+          },
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "lifecycle_status": "active",
+          "name": "Food",
+          "name_normalized": "food",
+          "revision": 3,
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "646290000000000000000012"
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$gte": 1
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 58,
-    "wrapper": 42,
+    "wrapper": 45,
     "wrapper-caller": 92,
-    "unresolved": 58
+    "unresolved": 61
   },
   "wrappers": [
     {
@@ -153,6 +153,11 @@
       "reach": "public"
     },
     {
+      "name": "withIntegrityMutationWithTx",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
       "name": "withInvolveCategoryAssignment",
       "file": "policy/category-integrity.service.ts",
       "reach": "public"
@@ -163,7 +168,17 @@
       "reach": "public"
     },
     {
+      "name": "withPolicyCategoryAssignmentWithTx",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
       "name": "withPolicyContentMutation",
+      "file": "policy/category-integrity.service.ts",
+      "reach": "public"
+    },
+    {
+      "name": "withPolicyContentMutationWithTx",
       "file": "policy/category-integrity.service.ts",
       "reach": "public"
     },
@@ -2296,7 +2311,20 @@
       "kind": "wrapper",
       "file": "policy/category-integrity.service.ts",
       "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignment",
-      "via": "withTransaction",
+      "via": "withPolicyCategoryAssignmentWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "writer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyCategoryAssignmentWithTx",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "categoryModel",
@@ -2304,8 +2332,14 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "CategoryIntegrityPort.retainedAlias",
+        "CategoryIntegrityPort.tombstonedAlias",
+        "CategoryIntegrityPort.touchActiveCategory",
+        "CategoryIntegrityPort.touchActiveCategoryByName",
         "rawCategoryLoader",
-        "this.fenceReady",
+        "this.assignmentStoreIn",
+        "this.integrityFence.fenceReady",
+        "this.resolveAssignment",
         "writer"
       ],
       "unresolved": false
@@ -2326,15 +2360,42 @@
     {
       "kind": "wrapper",
       "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withIntegrityMutationWithTx",
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn (work passed in)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
       "enclosing": "CategoryIntegrityService.withPolicyContentMutation",
-      "via": "withTransaction",
+      "via": "withPolicyContentMutationWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "writer"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "policy/category-integrity.service.ts",
+      "enclosing": "CategoryIntegrityService.withPolicyContentMutationWithTx",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "categoryModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.fenceReady",
+        "CategoryIntegrityPort.bumpCategoryRevision",
+        "this.integrityFence.fenceReady",
         "writer"
       ],
       "unresolved": false
@@ -2356,7 +2417,7 @@
       "kind": "wrapper",
       "file": "policy/category-integrity.service.ts",
       "enclosing": "CategoryIntegrityService.withInvolveCategoryAssignment",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "categoryModel",
@@ -2364,7 +2425,15 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.fenceReady",
+        "CategoryIntegrityPort.categoryByNormalizedName",
+        "CategoryIntegrityPort.insertCategory",
+        "CategoryIntegrityPort.reserveInvolveAlias",
+        "CategoryIntegrityPort.reserveInvolveTombstone",
+        "CategoryIntegrityPort.retainedAlias",
+        "CategoryIntegrityPort.retireCategoryAliases",
+        "CategoryIntegrityPort.tombstonedAlias",
+        "CategoryIntegrityPort.touchActiveCategory",
+        "this.integrityFence.fenceReady",
         "writer"
       ],
       "unresolved": false

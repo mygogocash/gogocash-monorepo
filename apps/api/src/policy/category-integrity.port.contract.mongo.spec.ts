@@ -357,6 +357,280 @@ describeLocalMongo(
         }
       });
 
+      // #6462 Part 9: the rename reservation's and the assignment's twins.
+
+      it("the Part 9 caller-session reads answer the port's reads, inside the caller's own transaction", async () => {
+        const travel = new Types.ObjectId();
+        const food = new Types.ObjectId();
+        await store(categories, [
+          {
+            _id: travel,
+            name: 'Travel Deals',
+            name_normalized: 'travel deals',
+            lifecycle_status: 'active',
+            revision: 3,
+          },
+        ]);
+        await store(sources, [
+          {
+            _id: new Types.ObjectId(),
+            category_id: food,
+            source: 'legacy',
+            source_key: 'old deals',
+            request_key: 'seeded-1',
+            active: false,
+            tombstoned: true,
+            revision: 1,
+          },
+          {
+            _id: new Types.ObjectId(),
+            category_id: food,
+            source: 'policy-admin',
+            source_key: 'paused',
+            request_key: 'seeded-2',
+            active: false,
+            tombstoned: false,
+            revision: 1,
+          },
+        ]);
+        const session = await connection.startSession();
+        try {
+          let seen: unknown;
+          await session.withTransaction(async () => {
+            // The caller's own uncommitted rows: only its session sees them.
+            await categories.create(
+              [
+                {
+                  _id: food,
+                  name: 'Food',
+                  name_normalized: 'food',
+                  lifecycle_status: 'active',
+                  revision: 2,
+                },
+              ],
+              { session },
+            );
+            await sources.create(
+              [
+                {
+                  category_id: food,
+                  source: 'involve',
+                  source_key: 'snacks',
+                  request_key: 'caller',
+                },
+              ],
+              { session },
+            );
+            seen = {
+              other: await adapter().otherCategoryByNormalizedNameInSession(
+                travel,
+                'food',
+                session,
+              ),
+              tombstoned: await adapter().tombstonedAliasInSession(
+                'old deals',
+                session,
+              ),
+              inactive: await adapter().inactiveAliasInSession(
+                'paused',
+                session,
+              ),
+              otherAlias: await adapter().aliasOfAnotherCategoryInSession(
+                'snacks',
+                travel,
+                session,
+              ),
+              retained: await adapter().retainedAliasInSession(
+                'snacks',
+                session,
+              ),
+              outside: await adapter().otherCategoryByNormalizedNameInSession(
+                travel,
+                'food',
+                undefined as never,
+              ),
+            };
+          });
+          expect(seen).toEqual({
+            other: expect.objectContaining({ _id: food, revision: 2 }),
+            tombstoned: expect.objectContaining({ source_key: 'old deals' }),
+            inactive: expect.objectContaining({ source_key: 'paused' }),
+            otherAlias: expect.objectContaining({ source_key: 'snacks' }),
+            retained: expect.objectContaining({ source_key: 'snacks' }),
+            outside: null,
+          });
+        } finally {
+          await session.endSession();
+        }
+      });
+
+      it("the Part 9 caller-session writes commit and roll back with the caller's own transaction", async () => {
+        const travel = new Types.ObjectId();
+        await store(categories, [
+          {
+            _id: travel,
+            name: 'Travel Deals',
+            name_normalized: 'travel deals',
+            lifecycle_status: 'active',
+            revision: 3,
+          },
+        ]);
+        const writeAll = (session: mongoose.ClientSession) =>
+          Promise.all([]).then(async () => {
+            await adapter().touchActiveCategoryInSession(travel, session);
+            await adapter().touchActiveCategoryByNameInSession(
+              'travel deals',
+              session,
+            );
+            await adapter().reserveLegacyAliasInSession(
+              {
+                category_id: travel,
+                source_key: 'trips',
+                request_key: 'legacy-category-rename:r',
+              },
+              session,
+            );
+          });
+        const before = { categories: await rowsOf(categories), sources: [] };
+
+        const lost = await connection.startSession();
+        try {
+          await expect(
+            lost.withTransaction(async () => {
+              await writeAll(lost);
+              throw new Error('the caller loses its own write');
+            }),
+          ).rejects.toThrow('the caller loses its own write');
+        } finally {
+          await lost.endSession();
+        }
+        expect({
+          categories: await rowsOf(categories),
+          sources: await rowsOf(sources),
+        }).toEqual(before);
+
+        const kept = await connection.startSession();
+        try {
+          await kept.withTransaction(() => writeAll(kept));
+        } finally {
+          await kept.endSession();
+        }
+        expect(await rowsOf(categories)).toEqual([
+          expect.objectContaining({ _id: travel, revision: 5 }),
+        ]);
+        expect(await rowsOf(sources)).toEqual([
+          expect.objectContaining({
+            category_id: travel,
+            source: 'legacy',
+            source_key: 'trips',
+            request_key: 'legacy-category-rename:r',
+            active: true,
+            tombstoned: false,
+            revision: 1,
+          }),
+        ]);
+      });
+
+      it('the Part 9 caller-session methods read and write at once with a session that holds no transaction, as the service did', async () => {
+        const travel = new Types.ObjectId();
+        await store(categories, [
+          {
+            _id: travel,
+            name: 'Travel Deals',
+            name_normalized: 'travel deals',
+            lifecycle_status: 'active',
+            revision: 3,
+          },
+        ]);
+        const session = await connection.startSession();
+        try {
+          await expect(
+            adapter().touchActiveCategoryInSession(travel, session),
+          ).resolves.toMatchObject({ revision: 4 });
+          await adapter().reserveLegacyAliasInSession(
+            { category_id: travel, source_key: 'trips', request_key: 'r' },
+            session,
+          );
+        } finally {
+          await session.endSession();
+        }
+        expect(await rowsOf(categories)).toEqual([
+          expect.objectContaining({ revision: 4 }),
+        ]);
+        expect(await rowsOf(sources)).toEqual([
+          expect.objectContaining({ source_key: 'trips' }),
+        ]);
+      });
+
+      it('the Part 9 caller-session methods throw for a broken store, and a refused write leaves as the store threw it', async () => {
+        const session = await connection.startSession();
+        try {
+          for (const call of [
+            () =>
+              broken.otherCategoryByNormalizedNameInSession(
+                new Types.ObjectId(),
+                'k',
+                session,
+              ),
+            () => broken.tombstonedAliasInSession('k', session),
+            () => broken.inactiveAliasInSession('k', session),
+            () =>
+              broken.aliasOfAnotherCategoryInSession(
+                'k',
+                new Types.ObjectId(),
+                session,
+              ),
+            () => broken.retainedAliasInSession('k', session),
+            () =>
+              broken.touchActiveCategoryInSession(
+                new Types.ObjectId(),
+                session,
+              ),
+            () => broken.touchActiveCategoryByNameInSession('k', session),
+            () =>
+              broken.reserveLegacyAliasInSession(
+                {
+                  category_id: new Types.ObjectId(),
+                  source_key: 'k',
+                  request_key: 'r',
+                },
+                session,
+              ),
+          ]) {
+            await expect(call()).rejects.toMatchObject({
+              code: expect.any(Number),
+            });
+          }
+        } finally {
+          await session.endSession();
+        }
+        await connection.db!.command({
+          collMod: sources.collection.name,
+          validator: { source_key: { $ne: 'refused' } },
+          validationLevel: 'strict',
+          validationAction: 'error',
+        });
+        try {
+          const caught = await adapter()
+            .reserveLegacyAliasInSession(
+              {
+                category_id: new Types.ObjectId(),
+                source_key: 'refused',
+                request_key: 'r',
+              },
+              undefined as never,
+            )
+            .catch((error: unknown) => error);
+          expect(caught).not.toBeInstanceOf(DuplicateKeyError);
+          expect(caught).toMatchObject({ code: 121, name: 'MongoServerError' });
+        } finally {
+          await connection.db!.command({
+            collMod: sources.collection.name,
+            validator: {},
+          });
+        }
+      });
+
       it("a duplicate keeps the store's own E11000 as its cause", async () => {
         await store(categories, [
           {

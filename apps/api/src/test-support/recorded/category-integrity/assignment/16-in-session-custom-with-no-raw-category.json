@@ -1,0 +1,30 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "policyCategoryAssignmentInSession",
+    "args": [
+      "custom",
+      "   ",
+      "the caller session"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "policy_category_id": "custom",
+        "categories_normalized": null
+      }
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": []
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "withPolicyCategoryAssignment",
+    "args": [
+      null,
+      null,
+      "writer"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "written": {
+          "categories_normalized": null
+        }
+      }
+    },
+    "caller": [
+      {
+        "call": "writer",
+        "assignment": {
+          "categories_normalized": null
+        },
+        "session": "no session"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646290000000000000000090"
+          },
+          "assignment": {
+            "categories_normalized": null
+          },
+          "categories": "Old Travel",
+          "createdAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "name": "Recorded offer 90",
+          "offer_id": "recorded-offer-90",
+          "source": "recorded",
+          "updatedAt": {
+            "$date": "2026-11-20T05:00:00.000Z"
+          },
+          "written": true
+        }
+      }
+    ],
+    "policies": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "646290000000000000000090"
+          }
+        },
+        "update": {
+          "$set": {
+            "assignment": {
+              "categories_normalized": null
+            },
+            "written": true
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

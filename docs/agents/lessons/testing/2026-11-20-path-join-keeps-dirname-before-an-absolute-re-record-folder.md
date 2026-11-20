@@ -1,0 +1,5 @@
+# path.join keeps __dirname before an absolute re-record folder
+
+- Lesson: To re-record a recorded spec into an empty folder for the byte-for-byte check, change its folder argument to a path relative to the spec (or wrap it in `path.resolve`), not to an absolute path inside `path.join(__dirname, ...)`. `path.join` does not restart at an absolute segment, so the files land under `src/<module>/Users/...` inside the worktree, untracked. After the run, check `git status --untracked-files=all` for a stray folder, and remove it by its literal path.
+- Why: On #6462 Part 9 the re-record job pointed `recordedServiceCalls(path.join(__dirname, '<absolute folder>'))` at a scratch folder; the 94 files were written to `apps/api/src/policy/Users/kunanonjarat/.cache/...` and the scratch folder stayed empty. The diff was run against the stray copy (empty), the copy moved out, and the folder deleted before anything was staged.
+- Source: #6462 Part 9 (`apps/api/src/policy/category-integrity-assignment.recorded.mongo.spec.ts`)

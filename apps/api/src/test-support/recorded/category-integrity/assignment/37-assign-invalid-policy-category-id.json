@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "withPolicyCategoryAssignment",
+    "args": [
+      "not-an-id",
+      "Food",
+      "writer"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "policy_category_id is invalid",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    },
+    "caller": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": []
+  }
+}

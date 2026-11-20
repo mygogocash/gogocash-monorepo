@@ -93,6 +93,7 @@ function recordingModel(
   const model = {
     findOne: (...args: unknown[]) => chained('findOne', args),
     findOneAndUpdate: (...args: unknown[]) => chained('findOneAndUpdate', args),
+    updateMany: (...args: unknown[]) => chained('updateMany', args),
     distinct: (...args: unknown[]) => chained('distinct', args),
     create: async (...args: unknown[]) => {
       calls.push({ method: 'create', args });
@@ -513,5 +514,238 @@ describe('MongoCategoryIntegrityAdapter queries (#6462 Part 8)', () => {
       ),
     ).rejects.toBe(refused);
     expect(mongoSessionOf(tx)).toEqual({ name: 'the run session' });
+  });
+});
+
+describe('MongoCategoryIntegrityAdapter queries (#6462 Part 9)', () => {
+  const id = CATEGORY_ID.toHexString();
+  const retiredAt = new Date('2026-11-20T05:00:00.000Z');
+
+  it("the assignment's touches and alias read, and the content mutation's compare-and-set, send main's queries in the run's session", async () => {
+    const { session, tx } = openRun();
+    const categories = recordingModel();
+    const sources = recordingModel();
+    const adapter = adapterOn({
+      categories: categories.model,
+      sources: sources.model,
+    });
+    const sessionJson = JSON.stringify(session);
+
+    await adapter.touchActiveCategory(CATEGORY_ID, tx);
+    await adapter.touchActiveCategoryByName('food', tx);
+    await adapter.bumpCategoryRevision(CATEGORY_ID, 3, tx);
+    await adapter.retainedAlias('old travel', tx);
+
+    expect(asJson(categories.calls)).toEqual([
+      `findOneAndUpdate [{"_id":"${id}","lifecycle_status":"active","revision":{"$gte":1}},{"$inc":{"revision":1}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+      `findOneAndUpdate [{"name_normalized":"food","lifecycle_status":"active","revision":{"$gte":1}},{"$inc":{"revision":1}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+      `findOneAndUpdate [{"_id":"${id}","lifecycle_status":"active","revision":3},{"$inc":{"revision":1}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+    ]);
+    expect(asJson(sources.calls)).toEqual([
+      'findOne [{"source_key":"old travel","active":true,"tombstoned":false}]',
+      `.session [${sessionJson}]`,
+      '.lean []',
+    ]);
+  });
+
+  it("the content mutation's revision read sends the active read with no session, outside any run", async () => {
+    const categories = recordingModel();
+    const adapter = adapterOn({ categories: categories.model });
+
+    await adapter.activeCategory(CATEGORY_ID);
+
+    expect(asJson(categories.calls)).toEqual([
+      `findOne [{"_id":"${id}","lifecycle_status":"active"}]`,
+      '.lean []',
+    ]);
+  });
+
+  it("the Involve writes send main's alias tombstones, alias and tombstone in the run's session", async () => {
+    const { session, tx } = openRun();
+    const sources = recordingModel();
+    const adapter = adapterOn({ sources: sources.model });
+    const sessionJson = JSON.stringify(session);
+
+    await adapter.retireCategoryAliases(CATEGORY_ID, retiredAt, tx);
+    await adapter.reserveInvolveAlias(
+      {
+        category_id: CATEGORY_ID,
+        source_key: 'gadgets',
+        request_key: 'involve:gadgets',
+      },
+      tx,
+    );
+    await adapter.reserveInvolveTombstone(
+      {
+        category_id: CATEGORY_ID,
+        source_key: 'toys',
+        request_key: 'involve-tombstone:toys',
+        retired_at: retiredAt,
+      },
+      tx,
+    );
+
+    expect(asJson(sources.calls)).toEqual([
+      `updateMany [{"category_id":"${id}"},{"$set":{"active":false,"tombstoned":true,"retired_at":"2026-11-20T05:00:00.000Z"},"$inc":{"revision":1}},{"session":${sessionJson}}]`,
+      `findOneAndUpdate [{"source":"involve","source_key":"gadgets"},{"$setOnInsert":{"category_id":"${id}","source":"involve","source_key":"gadgets","request_key":"involve:gadgets","active":true,"tombstoned":false,"revision":1}},{"upsert":true,"returnDocument":"after","session":${sessionJson}}]`,
+      `findOneAndUpdate [{"source":"involve","source_key":"toys"},{"$setOnInsert":{"category_id":"${id}","source":"involve","source_key":"toys","request_key":"involve-tombstone:toys","active":false,"tombstoned":true,"revision":1,"retired_at":"2026-11-20T05:00:00.000Z"}},{"upsert":true,"returnDocument":"after","session":${sessionJson}}]`,
+    ]);
+  });
+
+  it("each caller-session twin sends its port method's very query, in the caller's session", async () => {
+    const { session: runSession, tx } = openRun();
+    const callerSession = { name: 'the caller session' };
+    const reservation = {
+      category_id: CATEGORY_ID,
+      source_key: 'trips',
+      request_key: 'legacy-category-rename:r',
+    };
+    const pairs: Array<
+      [
+        string,
+        (adapter: MongoCategoryIntegrityAdapter) => Promise<unknown>,
+        (adapter: MongoCategoryIntegrityAdapter) => Promise<unknown>,
+      ]
+    > = [
+      [
+        'otherCategoryByNormalizedName',
+        (a) => a.otherCategoryByNormalizedName(CATEGORY_ID, 'trips', tx),
+        (a) =>
+          a.otherCategoryByNormalizedNameInSession(
+            CATEGORY_ID,
+            'trips',
+            callerSession as never,
+          ),
+      ],
+      [
+        'tombstonedAlias',
+        (a) => a.tombstonedAlias('trips', tx),
+        (a) => a.tombstonedAliasInSession('trips', callerSession as never),
+      ],
+      [
+        'inactiveAlias',
+        (a) => a.inactiveAlias('trips', tx),
+        (a) => a.inactiveAliasInSession('trips', callerSession as never),
+      ],
+      [
+        'aliasOfAnotherCategory',
+        (a) => a.aliasOfAnotherCategory('trips', CATEGORY_ID, tx),
+        (a) =>
+          a.aliasOfAnotherCategoryInSession(
+            'trips',
+            CATEGORY_ID,
+            callerSession as never,
+          ),
+      ],
+      [
+        'reserveLegacyAlias',
+        (a) => a.reserveLegacyAlias(reservation, tx),
+        (a) =>
+          a.reserveLegacyAliasInSession(reservation, callerSession as never),
+      ],
+      [
+        'touchActiveCategory',
+        (a) => a.touchActiveCategory(CATEGORY_ID, tx),
+        (a) =>
+          a.touchActiveCategoryInSession(CATEGORY_ID, callerSession as never),
+      ],
+      [
+        'touchActiveCategoryByName',
+        (a) => a.touchActiveCategoryByName('food', tx),
+        (a) =>
+          a.touchActiveCategoryByNameInSession('food', callerSession as never),
+      ],
+      [
+        'retainedAlias',
+        (a) => a.retainedAlias('old travel', tx),
+        (a) => a.retainedAliasInSession('old travel', callerSession as never),
+      ],
+    ];
+    for (const [name, viaToken, viaSession] of pairs) {
+      const token = recordingModel();
+      await viaToken(
+        adapterOn({ categories: token.model, sources: token.model }),
+      );
+      const twin = recordingModel();
+      await viaSession(
+        adapterOn({ categories: twin.model, sources: twin.model }),
+      );
+      const sessionless = (calls: Call[], session: unknown) =>
+        asJson(calls).map((line) =>
+          line.split(JSON.stringify(session)).join('<session>'),
+        );
+      expect([name, sessionless(twin.calls, callerSession)]).toEqual([
+        name,
+        sessionless(token.calls, runSession),
+      ]);
+      expect(asJson(twin.calls).join('\n')).toContain(
+        JSON.stringify(callerSession),
+      );
+    }
+  });
+
+  it('a duplicate from a Part 9 write inside a run ends it with DuplicateKeyError, keeping the store error as its cause', async () => {
+    const duplicate = Object.assign(new Error('E11000'), { code: 11000 });
+    const writes = [
+      (a: MongoCategoryIntegrityAdapter, tx: never) =>
+        a.touchActiveCategory(CATEGORY_ID, tx),
+      (a: MongoCategoryIntegrityAdapter, tx: never) =>
+        a.touchActiveCategoryByName('food', tx),
+      (a: MongoCategoryIntegrityAdapter, tx: never) =>
+        a.bumpCategoryRevision(CATEGORY_ID, 3, tx),
+      (a: MongoCategoryIntegrityAdapter, tx: never) =>
+        a.retireCategoryAliases(CATEGORY_ID, retiredAt, tx),
+      (a: MongoCategoryIntegrityAdapter, tx: never) =>
+        a.reserveInvolveAlias(
+          { category_id: CATEGORY_ID, source_key: 'k', request_key: 'r' },
+          tx,
+        ),
+      (a: MongoCategoryIntegrityAdapter, tx: never) =>
+        a.reserveInvolveTombstone(
+          {
+            category_id: CATEGORY_ID,
+            source_key: 'k',
+            request_key: 'r',
+            retired_at: retiredAt,
+          },
+          tx,
+        ),
+    ];
+    for (const write of writes) {
+      const { tx } = openRun();
+      const { model } = recordingModel(null, duplicate);
+      const caught = await write(
+        adapterOn({ categories: model, sources: model }),
+        tx as never,
+      ).catch((error: unknown) => error);
+      expect(caught).toBeInstanceOf(DuplicateKeyError);
+      expect((caught as DuplicateKeyError).cause).toBe(duplicate);
+      expect(() => mongoSessionOf(tx)).toThrow(caught as Error);
+    }
+  });
+
+  it('a caller-session write lets a duplicate leave as the store threw it', async () => {
+    const duplicate = Object.assign(new Error('E11000'), { code: 11000 });
+    const callerSession = { name: 'the caller session' } as never;
+    const writes = [
+      (a: MongoCategoryIntegrityAdapter) =>
+        a.reserveLegacyAliasInSession(
+          { category_id: CATEGORY_ID, source_key: 'k', request_key: 'r' },
+          callerSession,
+        ),
+      (a: MongoCategoryIntegrityAdapter) =>
+        a.touchActiveCategoryInSession(CATEGORY_ID, callerSession),
+      (a: MongoCategoryIntegrityAdapter) =>
+        a.touchActiveCategoryByNameInSession('food', callerSession),
+    ];
+    for (const write of writes) {
+      const { model } = recordingModel(null, duplicate);
+      await expect(
+        write(adapterOn({ categories: model, sources: model })),
+      ).rejects.toBe(duplicate);
+    }
   });
 });

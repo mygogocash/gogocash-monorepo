@@ -14,8 +14,9 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  * `name_normalized` (the partial index), a source's `source` with its
  * `source_key`, and the state's `key`. A write that breaks one fails with a
  * store error coded 11000, as MongoDB's does. A category made by `create`
- * takes the schema's defaults, active at revision 1. Updates know `$set`,
- * `$unset`, `$inc` and an upsert's `$setOnInsert`; anything else throws, so a
+ * takes the schema's defaults, active at revision 1. Updates (one row, or
+ * every matching row with `updateMany`) know `$set`, `$unset`, `$inc` and an
+ * upsert's `$setOnInsert`; anything else throws, so a
  * write it cannot model fails loud. A projection keeps `_id` and the fields it
  * names.
  *
@@ -299,6 +300,44 @@ class FakeModel {
       return clone(found);
     });
   }
+
+  /** Applies the update to every matching row (#6462 Part 9's alias tombstones). */
+  updateMany(
+    filter: Row,
+    update: Row,
+    options: { session?: unknown } = {},
+  ): FakeQuery<{ matchedCount: number; modifiedCount: number }> {
+    return new FakeQuery(() => {
+      const session = sessionOf(options);
+      const matched = this.rows.filter((row) =>
+        mongoFilterMatches(row, filter),
+      );
+      const staged = matched.map((row) => {
+        const after = clone(row);
+        applyUpdate(after, update, false);
+        return { row, before: clone(row), after };
+      });
+      // Checked on the rows as they would be, before any is written.
+      for (const { row, after } of staged) {
+        const index = this.rows.indexOf(row);
+        this.rows[index] = after;
+        try {
+          this.assertUnique(after);
+        } finally {
+          this.rows[index] = row;
+        }
+      }
+      for (const { row, before, after } of staged) {
+        for (const key of Object.keys(row)) delete row[key];
+        Object.assign(row, after);
+        session?.remember(() => {
+          for (const key of Object.keys(row)) delete row[key];
+          Object.assign(row, before);
+        });
+      }
+      return { matchedCount: matched.length, modifiedCount: matched.length };
+    });
+  }
 }
 
 function storeFailure(): Error {
@@ -317,6 +356,7 @@ export function throwingCategoryIntegrityModel(): unknown {
     findOne: failing,
     distinct: failing,
     findOneAndUpdate: failing,
+    updateMany: failing,
     create: async () => {
       throw storeFailure();
     },

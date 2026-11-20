@@ -1,0 +1,72 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "withPolicyCategoryAssignment",
+    "args": [
+      "646290000000000000000011",
+      "loader",
+      "writer"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": false,
+      "name": "Error",
+      "message": "the loader fails"
+    },
+    "caller": [
+      {
+        "call": "loader",
+        "session": "a session in a transaction"
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "offers": [],
+    "policies": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-20T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "646290000000000000000090"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}
