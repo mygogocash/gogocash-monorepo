@@ -49,8 +49,9 @@
 //                                     Schema.TemplateLiteral compiles; the
 //                                     prisma CLI's @prisma/config copy)
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, matchesGlob, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, matchesGlob, posix, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
@@ -1835,10 +1836,13 @@ test("lockfile > squawk-cli > every entry is the pinned version from the npm reg
 });
 
 // Every Dockerfile that is built with the repository root as its context: the
-// docker-bake.hcl targets (Depot CI and the image gate) and the Railway
-// services. apps/app/Dockerfile.web (Cloud Build, context apps/app) and
-// apps/admin/Dockerfile.legacy-firebase (context apps/admin, built by nothing)
-// cannot reach tools/.
+// docker-bake.hcl targets (Depot CI and the image gate) and each Railway
+// service whose railway.json names its Dockerfile from the repository root.
+// Every committed railway.json is read, wherever it is. One whose Dockerfile
+// path is relative to its own folder (spikes/neon-timing) builds from that
+// folder, which cannot reach tools/; so do apps/app/Dockerfile.web (Cloud
+// Build, context apps/app) and apps/admin/Dockerfile.legacy-firebase (context
+// apps/admin, built by nothing).
 function rootContextDockerfiles() {
   const bake = readFileSync(resolve(repoRoot, "docker-bake.hcl"), "utf8");
   const contexts = [...bake.matchAll(/^\s*context\s*=\s*"([^"]*)"/gm)].map((match) => match[1]);
@@ -1847,20 +1851,45 @@ function rootContextDockerfiles() {
     "every docker-bake.hcl target builds from the repository root",
   );
   const files = new Set([...bake.matchAll(/^\s*dockerfile\s*=\s*"([^"]+)"/gm)].map((match) => match[1]));
-  for (const top of ["apps", "scripts"]) {
-    for (const entry of readdirSync(resolve(repoRoot, top), { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      let railway;
-      try {
-        railway = JSON.parse(readFileSync(resolve(repoRoot, top, entry.name, "railway.json"), "utf8"));
-      } catch (error) {
-        if (error.code === "ENOENT") continue;
-        throw error;
-      }
-      if (railway.build?.dockerfilePath) files.add(railway.build.dockerfilePath);
+  const listed = spawnSync("git", ["ls-files", "-z", "--", ":(glob)**/railway.json"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
+  const railwayFiles = listed.stdout.split("\0").filter(Boolean);
+  assert.ok(railwayFiles.includes("apps/api/railway.json"), `git ls-files found ${railwayFiles.join(", ") || "no railway.json"}`);
+  for (const file of railwayFiles) {
+    const dockerfilePath = JSON.parse(readFileSync(resolve(repoRoot, file), "utf8")).build?.dockerfilePath;
+    if (!dockerfilePath) continue;
+    if (existsSync(resolve(repoRoot, dockerfilePath))) files.add(dockerfilePath);
+    else {
+      assert.ok(
+        existsSync(resolve(repoRoot, dirname(file), dockerfilePath)),
+        `${file} names ${dockerfilePath}, which is neither under the repository root nor under its own folder`,
+      );
     }
   }
   return [...files].sort();
+}
+
+// The build-context sources of one COPY or ADD line, in the shell form or the
+// exec (JSON) form. A --from= copy reads another stage or image, not the context.
+function contextSources(line) {
+  let rest = line.trim().replace(/^(COPY|ADD)\s+/i, "");
+  while (rest.startsWith("--")) {
+    const [flag] = rest.split(/\s/, 1);
+    if (/^--from=/i.test(flag)) return [];
+    rest = rest.slice(flag.length).trimStart();
+  }
+  const args = rest.startsWith("[") ? JSON.parse(rest) : rest.split(/\s+/);
+  return args.slice(0, -1);
+}
+
+// A source that is the whole context (`.`, `./`, `/`), or whose top folder is
+// a pattern that matches tools (`*`, `t*`, `[t]ools`), copies tools/ in.
+function reachesTools(source) {
+  const top = posix.normalize(source).replace(/^\/+|\/+$/g, "").split("/")[0];
+  return top === "" || top === "." || top === ".." || matchesGlob("tools", top);
 }
 
 test("Dockerfile > no image built from the repository root copies tools/, and the root lockfile carries no Squawk package (#6408 Part 4)", () => {
@@ -1894,9 +1923,15 @@ test("Dockerfile > no image built from the repository root copies tools/, and th
     assert.ok(copies.length > 0, `${path} has COPY lines to check`);
     assert.deepEqual(copies.filter((line) => /\btools\b/.test(line)), [], `${path} copies tools/ into an image`);
     assert.deepEqual(
-      copies.filter((line) => /^\s*(COPY|ADD)\s+(--\S+\s+)*\.\/?\s/i.test(line)),
+      copies.filter((line) => contextSources(line).some(reachesTools)),
       [],
-      `${path} copies the whole build context, tools/ included`,
+      `${path} copies the whole build context, or a pattern that matches tools/`,
     );
   }
+  // What keeps the installed binary out of every root build context, whatever a
+  // Dockerfile copies: tools/squawk/node_modules never enters the context.
+  assert.ok(
+    readFileSync(resolve(repoRoot, ".dockerignore"), "utf8").split("\n").includes("**/node_modules"),
+    "the root .dockerignore must keep **/node_modules",
+  );
 });

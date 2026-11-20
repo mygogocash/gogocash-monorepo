@@ -65,6 +65,8 @@ const TIMEOUTS =
   "SET LOCAL lock_timeout = '5s';\nSET LOCAL statement_timeout = '60s';\n";
 const INDEX_ON_EXISTING_TABLE =
   "CREATE INDEX members_email_idx ON members (email);\n";
+// U+0085 (NEL): Rust's trim removes it, JavaScript's trim() does not.
+const NEL = String.fromCodePoint(0x85);
 
 // The fixtures: what takes a table lock is refused, a safe file passes
 
@@ -193,20 +195,102 @@ test("allows an ignore comment that names its rules, and lists it", () => {
   );
 });
 
-test("finds the directives the way Squawk reads comments", async () => {
-  const { directiveProblems } = await loadLinter();
-  const lines = (text) => directiveProblems(text).map((problem) => problem.line);
-  assert.deepEqual(lines("-- squawk-ignore\n"), [1]);
-  assert.deepEqual(lines("select 1;\n  --   squawk-ignore-file  \n"), [2]);
-  assert.deepEqual(lines("/*squawk-ignore*/\n"), [1]);
-  assert.deepEqual(lines("-- squawk-ignore-file -- why\n"), [1]);
-  assert.deepEqual(lines("-- squawk-disable-assume-in-transaction\n"), [1]);
-  assert.deepEqual(lines("-- squawk-ignore ban-drop-table\n"), []);
-  assert.deepEqual(lines("-- squawk-ignore-file ban-drop-table, renaming-column\n"), []);
-  assert.deepEqual(lines("-- SQUAWK-IGNORE\n"), [], "Squawk matches the prefix case-sensitively");
+test("reads every directive word in the file, strings included, and refuses each one that names no rule", async () => {
+  const { scanDirectives } = await loadLinter();
+  const refused = (text) => scanDirectives(text).filter((found) => found.refused).map((found) => found.line);
+  const listed = (text) =>
+    scanDirectives(text)
+      .filter((found) => !found.refused)
+      .map((found) => `${found.line} ${found.directive}`);
+  // The comments Squawk obeys
+  assert.deepEqual(refused("-- squawk-ignore\n"), [1]);
+  assert.deepEqual(refused("select 1;\n  --   squawk-ignore-file  \n"), [2]);
+  assert.deepEqual(refused("/*squawk-ignore*/\n"), [1]);
+  assert.deepEqual(refused("-- squawk-ignore-file -- why\n"), [1]);
+  assert.deepEqual(refused("-- squawk-ignore-file"), [1], "at the end of the file");
+  assert.deepEqual(refused("-- squawk-disable-assume-in-transaction\n"), [1]);
+  assert.deepEqual(listed("-- squawk-ignore ban-drop-table\n"), ["1 squawk-ignore ban-drop-table"]);
+  assert.deepEqual(
+    listed("-- squawk-ignore-file ban-drop-table, renaming-column -- why\n"),
+    ["1 squawk-ignore-file ban-drop-table, renaming-column"],
+  );
+  assert.deepEqual(scanDirectives("-- SQUAWK-IGNORE\n"), [], "Squawk matches the prefix case-sensitively");
   // A misspelt list is Squawk's to report: it prints unused-ignore and the
   // rule still fires.
-  assert.deepEqual(lines("-- squawk-ignored for now\n"), []);
+  assert.deepEqual(listed("-- squawk-ignored for now\n"), ["1 squawk-ignored for now"]);
+  // The rule list ends where a Squawk list can end, or sooner: at a line end
+  // (`\n`, or `\r`, which ends a `--` comment), at `--`, or at `*/`.
+  assert.deepEqual(refused("-- squawk-ignore-file\nCREATE INDEX a ON b (c);\n"), [1], "\\n");
+  assert.deepEqual(refused("-- squawk-ignore-file\rCREATE INDEX a ON b (c);\n"), [1], "\\r");
+  assert.deepEqual(refused("/* squawk-ignore-file */ CREATE INDEX a ON b (c);\n"), [1], "*/");
+  assert.deepEqual(refused("-- squawk-ignore-file--why\n"), [1], "--");
+  // Where a regex reading of the comments missed a directive Squawk obeyed
+  // (#6845 review, F1)
+  assert.deepEqual(refused("SELECT '--'; -- squawk-ignore-file\n"), [1], "a -- inside a string");
+  assert.deepEqual(refused("SELECT '/*';\n-- squawk-ignore-file\nSELECT '*/';\n"), [2], "a /* inside a string");
+  assert.deepEqual(refused("SELECT $$ -- $$; -- squawk-ignore-file\n"), [1], "a -- inside a dollar-quoted body");
+  assert.deepEqual(refused('SELECT 1 AS "--"; -- squawk-ignore-file\n'), [1], "a -- inside a quoted name");
+  assert.deepEqual(refused("-- setup\r-- squawk-ignore-file\n"), [1], "a -- comment ends at \\r");
+  assert.deepEqual(refused(`--${NEL}squawk-ignore-file\n`), [1], "Rust trims U+0085 before the word");
+  assert.deepEqual(refused(`-- squawk-ignore-file${NEL}\n`), [1], "and after it");
+  // The safe side: a word inside a string literal is read too.
+  assert.deepEqual(refused("INSERT INTO notes (body) VALUES ('squawk-ignore-file\n');\n"), [1]);
+  // No character of a listed directive is invisible.
+  assert.deepEqual(
+    listed(`-- squawk-ignore-file${String.fromCodePoint(0x200b)}\n`),
+    [`1 squawk-ignore-file${"\\"}u{200b}`],
+  );
+});
+
+// The probes of #6845's review (F1). Raw Squawk reports nothing for any of
+// these files, because it obeys the directive, while a regex reading of the
+// comments missed it: the script printed "clean" and exited 0.
+for (const [probe, what, text, line] of [
+  ["p2", "a -- inside a string", `${TIMEOUTS}SELECT '--'; -- squawk-ignore-file\n${INDEX_ON_EXISTING_TABLE}`, 3],
+  [
+    "p3",
+    "a /* inside a string, with a block comment later",
+    `${TIMEOUTS}INSERT INTO routes (pattern) VALUES ('/api/*');\n-- squawk-ignore-file\n${INDEX_ON_EXISTING_TABLE}/* routes for the new API */\n`,
+    4,
+  ],
+  [
+    "p4",
+    "a /* inside a string, with a cron string later",
+    `${TIMEOUTS}INSERT INTO routes (pattern) VALUES ('/api/*');\n-- squawk-ignore-file\n${INDEX_ON_EXISTING_TABLE}INSERT INTO jobs (schedule) VALUES ('*/5 * * * *');\n`,
+    4,
+  ],
+  ["p11", "U+0085 before the word", `${TIMEOUTS}--${NEL}squawk-ignore-file\n${INDEX_ON_EXISTING_TABLE}`, 3],
+  ["p12", "U+0085 after the word", `${TIMEOUTS}-- squawk-ignore-file${NEL}\n${INDEX_ON_EXISTING_TABLE}`, 3],
+  ["p13", "a -- comment that ends at \\r", `${TIMEOUTS}-- setup\r-- squawk-ignore-file\n${INDEX_ON_EXISTING_TABLE}`, 3],
+]) {
+  test(`refuses a bare squawk-ignore-file after ${what} (#6845 review probe ${probe})`, () => {
+    const { status, out } = lint([scratchFile(`probe-${probe}.sql`, text)]);
+    assert.equal(status, 1, out);
+    assert.match(
+      out,
+      new RegExp(`probe-${probe}\\.sql:${line} squawk-ignore-file names no rule, so Squawk ignores every rule in the file`),
+    );
+  });
+}
+
+test("refuses squawk-disable-assume-in-transaction after a -- inside a string (#6845 review probe p8)", () => {
+  const file = scratchFile(
+    "probe-p8.sql",
+    `${TIMEOUTS}SELECT '--'; -- squawk-disable-assume-in-transaction\nBEGIN;\nCREATE TABLE audit_notes (id bigint PRIMARY KEY);\nCOMMIT;\n`,
+  );
+  const { status, out } = lint([file]);
+  assert.equal(status, 1, out);
+  assert.match(out, /probe-p8\.sql:3 squawk-disable-assume-in-transaction says the file runs outside a transaction/);
+});
+
+test("lists a named ignore after a -- inside a string (#6845 review probe p9)", () => {
+  const file = scratchFile(
+    "probe-p9.sql",
+    `${TIMEOUTS}SELECT '--'; -- squawk-ignore require-concurrent-index-creation\n${INDEX_ON_EXISTING_TABLE}`,
+  );
+  const { status, out } = lint([file]);
+  assert.equal(status, 0, out);
+  assert.match(out, /ignore in use: \S*probe-p9\.sql:3 squawk-ignore require-concurrent-index-creation\n/);
 });
 
 // Arguments
@@ -385,6 +469,44 @@ test("a Squawk run that gives no report stops the run, never reads as clean", as
     () => lintMigrations({ files: [join(fixtures, "safe.sql")], configPath: join(scratch, "no-such-settings.toml") }),
     /gave no report \(exit 1\): Configuration error/,
   );
+});
+
+// A tools/squawk stand-in: its shim reports the pinned version, and for any
+// other call prints `stdout` and exits with `status`.
+function fakeSquawk(name, stdout, status) {
+  const dir = join(scratch, `fake-squawk-${name}`);
+  mkdirSync(join(dir, "node_modules/squawk-cli/js/bin"), { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ devDependencies: { "squawk-cli": "2.72.0" } }));
+  writeFileSync(
+    join(dir, "node_modules/squawk-cli/js/bin/squawk"),
+    [
+      'if (process.argv.includes("--version")) console.log("squawk 2.72.0");',
+      `else { process.stdout.write(${JSON.stringify(stdout)}); process.exitCode = ${status}; }`,
+      "",
+    ].join("\n"),
+  );
+  return dir;
+}
+
+test("a Squawk report that disagrees with Squawk's exit code stops the run, never reads as clean", async () => {
+  const { lintMigrations } = await loadLinter();
+  // Squawk exits 0 with an empty report and 1 with findings; any other pair is
+  // not a report.
+  const finding = JSON.stringify([
+    { file: "safe.sql", line: 0, column: 0, rule_name: "require-concurrent-index-creation", message: "m", help: null },
+  ]);
+  for (const [name, stdout, status] of [
+    ["empty-exit-3", "[]", 3],
+    ["empty-exit-1", "[]", 1],
+    ["finding-exit-0", finding, 0],
+    ["finding-exit-2", finding, 2],
+  ]) {
+    assert.throws(
+      () => lintMigrations({ files: [join(fixtures, "safe.sql")], toolDir: fakeSquawk(name, stdout, status), install: false }),
+      new RegExp(`Squawk 2\\.72\\.0 gave no report \\(exit ${status}\\)`),
+      name,
+    );
+  }
 });
 
 test("fails closed when Squawk is not installed, or reports another version", async () => {

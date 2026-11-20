@@ -1,0 +1,5 @@
+# Over-approximate a tool's own directives; never re-parse its comments with a regex
+
+- Lesson: When a wrapper pre-checks the comment directives a tool obeys (Squawk's `squawk-ignore-file`), scan every raw occurrence of the directive word, strings included, and read what follows it only up to the first place the tool's own reading can end (for Squawk: a line end, `--` or `*/`, trimmed with Rust's whitespace set). Do not re-parse comments with a regex, and test the check with `--` and `/*` inside string literals, a `--` comment that ends at a carriage return, and U+0085 next to the word.
+- Why: The Squawk wrapper's regex disagreed with Squawk's lexer: a `--` or `/*` inside a string opened a fake comment, a `--` comment ran on past a carriage return, and JavaScript's `trim()` keeps U+0085 where Rust's removes it. A bare `squawk-ignore-file` then made Squawk ignore every rule while the script printed clean and exited 0; eight probe files from the review now fail on the old script and pass on the fix.
+- Source: #6845

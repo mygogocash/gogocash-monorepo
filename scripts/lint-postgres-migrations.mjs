@@ -16,11 +16,23 @@
  * its timeouts with SET LOCAL; and prefer-bigint-over-int is off, because the
  * money-core files keep counts as integer on purpose (0005_core_users.sql).
  *
- * WHAT IT REFUSES ITSELF. Squawk obeys comments that switch it off. An ignore
- * comment that names no rule (`squawk-ignore`, `squawk-ignore-file`) silences
- * every rule, and `squawk-disable-assume-in-transaction` says the file runs
- * outside a transaction, which is never true here. Both are refused. An ignore
- * comment that names its rules is allowed and listed, so a review sees it.
+ * WHAT IT REFUSES ITSELF. Squawk obeys comments that switch its rules off.
+ * `squawk-ignore-file` with no rule after it ignores every rule in the file,
+ * and `squawk-disable-assume-in-transaction` says the file runs outside a
+ * transaction, which is never true here. Both are refused, and so is a bare
+ * `squawk-ignore`: Squawk 2.72.0 ignores nothing with it, but it reads as
+ * "ignore everything". An ignore that names its rules is allowed and listed,
+ * so a review sees it.
+ *
+ * The script does not parse comments: a regex that tried missed directives
+ * that Squawk's lexer reads (#6845 review, F1). It reads every occurrence of
+ * the three words anywhere in the file, strings, quoted names and
+ * dollar-quoted bodies included. After an ignore word, the rule list is the
+ * text up to the first `\n`, `\r`, `--` or `*\/`, trimmed with Rust's
+ * whitespace set (U+0085 included), as Squawk trims it. Squawk's own list for
+ * that word ends at the same place or later, so a list that is empty to Squawk
+ * is empty here too. Refusing a word inside a string literal is the safe side:
+ * reword the string.
  *
  * BASELINE. The files merged before the linter cannot change once they have run
  * (the runner records each file's SHA-256), and four of them have findings.
@@ -72,33 +84,63 @@ function parseArgs(argv) {
   return { files, noBaseline };
 }
 
-/**
- * The Squawk directives in a file, read the way Squawk reads them
- * (crates/squawk_linter/src/ignore.rs at v2.72.0): the text of a `--` or a
- * `/* *\/` comment, trimmed, up to any `-- reason` after it.
- */
-function scanDirectives(text) {
-  const directives = [];
-  for (const match of text.matchAll(/--([^\n]*)|\/\*([\s\S]*?)\*\//g)) {
-    const directive = (match[1] ?? match[2]).trim().split("--")[0].trim();
-    const line = text.slice(0, match.index).split("\n").length;
-    if (directive === "squawk-disable-assume-in-transaction") {
-      directives.push({ line, directive, refused: "says the file runs outside a transaction, but the runner always runs it in one" });
-      continue;
-    }
-    const prefix = ["squawk-ignore-file", "squawk-ignore"].find((word) => directive.startsWith(word));
-    if (!prefix) continue;
-    directives.push(
-      directive.slice(prefix.length).trim() === ""
-        ? { line, directive, refused: "names no rule, so it switches every rule off: name the rules it ignores" }
-        : { line, directive },
-    );
-  }
-  return directives;
+// The three directive words. The longer ignore word comes first, so it is never
+// read as `squawk-ignore` followed by `-file`.
+const DIRECTIVE_WORDS = /squawk-ignore-file|squawk-ignore|squawk-disable-assume-in-transaction/g;
+// The rule list after an ignore word: the text up to the first `\n`, `\r`, `--`
+// or `*/`. Squawk ends a `--` comment at `\n` or `\r`, a block comment at its
+// `*/` (nested ones later), and the list at the first `--` in it.
+const RULE_LIST = /(?:(?!--|\*\/)[^\n\r])*/y;
+// Rust's char::is_whitespace (Unicode White_Space), the set Squawk's str::trim
+// removes. Unlike JavaScript's trim(), it removes U+0085 (NEL) and keeps
+// U+FEFF. Code points, not escapes, so no editor turns them into raw characters.
+const RUST_WHITESPACE = new Set([
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003,
+  0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+]);
+
+function rustTrim(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && RUST_WHITESPACE.has(text.charCodeAt(start))) start += 1;
+  while (end > start && RUST_WHITESPACE.has(text.charCodeAt(end - 1))) end -= 1;
+  return text.slice(start, end);
 }
 
-export function directiveProblems(text) {
-  return scanDirectives(text).filter((directive) => directive.refused);
+/** Shows each character outside printable ASCII as \u{...}, so no listed character is invisible. */
+function visible(text) {
+  return text.replace(/[^\x20-\x7e]/gu, (char) => `\\u{${char.codePointAt(0).toString(16)}}`);
+}
+
+/**
+ * Every Squawk directive word in a file, wherever it stands (see WHAT IT
+ * REFUSES ITSELF above): its line, the directive, and why it is refused, if it is.
+ */
+export function scanDirectives(text) {
+  const directives = [];
+  for (const match of text.matchAll(DIRECTIVE_WORDS)) {
+    const [word] = match;
+    const line = text.slice(0, match.index).split("\n").length;
+    if (word === "squawk-disable-assume-in-transaction") {
+      directives.push({ line, directive: word, refused: "says the file runs outside a transaction, but the runner always runs it in one" });
+      continue;
+    }
+    RULE_LIST.lastIndex = match.index + word.length;
+    const [rules] = RULE_LIST.exec(text);
+    if (rustTrim(rules) !== "") {
+      directives.push({ line, directive: visible(rustTrim(`${word}${rules}`)) });
+      continue;
+    }
+    directives.push({
+      line,
+      directive: word,
+      refused:
+        word === "squawk-ignore-file"
+          ? "names no rule, so Squawk ignores every rule in the file: name the rules it ignores"
+          : "names no rule: name the rules it ignores",
+    });
+  }
+  return directives;
 }
 
 /** The command that installs tools/squawk: its lockfile, the root's npm, no scripts. */

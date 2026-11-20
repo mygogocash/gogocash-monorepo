@@ -23,7 +23,11 @@ SQL files the migration runner applies
 - An index on a table that already exists needs `CONCURRENTLY`, which cannot run
   inside a transaction, so the runner cannot apply such a file today.
 - An ignore comment must name its rules: `-- squawk-ignore <rule>, <rule> -- why`.
-  One that names no rule, and `squawk-disable-assume-in-transaction`, are refused.
+  Refused: `squawk-ignore-file` with no rule (Squawk then ignores every rule in
+  the file), a bare `squawk-ignore`, and `squawk-disable-assume-in-transaction`.
+- The script finds these words anywhere in the file, strings and quoted names
+  included, not only in comments. So it can refuse a word inside a string
+  literal: reword the string.
 
 ## Why this folder is separate
 
