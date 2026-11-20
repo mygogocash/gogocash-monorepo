@@ -1,0 +1,89 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b00000000000000000001/summary",
+    "headers": {
+      "x-admin-agent": "webmcp"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "494",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ee-T5Dtbln6CMZwl1wljH0byef5Mas\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "4c0b00000000000000000001",
+      "market": "TH",
+      "member_since_day": "2026-11-14",
+      "status": "active",
+      "membership": "gogopass",
+      "counts": {
+        "conversions": 7,
+        "withdrawals": 4
+      },
+      "money": [
+        {
+          "currency": "THB",
+          "cashback_total": 19.44,
+          "withdrawn_total": 300.01
+        },
+        {
+          "currency": "USD",
+          "cashback_total": 4.44,
+          "withdrawn_total": 10.5
+        },
+        {
+          "currency": "unknown",
+          "cashback_total": 11,
+          "withdrawn_total": 0
+        }
+      ],
+      "flags": {
+        "wallet_frozen": true,
+        "deletion_scheduled": true,
+        "email_verified": true,
+        "phone_verified": true,
+        "linked_mycashback": true
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.summary_viewed",
+        "entity_type": "user",
+        "entity_id": "4c0b00000000000000000001",
+        "summary": "Viewed a member summary",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "4c0b00000000000000000001"
+          ],
+          "market": "TH"
+        },
+        "access_kind": "read",
+        "via": "webmcp",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4c0b00000000000000000001\"]},\"conversion_status\":{\"$ne\":\"rejected\"}}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"cashback_total\":{\"$sum\":{\"$ifNull\":[\"$locked_cashback\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4c0b00000000000000000001\"]},\"status\":{\"$nin\":[\"rejected\",\"returned\"]},\"$or\":[{\"parent_withdraw_id\":null},{\"parent_withdraw_id\":{\"$exists\":false}}]}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"withdrawn_total\":{\"$sum\":{\"$ifNull\":[\"$amount_net\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"4c0b00000000000000000001\"}},\"projection\":{\"market\":1,\"createdAt\":1,\"disabled\":1,\"wallet_frozen\":1,\"membership_tier\":1,\"merged_into_user_id\":1,\"anonymized_at\":1,\"email_verified\":1,\"verified_phone_e164\":1,\"mycashback_linked_ids\":1,\"deletion_scheduled_for\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

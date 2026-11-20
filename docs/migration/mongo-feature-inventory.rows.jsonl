@@ -40,7 +40,7 @@
 
 {"file":"apps/api/src/admin/find-campaign/find-campaign.service.ts","countedUses":[{"kind":"pattern-match","enclosing":"FindCampaignService.manualHolders","count":1}]}
 
-{"file":"apps/api/src/admin/gogopass/admin-gogopass.service.ts","aggregations":[{"enclosing":"AdminGoGoPassService.summary","ordinal":1,"stages":["$match","$lookup","$unwind","$project"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"AdminGoGoPassService.members","ordinal":1,"stages":["$match","$lookup","$unwind","$match","$sort","$facet"],"nestedStages":["$count","$limit","$project","$skip"],"pipeline":"followed"}]}
+{"file":"apps/api/src/admin/gogopass/admin-gogopass.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAdminGoGoPassAdapter.listMembers","ordinal":1,"stages":["$match","$lookup","$unwind","$project"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoAdminGoGoPassAdapter.pageMembers","ordinal":1,"stages":["$match","$lookup","$unwind","$match","$sort","$facet"],"nestedStages":["$count","$limit","$project","$skip"],"pipeline":"followed"}]}
 
 {"file":"apps/api/src/admin/jwt-auth-admin.guard.ts","rawDriverCalls":[{"enclosing":"AuthAdminGuard.canActivate","ordinal":1,"via":"collection()","target":"USER_ADMIN_COLLECTION"}]}
 

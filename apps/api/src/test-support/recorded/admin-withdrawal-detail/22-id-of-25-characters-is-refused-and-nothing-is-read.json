@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdrawals/4c0a000000000000000000010"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-YLU1PTJNEpZAJkLxYC7JjaFo2lA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "id must be a 24-character withdrawal id",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/withdrawals/4c0a000000000000000000010"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/withdrawals/4c0a000000000000000000010 → 400: id must be a 24-character withdrawal id"
+      }
+    ],
+    "injected": [],
+    "withdraws": []
+  }
+}

@@ -3,15 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types, type PipelineStage } from 'mongoose';
 
 import {
-  ADMIN_V2_GOGOPASS_BENEFIT_KEY,
-  ADMIN_V2_GOGOPASS_BONUS_ACTION,
   ADMIN_V2_GOGOPASS_DEFAULT_LIMIT,
   ADMIN_V2_GOGOPASS_ENTITLEMENT_ID,
-  ADMIN_V2_GOGOPASS_MEMBER_STATUSES,
   ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE,
   ADMIN_V2_GOGOPASS_PILOT_CAP,
   ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
@@ -31,62 +26,31 @@ import {
   type AdminV2GoGoPassSummaryResponse,
 } from '@gogocash/contracts';
 
-import { mongoCaseInsensitiveRegex } from 'src/common/mongo-query';
 import { isGoGoPassBillingLedgerEnabled } from 'src/customer-billing/gogopass-billing-ledger.service';
 import {
   resolveGoGoPassBenefitEnvironment,
   resolveGoGoPassBenefitMonth,
 } from 'src/customer-billing/gogopass-benefits';
-import { Point } from 'src/point/schemas/point.schema';
 import { UserReadPort } from 'src/user/user-read.port';
-import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
-import { Membership } from '../membership/schemas/membership.schema';
 import {
   HQ_ACCESS,
   assertInScope,
   isEmptyCountryAssignment,
   marketCodesOf,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-
-/** Each read stops after this long instead of scanning on. */
-const GOGOPASS_READ_MAX_TIME_MS = 5_000;
-const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-/** The waiver slots a benefit month has (`GOGOPASS_WITHDRAW_WAIVERS_PER_MONTH`). */
-const WAIVER_SLOTS = Array.from(
-  { length: ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH },
-  (_, index) => index + 1,
-);
+import {
+  AdminGoGoPassPort,
+  MEMBER_ID_TEXT,
+  type GoGoPassBenefitPeriod,
+  type GoGoPassMembershipRow,
+} from './admin-gogopass.port';
 
 /** One membership as the reads project it, with its joined user. */
-type MemberRow = {
-  user_id: Types.ObjectId;
-  provider_status?: string;
-  provider_store?: unknown;
-  start_date?: unknown;
-  end_date?: unknown;
-  original_purchase_at?: unknown;
-  will_renew?: unknown;
-  user?: { username?: unknown };
-};
-
-type WaiverRow = { user_id: unknown; discount_amount?: unknown };
+type MemberRow = GoGoPassMembershipRow & { user?: { username?: unknown } };
 
 /** Waivers of one benefit month: how many, and the fees they took off in satang. */
 type WaiverTally = { count: number; satang: number };
-
-const MEMBER_FIELDS = {
-  _id: 0,
-  user_id: 1,
-  provider_status: 1,
-  provider_store: 1,
-  start_date: 1,
-  end_date: 1,
-  original_purchase_at: 1,
-  will_renew: 1,
-  'user.username': 1,
-} as const;
 
 function validDate(value: unknown): Date | null {
   return value instanceof Date && !Number.isNaN(value.getTime()) ? value : null;
@@ -126,21 +90,22 @@ function isoOf(value: unknown): string {
  * `quest_task_v2_gogopass_bonus` rows, added minus taken back, never negative,
  * expired members included.
  *
- * Country scope applies to the joined user's `market` (`mergeMarketScope`) for
- * the summary and the list, and `assertInScope` for one member before the
+ * Country scope applies to the joined user's `market` (the port's market rule)
+ * for the summary and the list, and `assertInScope` for one member before the
  * membership is read. An admin with no country assigned reads nothing.
  * Nothing here writes, and no read returns an email, a phone number or a
  * provider id.
+ *
+ * #6402 Part 9b: every read goes through `AdminGoGoPassPort`
+ * (`admin-gogopass.port.ts`); the queries themselves, unchanged, are in
+ * `MongoAdminGoGoPassAdapter`. Access checks and every number the routes
+ * answer are worked out here.
  */
 @Injectable()
 export class AdminGoGoPassService {
   constructor(
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
+    private readonly store: AdminGoGoPassPort,
     private readonly users: UserReadPort,
-    @InjectModel(GoGoPassBenefitRedemption.name)
-    private readonly redemptionModel: Model<GoGoPassBenefitRedemption>,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
   ) {}
 
   /** `GET /admin/gogopass`: the three frames and the fixed benefits. */
@@ -151,12 +116,10 @@ export class AdminGoGoPassService {
   ): Promise<AdminV2GoGoPassSummaryResponse> {
     const rows = isEmptyCountryAssignment(access.countrySet)
       ? []
-      : ((await this.membershipModel
-          .aggregate(
-            [...this.memberStages(access, env), { $project: MEMBER_FIELDS }],
-            { maxTimeMS: GOGOPASS_READ_MAX_TIME_MS },
-          )
-          .exec()) as MemberRow[]);
+      : await this.store.listMembers(
+          access.countrySet,
+          resolveGoGoPassBenefitEnvironment(env),
+        );
     const pilot = rows.filter((row) => this.inPilot(row, now));
     const [waivers, points] = await Promise.all([
       this.waiversThisMonth(pilot, now),
@@ -208,34 +171,14 @@ export class AdminGoGoPassService {
     }
 
     const search = query.q?.trim() ?? '';
-    const stages = this.memberStages(access, env, query.status);
-    if (search) {
-      const matchers: Record<string, unknown>[] = [
-        { 'user.username': mongoCaseInsensitiveRegex(search) },
-      ];
-      if (OBJECT_ID_HEX.test(search)) {
-        matchers.push({ user_id: new Types.ObjectId(search.toLowerCase()) });
-      }
-      stages.push({ $match: { $or: matchers } });
-    }
-    stages.push(
-      { $sort: { start_date: -1, user_id: 1 } },
-      {
-        $facet: {
-          data: [
-            { $skip: (page - 1) * limit },
-            { $limit: limit },
-            { $project: MEMBER_FIELDS },
-          ],
-          total: [{ $count: 'count' }],
-        },
-      },
-    );
-    const [result] = (await this.membershipModel
-      .aggregate(stages, { maxTimeMS: GOGOPASS_READ_MAX_TIME_MS })
-      .exec()) as Array<{ data?: MemberRow[]; total?: { count?: number }[] }>;
-    const rows = result?.data ?? [];
-    const total = result?.total?.[0]?.count ?? 0;
+    const { rows, total } = await this.store.pageMembers({
+      countrySet: access.countrySet,
+      environment: resolveGoGoPassBenefitEnvironment(env),
+      status: query.status,
+      search,
+      page,
+      limit,
+    });
 
     const waivers = await this.waiversThisMonth(
       rows.filter((row) => this.inPilot(row, now)),
@@ -262,13 +205,12 @@ export class AdminGoGoPassService {
     now: Date = new Date(),
     env: NodeJS.ProcessEnv = process.env,
   ): Promise<AdminV2GoGoPassMemberResponse> {
-    if (typeof userId !== 'string' || !OBJECT_ID_HEX.test(userId)) {
+    if (typeof userId !== 'string' || !MEMBER_ID_TEXT.test(userId)) {
       throw new BadRequestException({ message: 'User not found' });
     }
-    const objectId = new Types.ObjectId(userId.toLowerCase());
-    const user = await this.users.findGoGoPassMemberById(
-      objectId.toHexString(),
-    );
+    // The id's text in lower case: what `new ObjectId(id).toHexString()` gave.
+    const memberId = userId.toLowerCase();
+    const user = await this.users.findGoGoPassMemberById(memberId);
     if (
       !user ||
       (user.anonymized_at !== undefined && user.anonymized_at !== null)
@@ -278,14 +220,10 @@ export class AdminGoGoPassService {
     }
     assertInScope(marketCodesOf(user), access.countrySet);
 
-    const membership = (await this.membershipModel
-      .findOne({ user_id: objectId, ...this.memberSetFilter(env) })
-      .select(
-        'user_id provider_status provider_store start_date end_date original_purchase_at will_renew',
-      )
-      .lean()
-      .maxTimeMS(GOGOPASS_READ_MAX_TIME_MS)
-      .exec()) as MemberRow | null;
+    const membership = await this.store.findMembership(
+      memberId,
+      resolveGoGoPassBenefitEnvironment(env),
+    );
     if (!membership) {
       throw new NotFoundException({
         message: ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE,
@@ -293,15 +231,15 @@ export class AdminGoGoPassService {
     }
     const row: MemberRow = {
       ...membership,
-      user_id: objectId,
+      user_id: memberId,
       user: { username: user.username },
     };
 
     const [waivers, points] = await Promise.all([
       this.waiversThisMonth(this.inPilot(row, now) ? [row] : [], now),
-      this.netPoints([objectId]),
+      this.netPoints([memberId]),
     ]);
-    const tally = waivers.get(String(objectId)) ?? { count: 0, satang: 0 };
+    const tally = waivers.get(memberId) ?? { count: 0, satang: 0 };
     const recorded = isGoGoPassBillingLedgerEnabled(env);
     const endDate = validDate(row.end_date);
     return {
@@ -312,56 +250,8 @@ export class AdminGoGoPassService {
           : null,
       renewalsRecorded: recorded,
       feesWaived: thb(tally.satang),
-      extraQuestPoints: points.get(String(objectId)) ?? 0,
+      extraQuestPoints: points.get(memberId) ?? 0,
     };
-  }
-
-  /** The membership filter that defines who is a GoGoPass member here. */
-  private memberSetFilter(env: NodeJS.ProcessEnv): Record<string, unknown> {
-    return {
-      source: 'revenuecat',
-      provider_entitlement_id: ADMIN_V2_GOGOPASS_ENTITLEMENT_ID,
-      provider_environment: resolveGoGoPassBenefitEnvironment(env),
-      provider_status: { $in: [...ADMIN_V2_GOGOPASS_MEMBER_STATUSES] },
-    };
-  }
-
-  /**
-   * The member set joined to its users: erased accounts and members outside
-   * the admin's markets drop out at the join (the `$unwind` removes a
-   * membership whose user did not match).
-   */
-  private memberStages(
-    access: AdminGeoAccess,
-    env: NodeJS.ProcessEnv,
-    status?: AdminV2GoGoPassMemberStatus,
-  ): PipelineStage[] {
-    return [
-      {
-        $match: {
-          ...this.memberSetFilter(env),
-          ...(status ? { provider_status: status } : {}),
-        },
-      },
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          pipeline: [
-            {
-              $match: mergeMarketScope(
-                { anonymized_at: null },
-                access.countrySet,
-              ),
-            },
-            { $project: { username: 1 } },
-          ],
-          as: 'user',
-        },
-      },
-      { $unwind: '$user' },
-    ];
   }
 
   private inPilot(row: MemberRow, now: Date): boolean {
@@ -390,31 +280,21 @@ export class AdminGoGoPassService {
    * This benefit month's waivers per member (keyed by user id), for members
    * already known to be in the pilot. One read, on the
    * `gogopass_monthly_benefit_usage` index; nothing is read when no member
-   * has a month.
+   * has a month (the port sends no read for an empty list).
    */
   private async waiversThisMonth(
     members: readonly MemberRow[],
     now: Date,
   ): Promise<Map<string, WaiverTally>> {
     const tallies = new Map<string, WaiverTally>();
-    const clauses: Record<string, unknown>[] = [];
+    const periods: GoGoPassBenefitPeriod[] = [];
     for (const member of members) {
       const periodStart = this.benefitMonthStart(member, now);
       if (!periodStart) continue;
-      clauses.push({
-        user_id: member.user_id,
-        benefit_key: ADMIN_V2_GOGOPASS_BENEFIT_KEY,
-        period_start: periodStart,
-      });
+      periods.push({ user_id: member.user_id, period_start: periodStart });
     }
-    if (clauses.length === 0) return tallies;
 
-    const rows = (await this.redemptionModel
-      .find({ $or: clauses, slot: { $in: WAIVER_SLOTS } })
-      .select('user_id discount_amount')
-      .lean()
-      .maxTimeMS(GOGOPASS_READ_MAX_TIME_MS)
-      .exec()) as WaiverRow[];
+    const rows = await this.store.waiverRedemptions(periods);
     for (const row of rows) {
       const key = String(row.user_id);
       const tally = tallies.get(key) ?? { count: 0, satang: 0 };
@@ -428,23 +308,13 @@ export class AdminGoGoPassService {
   /**
    * Each member's net GoGoPass Quest bonus (keyed by user id), never
    * negative. One read on the `point_user_type_v1` index; nothing is read
-   * for no members.
+   * for no members (the port sends no read for an empty list).
    */
   private async netPoints(
-    userIds: readonly Types.ObjectId[],
+    userIds: readonly string[],
   ): Promise<Map<string, number>> {
     const net = new Map<string, number>();
-    if (userIds.length === 0) return net;
-    const rows = (await this.pointModel
-      .find({
-        user_id: { $in: [...userIds] },
-        type: { $in: ['add', 'remove'] },
-        action: ADMIN_V2_GOGOPASS_BONUS_ACTION,
-      })
-      .select('user_id type point')
-      .lean()
-      .maxTimeMS(GOGOPASS_READ_MAX_TIME_MS)
-      .exec()) as Array<{ user_id: unknown; type?: unknown; point?: unknown }>;
+    const rows = await this.store.bonusPoints(userIds);
     const byMember = new Map<
       string,
       { type: 'add' | 'remove'; point: number }[]
