@@ -244,8 +244,12 @@ describeLocalMongo(
 
         for (const row of [listed, found]) {
           expect(row?._id).toBeInstanceOf(Types.ObjectId);
-          expect((row?.user_id as Row)._id).toBeInstanceOf(Types.ObjectId);
-          expect((row?.plan_id as Row)._id).toBeInstanceOf(Types.ObjectId);
+          expect((row?.user_id as Row | undefined)?._id).toBeInstanceOf(
+            Types.ObjectId,
+          );
+          expect((row?.plan_id as Row | undefined)?._id).toBeInstanceOf(
+            Types.ObjectId,
+          );
           expect(row?.createdAt).toBeInstanceOf(Date);
         }
         expect(changed?._id).toBeInstanceOf(Types.ObjectId);
