@@ -2,4 +2,4 @@
 
 - Lesson: `fixedId(group, n)` in `admin/money-operations/testing/recording-effects.ts`, like most counted test ids, is all digits while `n` is below 10, so `toUpperCase()` returns it unchanged. A seed or a step that says "in capitals" then proves nothing about case. Give a case-insensitive match, or a search typed in capitals, an id that holds a letter (`n` from 10 to 15 ends in `a` to `f`), and check that the recorded request or row really holds a capital.
 - Why: #6405 Part 1: the paused lane's conversion 10 ("the member's bare id, in capitals") and step `30-whole-member-id-in-capitals-with-spaces-is-read-as-the-id` used member 1's id `640512000000000000000001`. With the recorded commands ignored, TX07 (the sub match's `$options: 'i'` dropped) survived, and no step reached the `toLowerCase()` in `memberIdOfSearch`. A legacy row and steps 28b and 30 on member 11 (`...00b`) now fail TX07, TX45 and TX46 on their answers.
-- Source: #6405 Part 1
+- Source: #6846

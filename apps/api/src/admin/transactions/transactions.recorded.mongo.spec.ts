@@ -795,6 +795,31 @@ const DETAIL_STEPS: Step[] = [
   ],
 ];
 
+/**
+ * An admin's flag (stamped `admin`) on a row that still keeps the machine
+ * reason of an earlier hold: the system-hold guard's legacy branch reads a
+ * reason as the system's only when no source is stamped (`flagSourceOf`).
+ */
+const ADMIN_FLAG_OVER_A_MACHINE_REASON: Row = {
+  _id: conversion(40),
+  conversion_id: 6405140,
+  source: 'involve',
+  offer_id: 540,
+  offer_name: 'Synthetic Shop 40',
+  payout: 97.87,
+  currency: 'THB',
+  conversion_status: 'approved',
+  datetime_conversion: new Date('2099-09-20T03:00:00.000Z'),
+  market: 'TH',
+  createdAt: new Date('2099-09-20T03:00:00.000Z'),
+  updatedAt: new Date('2099-09-20T03:00:00.000Z'),
+  flagged: true,
+  flag_source: 'admin',
+  flag_reason: 'predates_mint',
+  admin_flag_reason: 'Synthetic note of an admin flag',
+  admin_flag_reason_flagged: true,
+};
+
 const FLAG_STEPS: Step[] = [
   [
     '140-approver-flags-a-conversion-that-is-not-flagged',
@@ -832,6 +857,14 @@ const FLAG_STEPS: Step[] = [
   ],
   ['149-switch-on-removes-an-admins-flag', flagOff(c(6)), { env: ON }],
   [
+    '149b-switch-on-removes-an-admins-flag-on-a-row-that-keeps-a-machine-reason',
+    flagOff(c(40)),
+    {
+      env: ON,
+      extra: () => ({ conversions: [ADMIN_FLAG_OVER_A_MACHINE_REASON] }),
+    },
+  ],
+  [
     '150-switch-on-removes-a-flag-stored-with-no-reason-and-no-source',
     flagOff(c(17)),
     { env: ON },
@@ -839,6 +872,11 @@ const FLAG_STEPS: Step[] = [
   [
     '151-switch-on-writes-the-note-on-a-row-that-is-not-flagged',
     flagOff(c(1)),
+    { env: ON },
+  ],
+  [
+    '151b-switch-on-writes-the-note-on-an-unflagged-row-that-keeps-a-system-stamp',
+    flagOff(c(20)),
     { env: ON },
   ],
   [

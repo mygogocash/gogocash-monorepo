@@ -709,6 +709,45 @@ const ago = (now: Date, minutes: number) =>
 const ownRun = (name: string, now: Date, extra: Row = {}) =>
   run(1, now, { idempotency_key: requestId(name), ...extra });
 
+/** A start time a millisecond past a held decide's 30 minutes. */
+const staleSince = (now: Date) => new Date(ago(now, 30).getTime() - 1);
+
+/**
+ * A partner refresh on a lock of its own, 45 minutes in: older than a held
+ * decide's 30 minutes, yet inside its own 90 (`lockStaleMsOf`). Only the
+ * stale sweep's request id keeps it running when a held decide ends a run.
+ */
+const refreshRun = (now: Date): Row =>
+  run(3, ago(now, 45), {
+    operation: 'partner.refresh',
+    lock_key: 'reread:optimise:month:2099-10',
+    params_key: '{"cohort":"2099-10","offer_id":null,"partner":"optimise"}',
+  });
+
+/** Another row's run (held row 4), as stored before this step's own run. */
+const otherRowRun = (n: number, started: Date, extra: Row): Row =>
+  run(n, started, {
+    lock_key: `held:${heldId(4)}`,
+    params_key: `{"conversion_id":"${heldId(4)}","decision":"release"}`,
+    ...extra,
+  });
+
+/** A second writer marks run `key` completed right before the stale sweep. */
+const finishesBeforeTheSweep = (
+  key: string,
+  extra: Row = {},
+): Opts['seam'] => ({
+  model: AdminMoneyOperation.name,
+  method: 'updateMany',
+  nth: 1,
+  rival: (db) =>
+    db.update(
+      AdminMoneyOperation.name,
+      { idempotency_key: key },
+      { $set: { status: 'completed', finished_at: new Date(), ...extra } },
+    ),
+});
+
 const HELD_DECIDE_STEPS: Step[] = [
   [
     '070-release-goes-through-the-reviewed-release-and-completes',
@@ -1097,6 +1136,43 @@ const RUN_APPLY_STEPS: Step[] = [
     },
   ],
   [
+    '106b-request-id-of-a-stale-run-ends-it-and-leaves-a-partner-refresh-inside-its-90-minutes-running',
+    decide(heldId(1), 'release'),
+    { runs: (now) => [ownRun('106b', staleSince(now)), refreshRun(now)] },
+  ],
+  [
+    '106c-request-id-of-a-stale-run-answers-from-its-own-run-not-from-another-rows-run-stored-first',
+    decide(heldId(1), 'release'),
+    {
+      runs: (now) => [
+        otherRowRun(4, ago(now, 120), {
+          status: 'completed',
+          finished_at: ago(now, 119),
+          result: {
+            released: true,
+            conversion_id: heldId(4),
+            restored_status: 'approved',
+          },
+        }),
+        ownRun('106c', staleSince(now)),
+      ],
+    },
+  ],
+  [
+    '106d-request-id-of-a-stale-run-that-finishes-just-before-it-is-ended-replays-the-finish',
+    decide(heldId(1), 'release'),
+    {
+      runs: (now) => [ownRun('106d', staleSince(now))],
+      seam: finishesBeforeTheSweep(requestId('106d'), {
+        result: {
+          released: true,
+          conversion_id: heldId(1),
+          restored_status: 'approved',
+        },
+      }),
+    },
+  ],
+  [
     '107-request-id-of-a-failed-run-failed-earlier',
     decide(heldId(1), 'release'),
     {
@@ -1232,6 +1308,19 @@ const RUN_APPLY_STEPS: Step[] = [
     { script: releases(), previews: [previewOf(heldId(4))] },
   ],
   [
+    '115b-the-decide-takes-the-preview-its-token-names-after-another-rows-preview',
+    (name) =>
+      post('/held-conversions/decide', {
+        conversion_id: heldId(1),
+        decision: 'release',
+        ...confirmed(name, 2),
+      }),
+    {
+      script: releases(),
+      previews: [previewOf(heldId(4)), previewOf(heldId(1))],
+    },
+  ],
+  [
     '116-preview-at-the-end-of-its-15-minutes-is-refused',
     decide(heldId(1), 'release'),
     {
@@ -1334,6 +1423,41 @@ const RUN_APPLY_STEPS: Step[] = [
     },
   ],
   [
+    '121d-ending-this-rows-stale-lock-leaves-a-partner-refresh-inside-its-90-minutes-running',
+    decide(heldId(1), 'release'),
+    {
+      script: releases(),
+      previews: [previewOf(heldId(1))],
+      runs: (now) => [refreshRun(now), run(2, staleSince(now), {})],
+    },
+  ],
+  [
+    '121e-a-stale-holder-that-finishes-just-before-it-is-ended-keeps-its-finish',
+    decide(heldId(1), 'release'),
+    {
+      script: releases(),
+      previews: [previewOf(heldId(1))],
+      runs: (now) => [run(2, staleSince(now), {})],
+      seam: finishesBeforeTheSweep('recorded-request-seeded-2'),
+    },
+  ],
+  [
+    '121f-a-refused-run-of-this-row-stored-first-does-not-hide-its-stale-holder',
+    decide(heldId(1), 'release'),
+    {
+      script: releases(),
+      previews: [previewOf(heldId(1))],
+      runs: (now) => [
+        run(4, ago(now, 120), {
+          status: 'refused',
+          result: { released: false, reason: 'fx_pending' },
+          finished_at: ago(now, 119),
+        }),
+        run(2, staleSince(now), {}),
+      ],
+    },
+  ],
+  [
     '122-a-lock-on-another-row-is-not-touched',
     decide(heldId(1), 'release'),
     {
@@ -1408,6 +1532,34 @@ const RUN_APPLY_STEPS: Step[] = [
           ),
       }),
       previews: [previewOf(heldId(1))],
+    },
+  ],
+  [
+    '131b-a-late-finish-is-kept-on-its-own-ended-run-not-on-another-rows-ended-run-stored-first',
+    decide(heldId(1), 'release'),
+    {
+      script: releases({
+        duringRelease: () =>
+          heldDb().update(
+            AdminMoneyOperation.name,
+            { idempotency_key: requestId('131b') },
+            {
+              $set: {
+                status: 'abandoned',
+                finished_at: new Date(),
+                error: 'lock expired',
+              },
+            },
+          ),
+      }),
+      previews: [previewOf(heldId(1))],
+      runs: (now) => [
+        otherRowRun(4, ago(now, 200), {
+          status: 'abandoned',
+          error: 'lock expired',
+          finished_at: ago(now, 100),
+        }),
+      ],
     },
   ],
   [
@@ -2106,6 +2258,22 @@ const contest = (accountId: string, userId?: string, extra: Row = {}) =>
     ...extra,
   });
 
+/**
+ * A withdrawal of `status` that drew account 7, made by member `n` (an id of
+ * the withdrawals' own group, past the seeded 1 to 5). The seed's settled
+ * rows are all `paid`; one row per other reserved status names its own
+ * member, so each status of the settled read has a row of its own.
+ */
+const settledBy = (n: number, status: string): Row => ({
+  _id: fixedId(0x25, n),
+  user_id: person(n),
+  status,
+  amount_net: 24.951,
+  currency: 'THB',
+  mycashback_id: [account(7)],
+  createdAt: at('10-10T03:00'),
+});
+
 const MYCASHBACK_PREVIEW_STEPS: Step[] = [
   [
     '290-preview-of-an-account-lists-who-matches-it-and-saves-nothing',
@@ -2131,6 +2299,20 @@ const MYCASHBACK_PREVIEW_STEPS: Step[] = [
   [
     '295-settled-withdrawals-naming-another-member-refuse',
     contest(a(7), p(19)),
+  ],
+  [
+    '295b-settled-withdrawals-of-each-other-reserved-status-name-their-members',
+    contest(a(7), p(19)),
+    {
+      extra: () => ({
+        withdrawals: [
+          settledBy(11, 'approved'),
+          settledBy(12, 'completed'),
+          settledBy(13, 'pending'),
+          settledBy(14, 'awaiting_payout_details'),
+        ],
+      }),
+    },
   ],
   [
     '296-settled-withdrawals-naming-the-member-support-them',

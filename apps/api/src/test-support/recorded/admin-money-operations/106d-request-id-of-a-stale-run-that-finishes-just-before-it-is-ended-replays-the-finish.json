@@ -1,0 +1,80 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0106-no-0001",
+      "idempotency_key": "recorded-request-0106-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-k8MHQ08I32NqRHg6WWMoTCYC4CU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": true,
+      "conversion_id": "9001",
+      "restored_status": "approved",
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0106-a",
+      "replayed": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0106-a\"},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0106-a\",\"status\":\"running\",\"started_at\":{\"$lt\":{\"$date\":\"2099-11-15T06:16:00.000Z\"}}},\"u\":{\"$set\":{\"status\":\"abandoned\",\"finished_at\":{\"$date\":\"2099-11-15T06:46:00.000Z\"},\"error\":\"lock expired\",\"updatedAt\":{\"$date\":\"2099-11-15T06:46:00.000Z\"}}},\"multi\":true}],\"ordered\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0106-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640527000000000000000001"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T06:15:59.999Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T06:46:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0106-a",
+            "lock_key": "held:9001",
+            "operation": "held_conversion.release",
+            "params_key": "{\"conversion_id\":\"9001\",\"decision\":\"release\"}",
+            "preview_token": "recorded-token-of-a-seeded-run-01",
+            "reason": "Synthetic reason the reviewer checked",
+            "result": {
+              "conversion_id": "9001",
+              "released": true,
+              "restored_status": "approved"
+            },
+            "started_at": {
+              "$date": "2099-11-15T06:15:59.999Z"
+            },
+            "status": "completed",
+            "updatedAt": {
+              "$date": "2099-11-15T06:15:59.999Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}
