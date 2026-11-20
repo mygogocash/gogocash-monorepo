@@ -5,6 +5,7 @@ import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.regi
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 import { AffiliateCatalogAdminService } from './affiliate-catalog-admin.service';
+import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog.mongo.adapter';
 
 describe('AffiliateCatalogAdminService', () => {
   let service: AffiliateCatalogAdminService;
@@ -32,6 +33,7 @@ describe('AffiliateCatalogAdminService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         AffiliateCatalogAdminService,
+        AFFILIATE_CATALOG_PORT_PROVIDER,
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: AffiliateProviderRegistry, useValue: registry },
         { provide: OfferPendingReviewAlertService, useValue: alerts },

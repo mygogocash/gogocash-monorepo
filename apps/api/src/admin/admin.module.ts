@@ -112,6 +112,7 @@ import { SearchController } from './search/search.controller';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
 import { CommissionManagementService } from './commission-management/commission-management.service';
+import { COMMISSION_MANAGEMENT_PORT_PROVIDER } from './commission-management/commission-management.mongo.adapter';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
 import { AdminActivityModule } from './activity/admin-activity.module';
@@ -129,8 +130,10 @@ import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { FIND_CAMPAIGN_PORT_PROVIDER } from './find-campaign/find-campaign.mongo.adapter';
 import { BrandMatchController } from './brand-match/brand-match.controller';
 import { BrandMatchService } from './brand-match/brand-match.service';
+import { BRAND_MATCH_PORT_PROVIDER } from './brand-match/brand-match.mongo.adapter';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { CategoryOrderService } from './category-order/category-order.service';
 import {
@@ -182,6 +185,7 @@ import {
 import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
 import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
 import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-catalog-admin.service';
+import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog/affiliate-catalog.mongo.adapter';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
@@ -622,10 +626,16 @@ import {
     MainLinkAutoPickCron,
     FindCampaignService,
     BrandMatchService,
+    // #6402 Part 41: Find a campaign's and the brand match's reads' ports
+    // (Offer and Brand models).
+    FIND_CAMPAIGN_PORT_PROVIDER,
+    BRAND_MATCH_PORT_PROVIDER,
     CategoryOrderService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
+    // #6402 Part 41: the catalogue coverage read's port (Offer model).
+    AFFILIATE_CATALOG_PORT_PROVIDER,
     UserAdminService,
     AdminLoginLockout,
     AdminMyCashbackClaimService,
@@ -673,6 +683,9 @@ import {
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
     CommissionManagementService,
+    // #6402 Part 41: the commission brand list, Get best rate and Save link
+    // port (Offer and FeeRate models).
+    COMMISSION_MANAGEMENT_PORT_PROVIDER,
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
     AdminMoneyOperationsService,

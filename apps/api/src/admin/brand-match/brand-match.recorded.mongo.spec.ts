@@ -24,6 +24,7 @@ import {
   type Row,
 } from '../brand-grouping/testing/recorded-effects';
 import { BrandMatchController } from './brand-match.controller';
+import { BRAND_MATCH_PORT_PROVIDER } from './brand-match.mongo.adapter';
 import { BrandMatchService } from './brand-match.service';
 
 /**
@@ -54,7 +55,7 @@ import { BrandMatchService } from './brand-match.service';
     ]),
   ],
   controllers: [BrandMatchController],
-  providers: [BrandMatchService, RolesGuard],
+  providers: [BrandMatchService, BRAND_MATCH_PORT_PROVIDER, RolesGuard],
 })
 class BrandMatchRecordedModule {}
 
