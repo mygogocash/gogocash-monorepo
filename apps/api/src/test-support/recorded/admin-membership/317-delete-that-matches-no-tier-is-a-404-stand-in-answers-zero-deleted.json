@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/membership/tiers/200200000000000000000004"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-84B2Tb4phQ03TBhUn1fbY/DL3Wk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Tier 200200000000000000000004 not found",
+      "timestamp": "2026-11-15T10:17:00.000Z",
+      "path": "/admin/membership/tiers/200200000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "tier_id": {
+                "$oid": "200200000000000000000004"
+              },
+              "status": "active"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/membership/tiers/200200000000000000000004 -> 404: Tier 200200000000000000000004 not found",
+          "NotFoundException: Tier 200200000000000000000004 not found"
+        ]
+      }
+    ]
+  }
+}

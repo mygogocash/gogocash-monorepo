@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "max_score": 1000
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-z4aRt6tGLKi/3Ka6J3QLCDvsW2A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:09:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

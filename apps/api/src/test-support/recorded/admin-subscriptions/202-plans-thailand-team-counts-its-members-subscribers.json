@@ -1,0 +1,192 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/plans"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1312",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"520-SoxJS7UBRTKxuL9fPrVF83Bu4YQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "200500000000000000000004",
+        "name": "Synthetic Plan Unused",
+        "description": "Synthetic description 4",
+        "price": 5,
+        "currency": "THB",
+        "billing_cycle": "monthly",
+        "features": [
+          "Synthetic feature 4"
+        ],
+        "trial_days": 4,
+        "is_active": false,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z",
+        "subscriber_count": 0
+      },
+      {
+        "_id": "200500000000000000000001",
+        "name": "Synthetic Plan Monthly",
+        "description": "Synthetic description 1",
+        "price": 49,
+        "currency": "THB",
+        "billing_cycle": "monthly",
+        "features": [
+          "Synthetic feature 1"
+        ],
+        "trial_days": 1,
+        "is_active": true,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z",
+        "subscriber_count": 2
+      },
+      {
+        "_id": "200500000000000000000002",
+        "name": "Synthetic Plan Quarterly",
+        "description": "Synthetic description 2",
+        "price": 129,
+        "currency": "THB",
+        "billing_cycle": "quarterly",
+        "features": [
+          "Synthetic feature 2"
+        ],
+        "trial_days": 2,
+        "is_active": true,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z",
+        "subscriber_count": 1
+      },
+      {
+        "_id": "200500000000000000000003",
+        "name": "Synthetic Plan Yearly",
+        "description": "Synthetic description 3",
+        "price": 490,
+        "currency": "THB",
+        "billing_cycle": "yearly",
+        "features": [
+          "Synthetic feature 3"
+        ],
+        "trial_days": 3,
+        "is_active": true,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z",
+        "subscriber_count": 1
+      }
+    ]
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "price",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "active",
+              "user_id": {
+                "$in": [
+                  "200100000000000000000001",
+                  "200100000000000000000002",
+                  "200100000000000000000007",
+                  {
+                    "$oid": "200100000000000000000001"
+                  },
+                  {
+                    "$oid": "200100000000000000000002"
+                  },
+                  {
+                    "$oid": "200100000000000000000007"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$plan_id",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "active"
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id"
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000001"
+              },
+              {
+                "$oid": "200100000000000000000002"
+              },
+              {
+                "$oid": "200100000000000000000004"
+              },
+              {
+                "$oid": "200100000000000000000007"
+              },
+              {
+                "$oid": "200100000000000000000046"
+              }
+            ]
+          },
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/subscriptions/20060000000000000000000b"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-NSHWuQBjPZ2FPXVfl9EUvTSMur8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T15:21:00.000Z",
+      "path": "/admin/subscription/subscriptions/20060000000000000000000b"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200500000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "description": 1,
+          "price": 1,
+          "currency": 1,
+          "billing_cycle": 1,
+          "features": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "20060000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "20010000000000000000000a"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/subscription/subscriptions/20060000000000000000000b -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

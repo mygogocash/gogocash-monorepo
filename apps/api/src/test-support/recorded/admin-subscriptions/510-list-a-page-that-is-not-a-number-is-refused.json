@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/subscriptions?page=abc"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-6vvNtQfpar25akdp7utpaVCTbNU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must be a number string",
+      "timestamp": "2026-11-15T13:30:00.000Z",
+      "path": "/admin/subscription/subscriptions?page=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/subscription/subscriptions?page=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

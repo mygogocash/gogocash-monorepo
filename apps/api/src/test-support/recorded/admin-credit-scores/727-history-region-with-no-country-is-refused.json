@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/200100000000000000000001/history"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-JV2ynsW+6+jzlK7lusxG9cyKGi8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T17:07:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000001/history"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "createdAt": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/200100000000000000000001/history -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

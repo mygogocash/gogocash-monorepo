@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users?autoRenew=maybe"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-Ujgk7i0aWwZP5F+eAN5XUJsOgQE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "autoRenew must be one of the following values: true, false",
+      "timestamp": "2026-11-15T11:57:00.000Z",
+      "path": "/admin/membership/users?autoRenew=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/membership/users?autoRenew=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

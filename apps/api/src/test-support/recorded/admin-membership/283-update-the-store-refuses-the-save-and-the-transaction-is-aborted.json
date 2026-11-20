@@ -1,0 +1,81 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/tiers/200200000000000000000002",
+    "body": {
+      "name": "Synthetic Renamed By Test"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-SHb7uj+Ynff92LKjwGXTXLLZXg0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T09:43:00.000Z",
+      "path": "/admin/membership/tiers/200200000000000000000002"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "name": "Synthetic Renamed By Test",
+            "updatedAt": {
+              "$date": "2026-11-15T09:43:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": {
+          "assignment_fence": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/tiers/200200000000000000000002 -> 500: Plan executor error during findAndModify :: caused by :: Document failed validation",
+          "MongoServerError: Plan executor error during findAndModify :: caused by :: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

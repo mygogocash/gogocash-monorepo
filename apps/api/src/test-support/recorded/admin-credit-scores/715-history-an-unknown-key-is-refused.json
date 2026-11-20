@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/200100000000000000000001/history?colour=red"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-e0TJ99HJW6qukBrvP7e2KS0Zgxo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property colour should not exist",
+      "timestamp": "2026-11-15T16:55:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000001/history?colour=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/200100000000000000000001/history?colour=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

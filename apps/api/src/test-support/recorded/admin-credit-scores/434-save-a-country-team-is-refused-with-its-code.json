@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "max_score": 1000
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "238",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ee-7WQCrZ2PnpcQcX5cHEgK3ATIZog\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This setting applies to every country, so only head office can change it. Nothing was saved.",
+      "code": "GLOBAL_SETTING_COUNTRY_SCOPED",
+      "timestamp": "2026-11-15T12:14:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 403: This setting applies to every country, so only head office can change it. Nothing was saved.",
+          "ForbiddenException: This setting applies to every country, so only head office can change it. Nothing was saved."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/tiers/20020000000000000000003c",
+    "body": {
+      "name": "Synthetic Renamed"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-Ilg7x7VzaxCwg8xHtmTeDxrDFSo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Tier 20020000000000000000003c not found",
+      "timestamp": "2026-11-15T09:29:00.000Z",
+      "path": "/admin/membership/tiers/20020000000000000000003c"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "20020000000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/tiers/20020000000000000000003c -> 404: Tier 20020000000000000000003c not found",
+          "NotFoundException: Tier 20020000000000000000003c not found"
+        ]
+      }
+    ]
+  }
+}

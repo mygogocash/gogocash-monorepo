@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users/summary?status=frozen"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-xQx88Z41c6p+v484xF+GROhXmzs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The status you provided is not valid.",
+      "timestamp": "2026-11-15T14:19:00.000Z",
+      "path": "/admin/membership/users/summary?status=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "gogopass_billing_events",
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/membership/users/summary?status=[redacted] -> 400: The status you provided is not valid.",
+          "BadRequestException: The status you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

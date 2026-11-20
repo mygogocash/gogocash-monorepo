@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/not-an-id/pause",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "175",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"af-GFta4dLf0ZUDlBRMB2hYrVW6Ecc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The subscription id you provided is not valid.",
+      "timestamp": "2026-11-15T17:00:00.000Z",
+      "path": "/admin/subscription/subscriptions/not-an-id/pause"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/subscriptions/not-an-id/pause -> 400: The subscription id you provided is not valid.",
+          "BadRequestException: The subscription id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

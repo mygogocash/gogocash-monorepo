@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/subscription/plans",
+    "body": {
+      "description": "Synthetic",
+      "price": 1,
+      "billing_cycle": "monthly"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-Lt5YNMEDBLxUvKVV6/FXWtbb2vc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "name must be a string",
+      "timestamp": "2026-11-15T10:07:00.000Z",
+      "path": "/admin/subscription/plans"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/subscription/plans -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

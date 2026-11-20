@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/subscription/plans/200500000000000000000004"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-s+uv9twXnbsDZr2IueFrpQFNUnM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:50:00.000Z",
+      "path": "/admin/subscription/plans/200500000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/subscription/plans/200500000000000000000004 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

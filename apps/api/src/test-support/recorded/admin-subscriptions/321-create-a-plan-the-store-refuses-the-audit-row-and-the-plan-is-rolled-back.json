@@ -1,0 +1,129 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/subscription/plans",
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic description",
+      "price": 59,
+      "billing_cycle": "monthly"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-ZGldHC6vJLthoSkmSUXdihsaofM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:21:00.000Z",
+      "path": "/admin/subscription/plans"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "subscriptionplans",
+        "document": {
+          "name": "Synthetic Plan Created",
+          "description": "Synthetic description",
+          "price": 59,
+          "currency": "THB",
+          "billing_cycle": "monthly",
+          "features": [],
+          "trial_days": 0,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T10:21:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:21:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:21:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "subscription_plan.created",
+          "entity_type": "subscription_plan",
+          "entity_id": "6af9878c0200060402000001",
+          "summary": "name (none) <U+2192> Synthetic Plan Created; description (none) <U+2192> Synthetic description; price (none) <U+2192> 59; currency (none) <U+2192> THB; billing_cycle (none) <U+2192> monthly; features (none) <U+2192> (none); trial_days (none) <U+2192> 0; is_active (none) <U+2192> true",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": null,
+                "to": "Synthetic Plan Created"
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": "Synthetic description"
+              },
+              {
+                "field": "price",
+                "from": null,
+                "to": 59
+              },
+              {
+                "field": "currency",
+                "from": null,
+                "to": "THB"
+              },
+              {
+                "field": "billing_cycle",
+                "from": null,
+                "to": "monthly"
+              },
+              {
+                "field": "features",
+                "from": null,
+                "to": []
+              },
+              {
+                "field": "trial_days",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "is_active",
+                "from": null,
+                "to": true
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/subscription/plans -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

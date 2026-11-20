@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/tiers/not-an-id",
+    "body": {
+      "name": "Synthetic Renamed"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-/0004T1U+b78q0S3Qly/gC1DnZI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The tier id you provided is not valid.",
+      "timestamp": "2026-11-15T09:30:00.000Z",
+      "path": "/admin/membership/tiers/not-an-id"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/tiers/not-an-id -> 400: The tier id you provided is not valid.",
+          "BadRequestException: The tier id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

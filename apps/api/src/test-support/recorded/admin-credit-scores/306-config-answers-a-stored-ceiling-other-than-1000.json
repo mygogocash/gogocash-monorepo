@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/config"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "317",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13d-VWgQ3KRJrvOX7NJUNZXNQqFXy3E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 0,
+          "max_score": 250,
+          "color": "#606060",
+          "benefits": [],
+          "benefit_keys": []
+        },
+        {
+          "name": "High",
+          "min_score": 251,
+          "max_score": 500,
+          "color": "#606060",
+          "benefits": [],
+          "benefit_keys": []
+        }
+      ],
+      "weights": {
+        "conversion_count": 0.4,
+        "total_spend": 0.3,
+        "referral_count": 0.2,
+        "account_age_days": 0.1
+      },
+      "max_score": 500
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

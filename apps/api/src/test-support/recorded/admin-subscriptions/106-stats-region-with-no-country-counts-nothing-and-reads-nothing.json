@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "34",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"22-BgveALmPBlV2ikVzf+Az53fM/Bk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "by_status": {},
+      "total_revenue": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": []
+  }
+}

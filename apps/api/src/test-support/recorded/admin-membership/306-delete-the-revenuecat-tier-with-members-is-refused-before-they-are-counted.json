@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/membership/tiers/200200000000000000000003"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "298",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12a-JnX4UO628yjqtpn4OedfYQP2EYs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The billing provider puts every GoGoPass purchase and renewal on this tier, so it cannot be deleted, even with no member on it.",
+      "code": "MEMBERSHIP_TIER_REVENUECAT_MAPPED",
+      "timestamp": "2026-11-15T10:06:00.000Z",
+      "path": "/admin/membership/tiers/200200000000000000000003"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/membership/tiers/200200000000000000000003 -> 409: The billing provider puts every GoGoPass purchase and renewal on this tier, so it cannot be deleted, even with no member on it.",
+          "ConflictException: The billing provider puts every GoGoPass purchase and renewal on this tier, so it cannot be deleted, even with no member on it."
+        ]
+      }
+    ]
+  }
+}

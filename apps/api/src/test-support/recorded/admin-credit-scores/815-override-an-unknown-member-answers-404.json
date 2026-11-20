@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/20010000000000000000003c/override",
+    "body": {
+      "newScore": 650,
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-HndvBa7n4sO4o1p9YmAboIsV56o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 20010000000000000000003c not found",
+      "timestamp": "2026-11-15T18:35:00.000Z",
+      "path": "/admin/credit-scores/20010000000000000000003c/override"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "20010000000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/20010000000000000000003c/override -> 404: User 20010000000000000000003c not found",
+          "NotFoundException: User 20010000000000000000003c not found"
+        ]
+      }
+    ]
+  }
+}

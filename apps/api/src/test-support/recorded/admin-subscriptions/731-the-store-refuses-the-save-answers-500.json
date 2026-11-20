@@ -1,0 +1,73 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/200600000000000000000001/cancel",
+    "body": {}
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-qgPMkF1d71MpPncZ33X89F85+J8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T17:11:00.000Z",
+      "path": "/admin/subscription/subscriptions/200600000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "200600000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "200600000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "cancelled",
+            "cancelled_at": {
+              "$date": "2026-11-15T17:11:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T17:11:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/subscriptions/200600000000000000000001/cancel -> 500: Plan executor error during update :: caused by :: Document failed validation",
+          "MongoServerError: Plan executor error during update :: caused by :: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

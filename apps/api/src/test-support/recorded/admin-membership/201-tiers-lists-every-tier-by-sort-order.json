@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/tiers"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1065",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"429-EDZnL9MgBakkCI97Ag5ARczg23c\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "200200000000000000000002",
+        "name": "Synthetic Tier Plus",
+        "price": 200,
+        "currency": "THB",
+        "benefits": [
+          "Synthetic benefit 2"
+        ],
+        "cashback_bonus_percent": 2,
+        "is_active": true,
+        "sort_order": 1,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z"
+      },
+      {
+        "_id": "200200000000000000000003",
+        "name": "Synthetic Tier Gold",
+        "price": 300,
+        "currency": "THB",
+        "benefits": [
+          "Synthetic benefit 3"
+        ],
+        "cashback_bonus_percent": 3,
+        "is_active": true,
+        "sort_order": 2,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z"
+      },
+      {
+        "_id": "200200000000000000000001",
+        "name": "Synthetic Tier Basic",
+        "price": 100,
+        "currency": "THB",
+        "benefits": [
+          "Synthetic benefit 1"
+        ],
+        "cashback_bonus_percent": 1,
+        "is_active": true,
+        "sort_order": 3,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z"
+      },
+      {
+        "_id": "200200000000000000000004",
+        "name": "Synthetic Tier Unused",
+        "price": 400,
+        "currency": "THB",
+        "benefits": [
+          "Synthetic benefit 4"
+        ],
+        "cashback_bonus_percent": 4,
+        "is_active": false,
+        "sort_order": 4,
+        "createdAt": "2026-11-01T05:00:00.000Z",
+        "updatedAt": "2026-11-01T05:00:00.000Z"
+      }
+    ]
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "sort_order",
+            1
+          ]
+        ],
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
