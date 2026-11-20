@@ -1,0 +1,158 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/top-brands?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "619",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"26b-Vzuh+VZue9OcslgKnaTe0EBR4Y0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "64c800000000000000000401",
+          "offer_id": 401,
+          "brand": "Linked Brand",
+          "logo": "https://media.gogocash.co/brands/linked.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000402",
+          "offer_id": 402,
+          "brand": "Curated Two",
+          "logo": "",
+          "cashback": "4%"
+        }
+      ],
+      "dataDesktop": [
+        {
+          "_id": "64c800000000000000000401",
+          "offer_id": 401,
+          "brand": "Linked Brand",
+          "logo": "https://media.gogocash.co/brands/linked.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000402",
+          "offer_id": 402,
+          "brand": "Curated Two",
+          "logo": "",
+          "cashback": "4%"
+        }
+      ],
+      "dataMobile": [
+        {
+          "_id": "64c800000000000000000402",
+          "offer_id": 402,
+          "brand": "Curated Two",
+          "logo": "",
+          "cashback": "4%"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000000401"
+              },
+              {
+                "$oid": "64c800000000000000000402"
+              },
+              {
+                "$oid": "64c800000000000000000403"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000009001"
+              },
+              {
+                "$oid": "64c800000000000000009002"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"topbrandconfigs\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000000401\"},{\"$oid\":\"64c800000000000000000402\"},{\"$oid\":\"64c800000000000000000403\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"brand_id\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"commission_store\":1,\"product_type\":1}}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000009001\"},{\"$oid\":\"64c800000000000000009002\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}"
+    ],
+    "logs": []
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-specific-page/all-shops?country=VN"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "VN"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"countries\",\"filter\":{},\"sort\":{\"iso2\":1}}",
+      "{\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":\"VN\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": []
+  }
+}

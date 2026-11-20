@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/gogopass"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "116",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"74-yjUQfa6obq2GMVZy3R94iLUzUwE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/gogopass"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "bounds": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/gogopass -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

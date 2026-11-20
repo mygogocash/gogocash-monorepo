@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=wallet_debit"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "975",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3cf-BFbZYwEDX8gW0AiiZZiu6i42VRc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "wallet_adjustment:64024b040000000000000002:debit",
+          "type": "wallet_debit",
+          "title": "Admin debit",
+          "related_type": "wallet_adjustment",
+          "related_id": "64024b040000000000000002",
+          "occurred_at": "2026-11-12T05:00:00.000Z",
+          "amount": 40,
+          "currency": "THB",
+          "status": null,
+          "detail": "Synthetic correction (50% off)"
+        },
+        {
+          "id": "wallet_adjustment:64024b040000000000000003:debit",
+          "type": "wallet_debit",
+          "title": "Referral bonus taken back",
+          "related_type": "wallet_adjustment",
+          "related_id": "64024b040000000000000003",
+          "occurred_at": "2026-11-10T05:00:00.000Z",
+          "amount": 5,
+          "currency": "THB",
+          "status": null,
+          "detail": "Synthetic clawback line"
+        },
+        {
+          "id": "wallet_adjustment:64024b040000000000000005:debit",
+          "type": "wallet_debit",
+          "title": "Admin debit",
+          "related_type": "wallet_adjustment",
+          "related_id": "64024b040000000000000005",
+          "occurred_at": "2026-11-08T05:00:00.000Z",
+          "amount": 7,
+          "currency": "THB",
+          "status": null,
+          "detail": "Synthetic partner take-back"
+        }
+      ],
+      "meta": {
+        "total": 3,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.activity_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member activity timeline",
+        "metadata": {
+          "result_count": 3,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate walletadjustments {\"aggregate\":\"walletadjustments\",\"pipeline\":[{\"$match\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"debit\"},{\"createdAt\":{\"$type\":\"date\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"debit\"},{\"createdAt\":{\"$type\":\"date\"}}]},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"type\":1,\"amount\":1,\"currency\":1,\"reason\":1,\"createdAt\":1,\"partner_reversal.kind\":1,\"partner_reversal.subject\":1},\"limit\":20}"
+    ]
+  }
+}

@@ -34,7 +34,7 @@
       "path": "apps/api/src/policy/category-integrity.service.ts",
       "domains": ["Category"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["withIntegrityMutation", "touchAttachInSession"]
+      "evidence": ["withIntegrityMutation", "touchAttach("]
     },
     {
       "id": "category-aggregate-media",

@@ -24,6 +24,7 @@ import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { exactCommandLog } from '../offer/testing/exact-command-log';
 import { INVOLVE_GENERAL_DESTINATION_SENTINEL } from './involve-general-destination';
+import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
 import { InvolveService } from './involve.service';
@@ -335,6 +336,11 @@ describeLocalMongo(
           deeplinkModel,
         ),
         new MongoUserReadAdapter({} as never),
+        new MongoInvolveClickWriteAdapter(
+          offerModel,
+          deeplinkModel,
+          {} as never,
+        ),
       );
     }
 

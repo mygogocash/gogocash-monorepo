@@ -5,6 +5,7 @@ import {
   InvolveService,
 } from './involve.service';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
+import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
@@ -102,6 +103,11 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
         deeplinkModel,
       ),
       new MongoUserReadAdapter(userModel as never),
+      new MongoInvolveClickWriteAdapter(
+        offerModel as never,
+        deeplinkModel,
+        userModel as never,
+      ),
     );
   }
 

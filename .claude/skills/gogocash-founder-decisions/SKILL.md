@@ -1,7 +1,7 @@
 ---
 name: gogocash-founder-decisions
 description: >
-  How the GoGoCash founder makes decisions, distilled from 165 catalogue
+  How the GoGoCash founder makes decisions, distilled from 199 catalogue
   rows (Aug to Nov 2026). Use it BEFORE you ask the founder anything, before you
   recommend an option, and whenever you must work out whether a choice is
   yours to make or his. Triggers: options or tradeoffs, "which option should
@@ -20,9 +20,9 @@ This skill does two jobs:
 - tells you which decisions are already made, or are yours under a standing rule;
 - shows how to put the rest to the founder so he can answer in one word.
 
-The evidence is in `references/precedents.md` (165 catalogue rows, with sources). Read it when you need a precedent for a specific case.
+The evidence is in `references/precedents.md` (199 catalogue rows, with sources). Read it when you need a precedent for a specific case.
 
-He took the written recommendation in 97 of 103 recorded cases (94%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
+He took the written recommendation in 171 of 181 recorded cases (94%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
 
 ## Step 1. Is it yours, or his?
 
@@ -35,6 +35,7 @@ These are standing rules he set. Act, then report.
 - **P0 and P1 PRs** merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding. Money PRs are included, and no per-PR "merge" is needed. A review with only LOW findings counts as approved; record the LOWs as follow-ups.
 - **Admin redesign v2 PRs** merge the same way (R143).
 - **Founder-locked paths** (the `founderLocked` globs in `scripts/risk-tier.config.json`) and PRs over 100 files: the lock no longer stops a merge that rule 3 (P0 and P1 PRs) or rule 24 (admin redesign v2 PRs) already allows, but only for the cap and for these 15 globs, the ones that cover what he was shown before his 3 Nov 08:48 ICT answer (R150): `**/withdraw/**`, `apps/api/src/point/**`, `apps/api/src/admin/wallets/**`, `apps/api/src/admin/payout*/**`, `apps/api/src/admin/rewards/**`, `**/referral/**`, `**/referral*/**`, `**/*referral*`, `apps/api/src/catalog/**`, `**/MemberDelete*`, `**/*delete*user*data*`, `**/admin-member-erasure*`, `**/flagged-programme-hold*`, `**/hold-release*` and `apps/api/src/brand/brand.service.ts`. `apps/api/src/catalog/**`, shown to him as "catalog stock", is the whole shop module: carts, orders, checkout and the Stripe payment provider too (section 6, item 11 of `references/precedents.md`). For an admin redesign v2 PR, his 19:17 ICT answer the same day, "Yes, merge them" (R151), also lifts the three other globs locked then: `**/multi-link*`, `**/link-suggestion*` and `apps/api/src/admin/activity/admin-activity.actor.ts`; his 4 Nov answer lifts the same three for a P0 or P1 PR (R165). A PR with a path that matches any other `founderLocked` glob still waits for his merge: in every PR, any glob marked `founderLocked` after 3 Nov 19:17 ICT (none as of 4 Nov 2026, per the config's history). This rule grants no merge on its own. His 08:48 ICT answer also covered the two PRs its question named, #5352 and #5318 (both merged that day), and nothing wider: any other PR the lock stops, outside the lifts above, still waits for his merge. Merge on a passing fresh review and a green `CI / CI gate`, on a head that includes current main. A PR that changes `.depot/**` or `scripts/risk-tier.*` (the two globs option C named: every file under `.depot/`, workflows and actions alike, and the lock's script, its config list and its tests) waits for his own merge, redesign v2 PRs included: bring it to review-passed and green, leave it Draft, and tell him. Check every PR, of any size, for those paths in its full file list, with both paths of each rename; check the same list for the globs that still wait. Prefer `git diff --name-only --no-renames origin/main...<head>`: it has no file limit and lists a renamed file under its old and its new path (with `--name-status --find-renames`, read both paths of every `R` line). To find the locked paths in a list of any length, run main's copy on it in chunks of 100, from a checkout of current `origin/main`: `git diff -z --name-only --no-renames origin/main...<head> | xargs -0 -n 100 node scripts/risk-tier.mjs --founder-locked --files`. It prints `founder-lock: ok` for a chunk with no locked path, and otherwise every locked path in the chunk, lifted or not: each printed path waits unless it matches a glob lifted above for that PR, and a `.depot/**` or `scripts/risk-tier.*` path always waits. `node scripts/risk-tier.mjs --founder-locked --pr <n> --repo mygogocash/gogocash-monorepo` also reads `previous_filename`, but stops at `too-many-files` above 100 paths and names no path; run as main's copy from a checkout of current `origin/main`, never the PR's own copy, which the PR can edit (automerge runs main's copy for this reason). `gh api repos/mygogocash/gogocash-monorepo/pulls/<n>/files --paginate` gives `filename` and `previous_filename`, but lists at most 3000 files. Never the script's `--base`/`--head` mode (its default without `--pr` or `--files`): its plain `git diff --name-only` drops a renamed file's old path, so it printed `founder-lock: ok` for a commit that moved `.depot/workflows/automerge.yml` out of `.depot`. Never `gh pr view --json files`, which lists only the first 100 (R150, R151, R165, rule 26).
+- **Generated-list conflicts inside locked PRs** (his "Adopt all", 19 Nov 2026 22:00 ICT, adopting item 5 of seven: "Auto-generated list conflicts inside locked PRs get rebuilt without asking, under the #6810 conditions"; R199). When a founder-locked PR's update to main conflicts only in the generated inventories (`docs/migration/tx-sites.json`, `docs/migration/tx-sites.md`, `docs/migration/stage-1-modules.rows.jsonl` and `docs/migration/call-sites.rows.jsonl`), rebuild them from the merged code with `bin/merge-main-regen` without asking, and only when all four hold: only those generated files change; `src/audit` passes; the PR's own diff is IDENTICAL to its reviewed head outside them; a fresh scan of the merged tree changes nothing. This grants no merge: the merge still needs whatever go that PR needs. It does not cover the hand-kept lint list (`scripts/lint-model-injection.mjs`) or any other file.
 - **Money, security and privacy PRs** open as Draft and stay Draft until their fresh review passes.
 - **Skills.** Create or patch `.claude/skills/*` when a task, review finding or recovery repeats, or a rule causes a deadlock or a mistake. Draft PR, then merge on a green `CI / CI gate` plus a fresh review with no Critical, High or Medium finding, then one line to him on what was added. Never plugins, user-settings hooks, permissions, new dependencies, recurring cost, credentials, a weaker safety gate, or a new or wider authority rule in this skill (R142).
 - **Three global settings** (the referral offer card, product access, the credit-score set-up) are head office only; region leads and country admins read them. The Fee structure page keeps its own rule, where a region lead counts as global, except its referral bonus (`referral_bonus_percent`), the rate the offer card falls back to: head office only since 3 Nov 2026 by R147 (#5366, PR #5414). The API refuses country admins since #5321 and region leads since #5326 (PR #5346), with the same 403 `GLOBAL_SETTING_COUNTRY_SCOPED`, which the Fee structure save also gives a region lead who changes the referral bonus; the three redesign pages hide the write controls from both (R130, R138).
@@ -99,7 +100,7 @@ He decides by these patterns. They are ranked by evidence: High = many independe
 5. **Product, money and policy rules are his.** Once he decides, nobody re-asks. Keep facts apart from decisions: mark a config fact "not a decision".
 6. **Park new or partner-dependent capability until it is proven.**
    - Examples: the backup partner waits until a partner passes an end-to-end test order; Shop Now links open after a device test order.
-   - Live revenue and payout flows keep running until harm is measured. All 3 of his overrides lean this way (keep members served, keep payouts and revenue flowing).
+   - Live revenue and payout flows keep running until harm is measured. R02, R64 and R66, his three overrides before November, lean this way (keep members served, keep payouts and revenue flowing); the four since are listed under Gaps.
 7. **Money principles:**
    - GoGoCash is paid before the member, and a partner's written word overrides stored terms.
    - Members do not pay for GoGoCash's mistakes: our errors are absorbed.
@@ -158,6 +159,22 @@ Framing rules:
 - **Keep heavy policy items small.** Split them from routine defaults.
 - **Never bury a production go** inside an approval. Ask for it on its own line.
 
+**How to write a recommendation to him** (process the orchestrator set on 19 Nov 2026 with R199; it grants no authority):
+
+- **Lead with one progress line, above the TL;DR:** the share of Stage 1 calls moved, the Parts left, and how many things need him.
+- **Default to "do it now, with safeguards"** for live flows and work already decided: there, do not recommend a pause, a hold or a wait unless harm is measured. New or partner-dependent capability still parks until it is proven, and switches still step up (patterns 3 and 6). Never recommend loosening a check.
+- **Put the option with no new cost first.**
+- **Give the strongest reason against** your recommendation in every ask, and end it with a reply line he can paste.
+- **Ask nothing about a parked area** until he reopens it. Send him nothing at night unless production is down.
+
+**Routine he adopted on 19 Nov 2026 (R199).** None of it grants authority:
+
+- **Evening pre-approval.** By 20:15, list the PRs expected to be merge-ready before 07:55 that need his word: what each is, whether it is locked, money or over the 100-file cap, its review state, and the strongest reason against merging it. At about 20:30 he gets one line naming them and replies once, with conditions. Nothing unnamed moves.
+- **Token expiry.** Keep a list of CI secrets with names and expiry dates only, never values. Ping him in the daytime three days before one expires, with click-by-click steps, and flag any within 7 days in the day's first update.
+- **Weekly housekeeping.** Once a week, one list of the open small items waiting on him, each with a default. Browser clicks come as a ready brief for Muse.
+- **One word of why.** When he goes against a recommendation, ask once for one word of why, and add it to that row of `references/precedents.md`.
+- **Locked pure-move Parts.** The 17 Nov question (R167) comes back to him with the week's record in front (approved, declined, defects after merge). Until he answers, locked and over-100-file Migration Parts (R167) keep waiting for his word, one word per reviewed batch.
+
 ## Reading his replies
 
 | Reply                                                      | Means                                                                                                                                              |
@@ -199,7 +216,7 @@ Production steps in the batch still need their own go (pattern 2).
 
 ## Gaps: no precedent, so ask neutrally
 
-- **When he will override a recommendation.** Only 3 cases, all leaning toward keeping members served and revenue flowing.
+- **When he will override a recommendation.** 7 overrides in 6 rows of `references/precedents.md` (R02, R64, R66, two answers in R128, R129 and R170), counted from its "Was it the recommendation?" column over R01 to R199. R02, R64 and R66 lean toward keeping members served and revenue flowing; R128 chose a dependency security upgrade now over a wait; R129 kept the full upgrade over a smaller fix that closed the same alert, accepting an OTA freeze; and R170 chose a fix before the port. Too few, and too mixed, to predict a rejection.
 - **His reasons.** He rarely states them, so do not invent them in briefs.
 - **Policy, legal and PDPA:** deleted-account money, retention, recycled phone numbers, leaderboard credits.
 - **Design and brand**, beyond white-on-mint.

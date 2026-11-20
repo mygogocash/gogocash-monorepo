@@ -1,0 +1,139 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/landing-rails?country=MY"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "454",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1c6-W+jFkBwFLWHvycvfXn0JbUPOeks\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "railId": "legacy",
+          "title": "Rail 1307",
+          "emoji": "",
+          "link": "/category/General",
+          "cardVariant": "brandLogoBadge",
+          "position": 0,
+          "data": [
+            {
+              "_id": "64c800000000000000000508",
+              "offer_id": 508,
+              "brand": "Fill 08",
+              "logo": "",
+              "cashback": "4%"
+            }
+          ],
+          "dataDesktop": [
+            {
+              "_id": "64c800000000000000000508",
+              "offer_id": 508,
+              "brand": "Fill 08",
+              "logo": "",
+              "cashback": "4%"
+            }
+          ],
+          "dataMobile": [
+            {
+              "_id": "64c800000000000000000509",
+              "offer_id": 509,
+              "brand": "Fill 09",
+              "logo": "",
+              "cashback": "4%"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "enabled": {
+            "$ne": false
+          },
+          "market": "MY"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "enabled": {
+            "$ne": false
+          },
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000000508"
+              },
+              {
+                "$oid": "64c800000000000000000509"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"landingrailconfigs\",\"filter\":{\"enabled\":{\"$ne\":false},\"market\":\"MY\"}}",
+      "{\"find\":\"landingrailconfigs\",\"filter\":{\"enabled\":{\"$ne\":false},\"market\":{\"$exists\":false}}}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000000508\"},{\"$oid\":\"64c800000000000000000509\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"brand_id\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"commission_store\":1,\"product_type\":1}}"
+    ],
+    "logs": []
+  }
+}

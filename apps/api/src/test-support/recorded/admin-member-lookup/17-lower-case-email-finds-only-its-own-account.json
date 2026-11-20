@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/lookup?q=twin%40example.invalid"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "208",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d0-fxxVfwB7Du0Rb0RayKfauAVKZCo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "member": {
+        "userId": "4a0100000000000000000008",
+        "name": {
+          "displayName": "Synthetic Hotel",
+          "source": "username"
+        },
+        "status": "active",
+        "walletFrozen": false,
+        "walletFrozenAt": null,
+        "matchedBy": "email"
+      },
+      "ambiguous": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.lookup_viewed",
+        "entity_type": "user",
+        "entity_id": "4a0100000000000000000008",
+        "summary": "Looked up a member by email, phone or member ID",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "email",
+          "query_len": 20,
+          "subject_ids": [
+            "4a0100000000000000000008"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "email": {
+            "$in": [
+              "twin@example.invalid"
+            ]
+          },
+          "anonymized_at": null
+        },
+        "limit": 2,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "disabled": 1,
+          "wallet_frozen": 1,
+          "wallet_frozen_at": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "bounds": [
+      {
+        "op": "find",
+        "collection": "users",
+        "maxTimeMS": 3000,
+        "hint": null,
+        "collation": null
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

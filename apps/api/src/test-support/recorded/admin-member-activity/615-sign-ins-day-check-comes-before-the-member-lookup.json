@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b0100000000000003e7/sign-ins?from=2026-02-30"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-57p4s1qCvUvqVmHDbwzQrNQHMXQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Dates must be real calendar days written YYYY-MM-DD.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b0100000000000003e7/sign-ins?from=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b0100000000000003e7/sign-ins?from=[redacted] -> 400: Dates must be real calendar days written YYYY-MM-DD.",
+          "BadRequestException: Dates must be real calendar days written YYYY-MM-DD."
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

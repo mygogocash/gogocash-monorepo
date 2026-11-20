@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000004/sign-ins"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-YprvycPCz8UTAUL83+cX1QtmSnQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000004/sign-ins"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000004/sign-ins -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000004\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

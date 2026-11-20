@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b0100000000000003e7/activity?from=2026-11-10"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-QbjV3TDcbDVxm+u36AZWnvWOx0I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b0100000000000003e7/activity?from=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b0100000000000003e7/activity?from=[redacted] -> 404: User not found",
+          "NotFoundException: User not found"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"64024b0100000000000003e7\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b0100000000000003e7\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

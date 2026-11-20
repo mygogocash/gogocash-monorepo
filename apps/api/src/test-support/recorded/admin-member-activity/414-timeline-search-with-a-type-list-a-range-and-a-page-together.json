@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=wallet_credit,wallet_debit&search=Synthetic&from=2026-11-05&to=2026-11-13&limit=3&page=2"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "967",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3c7-/wI4q8pzGRL0yvJNtLIisaAXxCE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "wallet_adjustment:64024b040000000000000004:credit",
+          "type": "wallet_credit",
+          "title": "Referral bonus given back",
+          "related_type": "wallet_adjustment",
+          "related_id": "64024b040000000000000004",
+          "occurred_at": "2026-11-09T05:00:00.000Z",
+          "amount": 5,
+          "currency": "THB",
+          "status": null,
+          "detail": "Synthetic give-back line"
+        },
+        {
+          "id": "wallet_adjustment:64024b040000000000000005:debit",
+          "type": "wallet_debit",
+          "title": "Admin debit",
+          "related_type": "wallet_adjustment",
+          "related_id": "64024b040000000000000005",
+          "occurred_at": "2026-11-08T05:00:00.000Z",
+          "amount": 7,
+          "currency": "THB",
+          "status": null,
+          "detail": "Synthetic partner take-back"
+        },
+        {
+          "id": "wallet_adjustment:64024b040000000000000006:credit",
+          "type": "wallet_credit",
+          "title": "Admin credit",
+          "related_type": "wallet_adjustment",
+          "related_id": "64024b040000000000000006",
+          "occurred_at": "2026-11-07T05:00:00.000Z",
+          "amount": 8,
+          "currency": "THB",
+          "status": null,
+          "detail": "Synthetic odd kind"
+        }
+      ],
+      "meta": {
+        "total": 6,
+        "page": 2,
+        "limit": 3,
+        "totalPages": 2
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.activity_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member activity timeline",
+        "metadata": {
+          "result_count": 6,
+          "page": 2,
+          "limit": 3,
+          "query_kind": "text",
+          "query_len": 9,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate walletadjustments {\"aggregate\":\"walletadjustments\",\"pipeline\":[{\"$match\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"credit\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-04T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-13T17:00:00.000Z\"}}},{\"$or\":[{\"reason\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate walletadjustments {\"aggregate\":\"walletadjustments\",\"pipeline\":[{\"$match\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"debit\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-04T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-13T17:00:00.000Z\"}}},{\"$or\":[{\"reason\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"credit\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-04T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-13T17:00:00.000Z\"}}},{\"$or\":[{\"reason\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}}]}]},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"type\":1,\"amount\":1,\"currency\":1,\"reason\":1,\"createdAt\":1,\"partner_reversal.kind\":1,\"partner_reversal.subject\":1},\"limit\":6}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"debit\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-04T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-13T17:00:00.000Z\"}}},{\"$or\":[{\"reason\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}}]}]},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"type\":1,\"amount\":1,\"currency\":1,\"reason\":1,\"createdAt\":1,\"partner_reversal.kind\":1,\"partner_reversal.subject\":1},\"limit\":6}"
+    ]
+  }
+}

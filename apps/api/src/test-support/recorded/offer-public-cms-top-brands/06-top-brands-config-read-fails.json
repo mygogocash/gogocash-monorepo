@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/top-brands?country=TH"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-fyQFHCVRVQpQNHhFzM6gC1jmLhM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/top-brands?country=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "exact": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/top-brands?country=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

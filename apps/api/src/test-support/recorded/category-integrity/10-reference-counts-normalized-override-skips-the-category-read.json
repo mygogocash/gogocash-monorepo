@@ -1,0 +1,67 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "referenceCounts",
+    "args": [
+      "646280000000000000000011",
+      null,
+      "old name"
+    ]
+  },
+  "output": {
+    "result": {
+      "ok": true,
+      "value": {
+        "offer_policy_category_id": 2,
+        "offer_categories_normalized": 5,
+        "unique_offers": 6
+      }
+    },
+    "media": []
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "states": [],
+    "registry": [],
+    "cleanups": [],
+    "commands": [
+      {
+        "op": "distinct",
+        "collection": "policy_category_sources",
+        "key": "source_key",
+        "query": {
+          "category_id": {
+            "$oid": "646280000000000000000011"
+          }
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "policy_category_id": "646280000000000000000011"
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "categories_normalized": {
+            "$in": [
+              "old name",
+              "trips abroad",
+              "travel deals"
+            ]
+          }
+        },
+        "session": "no transaction"
+      }
+    ]
+  }
+}

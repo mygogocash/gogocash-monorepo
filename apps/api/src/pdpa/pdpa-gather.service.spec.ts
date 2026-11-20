@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { NotFoundException } from '@nestjs/common';
+import { MongoPdpaGatherAdapter } from './pdpa-gather.mongo.adapter';
 import { PdpaGatherService } from './pdpa-gather.service';
 import {
   PDPA_FORBIDDEN_WITHDRAW_FIELDS,
@@ -290,26 +291,28 @@ function makeService(options?: {
   ]);
 
   const service = new PdpaGatherService(
-    userModel as never,
-    myCashbackModel as never,
-    withdrawMethodModel as never,
-    withdrawModel as never,
-    favoriteOfferModel as never,
-    missionOrderModel as never,
-    pointModel as never,
-    socialRewardModel as never,
-    deeplinkModel as never,
-    affiliateMintReservationModel as never,
-    gototrackActivationEventModel as never,
-    gototrackSettingsModel as never,
-    termsAcceptanceModel as never,
-    termsDecisionModel as never,
-    membershipModel as never,
-    enrollmentPermitModel as never,
-    spendWalletModel as never,
-    spendCategoryModel as never,
-    spendTxModel as never,
-    commerceOrderModel as never,
+    new MongoPdpaGatherAdapter(
+      userModel as never,
+      myCashbackModel as never,
+      withdrawMethodModel as never,
+      withdrawModel as never,
+      favoriteOfferModel as never,
+      missionOrderModel as never,
+      pointModel as never,
+      socialRewardModel as never,
+      deeplinkModel as never,
+      affiliateMintReservationModel as never,
+      gototrackActivationEventModel as never,
+      gototrackSettingsModel as never,
+      termsAcceptanceModel as never,
+      termsDecisionModel as never,
+      membershipModel as never,
+      enrollmentPermitModel as never,
+      spendWalletModel as never,
+      spendCategoryModel as never,
+      spendTxModel as never,
+      commerceOrderModel as never,
+    ),
     undefined,
     options?.playIntegrity as never,
     options?.savedItems as never,
@@ -830,7 +833,9 @@ describe('PdpaGatherService > withdrawals', () => {
 
     expect(bundle.withdrawals).toEqual([
       {
-        _id: stored._id,
+        // The gather port answers ids as text (#6399 Part 4). `data.json` is
+        // unchanged: an ObjectId's JSON is its hex.
+        _id: stored._id.toHexString(),
         status: 'awaiting_payout_details',
         method: 'bank_transfer',
         currency: 'THB',
@@ -1146,5 +1151,83 @@ describe('PdpaGatherService > sign-ins', () => {
     const bundle = await service.gatherForUser(USER_ID);
 
     expect(bundle.signIns).toEqual([]);
+  });
+});
+
+/**
+ * #6399 Part 4. The 19 reads after the member's run at once, so a failure of
+ * one is not in the recorded spec (the others are still in flight). Each read
+ * fails alone here: the gather rejects with that store's own error, so no
+ * export goes out with a section missing.
+ */
+describe('PdpaGatherService > a store failure on one read', () => {
+  const READS = [
+    'userModel',
+    'myCashbackModel',
+    'withdrawMethodModel',
+    'withdrawModel',
+    'favoriteOfferModel',
+    'missionOrderModel',
+    'pointModel',
+    'socialRewardModel',
+    'deeplinkModel',
+    'affiliateMintReservationModel',
+    'gototrackActivationEventModel',
+    'gototrackSettingsModel',
+    'termsAcceptanceModel',
+    'termsDecisionModel',
+    'membershipModel',
+    'enrollmentPermitModel',
+    'spendWalletModel',
+    'spendCategoryModel',
+    'spendTxModel',
+    'commerceOrderModel',
+  ] as const;
+
+  it.each(READS)(
+    'from %s rejects the whole gather with that failure',
+    async (read) => {
+      const made = makeService();
+      const failure = Object.assign(new Error(`${read} is down`), { code: 6 });
+      made[read].lean.mockRejectedValueOnce(failure);
+
+      await expect(made.service.gatherForUser(USER_ID)).rejects.toBe(failure);
+      expect(made[read].lean).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+/**
+ * #6399 Part 4. Each section the export writes whole is the rows its own read
+ * answered, so two reads whose answers are swapped fail here, in CI, and not
+ * only in the recorded spec.
+ */
+describe('PdpaGatherService > whole sections', () => {
+  it('gatherForUser > given a known user > writes each whole section from its own read', async () => {
+    const made = makeService();
+
+    const bundle = await made.service.gatherForUser(USER_ID);
+
+    const answered = (model: { lean: jest.Mock }) =>
+      model.lean.mock.results[0].value as Promise<unknown>;
+    expect(bundle.withdrawMethods).toEqual(
+      await answered(made.withdrawMethodModel),
+    );
+    expect(bundle.favoriteOffers).toEqual(
+      await answered(made.favoriteOfferModel),
+    );
+    expect(bundle.points).toEqual(await answered(made.pointModel));
+    expect(bundle.socialRewards).toEqual(
+      await answered(made.socialRewardModel),
+    );
+    expect(bundle.deeplinks).toEqual(await answered(made.deeplinkModel));
+    expect(bundle.gototrackSettings).toEqual(
+      await answered(made.gototrackSettingsModel),
+    );
+    expect(bundle.spendWallets).toEqual(await answered(made.spendWalletModel));
+    expect(bundle.spendCategories).toEqual(
+      await answered(made.spendCategoryModel),
+    );
+    expect(bundle.spendTxs).toEqual(await answered(made.spendTxModel));
   });
 });

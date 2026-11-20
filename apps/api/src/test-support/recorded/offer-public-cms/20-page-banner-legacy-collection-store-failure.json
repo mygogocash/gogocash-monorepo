@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/banner-all-brand-page"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-Sy/25gszCuXgaUmAtqiNfNm+x70\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/offer/banner-all-brand-page"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "countries",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "exact": [
+      "{\"find\":\"countries\",\"filter\":{},\"sort\":{\"iso2\":1}}",
+      "{\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /offer/banner-all-brand-page -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

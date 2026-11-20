@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=hello%20world"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "70",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"46-3lXtOZu8pPUdrbVZjJTyASI7G94\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "query": "hello world",
+      "searched_as": [],
+      "chains": [],
+      "truncated": false
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "universal_search.viewed",
+        "entity_type": "universal_search",
+        "summary": "Searched members, partner records, claims, payouts and compensations",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "text",
+          "query_len": 11,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": []
+  }
+}

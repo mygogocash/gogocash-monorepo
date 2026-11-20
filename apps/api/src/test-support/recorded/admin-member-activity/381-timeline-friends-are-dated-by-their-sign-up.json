@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=invite_joined&from=2026-11-13&to=2026-11-13"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "318",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13e-hTm8f7zHZ38tCA6CpKxo1R9m9H4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "user:64024b010000000000000015:joined",
+          "type": "invite_joined",
+          "title": "Friend joined",
+          "related_type": "user",
+          "related_id": "64024b010000000000000015",
+          "occurred_at": "2026-11-13T02:00:00.000Z",
+          "amount": null,
+          "currency": null,
+          "status": null,
+          "detail": null
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.activity_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member activity timeline",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"$and\":[{\"referred_by\":\"64024b010000000000000001\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-12T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-13T17:00:00.000Z\"}}}],\"market\":\"TH\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$and\":[{\"referred_by\":\"64024b010000000000000001\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-12T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-13T17:00:00.000Z\"}}}],\"market\":\"TH\"},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"createdAt\":1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

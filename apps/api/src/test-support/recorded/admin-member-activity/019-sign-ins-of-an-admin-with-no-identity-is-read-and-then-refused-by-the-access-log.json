@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/sign-ins"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "192",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c0-QAk8nEyFAsFGYcYSzYRRR7TZMTE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/sign-ins"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/sign-ins -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": [
+      "aggregate member_sign_in_events {\"aggregate\":\"member_sign_in_events\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find member_sign_in_events {\"find\":\"member_sign_in_events\",\"filter\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},\"sort\":{\"at\":-1,\"_id\":-1},\"projection\":{\"at\":1,\"action\":1,\"auth_method\":1,\"ip\":1,\"ip_trusted\":1,\"platform\":1,\"app_version\":1},\"skip\":0,\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

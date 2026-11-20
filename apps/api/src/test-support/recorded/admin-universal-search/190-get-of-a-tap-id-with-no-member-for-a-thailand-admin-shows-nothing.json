@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=64024c040000000000000004"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-Um/HjeRMOP6PdDJADZgvzdrxGrA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "query": "64024c040000000000000004",
+      "searched_as": [
+        "member_id",
+        "claim_id",
+        "tap_id",
+        "payout_id"
+      ],
+      "chains": [],
+      "truncated": false
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "universal_search.viewed",
+        "entity_type": "universal_search",
+        "summary": "Searched members, partner records, claims, payouts and compensations",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"_id\":{\"$oid\":\"64024c040000000000000004\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find tracking_taps {\"find\":\"tracking_taps\",\"filter\":{\"_id\":{\"$oid\":\"64024c040000000000000004\"}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"offer_id\":1,\"partner\":1,\"flow\":1,\"result\":1,\"occurred_at\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"_id\":{\"$oid\":\"64024c040000000000000004\"}}],\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64024c040000000000000004\"},\"market\":{\"$in\":[\"TH\",null]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"status\":1,\"rejection_code\":1,\"amount_net\":1,\"currency\":1,\"market\":1,\"createdAt\":1},\"limit\":5,\"maxTimeMS\":3000}"
+    ]
+  }
+}

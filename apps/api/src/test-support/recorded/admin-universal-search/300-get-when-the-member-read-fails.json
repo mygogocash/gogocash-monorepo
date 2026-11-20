@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=main.synthetic-1%40example.invalid"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-ux1WVRuAPEgpCe/sTyOMO/XkYlw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/universal-search?q=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/universal-search?q=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failedCalls": [
+      {
+        "model": "User",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "$or": [
+              {
+                "email": {
+                  "$in": [
+                    "main.synthetic-1@example.invalid"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "commands": []
+  }
+}

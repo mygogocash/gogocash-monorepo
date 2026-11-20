@@ -1,0 +1,457 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/offer/top-brands?country=TH"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3254",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb6-Sf01V+mp5cE5g9UKXneIXBG/Z7s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "64c800000000000000000401",
+          "offer_id": 401,
+          "brand": "Linked Brand",
+          "logo": "https://media.gogocash.co/brands/linked.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000402",
+          "offer_id": 402,
+          "brand": "Curated Two",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000501",
+          "offer_id": 501,
+          "brand": "Fill 01",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000502",
+          "offer_id": 502,
+          "brand": "Fill 02 Paid",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000503",
+          "offer_id": 503,
+          "brand": "Fill 03",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "64c800000000000000000504",
+          "offer_id": 504,
+          "brand": "Linked Brand",
+          "logo": "https://media.gogocash.co/brands/linked.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000505",
+          "offer_id": 505,
+          "brand": "Fill 05",
+          "logo": "https://media.gogocash.co/offers/fill-05.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000506",
+          "offer_id": 506,
+          "brand": "Fill 06",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000507",
+          "offer_id": 507,
+          "brand": "Fill 07",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000508",
+          "offer_id": 508,
+          "brand": "Fill 08",
+          "logo": "",
+          "cashback": "4%"
+        }
+      ],
+      "dataDesktop": [
+        {
+          "_id": "64c800000000000000000401",
+          "offer_id": 401,
+          "brand": "Linked Brand",
+          "logo": "https://media.gogocash.co/brands/linked.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000402",
+          "offer_id": 402,
+          "brand": "Curated Two",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000501",
+          "offer_id": 501,
+          "brand": "Fill 01",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000502",
+          "offer_id": 502,
+          "brand": "Fill 02 Paid",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000503",
+          "offer_id": 503,
+          "brand": "Fill 03",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "64c800000000000000000504",
+          "offer_id": 504,
+          "brand": "Linked Brand",
+          "logo": "https://media.gogocash.co/brands/linked.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000505",
+          "offer_id": 505,
+          "brand": "Fill 05",
+          "logo": "https://media.gogocash.co/offers/fill-05.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000506",
+          "offer_id": 506,
+          "brand": "Fill 06",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000507",
+          "offer_id": 507,
+          "brand": "Fill 07",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000508",
+          "offer_id": 508,
+          "brand": "Fill 08",
+          "logo": "",
+          "cashback": "4%"
+        }
+      ],
+      "dataMobile": [
+        {
+          "_id": "64c800000000000000000402",
+          "offer_id": 402,
+          "brand": "Curated Two",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000501",
+          "offer_id": 501,
+          "brand": "Fill 01",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000502",
+          "offer_id": 502,
+          "brand": "Fill 02 Paid",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000503",
+          "offer_id": 503,
+          "brand": "Fill 03",
+          "logo": "",
+          "cashback": ""
+        },
+        {
+          "_id": "64c800000000000000000504",
+          "offer_id": 504,
+          "brand": "Linked Brand",
+          "logo": "https://media.gogocash.co/brands/linked.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000505",
+          "offer_id": 505,
+          "brand": "Fill 05",
+          "logo": "https://media.gogocash.co/offers/fill-05.png",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000506",
+          "offer_id": 506,
+          "brand": "Fill 06",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000507",
+          "offer_id": 507,
+          "brand": "Fill 07",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000508",
+          "offer_id": 508,
+          "brand": "Fill 08",
+          "logo": "",
+          "cashback": "4%"
+        },
+        {
+          "_id": "64c800000000000000000509",
+          "offer_id": 509,
+          "brand": "Fill 09",
+          "logo": "",
+          "cashback": "4%"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000000401"
+              },
+              {
+                "$oid": "64c800000000000000000402"
+              },
+              {
+                "$oid": "64c800000000000000000403"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000009001"
+              },
+              {
+                "$oid": "64c800000000000000009002"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "conversion_status": {
+                "$in": [
+                  "approved",
+                  "paid"
+                ]
+              },
+              "datetime_conversion": {
+                "$gte": {
+                  "$date": "2026-08-17T05:22:00.000Z"
+                }
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$offer_id",
+              "count": {
+                "$sum": 1
+              }
+            }
+          },
+          {
+            "$sort": {
+              "count": -1
+            }
+          },
+          {
+            "$limit": 50
+          }
+        ]
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              401,
+              530,
+              520,
+              540,
+              550,
+              560,
+              570,
+              501,
+              502,
+              503,
+              504,
+              505,
+              506,
+              507,
+              508,
+              509
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_desktop": 1,
+          "logo_mobile": 1,
+          "logo_circle": 1,
+          "banner": 1,
+          "banner_mobile": 1,
+          "commission_store": 1,
+          "product_type": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64c800000000000000009001"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        }
+      }
+    ],
+    "exact": [
+      "{\"find\":\"topbrandconfigs\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000000401\"},{\"$oid\":\"64c800000000000000000402\"},{\"$oid\":\"64c800000000000000000403\"}]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"brand_id\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"commission_store\":1,\"product_type\":1}}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000009001\"},{\"$oid\":\"64c800000000000000009002\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}",
+      "{\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":{\"$in\":[\"approved\",\"paid\"]},\"datetime_conversion\":{\"$gte\":{\"$date\":\"2026-08-17T05:22:00.000Z\"}}}},{\"$group\":{\"_id\":\"$offer_id\",\"count\":{\"$sum\":1}}},{\"$sort\":{\"count\":-1}},{\"$limit\":50}],\"cursor\":{}}",
+      "{\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[401,530,520,540,550,560,570,501,502,503,504,505,506,507,508,509]},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"projection\":{\"brand_id\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1,\"logo\":1,\"logo_desktop\":1,\"logo_mobile\":1,\"logo_circle\":1,\"banner\":1,\"banner_mobile\":1,\"commission_store\":1,\"product_type\":1}}",
+      "{\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64c800000000000000009001\"}]},\"disabled\":{\"$ne\":true}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}"
+    ],
+    "logs": []
+  }
+}

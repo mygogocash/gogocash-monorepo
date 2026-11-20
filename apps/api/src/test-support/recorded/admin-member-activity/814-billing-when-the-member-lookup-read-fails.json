@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/billing"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-e0zybdSAym1eIPC8gaaVkwod+TE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/billing"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/billing -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failedCalls": [
+      {
+        "model": "User",
+        "method": "findById",
+        "nth": 1,
+        "call": [
+          "64024b010000000000000001"
+        ]
+      }
+    ],
+    "commands": []
+  }
+}

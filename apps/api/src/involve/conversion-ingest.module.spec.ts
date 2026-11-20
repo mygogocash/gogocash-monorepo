@@ -34,12 +34,12 @@ jest.mock('src/utils/helper', () => ({
 }));
 
 /**
- * #6466 Part 4 and Part 5: InvolveModule provides the port that
+ * #6466 Parts 4 to 6: InvolveModule provides the port that
  * ConversionIngestService injects, non-optionally, for its catalogue,
- * mint-evidence and stored-conversion reads. CI boots no Nest app against a
- * database, so the wiring is pinned here.
+ * mint-evidence and stored-conversion reads and its partner-state stamps. CI
+ * boots no Nest app against a database, so the wiring is pinned here.
  */
-describe('ConversionIngestPort wiring (#6466 Parts 4 and 5)', () => {
+describe('ConversionIngestPort wiring (#6466 Parts 4 to 6)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, InvolveModule) as unknown[] | undefined) ?? [];
 
@@ -97,6 +97,7 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 and 5)', () => {
         who: 'conversion',
         findOne: jest.fn(() => leanQuery(ATTACHED_ROW)),
         countDocuments: jest.fn(async () => 2),
+        updateOne: jest.fn(async () => ({ acknowledged: true })),
       },
     });
 
@@ -240,13 +241,51 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 and 5)', () => {
         await moduleRef.close();
       }
     });
+
+    it('stamps a release refusal on the Conversion model and on no other', async () => {
+      const models = stubs();
+      const moduleRef = await resolve(models);
+      const now = new Date('2026-11-09T05:00:00.000Z');
+      try {
+        const service = moduleRef.get(
+          ConversionIngestService,
+        ) as unknown as Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        >;
+        await service.persistReleaseRefusal('7001', {
+          reason: 'lifecycle_rejected',
+          reviewedBy: 'Synthetic Reviewer',
+          now,
+        });
+
+        expect(models.conversions.updateOne.mock.calls).toEqual([
+          [
+            { conversion_id: '7001' },
+            {
+              $set: {
+                'raw.release_refused_at': '2026-11-09T05:00:00.000Z',
+                'raw.release_refused_reason': 'lifecycle_rejected',
+                'raw.release_refused_by': 'Synthetic Reviewer',
+              },
+            },
+          ],
+        ]);
+        expect(models.conversions.findOne).not.toHaveBeenCalled();
+        expect(models.offers.findOne).not.toHaveBeenCalled();
+        expect(models.deeplinks.exists).not.toHaveBeenCalled();
+      } finally {
+        await moduleRef.close();
+      }
+    });
   });
 
   // The contract shows what the adapter sends; this shows that each of the nine
-  // reads the service used to send itself now asks the port, with the same
-  // arguments, and nothing else. The Conversion model is a stub that fails if
-  // the service reads it directly, so a read that bypasses the port fails here.
-  describe('ConversionIngestService on a stub port: each stored-state read asks the port', () => {
+  // reads and the four stamps the service used to send itself now ask the
+  // port, with the same arguments, and nothing else. The Conversion model is a
+  // stub that fails if the service reads or stamps it directly, so a call that
+  // bypasses the port fails here.
+  describe('ConversionIngestService on a stub port: each stored-state read and stamp asks the port', () => {
     const DERIVED = networkConversionId('optimise', 'OPT-1');
     const LEGACY = legacyNetworkConversionId('optimise', 'OPT-1');
     const IMPACT = networkConversionId('impact', 'IMP-1');
@@ -260,6 +299,10 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 and 5)', () => {
       involveConversionRow: jest.fn(async () => null as unknown),
       conversionRowCount: jest.fn(async () => 0 as unknown),
       claimAttachRow: jest.fn(async () => null as unknown),
+      stampPartnerStatus: jest.fn(async () => undefined as unknown),
+      stampPartnerPaidTime: jest.fn(async () => undefined as unknown),
+      stampApprovedTime: jest.fn(async () => undefined as unknown),
+      stampReleaseRefusal: jest.fn(async () => undefined as unknown),
     });
     type PortStub = ReturnType<typeof portStub>;
 
@@ -270,6 +313,9 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 and 5)', () => {
         }),
         countDocuments: jest.fn(() => {
           throw new Error('the service counted conversions without the port');
+        }),
+        updateOne: jest.fn(() => {
+          throw new Error('the service stamped conversions without the port');
         }),
       };
       const moduleRef = await Test.createTestingModule({
@@ -417,6 +463,262 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 and 5)', () => {
           }
           expect(conversionModel.findOne).not.toHaveBeenCalled();
           expect(conversionModel.countDocuments).not.toHaveBeenCalled();
+          expect(conversionModel.updateOne).not.toHaveBeenCalled();
+        } finally {
+          await moduleRef.close();
+        }
+      },
+    );
+
+    // Each stamp: the port methods it asks, in order, with these arguments.
+    // `NOW` stands for the time the service reads when it stamps.
+    const NOW = Symbol('the time of the call');
+    const FIRST_STORED = new Date('2026-11-05T05:00:00.000Z');
+    const REFUSED_AT = new Date('2026-11-09T05:00:00.000Z');
+    const STAMPS: [
+      string,
+      (
+        service: Record<string, (...args: unknown[]) => Promise<unknown>>,
+      ) => Promise<unknown>,
+      [keyof PortStub, unknown[]][],
+    ][] = [
+      [
+        'recordPartnerStatus for an Involve paid word stamps the word, then the paid time',
+        (s) =>
+          s.recordPartnerStatus(
+            { conversion_id: 7001 },
+            { network: 'involve', word: 'paid' },
+          ),
+        [
+          ['stampPartnerStatus', [7001, 'involve', 'paid']],
+          ['stampPartnerPaidTime', [7001, NOW]],
+        ],
+      ],
+      [
+        'recordPartnerStatus for an Involve word that is not paid stamps the word alone',
+        (s) =>
+          s.recordPartnerStatus(
+            { conversion_id: 7001 },
+            { network: 'involve', word: 'approved' },
+          ),
+        [['stampPartnerStatus', [7001, 'involve', 'approved']]],
+      ],
+      [
+        "recordPartnerStatus for another network's paid word stamps the word alone",
+        (s) =>
+          s.recordPartnerStatus(
+            { conversion_id: 7001 },
+            { network: 'accesstrade', word: 'paid' },
+          ),
+        [['stampPartnerStatus', [7001, 'accesstrade', 'paid']]],
+      ],
+      [
+        'recordPartnerStatus passes the stored conversion id as it holds it',
+        (s) =>
+          s.recordPartnerStatus(
+            { conversion_id: '7001' },
+            { network: 'involve', word: 'paid' },
+          ),
+        [
+          ['stampPartnerStatus', ['7001', 'involve', 'paid']],
+          ['stampPartnerPaidTime', ['7001', NOW]],
+        ],
+      ],
+      [
+        'recordApprovedTime with the time the ingest first stored from passes it as the creation bound',
+        (s) =>
+          s.recordApprovedTime(
+            { conversion_id: 7001 },
+            { network: 'optimise', word: 'approved' },
+            FIRST_STORED,
+          ),
+        [['stampApprovedTime', [7001, 'optimise', NOW, FIRST_STORED]]],
+      ],
+      [
+        'recordApprovedTime with none passes no creation bound',
+        (s) =>
+          s.recordApprovedTime(
+            { conversion_id: 7001 },
+            { network: 'involve', word: 'paid' },
+          ),
+        [['stampApprovedTime', [7001, 'involve', NOW, null]]],
+      ],
+      [
+        'persistReleaseRefusal passes the refusal: its time, its reason and the reviewer',
+        (s) =>
+          s.persistReleaseRefusal('7001', {
+            reason: 'integrity_hold',
+            reviewedBy: 'Synthetic Reviewer',
+            now: REFUSED_AT,
+          }),
+        [
+          [
+            'stampReleaseRefusal',
+            [
+              '7001',
+              {
+                at: REFUSED_AT,
+                reason: 'integrity_hold',
+                by: 'Synthetic Reviewer',
+              },
+            ],
+          ],
+        ],
+      ],
+      [
+        'releaseQuarantinedAttribution records a refusal about the row on it',
+        async (s) => {
+          await expect(
+            s.releaseQuarantinedAttribution('7001', {
+              reviewedBy: 'Synthetic Reviewer',
+              now: REFUSED_AT,
+            }),
+          ).resolves.toMatchObject({
+            released: false,
+            reason: 'original_status_not_releasable',
+          });
+        },
+        [
+          ['conversionRow', ['7001']],
+          [
+            'stampReleaseRefusal',
+            [
+              '7001',
+              {
+                at: REFUSED_AT,
+                reason: 'original_status_not_releasable',
+                by: 'Synthetic Reviewer',
+              },
+            ],
+          ],
+        ],
+      ],
+    ];
+
+    /** A held row whose original status may not be released: the release refuses it and records why on the row. */
+    const NOT_RELEASABLE_ROW = {
+      conversion_id: 7001,
+      source: 'involve',
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+      raw: { original_conversion_status: 'rejected' },
+    };
+
+    it.each(STAMPS)(
+      '%s, and asks the port nothing else',
+      async (_name, run, expected) => {
+        const port = portStub();
+        port.conversionRow.mockResolvedValue(NOT_RELEASABLE_ROW);
+        const { moduleRef, conversionModel, service } = await resolve(port);
+        try {
+          const before = Date.now();
+          await run(service);
+          const after = Date.now();
+
+          const asked = (Object.keys(port) as (keyof PortStub)[])
+            .flatMap((method) =>
+              port[method].mock.calls.map(
+                (args, i) =>
+                  [
+                    port[method].mock.invocationCallOrder[i],
+                    method,
+                    args as unknown[],
+                  ] as const,
+              ),
+            )
+            .sort((a, b) => a[0] - b[0]);
+          expect(asked.map(([, method]) => method)).toEqual(
+            expected.map(([method]) => method),
+          );
+          asked.forEach(([, , args], i) => {
+            const want = expected[i][1];
+            expect(args).toHaveLength(want.length);
+            want.forEach((value, j) => {
+              if (value === NOW) {
+                expect(args[j]).toBeInstanceOf(Date);
+                const time = (args[j] as Date).getTime();
+                expect(time).toBeGreaterThanOrEqual(before);
+                expect(time).toBeLessThanOrEqual(after);
+              } else {
+                expect(args[j]).toEqual(value);
+              }
+            });
+          });
+          expect(conversionModel.updateOne).not.toHaveBeenCalled();
+          expect(conversionModel.findOne).not.toHaveBeenCalled();
+        } finally {
+          await moduleRef.close();
+        }
+      },
+    );
+
+    // A stamp that fails reaches the caller as it came, and nothing after it
+    // runs: the partner word stays fatal (#3484 M1), so a failed word write
+    // never writes the paid time.
+    const FAILURES: [
+      string,
+      keyof PortStub,
+      (
+        service: Record<string, (...args: unknown[]) => Promise<unknown>>,
+      ) => Promise<unknown>,
+      (keyof PortStub)[],
+    ][] = [
+      [
+        'the word of an Involve paid notice',
+        'stampPartnerStatus',
+        (s) =>
+          s.recordPartnerStatus(
+            { conversion_id: 7001 },
+            { network: 'involve', word: 'paid' },
+          ),
+        ['stampPartnerPaidTime'],
+      ],
+      [
+        'the paid time',
+        'stampPartnerPaidTime',
+        (s) =>
+          s.recordPartnerStatus(
+            { conversion_id: 7001 },
+            { network: 'involve', word: 'paid' },
+          ),
+        [],
+      ],
+      [
+        'the approval time',
+        'stampApprovedTime',
+        (s) =>
+          s.recordApprovedTime(
+            { conversion_id: 7001 },
+            { network: 'involve', word: 'approved' },
+          ),
+        [],
+      ],
+      [
+        'the release refusal',
+        'stampReleaseRefusal',
+        (s) =>
+          s.releaseQuarantinedAttribution('7001', {
+            reviewedBy: 'Synthetic Reviewer',
+            now: REFUSED_AT,
+          }),
+        [],
+      ],
+    ];
+
+    it.each(FAILURES)(
+      'a store failure on %s reaches the caller as it came, and nothing after it runs',
+      async (_name, failing, run, notAfter) => {
+        const port = portStub();
+        port.conversionRow.mockResolvedValue(NOT_RELEASABLE_ROW);
+        const storeError = Object.assign(new Error('mongo down'), { code: 6 });
+        port[failing].mockRejectedValue(storeError);
+        const { moduleRef, service } = await resolve(port);
+        try {
+          await expect(run(service)).rejects.toBe(storeError);
+          expect(port[failing]).toHaveBeenCalledTimes(1);
+          for (const method of notAfter) {
+            expect(port[method]).not.toHaveBeenCalled();
+          }
         } finally {
           await moduleRef.close();
         }
