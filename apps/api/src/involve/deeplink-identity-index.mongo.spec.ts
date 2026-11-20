@@ -128,7 +128,13 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
     const ingest = new ConversionIngestService(
       {} as never,
       {} as never,
-      new MongoConversionIngestAdapter({} as never, deeplinkModel, {} as never),
+      new MongoConversionIngestAdapter(
+        {} as never,
+        deeplinkModel,
+        {} as never,
+        undefined as never,
+        undefined as never,
+      ),
       // #1890 market lookup — `hasIssuedMint` never reads users.
       {} as never,
     );

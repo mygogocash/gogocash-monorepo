@@ -55,6 +55,8 @@ function build(row: Record<string, unknown> = HELD) {
       { findOne: jest.fn() } as never,
       { find: jest.fn(), findOne: jest.fn() } as never,
       conversionModel as never,
+      undefined as never,
+      undefined as never,
     ),
     { findById: jest.fn() } as never,
     lifecycle as unknown as QuestConversionLifecycleService,

@@ -12,6 +12,7 @@ import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { MongoAdminGoGoPassAdapter } from 'src/admin/gogopass/admin-gogopass.mongo.adapter';
 import { AdminGoGoPassService } from 'src/admin/gogopass/admin-gogopass.service';
+import { MongoMemberActivityAdapter } from 'src/admin/member-activity/member-activity.mongo.adapter';
 import { MemberActivityService } from 'src/admin/member-activity/member-activity.service';
 import { MemberSummaryService } from 'src/admin/member-summary/member-summary.service';
 import { AdminMyCashbackClaimService } from 'src/admin/mycashback-claim/admin-mycashback-claim.service';
@@ -446,16 +447,19 @@ describeLocalMongo(
 
     function activity(users: Model<User>) {
       return new MemberActivityService(
-        users,
-        {
-          findById: (id: unknown) =>
-            chain(String(id) === MCB ? { _id: id } : null),
-        } as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
+        // #6402 Part 7: the timeline's models sit behind its port's adapter.
+        new MongoMemberActivityAdapter(
+          users,
+          {
+            findById: (id: unknown) =>
+              chain(String(id) === MCB ? { _id: id } : null),
+          } as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+        ),
         {
           pageForMember: async (id: unknown) => ({
             member: id === null || id === undefined ? null : String(id),

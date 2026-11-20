@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Types } from 'mongoose';
 import { queryReturning } from 'src/test-support/query-returning';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
@@ -108,6 +109,14 @@ describe('ConversionIngestService holds a compensated order (#3114)', () => {
     const providers: unknown[] = [
       ConversionIngestService,
       CONVERSION_INGEST_PORT_PROVIDER,
+      // #6466 Part 7: the adapter also takes the activation model. The
+      // service is given none here, as before, so the token resolves to
+      // nothing and its activation reads stay switched off; the
+      // wallet-adjustment model below is shared by both, as in production.
+      {
+        provide: getModelToken(GototrackActivationEvent.name),
+        useValue: undefined,
+      },
       { provide: getModelToken(Conversion.name), useValue: conversionModel },
       {
         provide: getModelToken(Offer.name),
