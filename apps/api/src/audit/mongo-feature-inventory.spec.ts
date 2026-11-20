@@ -950,6 +950,9 @@ describe('mongo feature inventory (#6362)', () => {
           has: expect.arrayContaining([...stages]),
         });
       }
+      // #6402 Part 10 moved the first of these, the member mix (no join),
+      // to `MongoDashboardMembersAdapter.memberMix`: each one after it is one
+      // place earlier.
       expect(
         committed.aggregations
           .filter((site) => site.enclosing === 'DashboardService.getInsights')
@@ -957,7 +960,7 @@ describe('mongo feature inventory (#6362)', () => {
             [...site.stages, ...site.nestedStages].includes('$lookup'),
           )
           .map((site) => site.ordinal),
-      ).toEqual([2, 4, 6]);
+      ).toEqual([1, 3, 5]);
       expect(committed.counts['aggregation the scan could not follow']).toBe(0);
       // No stage of a production pipeline is left unread.
       expect(

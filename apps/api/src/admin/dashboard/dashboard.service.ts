@@ -3,8 +3,6 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, type PipelineStage } from 'mongoose';
-import { User } from 'src/user/schemas/user.schema';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -46,12 +44,12 @@ import {
   distinctIdSet,
   growthTruthWindows,
 } from './growth-truth';
+import { DashboardMembersPort } from './dashboard-members.port';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   clampRequestedMarket,
   isEmptyCountryAssignment,
-  marketScopeFilter,
   mergeMarketScope,
   type AdminCountrySet,
   type AdminGeoAccess,
@@ -1467,9 +1465,9 @@ function statisticsFromTimeSeries(
 @Injectable()
 export class DashboardService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private readonly myCashbackModel: Model<UserMyCashback>,
+    // #6402 Part 10: the member counts, the member mix and the growth block's
+    // reads (User, UserMyCashback, and the activity of four other models).
+    private readonly members: DashboardMembersPort,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(Withdraw.name)
@@ -1600,10 +1598,9 @@ export class DashboardService {
 
   async getStats(access: AdminGeoAccess = HQ_ACCESS) {
     refuseEmptyCountryAssignment(access);
-    const userFilter = marketScopeFilter(access.countrySet) ?? {};
     const [gogocashUsers, mycashbackUsers] = await Promise.all([
-      this.userModel.countDocuments(userFilter),
-      this.myCashbackModel.countDocuments(),
+      this.members.countMembers(access.countrySet),
+      this.members.countMyCashbackAccounts(),
     ]);
     return { gogocashUsers, mycashbackUsers };
   }
@@ -1652,32 +1649,6 @@ export class DashboardService {
     const window = dashboardRange(rawRange, now);
     const earliestConversionBoundary =
       window.prior?.from ?? window.current.from;
-    const userMarket = marketScopeFilter(countrySet);
-    const priorUserFilter = window.prior
-      ? mergeMarketScope({ createdAt: { $lte: window.prior.to } }, countrySet)
-      : null;
-    const periodUserFilter = mergeMarketScope(
-      {
-        createdAt: { $gte: window.current.from, $lte: window.current.to },
-      },
-      countrySet,
-    );
-    // #3680: members who joined in the period before, for the New members
-    // Up/Down line. Same length and market scope as `periodUserFilter`.
-    const priorPeriodUserFilter = window.prior
-      ? mergeMarketScope(
-          {
-            createdAt: { $gte: window.prior.from, $lte: window.prior.to },
-          },
-          countrySet,
-        )
-      : null;
-    const missingCreatedAtFilter = mergeMarketScope(
-      {
-        $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
-      },
-      countrySet,
-    );
     const priorTotals = window.prior
       ? [conversionMatch(window.prior), totalsGroup()]
       : [{ $match: { $expr: { $eq: [1, 0] } } }, totalsGroup()];
@@ -1719,97 +1690,21 @@ export class DashboardService {
       shareRows,
       awaitingPayoutDetailsByCurrency,
     ] = await Promise.all([
-      this.userModel.countDocuments(mergeMarketScope({}, countrySet)),
-      this.myCashbackModel.countDocuments({}),
-      priorUserFilter
-        ? this.userModel.countDocuments(priorUserFilter)
+      // #6402 Part 10: each member read keeps its place in this list, and is
+      // sent when the list is awaited, as the model's own query was.
+      this.members.countMembersForInsights(countrySet),
+      this.members.countMyCashbackAccountsForInsights(),
+      window.prior
+        ? this.members.countMembersJoinedBy(window.prior.to, countrySet)
         : Promise.resolve<number | null>(null),
       window.prior
-        ? this.myCashbackModel.countDocuments({
-            createdAt: { $lte: window.prior.to },
-          })
+        ? this.members.countMyCashbackAccountsJoinedBy(window.prior.to)
         : Promise.resolve<number | null>(null),
-      this.userModel.countDocuments(periodUserFilter),
-      this.myCashbackModel.countDocuments({
-        createdAt: { $gte: window.current.from, $lte: window.current.to },
-      }),
-      this.userModel.countDocuments(missingCreatedAtFilter),
-      this.userModel.countDocuments(
-        mergeMarketScope({ createdAt: { $gt: now } }, countrySet),
-      ),
-      this.userModel.aggregate([
-        ...(userMarket ? [{ $match: userMarket }] : []),
-        {
-          $project: {
-            createdAt: 1,
-            provider: 1,
-            country: 1,
-          },
-        },
-        {
-          $facet: {
-            timeSeries: [
-              {
-                $match: {
-                  createdAt: {
-                    $gte: window.current.from,
-                    $lte: window.current.to,
-                  },
-                },
-              },
-              {
-                $group: {
-                  _id: {
-                    $dateToString: {
-                      format: '%Y-%m-%d',
-                      date: '$createdAt',
-                      timezone: BANGKOK_TIMEZONE,
-                    },
-                  },
-                  users: { $sum: 1 },
-                },
-              },
-              { $sort: { _id: 1 } },
-            ],
-            providers: [
-              {
-                $group: {
-                  _id: {
-                    $toLower: {
-                      $convert: {
-                        input: '$provider',
-                        to: 'string',
-                        onError: '',
-                        onNull: '',
-                      },
-                    },
-                  },
-                  users: { $sum: 1 },
-                },
-              },
-              { $sort: { users: -1, _id: 1 } },
-              { $limit: 8 },
-            ],
-            countries: [
-              {
-                $group: {
-                  _id: {
-                    $convert: {
-                      input: '$country',
-                      to: 'string',
-                      onError: '',
-                      onNull: '',
-                    },
-                  },
-                  users: { $sum: 1 },
-                },
-              },
-              { $sort: { users: -1, _id: 1 } },
-              { $limit: 8 },
-            ],
-          },
-        },
-      ]),
+      this.members.countMembersJoinedIn(window.current, countrySet),
+      this.members.countMyCashbackAccountsJoinedIn(window.current),
+      this.members.countMembersWithNoJoinDate(countrySet),
+      this.members.countMembersJoinedAfter(now, countrySet),
+      this.members.memberMix(window.current, countrySet),
       this.conversionModel.aggregate([
         dashboardCommercialConversionScope(
           {
@@ -2395,8 +2290,13 @@ export class DashboardService {
           },
         },
       ]),
-      priorPeriodUserFilter
-        ? this.userModel.countDocuments(priorPeriodUserFilter)
+      // #3680: members who joined in the period before, for the New members
+      // Up/Down line.
+      window.prior
+        ? this.members.countMembersJoinedInPeriodBefore(
+            window.prior,
+            countrySet,
+          )
         : Promise.resolve<number | null>(null),
       // BE-27 (#4366): GoGoCash's share, only when asked for: the Fee
       // Structure read, then the share's own bounded read, both beside the
@@ -2983,91 +2883,18 @@ export class DashboardService {
 
   private async computeGrowthTruth(now: Date): Promise<GrowthTruthBlock> {
     const windows = growthTruthWindows(now);
-    const [
-      registeredUsers,
-      cohortUserIds,
-      activeGroups30d,
-      shopperGroups30d,
-      activeGroups7d,
-    ] = await Promise.all([
-      // registered_users: the schema's only disable/delete flag is `disabled`.
-      this.userModel.countDocuments({ disabled: { $ne: true } }),
-      // D30 cohort: users created 30-37 days ago (7-day cohort), by _id.
-      this.userModel.distinct('_id', {
-        createdAt: { $gte: windows.d30Cohort.from, $lt: windows.d30Cohort.to },
-      }),
-      this.distinctActiveUserIdGroups(windows.trailing30d),
-      this.distinctMonthlyShopperIdGroups(windows.trailing30d),
-      this.distinctActiveUserIdGroups(windows.last7d),
-    ]);
+    // #6402 Part 10: the growth block's reads go through the port as one
+    // read; a failure, a read that cannot be built included, rejects here.
+    const activity = await this.members.growthActivity(windows);
     return buildGrowthTruthBlock({
       now,
       windows,
-      registeredUsers,
-      cohortUserIds: cohortUserIds.map(String),
-      activeUserIds30d: distinctIdSet(activeGroups30d),
-      monthlyShopperIds30d: distinctIdSet(shopperGroups30d),
-      activeUserIds7d: distinctIdSet(activeGroups7d),
+      registeredUsers: activity.registeredMembers,
+      cohortUserIds: activity.cohortMemberIds,
+      activeUserIds30d: distinctIdSet(activity.activeMemberIds30d),
+      monthlyShopperIds30d: distinctIdSet(activity.shopperMemberIds30d),
+      activeUserIds7d: distinctIdSet(activity.activeMemberIds7d),
     });
-  }
-
-  /**
-   * MAU / retention activity basis: one distinct-user list per consulted
-   * collection (deeplinks, conversions, points, withdraws — exactly the
-   * `activity_basis.collections` the block reports). Conversions filter on
-   * the indexed `datetime_conversion_1`; the other collections are small and
-   * already scanned wholesale by the existing insights aggregations.
-   */
-  private distinctActiveUserIdGroups(window: {
-    from: Date;
-    to: Date;
-  }): Promise<unknown[][]> {
-    const createdInWindow = {
-      createdAt: { $gte: window.from, $lte: window.to },
-    };
-    return Promise.all([
-      // Proposed text said `createdAt` only; a click on a previously minted
-      // link also counts so MAU is a structural superset of monthly_shoppers.
-      // Flagged for founder sign-off in ./growth-truth.ts.
-      this.deeplinkModel.distinct('user_id', {
-        $or: [
-          createdInWindow,
-          {
-            click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
-          },
-        ],
-      }),
-      // Any attributed conversion is activity — quest payouts included.
-      this.conversionModel.distinct('user_id', {
-        datetime_conversion: { $gte: window.from, $lte: window.to },
-        user_id: { $type: 'objectId' },
-      }),
-      this.pointModel.distinct('user_id', createdInWindow),
-      this.withdrawModel.distinct('user_id', createdInWindow),
-    ]);
-  }
-
-  /**
-   * monthly_shoppers basis: a deeplink click OR an attributed conversion in
-   * the window (the growth plan's own definition). Conversions use the
-   * dashboard's commercial scope — a quest synthetic reward is activity for
-   * MAU but is not shopping.
-   */
-  private distinctMonthlyShopperIdGroups(window: {
-    from: Date;
-    to: Date;
-  }): Promise<unknown[][]> {
-    return Promise.all([
-      this.deeplinkModel.distinct('user_id', {
-        click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
-      }),
-      this.conversionModel.distinct('user_id', {
-        datetime_conversion: { $gte: window.from, $lte: window.to },
-        user_id: { $type: 'objectId' },
-        quest_synthetic_reward: { $ne: true },
-        offer_name: { $ne: 'reward_conversion_quest' },
-      }),
-    ]);
   }
 
   private aggregateWithdraws(

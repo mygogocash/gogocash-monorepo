@@ -50,6 +50,7 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { DashboardController } from './dashboard.controller';
+import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard-members.mongo.adapter';
 import { DashboardService } from './dashboard.service';
 import { GROWTH_TRUTH_CACHE_KEY } from './growth-truth';
 import { commandLog } from './testing/recorded-commands';
@@ -915,6 +916,8 @@ const orderStatusKeys = {
   controllers: [DashboardController],
   providers: [
     DashboardService,
+    // #6402 Part 10: the member reads' port, on the same models.
+    DASHBOARD_MEMBERS_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
     { provide: CACHE_MANAGER, useValue: cacheStandIn },
