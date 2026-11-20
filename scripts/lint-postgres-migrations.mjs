@@ -21,8 +21,12 @@
  * and `squawk-disable-assume-in-transaction` says the file runs outside a
  * transaction, which is never true here. Both are refused, and so is a bare
  * `squawk-ignore`: Squawk 2.72.0 ignores nothing with it, but it reads as
- * "ignore everything". An ignore that names its rules is allowed and listed,
- * so a review sees it.
+ * "ignore everything". An ignore that names its rules is allowed only on one
+ * `--` line (`-- squawk-ignore <rule>, <rule> -- why`), and is then listed with
+ * every rule Squawk reads in it, so a review sees them all. Any other named
+ * ignore is refused: in a block comment Squawk reads the rule list on past the
+ * line end, so a listing of the first line could hide a rule (#6845 re-check,
+ * F4).
  *
  * The script does not parse comments: a regex that tried missed directives
  * that Squawk's lexer reads (#6845 review, F1). It reads every occurrence of
@@ -31,8 +35,12 @@
  * text up to the first `\n`, `\r`, `--` or `*\/`, trimmed with Rust's
  * whitespace set (U+0085 included), as Squawk trims it. Squawk's own list for
  * that word ends at the same place or later, so a list that is empty to Squawk
- * is empty here too. Refusing a word inside a string literal is the safe side:
- * reword the string.
+ * is empty here too, and is refused. A list that is not empty is listed only
+ * when the text before the word on its line ends in `--` and spaces or tabs,
+ * and the list does not end at a `*\/`. If Squawk reads the word there at all,
+ * it reads a `--` comment, which ends at the line end, so Squawk's list ends
+ * exactly where the script's does. Refusing a word inside a string literal is
+ * the safe side: reword the string.
  *
  * BASELINE. The files merged before the linter cannot change once they have run
  * (the runner records each file's SHA-256), and four of them have findings.
@@ -107,6 +115,16 @@ function rustTrim(text) {
   return text.slice(start, end);
 }
 
+// The one form whose rule list the script can show in full: `--` and then only
+// spaces or tabs before the word (so on the word's line), and no `*/` where its
+// list ends. If Squawk reads a directive there, it reads a `--` comment, which
+// ends at the line end, so its list is the script's list. A block comment's
+// body cannot start with the word when a `--` stands before it, and in a block
+// comment Squawk reads on past the line end (#6845 re-check, F4).
+function onOneDashDashLine(text, wordStart, listEnd) {
+  return /--[ \t]*$/.test(text.slice(0, wordStart)) && !text.startsWith("*/", listEnd);
+}
+
 /** Shows each character outside printable ASCII as \u{...}, so no listed character is invisible. */
 function visible(text) {
   return text.replace(/[^\x20-\x7e]/gu, (char) => `\\u{${char.codePointAt(0).toString(16)}}`);
@@ -127,17 +145,26 @@ export function scanDirectives(text) {
     }
     RULE_LIST.lastIndex = match.index + word.length;
     const [rules] = RULE_LIST.exec(text);
-    if (rustTrim(rules) !== "") {
-      directives.push({ line, directive: visible(rustTrim(`${word}${rules}`)) });
+    if (rustTrim(rules) === "") {
+      directives.push({
+        line,
+        directive: word,
+        refused:
+          word === "squawk-ignore-file"
+            ? "names no rule, so Squawk ignores every rule in the file: name the rules it ignores"
+            : "names no rule: name the rules it ignores",
+      });
+      continue;
+    }
+    const directive = visible(rustTrim(`${word}${rules}`));
+    if (onOneDashDashLine(text, match.index, RULE_LIST.lastIndex)) {
+      directives.push({ line, directive });
       continue;
     }
     directives.push({
       line,
-      directive: word,
-      refused:
-        word === "squawk-ignore-file"
-          ? "names no rule, so Squawk ignores every rule in the file: name the rules it ignores"
-          : "names no rule: name the rules it ignores",
+      directive,
+      refused: "may ignore more rules than the script can list: write the ignore on one `--` line",
     });
   }
   return directives;

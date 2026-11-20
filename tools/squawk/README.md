@@ -22,12 +22,16 @@ SQL files the migration runner applies
   as `gen_random_uuid()`, rewrites the table.
 - An index on a table that already exists needs `CONCURRENTLY`, which cannot run
   inside a transaction, so the runner cannot apply such a file today.
-- An ignore comment must name its rules: `-- squawk-ignore <rule>, <rule> -- why`.
-  Refused: `squawk-ignore-file` with no rule (Squawk then ignores every rule in
-  the file), a bare `squawk-ignore`, and `squawk-disable-assume-in-transaction`.
+- An ignore comment must name its rules, on one `--` line:
+  `-- squawk-ignore <rule>, <rule> -- why`. The run lists it with every rule
+  Squawk reads in it. Refused: `squawk-ignore-file` with no rule (Squawk then
+  ignores every rule in the file), a bare `squawk-ignore`,
+  `squawk-disable-assume-in-transaction`, and a named ignore in any other form,
+  such as a block comment: there Squawk reads the rule list on past the line
+  end, so a listing of one line could miss a rule.
 - The script finds these words anywhere in the file, strings and quoted names
   included, not only in comments. So it can refuse a word inside a string
-  literal: reword the string.
+  literal, or in a comment that only mentions it: reword the text.
 
 ## Why this folder is separate
 

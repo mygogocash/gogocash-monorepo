@@ -1892,6 +1892,72 @@ function reachesTools(source) {
   return top === "" || top === "." || top === ".." || matchesGlob("tools", top);
 }
 
+// The COPY and ADD lines of a Dockerfile, continued lines joined.
+function copyLines(dockerfile) {
+  return dockerfile
+    .replace(/\\\n/g, " ")
+    .split("\n")
+    .filter((line) => /^\s*(COPY|ADD)\s/i.test(line));
+}
+
+// The COPY and ADD lines that could put tools/ into an image: one that names
+// tools, or whose source is the whole context, a pattern that matches tools/,
+// or a variable (`ARG SRC=.` then `COPY ${SRC} ./`), which this test cannot
+// resolve (#6845 re-check, N3).
+function toolsCopies(dockerfile) {
+  return copyLines(dockerfile).filter(
+    (line) =>
+      /\btools\b/.test(line) ||
+      contextSources(line).some((source) => source.includes("$") || reachesTools(source)),
+  );
+}
+
+// Each file of the installed tool, from its lockfile, and every folder above
+// it: tools, tools/squawk, tools/squawk/node_modules, ...
+function squawkInstallPaths() {
+  const files = Object.entries(squawkTool().lock.packages)
+    .filter(([path]) => path !== "")
+    .flatMap(([path, entry]) =>
+      (entry.bin ? Object.values(entry.bin) : [entry.os?.includes("win32") ? "bin/squawk.exe" : "bin/squawk"]).map(
+        (file) => `tools/squawk/${path}/${file}`,
+      ),
+    );
+  return [...new Set(files.flatMap((file) => file.split("/").map((_, end, parts) => parts.slice(0, end + 1).join("/"))))];
+}
+
+// Go's strings.TrimSpace, as Docker trims each .dockerignore line, or a little
+// more: JavaScript's whitespace, and U+0085, which Go trims and JavaScript does not.
+function trimSpace(text) {
+  const space = (char) => /\s/u.test(char) || char.codePointAt(0) === 0x85;
+  let start = 0;
+  let end = text.length;
+  while (start < end && space(text[start])) start += 1;
+  while (end > start && space(text[end - 1])) end -= 1;
+  return text.slice(start, end);
+}
+
+// What would let the installed binary into a root build context: a root
+// .dockerignore without its `**/node_modules` line, or with a `!` line that
+// puts it back. Docker trims each line (one that starts with `#` is a comment),
+// and reads a pattern that matches a folder as matching all that is inside it,
+// so a `!` line counts if it names node_modules or matches the installed tool
+// or a folder above it (`!tools`, `!**/bin/squawk`), wherever it stands (#6845
+// re-check, N3).
+function dockerignoreProblems(dockerignore) {
+  const lines = dockerignore.split("\n");
+  const problems = lines.includes("**/node_modules") ? [] : ["no **/node_modules line"];
+  const installed = squawkInstallPaths();
+  for (const line of lines) {
+    const trimmed = trimSpace(line);
+    if (!trimmed.startsWith("!")) continue;
+    const pattern = posix.normalize(trimSpace(trimmed.slice(1))).replace(/^\/+|\/+$/g, "");
+    if (pattern.includes("node_modules") || installed.some((path) => matchesGlob(path, pattern))) {
+      problems.push(`${JSON.stringify(line)} puts node_modules back`);
+    }
+  }
+  return problems;
+}
+
 test("Dockerfile > no image built from the repository root copies tools/, and the root lockfile carries no Squawk package (#6408 Part 4)", () => {
   assert.ok(
     manifest.workspaces.every((pattern) => !matchesGlob("tools/squawk", pattern)),
@@ -1916,22 +1982,55 @@ test("Dockerfile > no image built from the repository root copies tools/, and th
     assert.ok(dockerfiles.includes(expected), `${expected} is built from the repository root`);
   }
   for (const path of dockerfiles) {
-    const copies = readFileSync(resolve(repoRoot, path), "utf8")
-      .replace(/\\\n/g, " ")
-      .split("\n")
-      .filter((line) => /^\s*(COPY|ADD)\s/i.test(line));
-    assert.ok(copies.length > 0, `${path} has COPY lines to check`);
-    assert.deepEqual(copies.filter((line) => /\btools\b/.test(line)), [], `${path} copies tools/ into an image`);
+    const dockerfile = readFileSync(resolve(repoRoot, path), "utf8");
+    assert.ok(copyLines(dockerfile).length > 0, `${path} has COPY lines to check`);
     assert.deepEqual(
-      copies.filter((line) => contextSources(line).some(reachesTools)),
+      toolsCopies(dockerfile),
       [],
-      `${path} copies the whole build context, or a pattern that matches tools/`,
+      `${path} copies tools/, the whole build context, a pattern that matches tools/, or a source from a variable`,
     );
   }
   // What keeps the installed binary out of every root build context, whatever a
   // Dockerfile copies: tools/squawk/node_modules never enters the context.
-  assert.ok(
-    readFileSync(resolve(repoRoot, ".dockerignore"), "utf8").split("\n").includes("**/node_modules"),
-    "the root .dockerignore must keep **/node_modules",
+  assert.deepEqual(
+    dockerignoreProblems(readFileSync(resolve(repoRoot, ".dockerignore"), "utf8")),
+    [],
+    "the root .dockerignore must keep **/node_modules, and no line may put it back",
   );
+});
+
+test("Dockerfile > the image guard refuses each planted way in: a copy of tools/, a source from a variable, node_modules put back (#6845 re-checks N1, N3)", () => {
+  for (const [id, dockerfile] of [
+    ["H1", "COPY tools ./tools\n"],
+    ["H2", "COPY . .\n"],
+    ["I1", "COPY * ./\n"],
+    ["I2", 'COPY [".", "."]\n'],
+    ["I5", "ARG SRC=.\nCOPY ${SRC} ./\n"],
+    ["I5, exec form", 'ARG SRC=.\nCOPY ["${SRC}", "./"]\n'],
+    ["I5, no braces, on a continued line", "ARG SRC=.\nADD package.json \\\n  $SRC ./\n"],
+    ["I7", "copy --chown=1:1 ./ /app\n"],
+    ["I8", "COPY t?ols /x\n"],
+  ]) {
+    assert.notDeepEqual(toolsCopies(dockerfile), [], `${id} passed: ${JSON.stringify(dockerfile)}`);
+  }
+  assert.deepEqual(
+    toolsCopies("ARG UID=1000\nCOPY --from=build /app/dist ./dist\nCOPY --chown=${UID} apps/api ./apps/api\n"),
+    [],
+    "a copy from another stage, or a variable in a flag, takes no source from the context",
+  );
+  const kept = "**/node_modules\n!**/.env.example\n";
+  assert.deepEqual(dockerignoreProblems(kept), []);
+  for (const [id, dockerignore] of [
+    ["I4", "!**/.env.example\n"],
+    ["I6", `${kept}!tools/squawk/node_modules\n`],
+    ["I6, every node_modules", `${kept}!**/node_modules\n`],
+    ["I6, another workspace's node_modules", `${kept}!apps/api/node_modules\n`],
+    ["I6, a pattern", `${kept}!tools/squawk/node_*\n`],
+    ["I6, a folder above", `${kept}!tools\n`],
+    ["I6, the binary", `${kept}!**/bin/squawk\n`],
+    ["I6, spaces and slashes", `${kept}  ! /tools/squawk/  \n`],
+    ["I6, after U+0085", `${kept}${String.fromCodePoint(0x85)}!tools/squawk\n`],
+  ]) {
+    assert.notDeepEqual(dockerignoreProblems(dockerignore), [], `${id} passed: ${JSON.stringify(dockerignore)}`);
+  }
 });

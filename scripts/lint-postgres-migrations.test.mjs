@@ -242,6 +242,81 @@ test("reads every directive word in the file, strings included, and refuses each
   );
 });
 
+test("lists a named ignore only on one -- line, where the listing is every rule Squawk reads (#6845 re-check, F4)", async () => {
+  const { scanDirectives } = await loadLinter();
+  const listed = (text) =>
+    scanDirectives(text)
+      .filter((found) => !found.refused)
+      .map((found) => `${found.line} ${found.directive}`);
+  const refusedForm = (text) =>
+    scanDirectives(text)
+      .filter((found) => found.refused?.endsWith("write the ignore on one `--` line"))
+      .map((found) => `${found.line} ${found.directive}`);
+  // On one -- line, Squawk's list ends where the script's does: at the line end
+  // or at the first --.
+  assert.deepEqual(listed("SELECT '--'; -- squawk-ignore ban-drop-table\n"), ["1 squawk-ignore ban-drop-table"], "anything before the --");
+  assert.deepEqual(listed("--\tsquawk-ignore ban-drop-table\n"), ["1 squawk-ignore ban-drop-table"], "a tab after the --");
+  assert.deepEqual(listed("-- squawk-ignore ban-drop-table -- why */\n"), ["1 squawk-ignore ban-drop-table"], "a */ in the reason");
+  assert.deepEqual(listed("/* setup */\r-- squawk-ignore ban-drop-table\n"), ["1 squawk-ignore ban-drop-table"], "a line that starts after \\r");
+  // Every other form is refused, with the list the script read.
+  assert.deepEqual(
+    refusedForm("/* squawk-ignore-file ban-drop-table,\n   renaming-column */\n"),
+    ["1 squawk-ignore-file ban-drop-table,"],
+    "a block comment, which Squawk reads past the line end",
+  );
+  assert.deepEqual(refusedForm("/* squawk-ignore-file ban-drop-table */\n"), ["1 squawk-ignore-file ban-drop-table"], "a block comment on one line");
+  assert.deepEqual(refusedForm("/* squawk-ignore ban-drop-table\r, renaming-column */\n"), ["1 squawk-ignore ban-drop-table"], "a list that goes on after \\r");
+  assert.deepEqual(refusedForm("-- squawk-ignore ban-drop-table */ renaming-column\n"), ["1 squawk-ignore ban-drop-table"], "a */ before the line end");
+  assert.deepEqual(refusedForm(`--${NEL}squawk-ignore ban-drop-table\n`), ["1 squawk-ignore ban-drop-table"], "only spaces or tabs after the --");
+  assert.deepEqual(
+    refusedForm(`--${String.fromCodePoint(0xa0)}squawk-ignore ban-drop-table\n`),
+    ["1 squawk-ignore ban-drop-table"],
+    "not a no-break space",
+  );
+  assert.deepEqual(refusedForm("--\n   squawk-ignore ban-drop-table\n"), ["2 squawk-ignore ban-drop-table"], "not a line end");
+  assert.deepEqual(refusedForm("-- note: squawk-ignore ban-drop-table\n"), ["1 squawk-ignore ban-drop-table"], "other words after the --");
+  assert.deepEqual(refusedForm("SELECT 'squawk-ignore' || '-file';\n"), ["1 squawk-ignore' || '-file';"], "a word inside a string");
+});
+
+// The probes of #6845's re-check (F4). In a block comment Squawk reads the rule
+// list on past the line end and ignores require-concurrent-index-creation, while
+// the script listed only the first line, printed "clean" and exited 0.
+for (const [probe, what, text, read] of [
+  [
+    "n6b",
+    "a list wrapped onto the next line",
+    `${TIMEOUTS}/* squawk-ignore-file prefer-robust-stmts,\n                      require-concurrent-index-creation */\n${INDEX_ON_EXISTING_TABLE}`,
+    "squawk-ignore-file prefer-robust-stmts,",
+  ],
+  [
+    "n6a",
+    "a list wrapped after another rule",
+    `${TIMEOUTS}/* squawk-ignore-file adding-field-with-default,\n                      require-concurrent-index-creation */\n${INDEX_ON_EXISTING_TABLE}`,
+    "squawk-ignore-file adding-field-with-default,",
+  ],
+  [
+    "n3e",
+    "a list that goes on after \\r",
+    `${TIMEOUTS}/* squawk-ignore-file adding-field-with-default\r, require-concurrent-index-creation */\n${INDEX_ON_EXISTING_TABLE}`,
+    "squawk-ignore-file adding-field-with-default",
+  ],
+  [
+    "n6c",
+    "a line ignore wrapped onto the index's line",
+    `${TIMEOUTS}/* squawk-ignore adding-field-with-default,\n   require-concurrent-index-creation */ ${INDEX_ON_EXISTING_TABLE}`,
+    "squawk-ignore adding-field-with-default,",
+  ],
+]) {
+  test(`refuses a named ignore in a block comment, ${what} (#6845 re-check probe ${probe})`, () => {
+    const { status, out } = lint([scratchFile(`probe-${probe}.sql`, text)]);
+    assert.equal(status, 1, out);
+    assert.ok(
+      out.includes(`probe-${probe}.sql:3 ${read} may ignore more rules than the script can list: write the ignore on one \`--\` line`),
+      out,
+    );
+  });
+}
+
 // The probes of #6845's review (F1). Raw Squawk reports nothing for any of
 // these files, because it obeys the directive, while a regex reading of the
 // comments missed it: the script printed "clean" and exited 0.
