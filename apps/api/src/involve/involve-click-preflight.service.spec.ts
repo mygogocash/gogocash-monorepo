@@ -17,6 +17,7 @@ import type {
   XtraShopRow,
 } from './involve-read.port';
 import type { InvolveStorageIndexPort } from './involve-storage-index.port';
+import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
 
 /**
@@ -142,6 +143,11 @@ function build(
     storageIndex as unknown as InvolveStorageIndexPort,
     involveRead as unknown as InvolveReadPort,
     userRead as unknown as UserReadPort,
+    new MongoInvolveClickWriteAdapter(
+      offerModel as never,
+      deeplinkModel as never,
+      untouchable('the user model') as never,
+    ),
   );
   return {
     service,

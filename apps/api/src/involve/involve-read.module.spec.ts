@@ -19,6 +19,7 @@ import { UserReadPort } from 'src/user/user-read.port';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
+import { INVOLVE_CLICK_WRITE_PORT_PROVIDER } from './involve-click-write.mongo.adapter';
 import {
   INVOLVE_READ_PORT_PROVIDER,
   MongoInvolveReadAdapter,
@@ -128,6 +129,7 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', (
           InvolveService,
           INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
           INVOLVE_READ_PORT_PROVIDER,
+          INVOLVE_CLICK_WRITE_PORT_PROVIDER,
           USER_READ_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: {} },
           { provide: getModelToken(Offer.name), useValue: model.offers },

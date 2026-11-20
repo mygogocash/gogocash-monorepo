@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=mixed.case.synthetic-9%40example.invalid"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "104",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"68-Zo8pdJ9Gtld3fWsRta9aGncpi2I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "query": "mixed.case.synthetic-9@example.invalid",
+      "searched_as": [
+        "email"
+      ],
+      "chains": [],
+      "truncated": false
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "universal_search.viewed",
+        "entity_type": "universal_search",
+        "summary": "Searched members, partner records, claims, payouts and compensations",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "email",
+          "query_len": 38,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$in\":[\"mixed.case.synthetic-9@example.invalid\"]}}]},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1},\"limit\":5,\"maxTimeMS\":3000}"
+    ]
+  }
+}

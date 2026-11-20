@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "4c0d00000000000000000003"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "99",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"63-R6SKEhTXk9dHtoaEehaMZ5WSySo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [],
+      "membersMore": false,
+      "records": [],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 0,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"order_number_keys\":\"4C0D00000000000000000003\",\"market\":{\"$in\":[\"TH\",null]}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"user_id\":1,\"market\":1},\"hint\":\"conversion_order_number_keys_v1\",\"limit\":11,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"_id\":{\"$oid\":\"4c0d00000000000000000003\"}},\"projection\":{\"_id\":1,\"user_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"createdAt\":1,\"offer_snapshot.name\":1},\"limit\":1,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"4c0d00000000000000000003\"},\"anonymized_at\":null,\"market\":{\"$in\":[\"TH\"]}},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"4c0d00000000000000000003\"},\"market\":{\"$in\":[\"TH\",null]}},\"projection\":{\"_id\":1,\"user_id\":1,\"status\":1,\"market\":1,\"createdAt\":1},\"limit\":1,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

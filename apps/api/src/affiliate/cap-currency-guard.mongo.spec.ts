@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 import { InvolveService } from 'src/involve/involve.service';
 import { MongoInvolveStorageIndexAdapter } from 'src/involve/involve-storage-index.mongo.adapter';
+import { MongoInvolveClickWriteAdapter } from 'src/involve/involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from 'src/involve/involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
@@ -417,6 +418,11 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         {} as never,
       ),
       new MongoUserReadAdapter({} as never),
+      new MongoInvolveClickWriteAdapter(
+        offerModel as never,
+        {} as never,
+        {} as never,
+      ),
       {
         dispatch: async (input: Record<string, unknown>) => {
           dispatched.push(input);

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/messages?channel=sms"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "217",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d9-szkDXdP1qfwYOPQC/UryIn+rwiM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "channel must be one of the following values: email, push, line, in_app",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/64024b010000000000000001/messages?channel=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/64024b010000000000000001/messages?channel=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

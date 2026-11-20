@@ -1,0 +1,174 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "quokka"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1887",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"75f-RkBb0/XNV1NcEsgOAdBQEGspXBU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [
+        {
+          "userId": "4c0b00000000000000000015",
+          "name": {
+            "displayName": "The Quokka Club",
+            "source": "username"
+          },
+          "maskedEmail": "c***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000014",
+          "name": {
+            "displayName": "Quokka NoMail",
+            "source": "username"
+          },
+          "maskedEmail": null,
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000013",
+          "name": {
+            "displayName": "Quokka NoAt",
+            "source": "username"
+          },
+          "maskedEmail": null,
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000009",
+          "name": {
+            "displayName": "q***",
+            "source": "username"
+          },
+          "maskedEmail": "q***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000008",
+          "name": {
+            "displayName": "Quokka NoMarket",
+            "source": "username"
+          },
+          "maskedEmail": "n***@example.invalid",
+          "maskedPhone": null,
+          "market": null,
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000004",
+          "name": {
+            "displayName": "Okapi",
+            "source": "username"
+          },
+          "maskedEmail": "q***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "email"
+        },
+        {
+          "userId": "4c0b00000000000000000003",
+          "name": {
+            "displayName": "Zebra Quokka",
+            "source": "username"
+          },
+          "maskedEmail": "z***@example.invalid",
+          "maskedPhone": null,
+          "market": "VN",
+          "status": "disabled",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000002",
+          "name": {
+            "displayName": "quokka beta",
+            "source": "username"
+          },
+          "maskedEmail": "B***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        },
+        {
+          "userId": "4c0b00000000000000000001",
+          "name": {
+            "displayName": "Quokka Alpha",
+            "source": "username"
+          },
+          "maskedEmail": "q***@example.invalid",
+          "maskedPhone": "***0101",
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "name"
+        }
+      ],
+      "membersMore": false,
+      "records": [],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 9,
+          "query_kind": "text",
+          "query_len": 6,
+          "subject_ids": [
+            "4c0b00000000000000000015",
+            "4c0b00000000000000000014",
+            "4c0b00000000000000000013",
+            "4c0b00000000000000000009",
+            "4c0b00000000000000000008",
+            "4c0b00000000000000000004",
+            "4c0b00000000000000000003",
+            "4c0b00000000000000000002",
+            "4c0b00000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"username\":{\"$regex\":\"quokka\",\"$options\":\"i\"}},{\"email\":{\"$regex\":\"^quokka\"}}],\"anonymized_at\":null},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

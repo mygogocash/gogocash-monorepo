@@ -21,6 +21,10 @@ import {
   MongoInvolveStorageIndexAdapter,
 } from './involve-storage-index.mongo.adapter';
 import {
+  INVOLVE_CLICK_WRITE_PORT_PROVIDER,
+  MongoInvolveClickWriteAdapter,
+} from './involve-click-write.mongo.adapter';
+import {
   INVOLVE_READ_PORT_PROVIDER,
   MongoInvolveReadAdapter,
 } from './involve-read.mongo.adapter';
@@ -313,6 +317,7 @@ describe('InvolveService', () => {
         InvolveService,
         INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
         INVOLVE_READ_PORT_PROVIDER,
+        INVOLVE_CLICK_WRITE_PORT_PROVIDER,
         USER_READ_PORT_PROVIDER,
         { provide: CACHE_MANAGER, useValue: cache },
         { provide: getModelToken(Offer.name), useValue: offerModel },
@@ -370,6 +375,11 @@ describe('InvolveService', () => {
         deeplinkModel as never,
       ),
       new MongoUserReadAdapter(userModel as never),
+      new MongoInvolveClickWriteAdapter(
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+      ),
     );
 
   it('should be defined', () => {
@@ -600,19 +610,21 @@ describe('InvolveService', () => {
 
     // user_id arrives as a string from the request; it must be persisted as an
     // ObjectId so later equality lookups by user actually match.
-    it('createDeeplinkMongo > given a string user_id > then persists it as an ObjectId with seeded click_date', () => {
+    it('createDeeplinkMongo > given a string user_id > then persists it as an ObjectId with seeded click_date', async () => {
       const created = { _id: 'dl-1' };
       deeplinkModel.create.mockReturnValue(created);
       const userId = new Types.ObjectId().toString();
 
-      const result = service.createDeeplinkMongo({
+      const result = await service.createDeeplinkMongo({
         offer_id: 10,
         merchant_id: 20,
         deeplink: 'https://track.example/x',
         user_id: userId,
       } as never);
 
-      expect(result).toBe(created);
+      // #6465 Part 6: the insert goes through InvolveClickWritePort, which
+      // answers a named result holding a plain copy of the stored row.
+      expect(result).toStrictEqual({ outcome: 'created', row: created });
       const persisted = deeplinkModel.create.mock.calls[0][0];
       expect(persisted.user_id).toBeInstanceOf(Types.ObjectId);
       expect(persisted.user_id.toString()).toBe(userId);
@@ -947,6 +959,11 @@ describe('InvolveService', () => {
           deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
+        new MongoInvolveClickWriteAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+          userModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -1002,6 +1019,11 @@ describe('InvolveService', () => {
           deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
+        new MongoInvolveClickWriteAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+          userModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -1429,6 +1451,11 @@ describe('InvolveService', () => {
           deeplinkModel as never,
         ),
         new MongoUserReadAdapter(userModel as never),
+        new MongoInvolveClickWriteAdapter(
+          offerModel as never,
+          deeplinkModel as never,
+          userModel as never,
+        ),
         undefined,
         mintQuota as never,
       );
@@ -3744,9 +3771,11 @@ describe('InvolveService', () => {
       deeplinkModel.findOne.mockResolvedValue(cached);
       deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
 
+      // #6465 Part 6: the touched row comes through InvolveClickWritePort,
+      // which hands out a plain copy of it.
       await expect(
         service.createAffiliate(dto, user._id.toString()),
-      ).resolves.toBe(cached);
+      ).resolves.toStrictEqual(cached);
       expect(mockedAxios.post).not.toHaveBeenCalled();
       expect(reservation.status).toBe('provider_succeeded');
       expect(reservation).not.toHaveProperty('committed_at');
@@ -3844,15 +3873,17 @@ describe('InvolveService', () => {
         .spyOn((service as any).logger, 'warn')
         .mockImplementation(() => undefined);
 
+      // #6465 Part 6: the touched row comes through InvolveClickWritePort,
+      // which hands out a plain copy of it.
       await expect(
         service.createAffiliate(dto, user._id.toString()),
-      ).resolves.toBe(cached);
+      ).resolves.toStrictEqual(cached);
       expect(reservation.status).toBe('provider_succeeded');
       expect(warn).toHaveBeenCalledTimes(1);
 
       await expect(
         service.createAffiliate(dto, user._id.toString()),
-      ).resolves.toBe(cached);
+      ).resolves.toStrictEqual(cached);
       expect(reservation.status).toBe('committed');
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });

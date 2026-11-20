@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "quokka"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "114",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"72-wZuKkIa3/QEm9Bhlj5QvfO6P9ik\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/lookup"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"username\":{\"$regex\":\"quokka\",\"$options\":\"i\"}},{\"email\":{\"$regex\":\"^quokka\"}}],\"anonymized_at\":null},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "POST /admin/lookup → 500: mongo down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "model": "AdminActivityEvent",
+          "method": "create"
+        }
+      ]
+    ],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

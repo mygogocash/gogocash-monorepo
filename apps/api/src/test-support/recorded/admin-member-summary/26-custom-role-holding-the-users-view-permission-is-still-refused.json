@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b00000000000000000001/summary"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "210",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d2-S0UTyLpA6xzJLnQoRzU3Q+GGmg0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/4c0b00000000000000000001/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/members/4c0b00000000000000000001/summary → 403: You don't have permission for this action. Ask an administrator if you need access."
+      }
+    ],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

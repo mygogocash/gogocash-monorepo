@@ -17,6 +17,7 @@ import type {
   MintOfferRow,
 } from './involve-read.port';
 import type { InvolveStorageIndexPort } from './involve-storage-index.port';
+import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 
@@ -27,10 +28,12 @@ import { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-
  * hands out, with a stub for each port.
  *
  * The offer model and every other model throw on first touch; the link
- * model keeps only the writes this Part leaves in the service (the tap times,
+ * model keeps only the writes Part 5b left in the service (the tap times,
  * the reservation collection), and the relink tests give the offer model its
  * one write (the repair). So a read that bypassed the port, or a guard call
- * handed the offer model, fails here by name.
+ * handed the offer model, fails here by name. Since Part 6 the tap times and
+ * the repair are sent by the click write adapter, built here over the same
+ * stand-ins, so every expectation on them still reads the model's own call.
  */
 
 const USER = '68bf99fed9667685c1637607';
@@ -166,8 +169,9 @@ function build(
   const userRead = { existsById: jest.fn(async () => true) };
   const receipts = { insertOne: jest.fn().mockResolvedValue({}) };
   const reservations = { findOneAndUpdate: jest.fn(async () => null) };
-  // Only the writes that stay in the service: the tap times, and the
-  // reservation and receipt collections.
+  // Only the writes Part 5b left in the service: the tap times, and the
+  // reservation and receipt collections. The click write adapter sends the
+  // tap times and the receipt on this same stand-in since Part 6.
   const deeplinkModel = {
     updateOne: jest.fn().mockResolvedValue({}),
     db: {
@@ -201,6 +205,11 @@ function build(
     storageIndex as unknown as InvolveStorageIndexPort,
     involveRead as unknown as InvolveReadPort,
     userRead as unknown as UserReadPort,
+    new MongoInvolveClickWriteAdapter(
+      offerModel as never,
+      deeplinkModel as never,
+      untouchable('the user model') as never,
+    ),
   );
   const warn = jest
     .spyOn(

@@ -1,0 +1,272 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/messages?limit=100"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "4602",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11fa-5/fB+cAf5wBJ0sj8wS0n+8NGJe8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "64024b060000000000000001",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": "delivered",
+          "at": "2026-11-14T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b060000000000000002",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": "bounced",
+          "at": "2026-11-13T05:00:00.000Z",
+          "sentAt": "2026-11-13T05:01:00.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b060000000000000003",
+          "event": "withdrawal.approved",
+          "eventLabel": "Withdrawal approved",
+          "channel": "email",
+          "status": "failed",
+          "errorKind": "rate_limited",
+          "outcome": null,
+          "at": "2026-11-12T05:00:00.000Z",
+          "sentAt": null,
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000004",
+          "event": "cashback.tracked",
+          "eventLabel": "Cashback tracked",
+          "channel": "push",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-11T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000005",
+          "event": "withdrawal.requested",
+          "eventLabel": "Withdrawal requested",
+          "channel": "line",
+          "status": "claimed",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-10T05:00:00.000Z",
+          "sentAt": null,
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000006",
+          "event": "quest.points_earned",
+          "eventLabel": "Quest points earned",
+          "channel": "in_app",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-09T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000007",
+          "event": "legacy.retired_event",
+          "eventLabel": null,
+          "channel": "email",
+          "status": "claimed",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-08T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000009",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "push",
+          "status": "failed",
+          "errorKind": "network",
+          "outcome": null,
+          "at": "2026-11-07T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b06000000000000000a",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-06T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b06000000000000000b",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "failed",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-11-05T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b06000000000000000c",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": "complained",
+          "at": "2026-11-04T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b06000000000000000d",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": "suppressed",
+          "at": "2026-11-03T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b06000000000000000e",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": "failed",
+          "at": "2026-11-02T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b06000000000000000f",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": "delayed",
+          "at": "2026-11-01T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b060000000000000010",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-10-31T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        },
+        {
+          "id": "64024b060000000000000013",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "push",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-10-30T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000012",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "push",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "2026-10-30T05:00:00.000Z",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": null
+        },
+        {
+          "id": "64024b060000000000000011",
+          "event": "withdrawal.paid",
+          "eventLabel": "Withdrawal paid",
+          "channel": "email",
+          "status": "sent",
+          "errorKind": null,
+          "outcome": null,
+          "at": "",
+          "sentAt": "2026-11-14T05:00:05.000Z",
+          "providerIdShort": "syntheti"
+        }
+      ],
+      "meta": {
+        "total": 18,
+        "page": 1,
+        "limit": 100,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.messages_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member messages",
+        "metadata": {
+          "result_count": 18,
+          "page": 1,
+          "limit": 100,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate notificationdeliveries {\"aggregate\":\"notificationdeliveries\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"},\"channel\":{\"$in\":[\"email\",\"push\",\"line\",\"in_app\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find notificationdeliveries {\"find\":\"notificationdeliveries\",\"filter\":{\"user_id\":{\"$oid\":\"64024b010000000000000001\"},\"channel\":{\"$in\":[\"email\",\"push\",\"line\",\"in_app\"]}},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"event_key\":1,\"channel\":1,\"status\":1,\"provider_error_kind\":1,\"provider_message_id\":1,\"provider_outcome\":1,\"sent_at\":1,\"createdAt\":1},\"skip\":0,\"limit\":100,\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

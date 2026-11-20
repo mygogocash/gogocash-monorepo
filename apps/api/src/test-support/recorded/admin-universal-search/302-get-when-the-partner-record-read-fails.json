@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=640240001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-ux1WVRuAPEgpCe/sTyOMO/XkYlw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/universal-search?q=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/universal-search?q=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failedCalls": [
+      {
+        "model": "Conversion",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "conversion_id": {
+              "$in": [
+                "640240001",
+                640240001
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"order_number_keys\":\"640240001\"},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"hint\":\"conversion_order_number_keys_v1\",\"limit\":20,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"^\\\\s*640240001\\\\s*$\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"^\\\\s*640240001\\\\s*$\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"mobile\":{\"$in\":[\"640240001\"]}}]},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1},\"limit\":5,\"maxTimeMS\":3000}"
+    ]
+  }
+}

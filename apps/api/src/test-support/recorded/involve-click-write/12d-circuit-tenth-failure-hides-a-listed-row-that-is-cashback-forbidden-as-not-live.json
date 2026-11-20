@@ -1,0 +1,207 @@
+{
+  "call": "recordBrandMintCircuitFailure:tenth-cashback-forbidden",
+  "output": {
+    "ok": true,
+    "value": null,
+    "json": "null"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [
+      {
+        "service": "admin-activity",
+        "method": "append",
+        "input": {
+          "actor_type": "system",
+          "actor_id": "mint-circuit:involve",
+          "actor_label": "Involve mint circuit",
+          "action": "catalogue.brand_hidden",
+          "entity_type": "offer",
+          "entity_id": "0fb100000000000000000001",
+          "summary": "Involve mint circuit hid Recorded Shop · Partner sync",
+          "occurred_at": "2026-11-19T07:08:00.000Z",
+          "metadata": {
+            "reason": "mint_failures",
+            "reason_label": "shopping links kept failing to generate",
+            "source": "involve",
+            "offer_id": null,
+            "was_live": false
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "mint_circuit_last_failure_at": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            },
+            "mint_circuit_updated_at": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            }
+          },
+          "$inc": {
+            "consecutive_mint_failures": 1
+          }
+        },
+        "upsert": false,
+        "new": true
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_hidden_reason": "mint_failures",
+            "partner_hidden_at": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "mint-circuit:involve",
+            "partner_hidden_by_label": "Involve mint circuit",
+            "partner_hidden_was_live": true,
+            "updatedAt": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          },
+          "tracking_liveness_skip_auto_hide": {
+            "$ne": true
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_availability": "unavailable",
+            "partner_last_synced_at": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "partner_hidden_reason": "mint_failures",
+            "partner_hidden_at": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            },
+            "partner_hidden_by_type": "system",
+            "partner_hidden_by_id": "mint-circuit:involve",
+            "partner_hidden_by_label": "Involve mint circuit",
+            "partner_hidden_was_live": false,
+            "updatedAt": {
+              "$date": "2026-11-19T07:08:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "exact": [
+      "{\"findAndModify\":\"offers\",\"query\":{\"_id\":{\"$oid\":\"0fb100000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"consecutive_mint_failures\":1,\"tracking_liveness_skip_auto_hide\":1,\"offer_id\":1,\"offer_name\":1,\"offer_name_display\":1},\"update\":{\"$set\":{\"mint_circuit_last_failure_at\":{\"$date\":\"2026-11-19T07:08:00.000Z\"},\"mint_circuit_updated_at\":{\"$date\":\"2026-11-19T07:08:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-19T07:08:00.000Z\"}},\"$inc\":{\"consecutive_mint_failures\":1}}}",
+      "{\"update\":\"offers\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"0fb100000000000000000001\"},\"tracking_liveness_skip_auto_hide\":{\"$ne\":true},\"disabled\":{\"$ne\":true},\"status\":{\"$nin\":[\"pending_review\",\"rejected\"]},\"partner_availability\":{\"$ne\":\"unavailable\"},\"cashback_allowed\":{\"$ne\":false}},\"u\":{\"$set\":{\"partner_availability\":\"unavailable\",\"partner_last_synced_at\":{\"$date\":\"2026-11-19T07:08:00.000Z\"},\"partner_last_sync_state\":\"succeeded\",\"partner_last_sync_error\":null,\"partner_hidden_reason\":\"mint_failures\",\"partner_hidden_at\":{\"$date\":\"2026-11-19T07:08:00.000Z\"},\"partner_hidden_by_type\":\"system\",\"partner_hidden_by_id\":\"mint-circuit:involve\",\"partner_hidden_by_label\":\"Involve mint circuit\",\"partner_hidden_was_live\":true,\"updatedAt\":{\"$date\":\"2026-11-19T07:08:00.000Z\"}}}}],\"ordered\":true}",
+      "{\"update\":\"offers\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"0fb100000000000000000001\"},\"tracking_liveness_skip_auto_hide\":{\"$ne\":true},\"partner_availability\":{\"$ne\":\"unavailable\"}},\"u\":{\"$set\":{\"partner_availability\":\"unavailable\",\"partner_last_synced_at\":{\"$date\":\"2026-11-19T07:08:00.000Z\"},\"partner_last_sync_state\":\"succeeded\",\"partner_last_sync_error\":null,\"partner_hidden_reason\":\"mint_failures\",\"partner_hidden_at\":{\"$date\":\"2026-11-19T07:08:00.000Z\"},\"partner_hidden_by_type\":\"system\",\"partner_hidden_by_id\":\"mint-circuit:involve\",\"partner_hidden_by_label\":\"Involve mint circuit\",\"partner_hidden_was_live\":false,\"updatedAt\":{\"$date\":\"2026-11-19T07:08:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "offerRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          },
+          "source": "involve",
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "offer_name": "Recorded Shop",
+          "offer_name_display": "Recorded Shop",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "cashback_allowed": false,
+          "preview_url": "https://shop.example.test/",
+          "tracking_link": "https://invol.co/rec-7001",
+          "consecutive_mint_failures": 10,
+          "mint_circuit_last_failure_at": {
+            "$date": "2026-11-19T07:08:00.000Z"
+          },
+          "mint_circuit_updated_at": {
+            "$date": "2026-11-19T07:08:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-19T07:08:00.000Z"
+          },
+          "partner_hidden_at": {
+            "$date": "2026-11-19T07:08:00.000Z"
+          },
+          "partner_hidden_by_id": "mint-circuit:involve",
+          "partner_hidden_by_label": "Involve mint circuit",
+          "partner_hidden_by_type": "system",
+          "partner_hidden_reason": "mint_failures",
+          "partner_hidden_was_live": false,
+          "partner_last_sync_error": null,
+          "partner_last_sync_state": "succeeded",
+          "partner_last_synced_at": {
+            "$date": "2026-11-19T07:08:00.000Z"
+          }
+        }
+      }
+    ],
+    "deeplinkRows": [],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

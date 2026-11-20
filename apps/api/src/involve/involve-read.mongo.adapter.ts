@@ -51,8 +51,10 @@ const AFFILIATE_SOURCE = 'involve';
  * `toObject()` gives it, so the schema's defaults are in, every stored field
  * is kept and the keys come in the order `toJSON()` sends them, with each id
  * as hex. A row a unit spec's stand-in answers plain is taken as it is.
+ * `MongoInvolveClickWriteAdapter` answers a link it created or touched the
+ * same way (Part 6), so a caller cannot tell a written row from a read one.
  */
-function cachedDestinationRow(stored: unknown): CachedDestinationRow {
+export function cachedDestinationRow(stored: unknown): CachedDestinationRow {
   const document = stored as { toObject?: () => unknown };
   const row =
     typeof document.toObject === 'function' ? document.toObject() : stored;
@@ -65,7 +67,7 @@ function cachedDestinationRow(stored: unknown): CachedDestinationRow {
  * service the row as the store holds it, so a caller that tests `undefined`
  * sees the same answer.
  */
-function pick<T extends object, K extends keyof T>(
+export function pick<T extends object, K extends keyof T>(
   stored: T,
   keys: readonly K[],
 ): Pick<T, K> {

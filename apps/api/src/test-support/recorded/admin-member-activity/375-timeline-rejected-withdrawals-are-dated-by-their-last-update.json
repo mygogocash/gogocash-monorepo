@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=withdrawal_rejected&from=2026-10-26&to=2026-10-26"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "345",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"159-2YrFpWb1jM+/2I/8dUj3iKPzRWA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "withdraw:64024b020000000000000004:rejected",
+          "type": "withdrawal_rejected",
+          "title": "Withdrawal rejected",
+          "related_type": "withdraw",
+          "related_id": "64024b020000000000000004",
+          "occurred_at": "2026-10-26T05:00:00.000Z",
+          "amount": 70,
+          "currency": "THB",
+          "status": "rejected",
+          "detail": null
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.activity_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member activity timeline",
+        "metadata": {
+          "result_count": 1,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"status\":\"rejected\"},{\"updatedAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-10-25T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-10-26T17:00:00.000Z\"}}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"status\":\"rejected\"},{\"updatedAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-10-25T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-10-26T17:00:00.000Z\"}}}]},\"sort\":{\"updatedAt\":-1,\"_id\":-1},\"projection\":{\"status\":1,\"amount_total\":1,\"amount_net\":1,\"currency\":1,\"createdAt\":1,\"updatedAt\":1,\"approved_at\":1,\"paid_at\":1,\"returned_at\":1},\"limit\":20}"
+    ]
+  }
+}

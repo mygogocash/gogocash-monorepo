@@ -208,6 +208,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Deeplink, Conversion and MissionOrder are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
   'admin/notifications',
+  // #6402 Part 9b: the admin GoGoPass reads. Membership is admin's own;
+  // GoGoPassBenefitRedemption and Point are owned by other modules and
+  // injected only inside the adapter (#6402 question 2, option A).
+  'admin/gogopass',
 ]);
 
 /**

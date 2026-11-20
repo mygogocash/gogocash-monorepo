@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "SYN-ORD-2001"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "332",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"14c-x6I1ZPDKHfOj3xVnHLnmEAIthaw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [],
+      "membersMore": false,
+      "records": [
+        {
+          "kind": "partner_record",
+          "id": "702022",
+          "userId": "4c0b00000000000000000001",
+          "orderNumber": "SYN-ORD-2001",
+          "shopName": "Synthetic Shop",
+          "status": "approved",
+          "market": "VN",
+          "occurredAt": "2026-11-11T03:00:00.000Z",
+          "matchedBy": "order_number"
+        }
+      ],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "text",
+          "query_len": 12,
+          "subject_ids": [
+            "4c0b00000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"order_number_keys\":\"SYN-ORD-2001\",\"market\":{\"$in\":[\"VN\"]}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"user_id\":1,\"market\":1},\"hint\":\"conversion_order_number_keys_v1\",\"limit\":11,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"username\":{\"$regex\":\"SYN-ORD-2001\",\"$options\":\"i\"}},{\"email\":{\"$regex\":\"^SYN-ORD-2001\"}},{\"email\":{\"$regex\":\"^syn-ord-2001\"}}],\"anonymized_at\":null,\"market\":{\"$in\":[\"VN\"]}},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

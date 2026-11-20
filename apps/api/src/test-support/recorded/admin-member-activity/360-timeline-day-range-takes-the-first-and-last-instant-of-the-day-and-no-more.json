@@ -1,0 +1,80 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=points_earned&from=2026-11-10&to=2026-11-10"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "604",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"25c-R/ANmk9aYO/m/6k/9Dc+QrooKIE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "point:64024b050000000000000003:earned",
+          "type": "points_earned",
+          "title": "Points earned",
+          "related_type": "point",
+          "related_id": "64024b050000000000000003",
+          "occurred_at": "2026-11-10T16:59:59.999Z",
+          "amount": 3,
+          "currency": "POINTS",
+          "status": null,
+          "detail": "Synthetic quest"
+        },
+        {
+          "id": "point:64024b050000000000000002:earned",
+          "type": "points_earned",
+          "title": "Points earned",
+          "related_type": "point",
+          "related_id": "64024b050000000000000002",
+          "occurred_at": "2026-11-09T17:00:00.000Z",
+          "amount": 2,
+          "currency": "POINTS",
+          "status": null,
+          "detail": "Synthetic quest"
+        }
+      ],
+      "meta": {
+        "total": 2,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.activity_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member activity timeline",
+        "metadata": {
+          "result_count": 2,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate points {\"aggregate\":\"points\",\"pipeline\":[{\"$match\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"add\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-09T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-10T17:00:00.000Z\"}}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find points {\"find\":\"points\",\"filter\":{\"$and\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}},{\"type\":\"add\"},{\"createdAt\":{\"$type\":\"date\",\"$gte\":{\"$date\":\"2026-11-09T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2026-11-10T17:00:00.000Z\"}}}]},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"type\":1,\"point\":1,\"action\":1,\"createdAt\":1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

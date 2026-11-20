@@ -1,0 +1,81 @@
+{
+  "call": "recordBrandMintCircuitSuccess:hidden-row",
+  "output": {
+    "ok": true,
+    "value": null,
+    "json": "null"
+  },
+  "effects": {
+    "logs": {
+      "calls": [],
+      "writes": []
+    },
+    "outbound": [],
+    "collaborators": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "consecutive_mint_failures": 0,
+            "mint_circuit_last_failure_at": null,
+            "mint_circuit_updated_at": {
+              "$date": "2026-11-19T08:30:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-19T08:30:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "exact": [
+      "{\"update\":\"offers\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"0fb100000000000000000001\"}},\"u\":{\"$set\":{\"consecutive_mint_failures\":0,\"mint_circuit_last_failure_at\":null,\"mint_circuit_updated_at\":{\"$date\":\"2026-11-19T08:30:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-19T08:30:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "offerRows": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "0fb100000000000000000001"
+          },
+          "source": "involve",
+          "offer_id": 7001,
+          "merchant_id": 8001,
+          "offer_name": "Recorded Shop",
+          "offer_name_display": "Recorded Shop",
+          "status": "approved",
+          "disabled": false,
+          "partner_availability": "unavailable",
+          "cashback_allowed": true,
+          "preview_url": "https://shop.example.test/",
+          "tracking_link": "https://invol.co/rec-7001",
+          "consecutive_mint_failures": 0,
+          "mint_circuit_last_failure_at": null,
+          "mint_circuit_updated_at": {
+            "$date": "2026-11-19T08:30:00.000Z"
+          },
+          "partner_hidden_reason": "mint_failures",
+          "partner_hidden_at": {
+            "$date": "2026-11-18T05:00:00.000Z"
+          },
+          "partner_hidden_was_live": true,
+          "updatedAt": {
+            "$date": "2026-11-19T08:30:00.000Z"
+          }
+        }
+      }
+    ],
+    "deeplinkRows": [],
+    "reservationRows": [],
+    "receiptRows": []
+  }
+}

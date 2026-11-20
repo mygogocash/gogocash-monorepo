@@ -1,0 +1,5 @@
+# A `find` casts a typed id to the schema type, so an id stored as text is never found
+
+- Lesson: Code that offers a typed id both ways (`{ $in: [text, number] }`, as `mongoNumberOrTextIn` does) matches a row that stores it as text only in an aggregation `$match`. Through `Model.find`, Mongoose casts both members to the schema's type (`conversion_id` is a Number), the command on the wire holds the number twice, and a row that stores the text is not found. Seed one row of each storage form and read the recorded command: a fake store that matches text would answer differently from MongoDB, and a move must keep the cast, not the comment's promise.
+- Why: The universal search recording for a 52-bit id stored as text (step 114) answers no chain, and the command shows `$in: [9007199254740990, 9007199254740990]`, while the number-stored twin (step 113) is found. The service's comment and its unit spec (a fake model) say both forms are found.
+- Source: #6402 Part 4b (`universal-search.recorded.mongo.spec.ts`, steps 113 and 114)

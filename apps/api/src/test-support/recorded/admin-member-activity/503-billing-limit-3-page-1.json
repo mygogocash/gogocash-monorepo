@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/billing?limit=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1321",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"529-gU0U0O4g+AtXqzOXaNFFAx/C0oc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "64024b080000000000000007",
+          "event_type": "billing_issue",
+          "occurred_at": "2026-11-08T05:00:00.000Z",
+          "product_id": "synthetic_plan_monthly",
+          "new_product_id": null,
+          "period_type": null,
+          "store": "unknown",
+          "environment": null,
+          "price_minor": null,
+          "currency": "THB",
+          "reason": null,
+          "is_family_share": false,
+          "purchased_at": "2026-11-01T05:00:00.000Z",
+          "expires_at": "2026-12-01T05:00:00.000Z"
+        },
+        {
+          "id": "64024b080000000000000005",
+          "event_type": "product_change",
+          "occurred_at": "2026-11-07T05:00:00.000Z",
+          "product_id": "synthetic_plan_monthly",
+          "new_product_id": "synthetic_plan_yearly",
+          "period_type": "normal",
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": 9900,
+          "currency": "THB",
+          "reason": null,
+          "is_family_share": false,
+          "purchased_at": "2026-11-01T05:00:00.000Z",
+          "expires_at": "2026-12-01T05:00:00.000Z"
+        },
+        {
+          "id": "64024b080000000000000004",
+          "event_type": "refund",
+          "occurred_at": "2026-11-06T05:00:00.000Z",
+          "product_id": "synthetic_plan_monthly",
+          "new_product_id": null,
+          "period_type": "normal",
+          "store": "app_store",
+          "environment": "production",
+          "price_minor": -9900,
+          "currency": "THB",
+          "reason": null,
+          "is_family_share": false,
+          "purchased_at": "2026-11-01T05:00:00.000Z",
+          "expires_at": "2026-12-01T05:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 9,
+        "page": 1,
+        "limit": 3,
+        "totalPages": 3
+      },
+      "trial": {
+        "status": "used",
+        "first_event_at": "2026-10-20T05:00:00.000Z"
+      },
+      "recording": false
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.billing_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member GoGoPass billing history",
+        "metadata": {
+          "result_count": 9,
+          "page": 1,
+          "limit": 3,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate gogopass_billing_events {\"aggregate\":\"gogopass_billing_events\",\"pipeline\":[{\"$match\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64024b010000000000000001\"}]}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find gogopass_billing_events {\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64024b010000000000000001\"}]}}]},{\"period_type\":\"trial\"},{\"environment\":{\"$ne\":\"sandbox\"}}]},\"sort\":{\"observed_at\":1,\"_id\":1},\"projection\":{\"observed_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "find gogopass_billing_events {\"find\":\"gogopass_billing_events\",\"filter\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"64024b010000000000000001\"}}]},{\"user_id\":{\"$in\":[null,{\"$oid\":\"64024b010000000000000001\"}]}}]},\"sort\":{\"observed_at\":-1,\"_id\":-1},\"projection\":{\"_id\":1,\"event_type\":1,\"observed_at\":1,\"product_id\":1,\"new_product_id\":1,\"period_type\":1,\"store\":1,\"environment\":1,\"price_minor\":1,\"currency\":1,\"reason\":1,\"is_family_share\":1,\"purchased_at\":1,\"expires_at\":1},\"skip\":0,\"limit\":3}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"revenuecat_app_user_id\":1,\"anonymized_at\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

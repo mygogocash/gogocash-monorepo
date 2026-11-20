@@ -153,6 +153,7 @@ import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { AdminLookupController } from './lookup/admin-lookup.controller';
 import { AdminLookupService } from './lookup/admin-lookup.service';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
+import { ADMIN_GOGOPASS_PORT_PROVIDER } from './gogopass/admin-gogopass.mongo.adapter';
 import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
 import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
@@ -664,6 +665,8 @@ import {
     MemberLookupService,
     AdminLookupService,
     AdminGoGoPassService,
+    // #6402 Part 9b: the GoGoPass reads' port (Membership, waiver and point models).
+    ADMIN_GOGOPASS_PORT_PROVIDER,
     MemberMergePreviewService,
     // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
     // says (founder, 6 Nov 2026).

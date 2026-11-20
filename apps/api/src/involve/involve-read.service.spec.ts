@@ -5,6 +5,7 @@ import type { UserReadPort } from 'src/user/user-read.port';
 
 import type { InvolveReadPort, MemberConversionRow } from './involve-read.port';
 import type { InvolveStorageIndexPort } from './involve-storage-index.port';
+import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { InvolveService } from './involve.service';
 
 jest.mock('axios', () => {
@@ -110,6 +111,7 @@ function build(
     {} as unknown as InvolveStorageIndexPort,
     involveRead as unknown as InvolveReadPort,
     userRead as unknown as UserReadPort,
+    new MongoInvolveClickWriteAdapter({} as never, {} as never, {} as never),
   );
   return { service, involveRead, userRead, cache, calls, touched };
 }

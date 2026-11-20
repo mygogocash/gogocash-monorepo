@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/4c0b00000000000000000001/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-UM9PXNfZDf6VroYp7phzBuYaEhg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/4c0b00000000000000000001/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4c0b00000000000000000001\"]},\"conversion_status\":{\"$ne\":\"rejected\"}}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"cashback_total\":{\"$sum\":{\"$ifNull\":[\"$locked_cashback\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4c0b00000000000000000001\"]},\"status\":{\"$nin\":[\"rejected\",\"returned\"]},\"$or\":[{\"parent_withdraw_id\":null},{\"parent_withdraw_id\":{\"$exists\":false}}]}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"withdrawn_total\":{\"$sum\":{\"$ifNull\":[\"$amount_net\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"4c0b00000000000000000001\"}},\"projection\":{\"market\":1,\"createdAt\":1,\"disabled\":1,\"wallet_frozen\":1,\"membership_tier\":1,\"merged_into_user_id\":1,\"anonymized_at\":1,\"email_verified\":1,\"verified_phone_e164\":1,\"mycashback_linked_ids\":1,\"deletion_scheduled_for\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/members/4c0b00000000000000000001/summary → 500: mongo down"
+      }
+    ],
+    "injected": [
+      [
+        {
+          "model": "AdminActivityEvent",
+          "method": "create"
+        }
+      ]
+    ],
+    "users": [],
+    "conversions": [],
+    "withdraws": []
+  }
+}

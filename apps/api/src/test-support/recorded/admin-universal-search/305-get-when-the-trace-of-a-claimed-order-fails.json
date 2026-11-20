@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=64024c030000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-ux1WVRuAPEgpCe/sTyOMO/XkYlw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/universal-search?q=[redacted]"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/universal-search?q=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failedCalls": [
+      {
+        "model": "Conversion",
+        "method": "find",
+        "nth": 3,
+        "call": [
+          {
+            "user_id": "64024c010000000000000001",
+            "$or": [
+              {
+                "adv_sub1": {
+                  "$regex": "(^|\\|)\\s*ORD-1001\\s*(\\||$)",
+                  "$options": "i"
+                }
+              },
+              {
+                "adv_sub2": {
+                  "$regex": "(^|\\|)\\s*ORD-1001\\s*(\\||$)",
+                  "$options": "i"
+                }
+              },
+              {
+                "adv_sub3": {
+                  "$regex": "(^|\\|)\\s*ORD-1001\\s*(\\||$)",
+                  "$options": "i"
+                }
+              },
+              {
+                "adv_sub4": {
+                  "$regex": "(^|\\|)\\s*ORD-1001\\s*(\\||$)",
+                  "$options": "i"
+                }
+              },
+              {
+                "adv_sub5": {
+                  "$regex": "(^|\\|)\\s*ORD-1001\\s*(\\||$)",
+                  "$options": "i"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":{\"$in\":[640240001]}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000001\"}]}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"_id\":{\"$oid\":\"64024c030000000000000001\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000001\"}]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find tracking_taps {\"find\":\"tracking_taps\",\"filter\":{\"_id\":{\"$oid\":\"64024c030000000000000001\"}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"offer_id\":1,\"partner\":1,\"flow\":1,\"result\":1,\"occurred_at\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find tracking_taps {\"find\":\"tracking_taps\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000001\"}]}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"offer_id\":1,\"partner\":1,\"flow\":1,\"result\":1,\"occurred_at\":1},\"hint\":\"tracking_tap_member_offer_time_v1\",\"limit\":20,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"_id\":{\"$oid\":\"64024c030000000000000001\"}}]},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000001\"}]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1},\"limit\":1,\"maxTimeMS\":3000}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000001\"}]},\"type\":\"credit\",\"reward_kind\":\"compensation\"},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"amount\":1,\"currency\":1,\"createdAt\":1,\"compensation_order.partner\":1,\"compensation_order.shop_offer_id\":1,\"compensation_order.shop_name\":1,\"compensation_order.order_number\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64024c030000000000000001\"}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"status\":1,\"rejection_code\":1,\"amount_net\":1,\"currency\":1,\"market\":1,\"createdAt\":1},\"limit\":5,\"maxTimeMS\":3000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000001\"}]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"status\":1,\"rejection_code\":1,\"amount_net\":1,\"currency\":1,\"market\":1,\"createdAt\":1},\"limit\":20,\"maxTimeMS\":3000}"
+    ]
+  }
+}

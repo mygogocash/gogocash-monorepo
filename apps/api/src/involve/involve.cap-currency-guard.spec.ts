@@ -1,5 +1,6 @@
 import { InvolveService } from './involve.service';
 import { MongoInvolveStorageIndexAdapter } from './involve-storage-index.mongo.adapter';
+import { MongoInvolveClickWriteAdapter } from './involve-click-write.mongo.adapter';
 import { MongoInvolveReadAdapter } from './involve-read.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
@@ -127,6 +128,11 @@ function setup(
       {} as never,
     ),
     new MongoUserReadAdapter({} as never),
+    new MongoInvolveClickWriteAdapter(
+      offerModel as never,
+      {} as never,
+      {} as never,
+    ),
     opsAlerts as never,
     undefined,
     adminActivity as never,

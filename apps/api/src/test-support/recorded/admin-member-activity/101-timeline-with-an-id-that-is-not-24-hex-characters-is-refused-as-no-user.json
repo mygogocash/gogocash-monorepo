@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/not-a-member-id/activity"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "133",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"85-LaaQYrRRhpGtlRzwcd9lQuf/368\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "User not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/members/not-a-member-id/activity"
+    }
+  },
+  "effects": {
+    "activity": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/members/not-a-member-id/activity -> 400: User not found",
+          "BadRequestException: User not found"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": []
+  }
+}

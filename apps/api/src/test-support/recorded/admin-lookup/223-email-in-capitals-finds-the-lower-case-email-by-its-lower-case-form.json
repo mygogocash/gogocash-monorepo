@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/lookup",
+    "body": {
+      "q": "LEMUR.ONE@EXAMPLE.INVALID"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "703",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2bf-tNqGinXvAqLpreU7dxguunAM3JE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "members": [
+        {
+          "userId": "4c0b00000000000000000047",
+          "name": {
+            "displayName": "Email Seven",
+            "source": "username"
+          },
+          "maskedEmail": "l***@example.invalid",
+          "maskedPhone": null,
+          "market": null,
+          "status": "active",
+          "matchedBy": "email"
+        },
+        {
+          "userId": "4c0b00000000000000000046",
+          "name": {
+            "displayName": "Email Six",
+            "source": "username"
+          },
+          "maskedEmail": "l***@example.invalid",
+          "maskedPhone": null,
+          "market": "VN",
+          "status": "active",
+          "matchedBy": "email"
+        },
+        {
+          "userId": "4c0b00000000000000000041",
+          "name": {
+            "displayName": "Email One",
+            "source": "username"
+          },
+          "maskedEmail": "l***@example.invalid",
+          "maskedPhone": null,
+          "market": "TH",
+          "status": "active",
+          "matchedBy": "email"
+        }
+      ],
+      "membersMore": false,
+      "records": [],
+      "recordsMore": false,
+      "orderNumbersUnavailable": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "admin_lookup.viewed",
+        "entity_type": "admin_lookup",
+        "summary": "Looked up members and records by name, email, phone, order number or ID",
+        "metadata": {
+          "result_count": 3,
+          "query_kind": "email",
+          "query_len": 25,
+          "subject_ids": [
+            "4c0b00000000000000000047",
+            "4c0b00000000000000000046",
+            "4c0b00000000000000000041"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T05:00:00.000Z"
+      }
+    ],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"^LEMUR\\\\.ONE@EXAMPLE\\\\.INVALID\"}},{\"email\":{\"$regex\":\"^lemur\\\\.one@example\\\\.invalid\"}}],\"anonymized_at\":null},\"sort\":{\"_id\":-1},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1,\"disabled\":1},\"limit\":11,\"maxTimeMS\":3000}"
+    ],
+    "logs": [],
+    "injected": [],
+    "users": [],
+    "conversions": [],
+    "withdraws": [],
+    "claims": []
+  }
+}

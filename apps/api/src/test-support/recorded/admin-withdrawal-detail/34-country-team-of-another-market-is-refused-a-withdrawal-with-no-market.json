@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdrawals/4c0a00000000000000000002"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-Lv4M+a+XZpWrw3B8JOB+U32GELc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "No withdrawal with that id.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/withdrawals/4c0a00000000000000000002"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"4c0a00000000000000000002\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "logs": [
+      {
+        "via": "instance",
+        "level": "error",
+        "message": "GET /admin/withdrawals/4c0a00000000000000000002 → 404: No withdrawal with that id."
+      }
+    ],
+    "injected": [],
+    "withdraws": []
+  }
+}

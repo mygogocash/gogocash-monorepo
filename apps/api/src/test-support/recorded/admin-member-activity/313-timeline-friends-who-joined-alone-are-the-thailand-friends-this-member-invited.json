@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/members/64024b010000000000000001/activity?type=invite_joined"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "826",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33a-by/JE0KV8/ntJ9uA+1W56nGtEoM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "user:64024b010000000000000016:joined",
+          "type": "invite_joined",
+          "title": "Friend joined",
+          "related_type": "user",
+          "related_id": "64024b010000000000000016",
+          "occurred_at": "2026-11-14T02:00:00.000Z",
+          "amount": null,
+          "currency": null,
+          "status": null,
+          "detail": null
+        },
+        {
+          "id": "user:64024b010000000000000015:joined",
+          "type": "invite_joined",
+          "title": "Friend joined",
+          "related_type": "user",
+          "related_id": "64024b010000000000000015",
+          "occurred_at": "2026-11-13T02:00:00.000Z",
+          "amount": null,
+          "currency": null,
+          "status": null,
+          "detail": null
+        },
+        {
+          "id": "user:64024b01000000000000001b:joined",
+          "type": "invite_joined",
+          "title": "Friend joined",
+          "related_type": "user",
+          "related_id": "64024b01000000000000001b",
+          "occurred_at": "2026-10-02T02:00:00.000Z",
+          "amount": null,
+          "currency": null,
+          "status": null,
+          "detail": null
+        }
+      ],
+      "meta": {
+        "total": 3,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.activity_viewed",
+        "entity_type": "user",
+        "entity_id": "64024b010000000000000001",
+        "summary": "Viewed member activity timeline",
+        "metadata": {
+          "result_count": 3,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [],
+    "failedCalls": [],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"$and\":[{\"referred_by\":\"64024b010000000000000001\"},{\"createdAt\":{\"$type\":\"date\"}}],\"market\":\"TH\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$and\":[{\"referred_by\":\"64024b010000000000000001\"},{\"createdAt\":{\"$type\":\"date\"}}],\"market\":\"TH\"},\"sort\":{\"createdAt\":-1,\"_id\":-1},\"projection\":{\"createdAt\":1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64024b010000000000000001\"}},\"projection\":{\"_id\":1,\"market\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# A broken store pins that an empty list sends no read
+
+- Lesson: When a move puts the service's "nothing to ask, so no read" guard into the adapter, put it before the model call and pin it store-neutrally: ask the contract's broken port (every read fails) for an empty list and expect no rows. Only a method that sends nothing can answer there, on the fake and on real MongoDB alike, so dropping the guard fails a named test on both stores even where MongoDB would accept the empty query (`{ $in: [] }`) and answer nothing. A guard before the model call also keeps the call counts that `rejectAtExec`-style recorded failures aim at.
+- Why: the GoGoPass waiver and bonus reads skip the store for no members. With the guard in the adapter, the contract test "answers no rows for no members, and sends no read" fails under mutants W09 and P08 on both stores; P08's empty `$in` alone would have answered `[]` on a working store.
+- Source: #6402 Part 9b (`apps/api/src/admin/gogopass/admin-gogopass.port.contract.ts`)

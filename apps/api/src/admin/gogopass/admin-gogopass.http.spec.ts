@@ -29,6 +29,7 @@ import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminGoGoPassController } from './admin-gogopass.controller';
+import { ADMIN_GOGOPASS_PORT_PROVIDER } from './admin-gogopass.mongo.adapter';
 import { AdminGoGoPassService } from './admin-gogopass.service';
 import {
   FIXTURE_NOW,
@@ -108,6 +109,7 @@ async function makeApp(models: GoGoPassModels) {
       Reflector,
       RolesGuard,
       AdminGoGoPassService,
+      ADMIN_GOGOPASS_PORT_PROVIDER,
       AdminScopeService,
       { provide: getModelToken(Membership.name), useValue: models.memberships },
       { provide: getModelToken(User.name), useValue: models.users },
