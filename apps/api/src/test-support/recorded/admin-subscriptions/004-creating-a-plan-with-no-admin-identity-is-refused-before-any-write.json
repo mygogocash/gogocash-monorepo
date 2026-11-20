@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/subscription/plans",
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic",
+      "price": 1,
+      "billing_cycle": "monthly"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-pP3iCr2tDbAPfyebSymlpCSBeWY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:04:00.000Z",
+      "path": "/admin/subscription/plans"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/subscription/plans -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

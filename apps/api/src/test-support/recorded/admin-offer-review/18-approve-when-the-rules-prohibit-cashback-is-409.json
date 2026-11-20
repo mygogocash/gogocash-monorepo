@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000006/approve"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "231",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e7-h8eZWGCcoHtlFgKaLJmAvwCbxC8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This programme's rules prohibit cashback, so it cannot go live.",
+      "code": "PROGRAMME_RULES_PROHIBIT_CASHBACK",
+      "timestamp": "2026-11-15T05:18:00.000Z",
+      "path": "/admin/offer/360100000000000000000006/approve"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "partner_display_name": 1,
+          "partner_description": 1,
+          "description": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "cashback_allowed": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/360100000000000000000006/approve -> 409: This programme's rules prohibit cashback, so it cannot go live.",
+          "ConflictException: This programme's rules prohibit cashback, so it cannot go live."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

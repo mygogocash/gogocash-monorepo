@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/200100000000000000000002/override",
+    "body": {
+      "newScore": 650,
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-8kRXOO9TMsIiPu2JUYMEdhiaoPA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This member's personal data was removed, so their profile and contacts can't be changed.",
+      "timestamp": "2026-11-15T18:33:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000002/override"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/200100000000000000000002/override -> 409: This member's personal data was removed, so their profile and contacts can't be changed.",
+          "ConflictException: This member's personal data was removed, so their profile and contacts can't be changed."
+        ]
+      }
+    ]
+  }
+}

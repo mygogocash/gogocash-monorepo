@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/36010000000000000000000a/approve",
+    "body": {
+      "cashback_allowed": true
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "291",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"123-WYYxW4xbIAGJvjLWWg24AqtyS2g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Change \"Partner allows cashback\" on the brand page. Approving or attaching cannot change an answer that is already saved.",
+      "code": "CASHBACK_ALLOWED_ALREADY_ANSWERED",
+      "timestamp": "2026-11-15T05:14:00.000Z",
+      "path": "/admin/offer/36010000000000000000000a/approve"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "36010000000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/36010000000000000000000a/approve -> 409: Change \"Partner allows cashback\" on the brand page. Approving or attaching cannot change an answer that is already saved.",
+          "ConflictException: Change \"Partner allows cashback\" on the brand page. Approving or attaching cannot change an answer that is already saved."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

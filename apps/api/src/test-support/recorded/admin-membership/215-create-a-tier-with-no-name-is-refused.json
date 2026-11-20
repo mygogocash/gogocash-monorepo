@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/membership/tiers",
+    "body": {
+      "price": 10
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-ggWdASdwwmoLCMoeTsQjyxvKDxY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "name must be a string",
+      "timestamp": "2026-11-15T08:35:00.000Z",
+      "path": "/admin/membership/tiers"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/membership/tiers -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

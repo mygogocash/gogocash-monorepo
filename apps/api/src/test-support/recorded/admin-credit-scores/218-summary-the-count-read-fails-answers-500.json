@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/summary"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-T3L7A82LpGLVJHa8mzA0hzukNz8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:38:00.000Z",
+      "path": "/admin/credit-scores/summary"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/summary -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

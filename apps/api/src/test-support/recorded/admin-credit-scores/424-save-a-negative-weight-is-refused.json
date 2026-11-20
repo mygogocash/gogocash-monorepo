@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "weights": {
+        "conversion_count": -0.1,
+        "total_spend": 0.4,
+        "referral_count": 0.4,
+        "account_age_days": 0.3
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "209",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d1-74SonGbGeFSpIZrW3qO2pgS6IwM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "weights.conversion_count must be a 0-1 fraction, got -0.1 — percentages inflate every score by ~100x",
+      "timestamp": "2026-11-15T12:04:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: weights.conversion_count must be a 0-1 fraction, got -0.1 — percentages inflate every score by ~100x",
+          "BadRequestException: weights.conversion_count must be a 0-1 fraction, got -0.1 — percentages inflate every score by ~100x"
+        ]
+      }
+    ]
+  }
+}

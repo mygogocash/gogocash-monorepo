@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 0,
+          "max_score": 1000
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-uSXkFri5UYR6a9p/d9nkMum/a0M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "tiers.0.color must be a string",
+      "timestamp": "2026-11-15T12:09:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

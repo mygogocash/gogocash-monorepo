@@ -31,6 +31,7 @@ import {
 } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { DashboardController } from './dashboard.controller';
+import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
 import { DashboardService } from './dashboard.service';
 
 /**
@@ -228,8 +229,14 @@ async function makeApp() {
         provide: DashboardService,
         useFactory: () =>
           new DashboardService(
-            models.userModel as never,
-            models.myCashbackModel as never,
+            new MongoDashboardMembersAdapter(
+              models.userModel as never,
+              models.myCashbackModel as never,
+              models.deeplinkModel as never,
+              models.conversionModel as never,
+              models.pointModel as never,
+              models.withdrawModel as never,
+            ),
             models.conversionModel as never,
             models.withdrawModel as never,
             models.questModel as never,

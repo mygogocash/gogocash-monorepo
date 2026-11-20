@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/200500000000000000000002",
+    "body": {
+      "billing_cycle": "weekly"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-MIHxY9ZYnLO/CVHcqtcqc6DuBy0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "billing_cycle must be one of the following values: monthly, quarterly, yearly",
+      "timestamp": "2026-11-15T11:10:00.000Z",
+      "path": "/admin/subscription/plans/200500000000000000000002"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/plans/200500000000000000000002 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

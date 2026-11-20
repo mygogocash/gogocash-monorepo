@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000001",
+    "body": {
+      "shop_now_url": "https://one.example.invalid/sale?aff_sub=1"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "239",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ef-4gVfSWdo9ZRTLNS1Dc063tRVM/k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Remove the aff_sub parameters from the link. GoGoCash adds the member when it mints.",
+      "code": "SHOP_NOW_PAGE_REFUSED",
+      "timestamp": "2026-11-15T06:19:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000001 -> 400: Remove the aff_sub parameters from the link. GoGoCash adds the member when it mints.",
+          "BadRequestException: Remove the aff_sub parameters from the link. GoGoCash adds the member when it mints."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

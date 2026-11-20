@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000008/terms-history"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-sUeD1CzwtAnNDtx93jmGroTbq5Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T06:43:00.000Z",
+      "path": "/admin/offer/360100000000000000000008/terms-history"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000008"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/offer/360100000000000000000008/terms-history -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

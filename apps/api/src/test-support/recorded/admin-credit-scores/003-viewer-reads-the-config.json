@@ -1,0 +1,114 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/config"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1107",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"453-KRG4V6VF+xRme/S5dK/knx9uugQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "tiers": [
+        {
+          "name": "Bronze",
+          "min_score": 0,
+          "max_score": 200,
+          "color": "#CD7F32",
+          "benefits": [
+            "Basic cashback"
+          ],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests"
+          ]
+        },
+        {
+          "name": "Silver",
+          "min_score": 201,
+          "max_score": 500,
+          "color": "#C0C0C0",
+          "benefits": [
+            "Basic cashback",
+            "Priority support"
+          ],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests"
+          ]
+        },
+        {
+          "name": "Gold",
+          "min_score": 501,
+          "max_score": 800,
+          "color": "#FFD700",
+          "benefits": [
+            "Enhanced cashback",
+            "Priority support",
+            "Exclusive offers"
+          ],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests",
+            "exclusive_offers"
+          ]
+        },
+        {
+          "name": "Platinum",
+          "min_score": 801,
+          "max_score": 1000,
+          "color": "#E5E4E2",
+          "benefits": [
+            "Maximum cashback",
+            "VIP support",
+            "Exclusive offers",
+            "Early access"
+          ],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests",
+            "exclusive_offers",
+            "vip_support",
+            "early_access"
+          ]
+        }
+      ],
+      "weights": {
+        "conversion_count": 0.25,
+        "total_spend": 0.25,
+        "referral_count": 0.25,
+        "account_age_days": 0.25
+      },
+      "max_score": 1000
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

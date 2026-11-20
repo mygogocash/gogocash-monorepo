@@ -1,0 +1,231 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/subscription/plans",
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic description",
+      "price": 59,
+      "billing_cycle": "yearly",
+      "currency": "USD",
+      "features": [
+        "Synthetic perk A",
+        "Synthetic perk B"
+      ],
+      "trial_days": 14,
+      "is_active": false
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "328",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"148-Fm1DiaVXhrgEj1JId+XVsgrWETo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic description",
+      "price": 59,
+      "currency": "USD",
+      "billing_cycle": "yearly",
+      "features": [
+        "Synthetic perk A",
+        "Synthetic perk B"
+      ],
+      "trial_days": 14,
+      "is_active": false,
+      "_id": "6af982dc0200060402000001",
+      "createdAt": "2026-11-15T10:01:00.000Z",
+      "updatedAt": "2026-11-15T10:01:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T10:01:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "subscription_plan.created",
+        "entity_type": "subscription_plan",
+        "entity_id": "6af982dc0200060402000001",
+        "summary": "name (none) → Synthetic Plan Created; description (none) → Synthetic description; price (none) → 59; currency (none) → USD; billing_cycle (none) → yearly; features (none) → [Synthetic perk A, Synthetic perk B]; trial_days (none) → 14; is_active (none) → false",
+        "metadata": {
+          "changes": [
+            {
+              "field": "name",
+              "from": null,
+              "to": "Synthetic Plan Created"
+            },
+            {
+              "field": "description",
+              "from": null,
+              "to": "Synthetic description"
+            },
+            {
+              "field": "price",
+              "from": null,
+              "to": 59
+            },
+            {
+              "field": "currency",
+              "from": null,
+              "to": "USD"
+            },
+            {
+              "field": "billing_cycle",
+              "from": null,
+              "to": "yearly"
+            },
+            {
+              "field": "features",
+              "from": null,
+              "to": [
+                "Synthetic perk A",
+                "Synthetic perk B"
+              ]
+            },
+            {
+              "field": "trial_days",
+              "from": null,
+              "to": 14
+            },
+            {
+              "field": "is_active",
+              "from": null,
+              "to": false
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "subscriptionplans",
+        "document": {
+          "name": "Synthetic Plan Created",
+          "description": "Synthetic description",
+          "price": 59,
+          "currency": "USD",
+          "billing_cycle": "yearly",
+          "features": [
+            "Synthetic perk A",
+            "Synthetic perk B"
+          ],
+          "trial_days": 14,
+          "is_active": false,
+          "createdAt": {
+            "$date": "2026-11-15T10:01:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:01:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:01:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "subscription_plan.created",
+          "entity_type": "subscription_plan",
+          "entity_id": "6af982dc0200060402000001",
+          "summary": "name (none) <U+2192> Synthetic Plan Created; description (none) <U+2192> Synthetic description; price (none) <U+2192> 59; currency (none) <U+2192> USD; billing_cycle (none) <U+2192> yearly; features (none) <U+2192> [Synthetic perk A, Synthetic perk B]; trial_days (none) <U+2192> 14; is_active (none) <U+2192> false",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": null,
+                "to": "Synthetic Plan Created"
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": "Synthetic description"
+              },
+              {
+                "field": "price",
+                "from": null,
+                "to": 59
+              },
+              {
+                "field": "currency",
+                "from": null,
+                "to": "USD"
+              },
+              {
+                "field": "billing_cycle",
+                "from": null,
+                "to": "yearly"
+              },
+              {
+                "field": "features",
+                "from": null,
+                "to": [
+                  "Synthetic perk A",
+                  "Synthetic perk B"
+                ]
+              },
+              {
+                "field": "trial_days",
+                "from": null,
+                "to": 14
+              },
+              {
+                "field": "is_active",
+                "from": null,
+                "to": false
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "subscriptionplans": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af982dc0200060402000001"
+            },
+            "billing_cycle": "yearly",
+            "createdAt": {
+              "$date": "2026-11-15T10:01:00.000Z"
+            },
+            "currency": "USD",
+            "description": "Synthetic description",
+            "features": [
+              "Synthetic perk A",
+              "Synthetic perk B"
+            ],
+            "is_active": false,
+            "name": "Synthetic Plan Created",
+            "price": 59,
+            "trial_days": 14,
+            "updatedAt": {
+              "$date": "2026-11-15T10:01:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

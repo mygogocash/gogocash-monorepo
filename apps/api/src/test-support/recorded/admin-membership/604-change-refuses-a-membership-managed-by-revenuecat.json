@@ -1,0 +1,124 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000002/tier",
+    "body": {
+      "tierId": "200200000000000000000001"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "223",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"df-1rU+7O0ezLL6AoCx8q9qEogbGeU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This membership is managed by RevenueCat and must be changed through the billing provider.",
+      "timestamp": "2026-11-15T15:04:00.000Z",
+      "path": "/admin/membership/users/200100000000000000000002/tier"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000001"
+          }
+        },
+        "update": {
+          "$inc": {
+            "assignment_fence": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000002"
+          },
+          "source": {
+            "$in": [
+              "admin",
+              null
+            ]
+          }
+        },
+        "update": [
+          {
+            "$set": {
+              "tier_id": {
+                "$oid": "200200000000000000000001"
+              },
+              "tier_assignment_started_at": {
+                "$cond": [
+                  {
+                    "$eq": [
+                      "$tier_id",
+                      {
+                        "$oid": "200200000000000000000001"
+                      }
+                    ]
+                  },
+                  "$tier_assignment_started_at",
+                  "$$NOW"
+                ]
+              }
+            }
+          },
+          {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T15:04:00.000Z"
+              }
+            }
+          }
+        ],
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/users/200100000000000000000002/tier -> 409: This membership is managed by RevenueCat and must be changed through the billing provider.",
+          "ConflictException: This membership is managed by RevenueCat and must be changed through the billing provider."
+        ]
+      }
+    ]
+  }
+}

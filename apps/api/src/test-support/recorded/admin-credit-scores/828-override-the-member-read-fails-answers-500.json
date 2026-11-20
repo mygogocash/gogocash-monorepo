@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/200100000000000000000002/override",
+    "body": {
+      "newScore": 650,
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-g6X65jW2r2usTk7hZAziFtlLpP4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T18:48:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000002/override"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/200100000000000000000002/override -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

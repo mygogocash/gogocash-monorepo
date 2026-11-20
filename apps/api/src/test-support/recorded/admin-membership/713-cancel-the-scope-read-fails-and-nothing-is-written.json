@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000001/cancel",
+    "body": {
+      "reason": "Synthetic reason one"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-AZ3kncjSgyoWDprCPPyPz1Yyj7o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T16:53:00.000Z",
+      "path": "/admin/membership/users/200100000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/users/200100000000000000000001/cancel -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

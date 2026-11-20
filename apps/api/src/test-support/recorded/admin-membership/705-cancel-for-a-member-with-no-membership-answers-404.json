@@ -1,0 +1,86 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000009/cancel",
+    "body": {
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-ySHAAObsPAxPJq0FRJ/KOnQ/Csg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Membership for user 200100000000000000000009 not found",
+      "timestamp": "2026-11-15T16:45:00.000Z",
+      "path": "/admin/membership/users/200100000000000000000009/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000009"
+          },
+          "source": {
+            "$in": [
+              "admin",
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "cancelled",
+            "cancelled_at": {
+              "$date": "2026-11-15T16:45:00.000Z"
+            },
+            "cancellation_reason": "Synthetic reason",
+            "updatedAt": {
+              "$date": "2026-11-15T16:45:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/users/200100000000000000000009/cancel -> 404: Membership for user 200100000000000000000009 not found",
+          "NotFoundException: Membership for user 200100000000000000000009 not found"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,210 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/subscription/plans",
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic description",
+      "price": 59,
+      "billing_cycle": "monthly",
+      "is_active": "true"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "290",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"122-+3OujbISiMXyrOhhPbYLmYZwCYw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic description",
+      "price": 59,
+      "currency": "THB",
+      "billing_cycle": "monthly",
+      "features": [],
+      "trial_days": 0,
+      "is_active": true,
+      "_id": "6af983540200060402000001",
+      "createdAt": "2026-11-15T10:03:00.000Z",
+      "updatedAt": "2026-11-15T10:03:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T10:03:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "subscription_plan.created",
+        "entity_type": "subscription_plan",
+        "entity_id": "6af983540200060402000001",
+        "summary": "name (none) → Synthetic Plan Created; description (none) → Synthetic description; price (none) → 59; currency (none) → THB; billing_cycle (none) → monthly; features (none) → (none); trial_days (none) → 0; is_active (none) → true",
+        "metadata": {
+          "changes": [
+            {
+              "field": "name",
+              "from": null,
+              "to": "Synthetic Plan Created"
+            },
+            {
+              "field": "description",
+              "from": null,
+              "to": "Synthetic description"
+            },
+            {
+              "field": "price",
+              "from": null,
+              "to": 59
+            },
+            {
+              "field": "currency",
+              "from": null,
+              "to": "THB"
+            },
+            {
+              "field": "billing_cycle",
+              "from": null,
+              "to": "monthly"
+            },
+            {
+              "field": "features",
+              "from": null,
+              "to": []
+            },
+            {
+              "field": "trial_days",
+              "from": null,
+              "to": 0
+            },
+            {
+              "field": "is_active",
+              "from": null,
+              "to": true
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "subscriptionplans",
+        "document": {
+          "name": "Synthetic Plan Created",
+          "description": "Synthetic description",
+          "price": 59,
+          "currency": "THB",
+          "billing_cycle": "monthly",
+          "features": [],
+          "trial_days": 0,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "subscription_plan.created",
+          "entity_type": "subscription_plan",
+          "entity_id": "6af983540200060402000001",
+          "summary": "name (none) <U+2192> Synthetic Plan Created; description (none) <U+2192> Synthetic description; price (none) <U+2192> 59; currency (none) <U+2192> THB; billing_cycle (none) <U+2192> monthly; features (none) <U+2192> (none); trial_days (none) <U+2192> 0; is_active (none) <U+2192> true",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": null,
+                "to": "Synthetic Plan Created"
+              },
+              {
+                "field": "description",
+                "from": null,
+                "to": "Synthetic description"
+              },
+              {
+                "field": "price",
+                "from": null,
+                "to": 59
+              },
+              {
+                "field": "currency",
+                "from": null,
+                "to": "THB"
+              },
+              {
+                "field": "billing_cycle",
+                "from": null,
+                "to": "monthly"
+              },
+              {
+                "field": "features",
+                "from": null,
+                "to": []
+              },
+              {
+                "field": "trial_days",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "is_active",
+                "from": null,
+                "to": true
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "subscriptionplans": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af983540200060402000001"
+            },
+            "billing_cycle": "monthly",
+            "createdAt": {
+              "$date": "2026-11-15T10:03:00.000Z"
+            },
+            "currency": "THB",
+            "description": "Synthetic description",
+            "features": [],
+            "is_active": true,
+            "name": "Synthetic Plan Created",
+            "price": 59,
+            "trial_days": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T10:03:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

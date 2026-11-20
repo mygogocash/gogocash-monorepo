@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/200100000000000000000002/override",
+    "body": {
+      "newScore": 650,
+      "reason": "   "
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-rmhreRqSpC5af6cWsQGOID8mPh8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "reason should not be empty",
+      "timestamp": "2026-11-15T18:37:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000002/override"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/200100000000000000000002/override -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

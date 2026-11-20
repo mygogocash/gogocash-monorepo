@@ -1,0 +1,135 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/subscriptions/200600000000000000000005"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "623",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"26f-ldXJvGw5rvXjgONFkt7Lpe7rjXk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200600000000000000000005",
+      "user_id": {
+        "_id": "200100000000000000000005",
+        "email": "member.5@example.invalid",
+        "username": "synthetic_five",
+        "market": "VN"
+      },
+      "plan_id": {
+        "_id": "200500000000000000000002",
+        "name": "Synthetic Plan Quarterly",
+        "description": "Synthetic description 2",
+        "price": 129,
+        "currency": "THB",
+        "billing_cycle": "quarterly",
+        "features": [
+          "Synthetic feature 2"
+        ]
+      },
+      "status": "cancelled",
+      "current_period_start": "2026-11-01T05:00:00.000Z",
+      "current_period_end": "2026-12-01T05:00:00.000Z",
+      "paused_at": null,
+      "cancelled_at": "2026-11-05T05:00:00.000Z",
+      "createdAt": "2026-11-06T05:00:00.000Z",
+      "updatedAt": "2026-11-01T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200500000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "description": 1,
+          "price": 1,
+          "currency": 1,
+          "billing_cycle": 1,
+          "features": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "200600000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000005"
+              }
+            ]
+          },
+          "market": {
+            "$in": [
+              "LA",
+              "PH",
+              "TH",
+              "VN",
+              null
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000005"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

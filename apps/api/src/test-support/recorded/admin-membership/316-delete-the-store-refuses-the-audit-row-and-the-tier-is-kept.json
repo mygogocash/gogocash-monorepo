@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/membership/tiers/200200000000000000000004"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-g5DSbPxDzyQPfqcyzxdlltvGLP8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:16:00.000Z",
+      "path": "/admin/membership/tiers/200200000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "tier_id": {
+                "$oid": "200200000000000000000004"
+              },
+              "status": "active"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000004"
+          }
+        },
+        "limit": 1,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:16:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "membership_tier.deleted",
+          "entity_type": "membership_tier",
+          "entity_id": "200200000000000000000004",
+          "summary": "Deleted membership tier \"Synthetic Tier Unused\"",
+          "metadata": {
+            "name": "Synthetic Tier Unused",
+            "price": 400,
+            "currency": "THB"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/membership/tiers/200200000000000000000004 -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,314 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000013",
+    "body": {
+      "tracking_link": "https://involve.example.invalid/nineteen"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1263",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4ef-t5WiRmKm5VSydk3T82zwrSKyvDo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "is_require_approval": 0,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "marketplace_store_offer": false,
+      "special_commissions": [],
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "status": "approved",
+      "is_global": false,
+      "_id": "360100000000000000000013",
+      "offer_id": 7019,
+      "merchant_id": 7019,
+      "source": "involve",
+      "offer_name": "Synthetic Programme 19",
+      "countries_iso": [
+        "TH"
+      ],
+      "currency": "THB",
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:38:00.000Z",
+      "disabled": false,
+      "cashback_allowed": true,
+      "brand_id": "360200000000000000000001",
+      "commissions": [
+        {
+          "Commission": "5%"
+        }
+      ],
+      "max_cap": 100,
+      "fee_mode": "auto",
+      "extra_store": false,
+      "is_platform": false,
+      "lookup_value": "synthetic-one",
+      "tracking_link": "https://involve.example.invalid/nineteen",
+      "preview_url": "https://one.example.invalid/",
+      "merchant_domains": [
+        "one.example.invalid"
+      ],
+      "offer_display_tags": [],
+      "app_deeplink": "https://app.gogocash.co/shop/360100000000000000000013?currency=THB&affNetwork=involve_asia",
+      "commission_store": 0,
+      "competitor_rates": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:38:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "offer.updated",
+        "entity_type": "offer",
+        "entity_id": "360100000000000000000013",
+        "summary": "Changed tracking link on Synthetic Programme 19: https://involve.example.invalid/one → https://involve.example.invalid/nineteen",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq",
+          "changes": [
+            {
+              "field": "tracking_link",
+              "from": "https://involve.example.invalid/one",
+              "to": "https://involve.example.invalid/nineteen"
+            }
+          ],
+          "brand_id": "360200000000000000000001",
+          "subject_ids": [
+            "360200000000000000000001"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000013"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "currency": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "commission_store": 1,
+          "fee_mode": 1,
+          "competitor_rates": 1,
+          "max_cap": 1,
+          "product_type": 1,
+          "all_product_types": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1,
+          "upsize_special_commission": 1,
+          "upsize_max_cap": 1,
+          "upsize_all_product_types": 1,
+          "upsize_product_types": 1,
+          "tracking_period_mode": 1,
+          "tracking_mode": 1,
+          "confirm_mode": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "flow_type": 1,
+          "tracking_subtitle": 1,
+          "confirm_subtitle": 1,
+          "custom_terms": 1,
+          "note_to_user": 1,
+          "affiliate_network_id": 1,
+          "deeplink_store_id": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1,
+          "shop_now_url": 1,
+          "disabled": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000013"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000013"
+          }
+        },
+        "update": {
+          "$set": {
+            "lookup_value": "synthetic-one",
+            "offer_display_tags": [],
+            "disabled": false,
+            "commission_store": 0,
+            "max_cap": 100,
+            "extra_store": false,
+            "is_platform": false,
+            "tracking_link": "https://involve.example.invalid/nineteen",
+            "app_deeplink": "https://app.gogocash.co/shop/360100000000000000000013?currency=THB&affNetwork=involve_asia",
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_terms_versions",
+        "document": {
+          "scope": "offer",
+          "effective_from": {
+            "$date": "2026-11-15T05:38:00.000Z"
+          },
+          "before": {
+            "max_cap": 100,
+            "member_rate": null,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 100,
+            "member_rate": 0,
+            "cap_currency": "THB"
+          },
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "actor_role": "superadmin",
+          "offer_ref": {
+            "$oid": "360100000000000000000013"
+          },
+          "offer_source": "involve",
+          "offer_id": 7019,
+          "recorded_at": {
+            "$date": "2026-11-15T05:38:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000013"
+            },
+            "app_deeplink": "https://app.gogocash.co/shop/360100000000000000000013?currency=THB&affNetwork=involve_asia",
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 0,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": false,
+            "fee_mode": "auto",
+            "is_platform": false,
+            "lookup_value": "synthetic-one",
+            "max_cap": 100,
+            "merchant_domains": [
+              "one.example.invalid"
+            ],
+            "merchant_id": 7019,
+            "offer_display_tags": [],
+            "offer_id": 7019,
+            "offer_name": "Synthetic Programme 19",
+            "preview_url": "https://one.example.invalid/",
+            "source": "involve",
+            "tracking_link": "https://involve.example.invalid/nineteen",
+            "updatedAt": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            }
+          }
+        }
+      ],
+      "brand_terms_versions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af945380305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_role": "superadmin",
+            "after": {
+              "cap_currency": "THB",
+              "max_cap": 100,
+              "member_rate": 0
+            },
+            "before": {
+              "cap_currency": "THB",
+              "max_cap": 100,
+              "member_rate": null
+            },
+            "effective_from": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "offer_id": 7019,
+            "offer_ref": {
+              "$oid": "360100000000000000000013"
+            },
+            "offer_source": "involve",
+            "recorded_at": {
+              "$date": "2026-11-15T05:38:00.000Z"
+            },
+            "scope": "offer"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": []
+  }
+}

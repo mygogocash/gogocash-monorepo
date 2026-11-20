@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/country-membership",
+    "body": {
+      "market": "TH",
+      "op": "remove"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "20",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"14-rumilYGrjcr/PTpDdNhJs0rgb14\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "countries_iso": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:11:00.000Z"
+            }
+          },
+          "$pull": {
+            "countries_iso": "TH"
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000001"
+            },
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": true,
+            "merchant_id": 7001,
+            "offer_id": 7001,
+            "offer_name": "Synthetic Programme 1",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T06:11:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": []
+  }
+}

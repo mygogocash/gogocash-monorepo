@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/200500000000000000000002",
+    "body": {
+      "price": 99
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "175",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"af-UZRtPTAVBP1e90GldK5O21Jy2sQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T11:15:00.000Z",
+      "path": "/admin/subscription/plans/200500000000000000000002"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/plans/200500000000000000000002 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

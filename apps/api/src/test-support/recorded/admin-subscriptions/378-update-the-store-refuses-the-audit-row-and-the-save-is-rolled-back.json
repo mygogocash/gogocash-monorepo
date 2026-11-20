@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/200500000000000000000002",
+    "body": {
+      "price": 99
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "151",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"97-NAIn4vJevXMfwHldp8Q4RpRz2Yo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:18:00.000Z",
+      "path": "/admin/subscription/plans/200500000000000000000002"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "price": 99,
+            "updatedAt": {
+              "$date": "2026-11-15T11:18:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:18:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "subscription_plan.updated",
+          "entity_type": "subscription_plan",
+          "entity_id": "200500000000000000000002",
+          "summary": "price 129 <U+2192> 99",
+          "metadata": {
+            "changes": [
+              {
+                "field": "price",
+                "from": 129,
+                "to": 99
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/plans/200500000000000000000002 -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

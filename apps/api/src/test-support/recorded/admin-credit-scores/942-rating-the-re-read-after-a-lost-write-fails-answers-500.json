@@ -1,0 +1,253 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/rating"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "113",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"71-u7LoML0cKASHgTvWJrkbCAGsCB0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T20:42:00.000Z",
+      "path": "/user/rating"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000005"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "conversions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$oid": "200100000000000000000005"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "total": {
+                "$sum": "$sale_amount"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "creditscoreaudits",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000005"
+          },
+          "end_date": {
+            "$gt": {
+              "$date": "2026-11-15T20:42:00.000Z"
+            }
+          },
+          "last_verified_at": {
+            "$gte": {
+              "$date": "2026-11-14T20:42:00.000Z"
+            }
+          },
+          "provider_entitlement_id": "gogopass",
+          "provider_environment": "production",
+          "provider_product_id": {
+            "$in": [
+              "gogopass_annual_thb_v2",
+              "gogopass_monthly_thb_v2"
+            ]
+          },
+          "source": "revenuecat",
+          "start_date": {
+            "$lte": {
+              "$date": "2026-11-15T20:42:00.000Z"
+            }
+          },
+          "status": "active",
+          "tier_id": {
+            "$oid": "200200000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "referred_by": "200100000000000000000005"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000005"
+          },
+          "credit_score": null,
+          "credit_tier": null
+        },
+        "update": {
+          "$set": {
+            "credit_score": 63,
+            "credit_tier": "Bronze",
+            "updatedAt": {
+              "$date": "2026-11-15T20:42:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200100000000000000000005"
+            },
+            "createdAt": {
+              "$date": "2026-08-15T05:00:00.000Z"
+            },
+            "credit_score": 321,
+            "credit_tier": "Silver",
+            "email": "member.5@example.invalid",
+            "id_firebase": "synthetic-firebase-5",
+            "market": "VN",
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "username": "synthetic_five"
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/rating -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

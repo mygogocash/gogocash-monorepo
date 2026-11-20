@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000063",
+    "body": {
+      "offer_name_display": "X"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-DhOcOZh2OV5cz5pnsM+YtWlCNP8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Offer not found",
+      "timestamp": "2026-11-15T05:12:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000063"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000063 -> 404: Offer not found",
+          "HttpException: Offer not found"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

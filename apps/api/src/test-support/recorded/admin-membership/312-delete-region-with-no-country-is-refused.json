@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/membership/tiers/200200000000000000000004"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "173",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ad-tEp7ajg4zn9ZVmautNOCTtGYvGU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T10:12:00.000Z",
+      "path": "/admin/membership/tiers/200200000000000000000004"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "DELETE /admin/membership/tiers/200200000000000000000004 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

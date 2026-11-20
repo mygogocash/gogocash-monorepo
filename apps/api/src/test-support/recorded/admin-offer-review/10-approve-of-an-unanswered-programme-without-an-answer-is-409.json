@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000002/approve"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "262",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"106-k3FGlPDZjAXWCVLnJ3Gb+CnFFMk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Answer \"Partner allows cashback\" (Yes or No) before this programme can be approved or switched on.",
+      "code": "CASHBACK_ALLOWED_UNANSWERED",
+      "timestamp": "2026-11-15T05:10:00.000Z",
+      "path": "/admin/offer/360100000000000000000002/approve"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/360100000000000000000002/approve -> 409: Answer \"Partner allows cashback\" (Yes or No) before this programme can be approved or switched on.",
+          "ConflictException: Answer \"Partner allows cashback\" (Yes or No) before this programme can be approved or switched on."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

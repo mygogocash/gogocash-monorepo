@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/user/rating"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "131",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"83-MqMp9F2XT9dZRMN9/ho55J14wxc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 20010000000000000000003c not found",
+      "timestamp": "2026-11-15T20:31:00.000Z",
+      "path": "/user/rating"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "20010000000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /user/rating -> 404: User 20010000000000000000003c not found",
+          "NotFoundException: User 20010000000000000000003c not found"
+        ]
+      }
+    ]
+  }
+}

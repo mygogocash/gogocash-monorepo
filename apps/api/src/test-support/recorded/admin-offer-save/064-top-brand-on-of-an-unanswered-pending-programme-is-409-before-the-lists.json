@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000002",
+    "body": {
+      "extra_store": "true"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "261",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"105-wSPdP8kdQB4wkYpceNJl3OT0EG4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Answer \"Partner allows cashback\" (Yes or No) before this programme can be approved or switched on.",
+      "code": "CASHBACK_ALLOWED_UNANSWERED",
+      "timestamp": "2026-11-15T06:04:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000002"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "status": 1,
+          "disabled": 1,
+          "extra_store": 1,
+          "partner_availability": 1,
+          "cashback_allowed": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "source": 1,
+          "tracking_link": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000002 -> 409: Answer \"Partner allows cashback\" (Yes or No) before this programme can be approved or switched on.",
+          "ConflictException: Answer \"Partner allows cashback\" (Yes or No) before this programme can be approved or switched on."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

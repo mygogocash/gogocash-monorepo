@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/commission-management/deeplink",
+    "body": {
+      "offerId": "",
+      "deeplink": "https://app.example.invalid/x"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-duFw/w2FDfXO3eEWlbVqHpvZS+c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "offerId should not be empty",
+      "timestamp": "2026-11-15T06:11:00.000Z",
+      "path": "/admin/commission-management/deeplink"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/commission-management/deeplink -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "partner": []
+  }
+}

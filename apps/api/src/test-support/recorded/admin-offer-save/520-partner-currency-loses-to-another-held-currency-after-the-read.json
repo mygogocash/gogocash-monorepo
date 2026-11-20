@@ -1,0 +1,143 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000009/partner-currency",
+    "body": {
+      "currency": "VND",
+      "max_cap": 5,
+      "upsize_max_cap": 2
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "289",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"121-+Kkai538+QvvimZm+9WyR88G9+w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This program no longer waits on that partner currency, so nothing was saved. Reload the program to see its currency now.",
+      "code": "PARTNER_CURRENCY_NOT_HELD",
+      "timestamp": "2026-11-15T13:40:00.000Z",
+      "path": "/admin/offer/360100000000000000000009/partner-currency"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          },
+          "currency": "THB",
+          "max_cap": 100,
+          "upsize_max_cap": 20,
+          "partner_currency_held.currency": "VND",
+          "partner_currency_held.kept": "THB"
+        },
+        "update": {
+          "$unset": {
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "VND",
+            "cap_currency": "USD",
+            "max_cap": 5,
+            "upsize_max_cap": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T13:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000009"
+            },
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": false,
+            "fee_mode": "auto",
+            "is_platform": false,
+            "lookup_value": "synthetic-one",
+            "max_cap": 100,
+            "merchant_domains": [
+              "one.example.invalid"
+            ],
+            "merchant_id": 7009,
+            "offer_display_tags": [],
+            "offer_id": 7009,
+            "offer_name": "Synthetic Programme 9",
+            "partner_currency_held": {
+              "currency": "IDR",
+              "kept": "THB",
+              "since": {
+                "$date": "2026-11-01T05:00:00.000Z"
+              }
+            },
+            "preview_url": "https://one.example.invalid/",
+            "source": "involve",
+            "status": "approved",
+            "tracking_link": "https://involve.example.invalid/one",
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "upsize_max_cap": 20
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000009/partner-currency -> 409: This program no longer waits on that partner currency, so nothing was saved. Reload the program to see its currency now.",
+          "ConflictException: This program no longer waits on that partner currency, so nothing was saved. Reload the program to see its currency now."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

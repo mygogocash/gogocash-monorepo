@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/upsize",
+    "body": {
+      "upsize_start_date": "2026-11-20",
+      "upsize_end_date": "2026-11-22",
+      "upsize_special_commission": 3.2,
+      "upsize_max_cap": 50,
+      "upsize_max_cap_currency": "THB"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "207",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cf-5+VWLj7onnDDpPWFC+abE+TsKzM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T10:00:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/upsize"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/upsize -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

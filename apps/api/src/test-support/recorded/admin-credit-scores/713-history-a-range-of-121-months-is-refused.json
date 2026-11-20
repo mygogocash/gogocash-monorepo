@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/200100000000000000000001/history?from=2016-11&to=2026-11"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-nPDE+YbqDa1TCjnib07pUMAr1qQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Ask for 120 months or fewer.",
+      "timestamp": "2026-11-15T16:53:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000001/history?from=[redacted]&to=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "createdAt": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/200100000000000000000001/history?from=[redacted]&to=[redacted] -> 400: Ask for 120 months or fewer.",
+          "BadRequestException: Ask for 120 months or fewer."
+        ]
+      }
+    ]
+  }
+}

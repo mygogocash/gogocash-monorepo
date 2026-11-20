@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/commission-management/deeplink",
+    "body": {
+      "offerId": "360100000000000000000001",
+      "deeplink": "https://app.example.invalid/x"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-8bEQKOVRsePFTvIwD5/H1LpfSXU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:17:00.000Z",
+      "path": "/admin/commission-management/deeplink"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/commission-management/deeplink -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "partner": []
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/200600000000000000000007/pause",
+    "body": {}
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-QNACAyW6s5zowEIHnbpr9/uMReg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T17:05:00.000Z",
+      "path": "/admin/subscription/subscriptions/200600000000000000000007/pause"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "200600000000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/subscriptions/200600000000000000000007/pause -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000001/tier",
+    "body": {
+      "tierId": "200200000000000000000001"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-85vFu+u2PBh2Z4J/v13/xRHrXxM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T15:20:00.000Z",
+      "path": "/admin/membership/users/200100000000000000000001/tier"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/membership/users/200100000000000000000001/tier -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

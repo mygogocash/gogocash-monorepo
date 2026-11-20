@@ -1,0 +1,256 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/subscriptions?status=active"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3002",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bba-Avi4iCvgq2cIh+bDytrb5jjKt/s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "200600000000000000000001",
+          "user_id": {
+            "_id": "200100000000000000000001",
+            "email": "member.1@example.invalid",
+            "username": "synthetic_one"
+          },
+          "plan_id": {
+            "_id": "200500000000000000000001",
+            "name": "Synthetic Plan Monthly",
+            "price": 49,
+            "currency": "THB",
+            "billing_cycle": "monthly"
+          },
+          "status": "active",
+          "current_period_start": "2026-11-01T05:00:00.000Z",
+          "current_period_end": "2026-12-01T05:00:00.000Z",
+          "paused_at": null,
+          "cancelled_at": null,
+          "createdAt": "2026-11-10T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200600000000000000000002",
+          "user_id": {
+            "_id": "200100000000000000000002",
+            "email": "member.2@example.invalid",
+            "username": "synthetic_two"
+          },
+          "plan_id": {
+            "_id": "200500000000000000000001",
+            "name": "Synthetic Plan Monthly",
+            "price": 49,
+            "currency": "THB",
+            "billing_cycle": "monthly"
+          },
+          "status": "active",
+          "current_period_start": "2026-11-01T05:00:00.000Z",
+          "current_period_end": "2026-12-01T05:00:00.000Z",
+          "paused_at": null,
+          "cancelled_at": null,
+          "createdAt": "2026-11-09T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200600000000000000000004",
+          "user_id": {
+            "_id": "200100000000000000000004",
+            "email": "member.4@example.invalid",
+            "username": "synthetic_four"
+          },
+          "plan_id": {
+            "_id": "200500000000000000000003",
+            "name": "Synthetic Plan Yearly",
+            "price": 490,
+            "currency": "THB",
+            "billing_cycle": "yearly"
+          },
+          "status": "active",
+          "current_period_start": "2026-11-01T05:00:00.000Z",
+          "current_period_end": "2026-12-01T05:00:00.000Z",
+          "paused_at": null,
+          "cancelled_at": null,
+          "createdAt": "2026-11-07T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200600000000000000000008",
+          "user_id": {
+            "_id": "200100000000000000000001",
+            "email": "member.1@example.invalid",
+            "username": "synthetic_one"
+          },
+          "plan_id": {
+            "_id": "200500000000000000000003",
+            "name": "Synthetic Plan Yearly",
+            "price": 490,
+            "currency": "THB",
+            "billing_cycle": "yearly"
+          },
+          "status": "active",
+          "current_period_start": "2026-11-01T05:00:00.000Z",
+          "current_period_end": "2026-12-01T05:00:00.000Z",
+          "paused_at": null,
+          "cancelled_at": null,
+          "createdAt": "2026-11-03T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "200600000000000000000009",
+          "user_id": {
+            "_id": "200100000000000000000007",
+            "email": "member.7@example.invalid",
+            "username": "synthetic_seven"
+          },
+          "plan_id": {
+            "_id": "200500000000000000000002",
+            "name": "Synthetic Plan Quarterly",
+            "price": 129,
+            "currency": "THB",
+            "billing_cycle": "quarterly"
+          },
+          "status": "active",
+          "current_period_start": "2026-11-01T05:00:00.000Z",
+          "current_period_end": "2026-12-01T05:00:00.000Z",
+          "paused_at": null,
+          "cancelled_at": null,
+          "createdAt": "2026-11-02T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        },
+        {
+          "_id": "20060000000000000000000a",
+          "user_id": null,
+          "plan_id": {
+            "_id": "200500000000000000000001",
+            "name": "Synthetic Plan Monthly",
+            "price": 49,
+            "currency": "THB",
+            "billing_cycle": "monthly"
+          },
+          "status": "active",
+          "current_period_start": "2026-11-01T05:00:00.000Z",
+          "current_period_end": "2026-12-01T05:00:00.000Z",
+          "paused_at": null,
+          "cancelled_at": null,
+          "createdAt": "2026-10-30T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 6,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200500000000000000000001"
+              },
+              {
+                "$oid": "200500000000000000000002"
+              },
+              {
+                "$oid": "200500000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "price": 1,
+          "currency": 1,
+          "billing_cycle": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "active"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "status": "active"
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000001"
+              },
+              {
+                "$oid": "200100000000000000000002"
+              },
+              {
+                "$oid": "200100000000000000000004"
+              },
+              {
+                "$oid": "200100000000000000000007"
+              },
+              {
+                "$oid": "200100000000000000000046"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

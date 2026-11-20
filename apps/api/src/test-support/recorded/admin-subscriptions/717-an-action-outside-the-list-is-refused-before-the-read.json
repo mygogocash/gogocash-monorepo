@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/200600000000000000000001/refund",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-t8QyZqQckCKv2owtYl6yjHyQYhw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The action you provided is not valid.",
+      "timestamp": "2026-11-15T16:57:00.000Z",
+      "path": "/admin/subscription/subscriptions/200600000000000000000001/refund"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/subscriptions/200600000000000000000001/refund -> 400: The action you provided is not valid.",
+          "BadRequestException: The action you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,169 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/summary?search=member"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-lboW6q334Z2cJJCl72GNZITzV6A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "Bronze": 4,
+          "Gold": 1,
+          "Platinum": 1,
+          "Silver": 1,
+          "none": 3
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T08:34:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T08:34:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.summary_viewed",
+        "entity_type": "credit_score",
+        "summary": "Viewed credit score counts",
+        "metadata": {
+          "result_count": 10,
+          "query_kind": "text",
+          "query_len": 6,
+          "subject_ids": [
+            "20010000000000000000000a",
+            "200100000000000000000009",
+            "200100000000000000000008",
+            "200100000000000000000007",
+            "200100000000000000000006",
+            "200100000000000000000005",
+            "200100000000000000000004",
+            "200100000000000000000003",
+            "200100000000000000000002",
+            "200100000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T08:34:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "email": {
+                    "$regex": "member",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "username": {
+                    "$regex": "member",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": "$credit_tier",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "$or": [
+            {
+              "email": {
+                "$regex": "member",
+                "$options": "i"
+              }
+            },
+            {
+              "username": {
+                "$regex": "member",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 100,
+        "sort": [
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": {
+          "_id": 1
+        },
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:34:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.summary_viewed",
+          "entity_type": "credit_score",
+          "summary": "Viewed credit score counts",
+          "metadata": {
+            "result_count": 10,
+            "query_kind": "text",
+            "query_len": 6,
+            "subject_ids": [
+              "20010000000000000000000a",
+              "200100000000000000000009",
+              "200100000000000000000008",
+              "200100000000000000000007",
+              "200100000000000000000006",
+              "200100000000000000000005",
+              "200100000000000000000004",
+              "200100000000000000000003",
+              "200100000000000000000002",
+              "200100000000000000000001"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T08:34:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/tracking",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "171",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ab-OnmYhJ9sIRDKtPocHTA240CMrt8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Provide tracking_link and/or merchant_domains",
+      "timestamp": "2026-11-15T11:41:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/tracking"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/tracking -> 400: Provide tracking_link and/or merchant_domains",
+          "BadRequestException: Provide tracking_link and/or merchant_domains"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

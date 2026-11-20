@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/200600000000000000000001/pause",
+    "body": {}
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "208",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d0-I2QQKMLDKClCAHX2SKV0gykIzzk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T05:08:00.000Z",
+      "path": "/admin/subscription/subscriptions/200600000000000000000001/pause"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/subscriptions/200600000000000000000001/pause -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

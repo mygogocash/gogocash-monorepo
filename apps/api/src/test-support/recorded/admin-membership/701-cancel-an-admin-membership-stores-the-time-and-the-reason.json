@@ -1,0 +1,109 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000001/cancel",
+    "body": {
+      "reason": "Synthetic reason one"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "445",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1bd-e1Te/f4DYmX+H01FFyyOTt8GprI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200300000000000000000001",
+      "user_id": "200100000000000000000001",
+      "tier_id": "200200000000000000000002",
+      "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+      "status": "cancelled",
+      "start_date": "2026-10-15T05:00:00.000Z",
+      "end_date": "2026-12-15T05:00:00.000Z",
+      "cancelled_at": "2026-11-15T16:41:00.000Z",
+      "cancellation_reason": "Synthetic reason one",
+      "source": "admin",
+      "createdAt": "2026-11-10T05:00:00.000Z",
+      "updatedAt": "2026-11-15T16:41:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000001"
+          },
+          "source": {
+            "$in": [
+              "admin",
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "cancelled",
+            "cancelled_at": {
+              "$date": "2026-11-15T16:41:00.000Z"
+            },
+            "cancellation_reason": "Synthetic reason one",
+            "updatedAt": {
+              "$date": "2026-11-15T16:41:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "memberships": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200300000000000000000001"
+            },
+            "cancellation_reason": "Synthetic reason one",
+            "cancelled_at": {
+              "$date": "2026-11-15T16:41:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-10T05:00:00.000Z"
+            },
+            "end_date": {
+              "$date": "2026-12-15T05:00:00.000Z"
+            },
+            "source": "admin",
+            "start_date": {
+              "$date": "2026-10-15T05:00:00.000Z"
+            },
+            "status": "cancelled",
+            "tier_assignment_started_at": {
+              "$date": "2026-10-15T05:00:00.000Z"
+            },
+            "tier_id": {
+              "$oid": "200200000000000000000002"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T16:41:00.000Z"
+            },
+            "user_id": {
+              "$oid": "200100000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

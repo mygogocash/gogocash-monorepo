@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-nufnRROZpRhtuPd/5/70f3q6qlI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "left_this_month": 0,
+          "paid_this_month": null
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T14:18:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -44,6 +44,7 @@ import {
   AdminInviteStateSchema,
 } from './schemas/admin-invite-state.schema';
 import { DashboardController } from './dashboard/dashboard.controller';
+import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard/dashboard-members.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
 import { MemberSummaryController } from './member-summary/member-summary.controller';
 import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary/member-summary.mongo.adapter';
@@ -634,6 +635,10 @@ import {
     // #6402 Part 8: the closed-beta invite's member read (User model).
     CLOSED_BETA_INVITE_PORT_PROVIDER,
     DashboardService,
+    // #6402 Part 10: the dashboard's member counts, member mix and growth
+    // reads' port (User, UserMyCashback, Deeplink, Conversion, Point and
+    // Withdraw models).
+    DASHBOARD_MEMBERS_PORT_PROVIDER,
     WithdrawalDetailService,
     MemberSummaryService,
     // #6402 Part 6: the withdrawal detail's and the member summary's reads'

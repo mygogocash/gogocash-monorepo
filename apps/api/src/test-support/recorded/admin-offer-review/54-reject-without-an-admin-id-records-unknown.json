@@ -1,0 +1,232 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000005/reject",
+    "body": {
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1007",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3ef-PeXqcJWsUY308iHCGUATNIkXwGc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "merchant_domains": [],
+      "is_require_approval": 0,
+      "tracking_period_mode": "auto",
+      "flow_type": "three_step",
+      "marketplace_store_offer": false,
+      "special_commissions": [],
+      "extra_point": 1,
+      "product_type": [],
+      "upsize_start_date": null,
+      "upsize_end_date": null,
+      "upsize_start_time": null,
+      "upsize_end_time": null,
+      "upsize_special_commission": null,
+      "upsize_max_cap": null,
+      "partner_availability": "unknown",
+      "partner_last_sync_state": "never",
+      "affiliate_network_id": null,
+      "deeplink_store_id": null,
+      "is_global": false,
+      "is_platform": false,
+      "_id": "360100000000000000000005",
+      "offer_id": 7005,
+      "merchant_id": 7005,
+      "source": "involve",
+      "offer_name": "Synthetic Programme 5",
+      "countries_iso": [
+        "TH"
+      ],
+      "currency": "THB",
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:54:00.000Z",
+      "status": "rejected",
+      "disabled": false,
+      "cashback_allowed": true,
+      "commission_store": 3,
+      "commissions": [
+        {
+          "Commission": "5%"
+        }
+      ],
+      "extra_store": false,
+      "rejection_reason": "Synthetic reason",
+      "reviewed_at": "2026-11-15T05:54:00.000Z",
+      "reviewed_by": "unknown",
+      "competitor_rates": []
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T05:54:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "unknown",
+        "actor_label": "unknown",
+        "action": "offer.rejected",
+        "entity_type": "offer",
+        "entity_id": "360100000000000000000005",
+        "summary": "Rejected offer",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000005"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "extra_store": false,
+            "reviewed_by": "unknown",
+            "reviewed_at": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            },
+            "rejection_reason": "Synthetic reason",
+            "updatedAt": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            }
+          },
+          "$pull": {
+            "brands": {
+              "offerId": "360100000000000000000005"
+            },
+            "brandsDesktop": {
+              "offerId": "360100000000000000000005"
+            },
+            "brandsMobile": {
+              "offerId": "360100000000000000000005"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000005"
+            },
+            "cashback_allowed": true,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": false,
+            "merchant_id": 7005,
+            "offer_id": 7005,
+            "offer_name": "Synthetic Programme 5",
+            "rejection_reason": "Synthetic reason",
+            "reviewed_at": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            },
+            "reviewed_by": "unknown",
+            "source": "involve",
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            }
+          }
+        }
+      ],
+      "topbrandconfigs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360800000000000000000001"
+            },
+            "brands": [
+              {
+                "cashback": "",
+                "offerId": "360100000000000000000001"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "",
+                "offerId": "360100000000000000000001"
+              },
+              {
+                "cashback": "",
+                "offerId": "360100000000000000000009"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "",
+                "offerId": "360100000000000000000001"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2026-11-15T05:54:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": []
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/not-an-id/partner-currency",
+    "body": {
+      "currency": "VND",
+      "max_cap": 5,
+      "upsize_max_cap": 2
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-b1vAdFKy8q4Fc6xw9/KZc9fuwLk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The id you provided is not valid.",
+      "timestamp": "2026-11-15T13:23:00.000Z",
+      "path": "/admin/offer/not-an-id/partner-currency"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/not-an-id/partner-currency -> 400: The id you provided is not valid.",
+          "BadRequestException: The id you provided is not valid."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

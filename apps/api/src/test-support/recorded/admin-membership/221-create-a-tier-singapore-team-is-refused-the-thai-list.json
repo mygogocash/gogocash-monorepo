@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/membership/tiers",
+    "body": {
+      "name": "Synthetic Tier Created"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-H/6v09OaYJ6kSWXhf2RE20rBiwI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Only admins whose markets include Thailand can change the membership tiers.",
+      "timestamp": "2026-11-15T08:41:00.000Z",
+      "path": "/admin/membership/tiers"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/membership/tiers -> 403: Only admins whose markets include Thailand can change the membership tiers.",
+          "ForbiddenException: Only admins whose markets include Thailand can change the membership tiers."
+        ]
+      }
+    ]
+  }
+}

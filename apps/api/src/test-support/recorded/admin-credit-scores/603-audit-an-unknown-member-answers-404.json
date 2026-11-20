@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/20010000000000000000003c/audit"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-zFdSLsC0o599EowTwHwL5A757Ig\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 20010000000000000000003c not found",
+      "timestamp": "2026-11-15T15:03:00.000Z",
+      "path": "/admin/credit-scores/20010000000000000000003c/audit"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "20010000000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/20010000000000000000003c/audit -> 404: User 20010000000000000000003c not found",
+          "NotFoundException: User 20010000000000000000003c not found"
+        ]
+      }
+    ]
+  }
+}

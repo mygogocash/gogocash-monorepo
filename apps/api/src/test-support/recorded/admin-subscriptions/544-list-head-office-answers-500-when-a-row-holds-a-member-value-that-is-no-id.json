@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/subscriptions"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-oUwQZID7gi38PjKSz0aB7Pvnf14\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T14:04:00.000Z",
+      "path": "/admin/subscription/subscriptions"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200500000000000000000001"
+              },
+              {
+                "$oid": "200500000000000000000002"
+              },
+              {
+                "$oid": "200500000000000000000002"
+              },
+              {
+                "$oid": "200500000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "name": 1,
+          "price": 1,
+          "currency": 1,
+          "billing_cycle": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {},
+        "limit": 20,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/subscription/subscriptions -> 500: Cast to ObjectId failed for value \"not-an-id\" (type string) at path \"_id\" for model \"User\"",
+          "CastError: Cast to ObjectId failed for value \"not-an-id\" (type string) at path \"_id\" for model \"User\""
+        ]
+      }
+    ]
+  }
+}
