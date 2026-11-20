@@ -1,0 +1,93 @@
+{
+  "call": {
+    "service": "ClosedBetaInviteService",
+    "method": "sendInvites",
+    "input": {
+      "url": "https://play.example.invalid/apps/testing/synthetic",
+      "appVersion": "0.3.1",
+      "recipients": [
+        {
+          "email": "known.member@example.invalid"
+        },
+        {
+          "email": "nobody.synthetic@example.invalid"
+        },
+        {
+          "email": "plus+tag.synthetic@example.invalid"
+        }
+      ]
+    }
+  },
+  "output": {
+    "answer": {
+      "dryRun": false,
+      "sent": 1,
+      "failed": 2,
+      "results": [
+        {
+          "email": "known.member@example.invalid",
+          "status": "failed",
+          "userId": "64028c010000000000000001",
+          "error": "Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues."
+        },
+        {
+          "email": "nobody.synthetic@example.invalid",
+          "status": "failed",
+          "userId": "see Profile after install",
+          "error": "send failed"
+        },
+        {
+          "email": "plus+tag.synthetic@example.invalid",
+          "status": "sent",
+          "userId": "64028c010000000000000002",
+          "providerMessageId": "synthetic-message-3"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"email\":{\"$regex\":\"^known\\\\.member@example\\\\.invalid$\",\"$options\":\"i\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"email\":{\"$regex\":\"^nobody\\\\.synthetic@example\\\\.invalid$\",\"$options\":\"i\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"email\":{\"$regex\":\"^plus\\\\+tag\\\\.synthetic@example\\\\.invalid$\",\"$options\":\"i\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "sends": [
+      {
+        "to": "known.member@example.invalid",
+        "locale": "en",
+        "url": "https://play.example.invalid/apps/testing/synthetic",
+        "userId": "64028c010000000000000001",
+        "appVersion": "0.3.1"
+      },
+      {
+        "to": "nobody.synthetic@example.invalid",
+        "locale": "en",
+        "url": "https://play.example.invalid/apps/testing/synthetic",
+        "userId": "see Profile after install",
+        "appVersion": "0.3.1"
+      },
+      {
+        "to": "plus+tag.synthetic@example.invalid",
+        "locale": "en",
+        "url": "https://play.example.invalid/apps/testing/synthetic",
+        "userId": "64028c010000000000000002",
+        "appVersion": "0.3.1"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Closed-beta invite send failed: rate_limited."
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Closed-beta invite send failed: internal."
+        ]
+      }
+    ],
+    "failedCalls": []
+  }
+}

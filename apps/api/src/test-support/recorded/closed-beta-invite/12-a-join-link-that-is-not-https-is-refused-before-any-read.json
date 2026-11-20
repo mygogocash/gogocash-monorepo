@@ -1,0 +1,25 @@
+{
+  "call": {
+    "service": "ClosedBetaInviteService",
+    "method": "sendInvites",
+    "input": {
+      "url": "http://play.example.invalid/apps/testing/synthetic",
+      "appVersion": "0.3.1",
+      "recipients": [
+        {
+          "email": "known.member@example.invalid"
+        }
+      ]
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "message": "Play join URL must be an https:// Google Play closed-testing link"
+  },
+  "effects": {
+    "commands": [],
+    "sends": [],
+    "logs": [],
+    "failedCalls": []
+  }
+}

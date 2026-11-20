@@ -1,0 +1,185 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/universal-search?q=MIS-0606&limit=20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2459",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99b-D9sKjI6zcT+ZugLEq9CqRWKr7MM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "query": "MIS-0606",
+      "searched_as": [
+        "order_number"
+      ],
+      "chains": [
+        {
+          "member": {
+            "_id": "64024c010000000000000022",
+            "email": "m***@example.invalid",
+            "market": "TH"
+          },
+          "member_missing": false,
+          "matched_by": [
+            "order_number"
+          ],
+          "conversions": [
+            {
+              "conversion_id": "640240935",
+              "offer_name": "Synthetic Shop A",
+              "status": "pending",
+              "order_number": "MIS-0606",
+              "market": "TH",
+              "datetime_conversion": "2026-10-03T05:35:00.000Z"
+            },
+            {
+              "conversion_id": "640240934",
+              "offer_name": "Synthetic Shop A",
+              "status": "pending",
+              "order_number": "MIS-0606",
+              "market": "TH",
+              "datetime_conversion": "2026-10-03T05:34:00.000Z"
+            },
+            {
+              "conversion_id": "640240933",
+              "offer_name": "Synthetic Shop A",
+              "status": "pending",
+              "order_number": "MIS-0606",
+              "market": "TH",
+              "datetime_conversion": "2026-10-03T05:33:00.000Z"
+            },
+            {
+              "conversion_id": "640240932",
+              "offer_name": "Synthetic Shop A",
+              "status": "pending",
+              "order_number": "MIS-0606",
+              "market": "TH",
+              "datetime_conversion": "2026-10-03T05:32:00.000Z"
+            },
+            {
+              "conversion_id": "640240931",
+              "offer_name": "Synthetic Shop A",
+              "status": "pending",
+              "order_number": "MIS-0606",
+              "market": "TH",
+              "datetime_conversion": "2026-10-03T05:31:00.000Z"
+            },
+            {
+              "conversion_id": "640240930",
+              "offer_name": "Synthetic Shop A",
+              "status": "pending",
+              "order_number": "MIS-0606",
+              "market": "TH",
+              "datetime_conversion": "2026-10-03T05:30:00.000Z"
+            }
+          ],
+          "claims": [
+            {
+              "_id": "64024c0300000000000002d5",
+              "order_id": "MIS-0606",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-03T05:25:00.000Z"
+            },
+            {
+              "_id": "64024c0300000000000002d4",
+              "order_id": "MIS-0606",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-03T05:24:00.000Z"
+            },
+            {
+              "_id": "64024c0300000000000002d3",
+              "order_id": "MIS-0606",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-03T05:23:00.000Z"
+            },
+            {
+              "_id": "64024c0300000000000002d2",
+              "order_id": "MIS-0606",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-03T05:22:00.000Z"
+            },
+            {
+              "_id": "64024c0300000000000002d1",
+              "order_id": "MIS-0606",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-03T05:21:00.000Z"
+            },
+            {
+              "_id": "64024c0300000000000002d0",
+              "order_id": "MIS-0606",
+              "status": "pending",
+              "offer_name": "Synthetic Shop A",
+              "purchase_date": "2026-11-10T05:00:00.000Z",
+              "created_at": "2026-10-03T05:20:00.000Z"
+            }
+          ],
+          "taps": [],
+          "payouts": [],
+          "compensations": []
+        }
+      ],
+      "truncated": false
+    }
+  },
+  "effects": {
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T05:00:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "universal_search.viewed",
+        "entity_type": "universal_search",
+        "summary": "Searched members, partner records, claims, payouts and compensations",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "text",
+          "query_len": 8,
+          "subject_ids": [
+            "64024c010000000000000022"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "universal search: the order key missed 6 claimed partner record(s), stale or missing order_number_keys (conversion_id=640240935,640240934,640240933,640240932,640240931)"
+        ]
+      }
+    ],
+    "failedCalls": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"64024c010000000000000022\"}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":10,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"64024c010000000000000022\"}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":10,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"64024c010000000000000022\"}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":10,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"64024c010000000000000022\"}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":10,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*MIS-0606\\\\s*(\\\\||$)\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"64024c010000000000000022\"}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":10,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"order_number_keys\":\"MIS-0606\"},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"hint\":\"conversion_order_number_keys_v1\",\"limit\":20,\"maxTimeMS\":3000}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000022\"}]}},\"sort\":{\"datetime_conversion\":-1},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1,\"source\":1,\"provider_account\":1,\"user_id\":1,\"market\":1,\"tap_id\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"^\\\\s*MIS-0606\\\\s*$\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"^\\\\s*MIS-0606\\\\s*$\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000022\"}]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"user_id\":1,\"purchase_date\":1,\"createdAt\":1,\"offer_snapshot.name\":1,\"partner_record_status\":1,\"partner_record_conversion_ids\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find tracking_taps {\"find\":\"tracking_taps\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000022\"}]}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"offer_id\":1,\"partner\":1,\"flow\":1,\"result\":1,\"occurred_at\":1},\"hint\":\"tracking_tap_member_offer_time_v1\",\"limit\":20,\"maxTimeMS\":3000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000022\"}]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"market\":1},\"limit\":1,\"maxTimeMS\":3000}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000022\"}]},\"type\":\"credit\",\"reward_kind\":\"compensation\"},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"amount\":1,\"currency\":1,\"createdAt\":1,\"compensation_order.partner\":1,\"compensation_order.shop_offer_id\":1,\"compensation_order.shop_name\":1,\"compensation_order.order_number\":1},\"limit\":20,\"maxTimeMS\":3000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"64024c010000000000000022\"}]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"_id\":1,\"user_id\":1,\"status\":1,\"rejection_code\":1,\"amount_net\":1,\"currency\":1,\"market\":1,\"createdAt\":1},\"limit\":20,\"maxTimeMS\":3000}"
+    ]
+  }
+}
