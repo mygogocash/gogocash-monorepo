@@ -7,6 +7,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -21,6 +22,7 @@ import {
   SubscriptionSchema,
 } from './schemas/subscription.schema';
 import { SubscriptionsService } from './subscriptions.service';
+import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
 import { MembershipService } from '../membership/membership.service';
 import {
   MembershipTier,
@@ -69,9 +71,10 @@ suite('rev 3960 races', () => {
     const activity = new AdminActivityService(act);
     subs = new SubscriptionsService(
       new MongoUserReadAdapter(c.model<User>(User.name, UserSchema) as never),
-      plan,
+      new MongoSubscriptionPlansAdapter(plan),
       c.model<Subscription>(Subscription.name, SubscriptionSchema),
       activity,
+      new MongoTransactionAdapter(c),
     );
     mem = new MembershipService(
       c.model<User>(User.name, UserSchema),
