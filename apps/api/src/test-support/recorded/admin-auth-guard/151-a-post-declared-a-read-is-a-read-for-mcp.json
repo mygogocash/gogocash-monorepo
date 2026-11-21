@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/guard-probe/declared-read",
+    "headers": {
+      "authorization": "Bearer <token signed with the recorded secret {\"alg\":\"HS256\",\"typ\":\"JWT\"}.{\"sub\":\"13a001000000000000000002\",\"typ\":\"admin_access\",\"session_channel\":\"mcp\",\"email\":\"admin-2@example.invalid\",\"username\":\"Synthetic Admin 2\",\"role\":\"superadmin\",\"session_version\":3,\"session_generation\":\"recorded-generation-1\",\"iat\":4098411060,\"exp\":4098411960}>"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "321",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"141-9/EtVQVO4TvnaUI5o1Ws8mGTAWU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user": {
+        "sub": "13a001000000000000000002",
+        "typ": "admin_access",
+        "session_channel": "mcp",
+        "email": "admin-2@example.invalid",
+        "username": "Synthetic Admin 2",
+        "role": "superadmin",
+        "session_version": 3,
+        "session_generation": "recorded-generation-1",
+        "iat": 4098411060,
+        "exp": 4098411960,
+        "scope": {
+          "kind": "country",
+          "countryCodes": [
+            "TH"
+          ]
+        }
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "useradmins",
+        "filter": {
+          "_id": {
+            "$oid": "13a001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "role": 1,
+          "session_version": 1,
+          "scope": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"13a001000000000000000002\"}},\"projection\":{\"email\":1,\"username\":1,\"role\":1,\"session_version\":1,\"scope\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}
