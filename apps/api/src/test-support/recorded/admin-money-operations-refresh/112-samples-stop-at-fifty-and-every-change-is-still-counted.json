@@ -1,0 +1,862 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/preview",
+    "body": {
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "5489",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1571-ZGuLWLo9c3Rwl3HRWj5loLMmnyc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0112-no-0001",
+      "expires_at": "2099-11-15T07:07:00.000Z",
+      "summary": {
+        "cohort": "2099-10",
+        "range": {
+          "start_date": "2099-10-01",
+          "end_date": "2099-10-31"
+        },
+        "cohort_before": {
+          "total": 9,
+          "pending": 3,
+          "approved": 3,
+          "rejected": 1,
+          "held": 1,
+          "verdict": "SETTLING"
+        },
+        "partner_rows": 51,
+        "unchanged": 0,
+        "new_rows": 0,
+        "new_rows_by_status": {},
+        "held_rows": 0,
+        "skipped_backwards": 0,
+        "skipped_final": 0,
+        "skipped_never_stored_before_floor": 0,
+        "transitions": {
+          "pending→approved": {
+            "count": 51,
+            "payout_by_currency": {
+              "THB": "51"
+            }
+          }
+        },
+        "newly_approved": {
+          "count": 51,
+          "payout_by_currency": {
+            "THB": "51"
+          }
+        },
+        "samples": [
+          {
+            "conversion_id": "9500",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9501",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9502",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9503",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9504",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9505",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9506",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9507",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9508",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9509",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9510",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9511",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9512",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9513",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9514",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9515",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9516",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9517",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9518",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9519",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9520",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9521",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9522",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9523",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9524",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9525",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9526",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9527",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9528",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9529",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9530",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9531",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9532",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9533",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9534",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9535",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9536",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9537",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9538",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9539",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9540",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9541",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9542",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9543",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9544",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9545",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9546",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9547",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9548",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          },
+          {
+            "conversion_id": "9549",
+            "from": "pending",
+            "to": "approved",
+            "payout": "1",
+            "currency": "THB"
+          }
+        ],
+        "in_lookback": true,
+        "never_stored_floor_cohort": "2026-01",
+        "pages_read": 1,
+        "truncated": false,
+        "bounds": {
+          "preview_max_pages": 50,
+          "apply_max_pages": 500
+        },
+        "enabled": true,
+        "note": "Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply."
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"source\":\"involve\"},{\"source\":{\"$exists\":false}},{\"source\":null}],\"datetime_conversion\":{\"$exists\":true,\"$ne\":null},\"conversion_id\":{\"$gt\":0}}},{\"$project\":{\"cohort\":{\"$dateToString\":{\"format\":\"%Y-%m\",\"date\":\"$datetime_conversion\"}},\"conversion_status\":1,\"payout\":{\"$ifNull\":[\"$payout\",0]},\"updatedAt\":1}},{\"$match\":{\"cohort\":\"2099-10\"}},{\"$group\":{\"_id\":\"$cohort\",\"totalCount\":{\"$sum\":1},\"pendingCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},1,0]}},\"approvedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"approved\"]},1,0]}},\"paidCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"paid\"]},1,0]}},\"rejectedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"rejected\"]},1,0]}},\"quarantinedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"quarantined\"]},1,0]}},\"pendingPayoutThb\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},{\"$isNumber\":\"$payout\"}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[\"$payout\",100]},6]}},100]},0]}},\"newestUpdatedAt\":{\"$max\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},\"$updatedAt\",null]}}}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0112-no-0001\",\"kind\":\"involve.refresh\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"cohort\\\":\\\"2099-10\\\"}\",\"state_hash\":\"00de74260c18522a0ebcd90f4a483fc4a29c697b830be5e090d176d50696c801\",\"summary\":{\"cohort\":\"2099-10\",\"range\":{\"start_date\":\"2099-10-01\",\"end_date\":\"2099-10-31\"},\"cohort_before\":{\"total\":9,\"pending\":3,\"approved\":3,\"rejected\":1,\"held\":1,\"verdict\":\"SETTLING\"},\"partner_rows\":51,\"unchanged\":0,\"new_rows\":0,\"held_rows\":0,\"skipped_backwards\":0,\"skipped_final\":0,\"skipped_never_stored_before_floor\":0,\"transitions\":{\"pending<U+2192>approved\":{\"count\":51,\"payout_by_currency\":{\"THB\":\"51\"}}},\"newly_approved\":{\"count\":51,\"payout_by_currency\":{\"THB\":\"51\"}},\"samples\":[{\"conversion_id\":\"9500\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9501\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9502\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9503\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9504\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9505\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9506\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9507\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9508\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9509\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9510\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9511\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9512\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9513\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9514\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9515\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9516\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9517\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9518\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9519\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9520\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9521\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9522\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9523\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9524\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9525\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9526\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9527\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9528\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9529\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9530\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9531\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9532\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9533\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9534\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9535\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9536\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9537\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9538\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9539\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9540\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9541\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9542\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9543\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9544\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9545\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9546\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9547\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9548\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"},{\"conversion_id\":\"9549\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"1\",\"currency\":\"THB\"}],\"in_lookback\":true,\"never_stored_floor_cohort\":\"2026-01\",\"pages_read\":1,\"truncated\":false,\"bounds\":{\"preview_max_pages\":50,\"apply_max_pages\":500},\"enabled\":true,\"note\":\"Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.\"},\"expires_at\":{\"$date\":\"2099-11-15T07:07:00.000Z\"},\"_id\":{\"$oid\":\"f448c1100305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T06:52:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:52:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c1100305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T06:52:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T07:07:00.000Z"
+            },
+            "kind": "involve.refresh",
+            "params_key": "{\"cohort\":\"2099-10\"}",
+            "state_hash": "00de74260c18522a0ebcd90f4a483fc4a29c697b830be5e090d176d50696c801",
+            "summary": {
+              "bounds": {
+                "apply_max_pages": 500,
+                "preview_max_pages": 50
+              },
+              "cohort": "2099-10",
+              "cohort_before": {
+                "approved": 3,
+                "held": 1,
+                "pending": 3,
+                "rejected": 1,
+                "total": 9,
+                "verdict": "SETTLING"
+              },
+              "enabled": true,
+              "held_rows": 0,
+              "in_lookback": true,
+              "never_stored_floor_cohort": "2026-01",
+              "new_rows": 0,
+              "newly_approved": {
+                "count": 51,
+                "payout_by_currency": {
+                  "THB": "51"
+                }
+              },
+              "note": "Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.",
+              "pages_read": 1,
+              "partner_rows": 51,
+              "range": {
+                "end_date": "2099-10-31",
+                "start_date": "2099-10-01"
+              },
+              "samples": [
+                {
+                  "conversion_id": "9500",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9501",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9502",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9503",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9504",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9505",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9506",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9507",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9508",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9509",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9510",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9511",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9512",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9513",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9514",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9515",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9516",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9517",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9518",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9519",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9520",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9521",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9522",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9523",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9524",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9525",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9526",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9527",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9528",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9529",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9530",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9531",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9532",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9533",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9534",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9535",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9536",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9537",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9538",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9539",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9540",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9541",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9542",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9543",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9544",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9545",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9546",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9547",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9548",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                },
+                {
+                  "conversion_id": "9549",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "1",
+                  "to": "approved"
+                }
+              ],
+              "skipped_backwards": 0,
+              "skipped_final": 0,
+              "skipped_never_stored_before_floor": 0,
+              "transitions": {
+                "pending<U+2192>approved": {
+                  "count": 51,
+                  "payout_by_currency": {
+                    "THB": "51"
+                  }
+                }
+              },
+              "truncated": false,
+              "unchanged": 0
+            },
+            "token": "recorded-token-step-0112-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T06:52:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": [
+      [
+        "previewInvolveCohortReRead",
+        "2099-10",
+        {
+          "maxPages": 50
+        }
+      ]
+    ]
+  }
+}

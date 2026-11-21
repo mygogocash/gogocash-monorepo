@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?type=conversion&status=rejected&range=7d&flagged=true"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "294",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"126-qRu336Gw8/il7ODKkomk3caXpIQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640510000000000000000005",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 74835839.85,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-10T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 5",
+          "flagged": true,
+          "flag_source": "system"
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":\"rejected\",\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:22:00.000Z\"}},\"flagged\":true}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"rejected\",\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:22:00.000Z\"}},\"flagged\":true},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

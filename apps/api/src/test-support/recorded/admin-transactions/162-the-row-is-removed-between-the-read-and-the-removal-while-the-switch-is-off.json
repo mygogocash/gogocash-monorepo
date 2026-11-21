@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640511000000000000000009/flag",
+    "body": {
+      "type": "withdrawal",
+      "flagged": false,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-kHRZdobwUk4ZtdRKj+KeR27bsHA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Withdrawal 640511000000000000000009 not found",
+      "timestamp": "2099-11-15T07:42:00.000Z",
+      "path": "/admin/transactions/640511000000000000000009/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000009\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000009\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$unset\":{\"flag_source\":1},\"$set\":{\"flagged\":false,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":false,\"updatedAt\":{\"$date\":\"2099-11-15T07:42:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000009"
+            },
+            "admin_flag_reason": "Synthetic note on a withdrawal",
+            "admin_flag_reason_flagged": true,
+            "amount_total": 100,
+            "createdAt": {
+              "$date": "2099-10-08T03:00:00.000Z"
+            },
+            "currency": "THB",
+            "flag_source": "admin",
+            "flagged": true,
+            "market": "TH",
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2099-10-08T03:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640512000000000000000003"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640511000000000000000009/flag -> 404: Withdrawal 640511000000000000000009 not found",
+          "NotFoundException: Withdrawal 640511000000000000000009 not found"
+        ]
+      }
+    ]
+  }
+}

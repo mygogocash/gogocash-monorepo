@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "involve",
+      "conversion_ids": [
+        " 9801 ",
+        "9802",
+        "9801",
+        ""
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "307",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"133-ovHpKJIdhF9agajXCCqLYMTVOJc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0508-no-0001",
+      "expires_at": "2099-11-15T13:43:00.000Z",
+      "summary": {
+        "partner": "involve",
+        "mode": "conversion_ids",
+        "conversion_ids": [
+          "9801",
+          "9802"
+        ],
+        "count": 2,
+        "apply_enabled": false,
+        "note": "Apply will call Involve sync for each id when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1."
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0508-no-0001\",\"kind\":\"partner.refresh\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"conversion_ids\\\":[\\\"9801\\\",\\\"9802\\\"],\\\"partner\\\":\\\"involve\\\"}\",\"state_hash\":\"6efe89b86238b70680f9ff27479de5a98106f84d909f08f33ecd3b88f4de1463\",\"summary\":{\"partner\":\"involve\",\"mode\":\"conversion_ids\",\"conversion_ids\":[\"9801\",\"9802\"],\"count\":2,\"apply_enabled\":false,\"note\":\"Apply will call Involve sync for each id when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.\"},\"expires_at\":{\"$date\":\"2099-11-15T13:43:00.000Z\"},\"_id\":{\"$oid\":\"f4491de00305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T13:28:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T13:28:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4491de00305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T13:28:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T13:43:00.000Z"
+            },
+            "kind": "partner.refresh",
+            "params_key": "{\"conversion_ids\":[\"9801\",\"9802\"],\"partner\":\"involve\"}",
+            "state_hash": "6efe89b86238b70680f9ff27479de5a98106f84d909f08f33ecd3b88f4de1463",
+            "summary": {
+              "apply_enabled": false,
+              "conversion_ids": [
+                "9801",
+                "9802"
+              ],
+              "count": 2,
+              "mode": "conversion_ids",
+              "note": "Apply will call Involve sync for each id when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.",
+              "partner": "involve"
+            },
+            "token": "recorded-token-step-0508-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T13:28:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": []
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0103-no-0001",
+      "idempotency_key": "recorded-request-0103-a"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "236",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ec-fAsZLoJmwhUTE6I4VtrZvCMHeII\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This request id was already used for a different change. Nothing was written.",
+      "code": "IDEMPOTENCY_KEY_REUSED",
+      "timestamp": "2099-11-15T06:43:00.000Z",
+      "path": "/admin/money-operations/held-conversions/decide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0103-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/decide -> 409: This request id was already used for a different change. Nothing was written.",
+          "ConflictException: This request id was already used for a different change. Nothing was written."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

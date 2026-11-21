@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000001/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "212",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d4-Hddv1ea8SjPbVUF0nn0VIcRJzpw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T08:03:00.000Z",
+      "path": "/admin/transactions/640510000000000000000001/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640510000000000000000001/flag -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

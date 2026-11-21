@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/preview",
+    "body": {
+      "account_id": "640524000000000000000001",
+      "user_id": "not-a-member-id"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-DuG1OZnI9s75yMzqzeKFjkJFLCY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "user_id must match /^[a-f0-9]{24}$/i regular expression",
+      "timestamp": "2099-11-15T10:05:00.000Z",
+      "path": "/admin/money-operations/mycashback/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/preview -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

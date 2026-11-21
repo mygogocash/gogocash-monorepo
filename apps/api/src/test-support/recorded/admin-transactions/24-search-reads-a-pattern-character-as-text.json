@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=Shop%20(21"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "269",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10d-eSbPY2qTDMzVDIBOLCXIhFQ1iNQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640510000000000000000015",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-09-30T03:00:00.000Z",
+          "offer_name": "Synthetic Shop (21)",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"640510000000000000000015\"}]}},{\"aff_sub1\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$regex\":\"^\\\\s*tmn\\\\.\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1,\"aff_sub1\":1}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Shop \\\\(21\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000001/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": false,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "280",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"118-1b594OAw4qWoJZNzX9lNQePZBEI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640510000000000000000001",
+      "type": "conversion",
+      "user_id": "640512000000000000000001",
+      "amount": 97.87,
+      "currency": "THB",
+      "status": "approved",
+      "date": "2099-11-14T03:00:00.000Z",
+      "offer_name": "Synthetic Shop 1",
+      "flagged": false,
+      "admin_flag_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:31:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.flag",
+        "entity_type": "conversion",
+        "entity_id": "640510000000000000000001",
+        "summary": "Unflagged conversion with an admin note",
+        "metadata": {
+          "flagged": false,
+          "admin_flag_reason": "Synthetic reason the admin typed",
+          "flag_source": null,
+          "market": "TH",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000001\"},\"$nor\":[{\"flagged\":true,\"$or\":[{\"flag_source\":{\"$nin\":[null,\"admin\"]}},{\"flag_source\":null,\"flag_reason\":{\"$type\":\"string\",\"$regex\":{\"$regex\":\"\\\\S\",\"$options\":\"\"}}}]}]},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"flag_source\":1},\"$set\":{\"flagged\":false,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":false,\"updatedAt\":{\"$date\":\"2099-11-15T07:31:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:31:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.flag\",\"entity_type\":\"conversion\",\"entity_id\":\"640510000000000000000001\",\"summary\":\"Unflagged conversion with an admin note\",\"metadata\":{\"flagged\":false,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"flag_source\":null,\"market\":\"TH\",\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"f448ca340305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640510000000000000000001"
+            },
+            "admin_flag_reason": "Synthetic reason the admin typed",
+            "admin_flag_reason_flagged": false,
+            "aff_sub1": "user_id:640512000000000000000001",
+            "conversion_id": 6405101,
+            "conversion_status": "approved",
+            "createdAt": {
+              "$date": "2099-11-14T03:00:00.000Z"
+            },
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-11-14T03:00:00.000Z"
+            },
+            "flagged": false,
+            "market": "TH",
+            "offer_id": 501,
+            "offer_name": "Synthetic Shop 1",
+            "payout": 97.87,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T07:31:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640512000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

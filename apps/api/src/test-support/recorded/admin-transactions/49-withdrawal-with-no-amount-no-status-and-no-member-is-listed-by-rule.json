@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=Synthetic%20Bare%20Bank&type=withdrawal"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-xFXDW9M8Q96wunVrS4lMr1rIvfE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "64051100000000000000005c",
+          "type": "withdrawal",
+          "user_id": "",
+          "amount": 0,
+          "currency": "THB",
+          "status": "",
+          "date": "2099-09-01T03:00:00.000Z",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"Synthetic Bare Bank\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Synthetic Bare Bank\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"64051100000000000000005c\"}]}},{\"account_name\":{\"$regex\":\"Synthetic Bare Bank\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"Synthetic Bare Bank\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Synthetic Bare Bank\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

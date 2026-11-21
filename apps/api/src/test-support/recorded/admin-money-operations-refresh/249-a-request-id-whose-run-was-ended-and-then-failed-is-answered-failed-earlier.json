@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0249-no-0001",
+      "idempotency_key": "recorded-request-0249",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "228",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e4-Y/xf06BdbfKFdloEnuxKeMozNkk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This attempt failed earlier. Check the record, then preview it again.",
+      "code": "OPERATION_FAILED_EARLIER",
+      "timestamp": "2099-11-15T09:09:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0249\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 409: This attempt failed earlier. Check the record, then preview it again.",
+          "ConflictException: This attempt failed earlier. Check the record, then preview it again."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

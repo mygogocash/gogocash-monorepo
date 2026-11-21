@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "optimise",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-7eBgLROEqDfsSniQHN3MOsUwm+k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T13:55:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"source\":\"optimise\",\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-10-01T00:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-10-31T23:59:59.999Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/preview -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

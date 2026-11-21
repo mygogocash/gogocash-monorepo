@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/adjudicate",
+    "body": {
+      "account_id": "640524000000000000000001",
+      "user_id": "not-a-member-id",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0344-no-0001",
+      "idempotency_key": "recorded-request-0344-a"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-2dc8Roav5T0NJP7izDKB6VZP2hk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "user_id must match /^[a-f0-9]{24}$/i regular expression",
+      "timestamp": "2099-11-15T10:44:00.000Z",
+      "path": "/admin/money-operations/mycashback/adjudicate"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/adjudicate -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

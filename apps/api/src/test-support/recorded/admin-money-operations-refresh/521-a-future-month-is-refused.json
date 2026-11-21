@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "optimise",
+      "cohort": "2099-12"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-MMgX+rkXtAzuYlraprWDzU/v09Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "cohort cannot be a future month.",
+      "timestamp": "2099-11-15T13:41:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/preview -> 400: cohort cannot be a future month.",
+          "BadRequestException: cohort cannot be a future month."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

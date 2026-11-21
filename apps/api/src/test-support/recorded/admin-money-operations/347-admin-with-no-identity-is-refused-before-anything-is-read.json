@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/adjudicate",
+    "body": {
+      "account_id": "640524000000000000000001",
+      "user_id": "640521000000000000000013",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0347-no-0001",
+      "idempotency_key": "recorded-request-0347-a"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-jpqtW6GkLwBSvc/gVtt3Wfu2H7I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T10:47:00.000Z",
+      "path": "/admin/money-operations/mycashback/adjudicate"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/adjudicate -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

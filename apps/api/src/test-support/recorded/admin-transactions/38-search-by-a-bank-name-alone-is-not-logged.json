@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=Bank%20Eight"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "255",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ff-ev+kGFwZPH4Lqc0pwGPaD76dmBs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640511000000000000000008",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000005",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-09T03:00:00.000Z",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"640511000000000000000008\"}]}},{\"account_name\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Bank Eight\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

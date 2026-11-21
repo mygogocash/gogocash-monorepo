@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0258-no-0001",
+      "idempotency_key": "recorded-request-0258",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-5b+tiknRmagh4c6GHEfIwt/w3nM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T09:18:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0258-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0258\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"reread:involve:month:2099-10\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0258\",\"operation\":\"involve.refresh\",\"lock_key\":\"reread:involve:month:2099-10\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason: checked against the partner export\",\"params_key\":\"{\\\"cohort\\\":\\\"2099-10\\\"}\",\"preview_token\":\"recorded-token-step-0258-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T09:18:00.000Z\"},\"_id\":{\"$oid\":\"f448e3480305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T09:18:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T09:18:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0258\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"failed\",\"error\":\"mongo down\",\"finished_at\":{\"$date\":\"2099-11-15T09:18:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T09:18:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448e3480305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T09:18:00.000Z"
+            },
+            "error": "mongo down",
+            "finished_at": {
+              "$date": "2099-11-15T09:18:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0258",
+            "lock_key": "reread:involve:month:2099-10",
+            "operation": "involve.refresh",
+            "params_key": "{\"cohort\":\"2099-10\"}",
+            "preview_token": "recorded-token-step-0258-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason: checked against the partner export",
+            "started_at": {
+              "$date": "2099-11-15T09:18:00.000Z"
+            },
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2099-11-15T09:18:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

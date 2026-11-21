@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/preview",
+    "body": {
+      "account_id": "640524000000000000000063"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-cVbNzr+q+cpiHo8JkRFj5htdDw4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That MyCashback account does not exist.",
+      "timestamp": "2099-11-15T10:01:00.000Z",
+      "path": "/admin/money-operations/mycashback/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640524000000000000000063\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/preview -> 404: That MyCashback account does not exist.",
+          "NotFoundException: That MyCashback account does not exist."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

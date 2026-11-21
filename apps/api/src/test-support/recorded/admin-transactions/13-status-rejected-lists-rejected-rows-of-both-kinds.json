@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?status=rejected"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "764",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2fc-IfAW6EbQLGfZAs4POcgmkMG8dqU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640510000000000000000005",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 74835839.85,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-10T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 5",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "640511000000000000000004",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 6.369999999999999,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-09T00:00:00.000Z",
+          "flagged": false,
+          "rejection_code": "payout_details_expired"
+        },
+        {
+          "_id": "64051100000000000000000b",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000003",
+          "amount": 100,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-10-06T03:00:00.000Z",
+          "flagged": false,
+          "rejection_code": "other_code"
+        }
+      ],
+      "meta": {
+        "total": 3,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":\"rejected\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"status\":\"rejected\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"rejected\"},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"rejected\"},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

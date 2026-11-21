@@ -1,0 +1,124 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0074-no-0001",
+      "idempotency_key": "recorded-request-0074-a"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-rFNqXCYBHWFLxEc1p/7fPQWa43A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That conversion does not exist.",
+      "timestamp": "2099-11-15T06:14:00.000Z",
+      "path": "/admin/money-operations/held-conversions/decide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0074-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0074-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9001\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0074-a\",\"operation\":\"held_conversion.release\",\"lock_key\":\"held:9001\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9001\\\",\\\"decision\\\":\\\"release\\\"}\",\"preview_token\":\"recorded-token-step-0074-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T06:14:00.000Z\"},\"_id\":{\"$oid\":\"f448b8280305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T06:14:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:14:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9001},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0074-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"failed\",\"error\":\"That conversion does not exist.\",\"finished_at\":{\"$date\":\"2099-11-15T06:14:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:14:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448b8280305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T06:14:00.000Z"
+            },
+            "error": "That conversion does not exist.",
+            "finished_at": {
+              "$date": "2099-11-15T06:14:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0074-a",
+            "lock_key": "held:9001",
+            "operation": "held_conversion.release",
+            "params_key": "{\"conversion_id\":\"9001\",\"decision\":\"release\"}",
+            "preview_token": "recorded-token-step-0074-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason the reviewer checked",
+            "started_at": {
+              "$date": "2099-11-15T06:14:00.000Z"
+            },
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2099-11-15T06:14:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/decide -> 404: That conversion does not exist.",
+          "NotFoundException: That conversion does not exist."
+        ]
+      }
+    ],
+    "adminService": [
+      [
+        "releaseQuarantinedConversion",
+        {
+          "conversion_id": "9001",
+          "note": "Synthetic reason the reviewer checked"
+        },
+        {
+          "id": "recorder-admin",
+          "label": "recorder@example.invalid",
+          "role": "superadmin"
+        },
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        {
+          "source": "admin_money_operations",
+          "idempotency_key": "recorded-request-0074-a",
+          "reason": "Synthetic reason the reviewer checked",
+          "before": {
+            "conversion_status": "quarantined",
+            "flag_reason": "unmatched_attribution",
+            "original_conversion_status": "approved",
+            "payout": "97.87",
+            "currency": "THB",
+            "ingest_fx_pending": false
+          },
+          "after": {
+            "conversion_status": "approved"
+          }
+        },
+        {
+          "clickProofReadByPreview": true
+        }
+      ]
+    ],
+    "ingest": []
+  }
+}

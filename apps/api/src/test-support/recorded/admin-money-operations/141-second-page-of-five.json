@@ -1,0 +1,151 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/unclaimed?page=2&limit=5"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2298",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8fa-dE33S9opHWeT0Psix1xw/5UQZt8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": [
+        {
+          "conversion_id": "9104",
+          "source": "optimise",
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "market": "TH",
+          "payout": "97.87",
+          "sale_amount": "1000",
+          "currency": "THB",
+          "partner_status": "approved",
+          "ordered_at": "2099-11-05T10:00:00.000Z",
+          "held_since": "2099-11-05T11:00:00.000Z",
+          "awaiting_fx": false,
+          "order_numbers": [
+            "6405000000000004"
+          ],
+          "claims": [],
+          "claimant_ids": [],
+          "attach_block": "not_involve"
+        },
+        {
+          "conversion_id": "9105",
+          "source": "involve",
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "market": "TH",
+          "payout": "97.87",
+          "sale_amount": "1000",
+          "currency": "THB",
+          "partner_status": "rejected",
+          "ordered_at": "2099-11-05T11:00:00.000Z",
+          "held_since": "2099-11-05T12:00:00.000Z",
+          "awaiting_fx": false,
+          "order_numbers": [
+            "6405000000000005"
+          ],
+          "claims": [],
+          "claimant_ids": [],
+          "attach_block": "partner_rejected"
+        },
+        {
+          "conversion_id": "9106",
+          "source": "involve",
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "market": "TH",
+          "payout": "97.87",
+          "sale_amount": "1000",
+          "currency": "THB",
+          "partner_status": null,
+          "ordered_at": "2099-11-05T12:00:00.000Z",
+          "held_since": "2099-11-05T13:00:00.000Z",
+          "awaiting_fx": false,
+          "order_numbers": [
+            "6405000000000006"
+          ],
+          "claims": [],
+          "claimant_ids": [],
+          "attach_block": "partner_status_unknown"
+        },
+        {
+          "conversion_id": "9107",
+          "source": "involve",
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "market": "TH",
+          "payout": "12.345678",
+          "sale_amount": "1000",
+          "currency": "USD",
+          "partner_status": "approved",
+          "ordered_at": "2099-11-05T13:00:00.000Z",
+          "held_since": "2099-11-05T14:00:00.000Z",
+          "awaiting_fx": true,
+          "order_numbers": [
+            "6405000000000007"
+          ],
+          "claims": [],
+          "claimant_ids": [],
+          "attach_block": "fx_pending"
+        },
+        {
+          "conversion_id": "9108",
+          "source": null,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "market": "TH",
+          "payout": "97.87",
+          "sale_amount": "1000",
+          "currency": "THB",
+          "partner_status": "approved",
+          "ordered_at": "2099-11-05T14:00:00.000Z",
+          "held_since": "2099-11-05T15:00:00.000Z",
+          "awaiting_fx": false,
+          "order_numbers": [
+            "6405000000000008"
+          ],
+          "claims": [
+            {
+              "claim_id": "640526000000000000000007",
+              "user_id": "640521000000000000000007",
+              "order_number": "6405000000000008",
+              "status": "pending",
+              "programme": "Synthetic Shop 301",
+              "provider_offer_id": 301,
+              "filed_at": "2099-11-10T10:00:00.000Z"
+            }
+          ],
+          "claimant_ids": [
+            "640521000000000000000007"
+          ],
+          "attach_block": null
+        }
+      ],
+      "page": 2,
+      "limit": 5,
+      "total": 14,
+      "claims_complete": true,
+      "payout_by_currency": {
+        "THB": "391.48",
+        "USD": "12.345678"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unattributed_manual_link\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unattributed_manual_link\"},\"sort\":{\"createdAt\":1,\"_id\":1},\"projection\":{\"conversion_id\":1,\"source\":1,\"offer_id\":1,\"offer_name\":1,\"market\":1,\"payout\":1,\"sale_amount\":1,\"currency\":1,\"datetime_conversion\":1,\"ingest_fx_pending\":1,\"createdAt\":1,\"raw.original_conversion_status\":1,\"provider_conversion_id\":1,\"merchant_id\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1},\"skip\":5,\"limit\":5}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1,\"user_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"offer_snapshot\":1,\"createdAt\":1},\"limit\":5001,\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

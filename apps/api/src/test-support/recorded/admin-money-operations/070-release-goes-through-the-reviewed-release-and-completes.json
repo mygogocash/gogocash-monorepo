@@ -1,0 +1,133 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9001",
+      "decision": "release",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0070-no-0001",
+      "idempotency_key": "recorded-request-0070-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-40bzdpV67FaBigiuAE9wuxOCRKA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "released": true,
+      "conversion_id": "9001",
+      "restored_status": "approved",
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0070-a",
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0070-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0070-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9001\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0070-a\",\"operation\":\"held_conversion.release\",\"lock_key\":\"held:9001\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9001\\\",\\\"decision\\\":\\\"release\\\"}\",\"preview_token\":\"recorded-token-step-0070-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T06:10:00.000Z\"},\"_id\":{\"$oid\":\"f448b7380305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T06:10:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:10:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9001},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0070-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"completed\",\"result\":{\"released\":true,\"conversion_id\":\"9001\",\"restored_status\":\"approved\"},\"before\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\",\"original_conversion_status\":\"approved\",\"payout\":\"97.87\",\"currency\":\"THB\",\"ingest_fx_pending\":false},\"after\":{\"conversion_status\":\"approved\"},\"finished_at\":{\"$date\":\"2099-11-15T06:10:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:10:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448b7380305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "after": {
+              "conversion_status": "approved"
+            },
+            "before": {
+              "conversion_status": "quarantined",
+              "currency": "THB",
+              "flag_reason": "unmatched_attribution",
+              "ingest_fx_pending": false,
+              "original_conversion_status": "approved",
+              "payout": "97.87"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T06:10:00.000Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T06:10:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0070-a",
+            "lock_key": "held:9001",
+            "operation": "held_conversion.release",
+            "params_key": "{\"conversion_id\":\"9001\",\"decision\":\"release\"}",
+            "preview_token": "recorded-token-step-0070-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason the reviewer checked",
+            "result": {
+              "conversion_id": "9001",
+              "released": true,
+              "restored_status": "approved"
+            },
+            "started_at": {
+              "$date": "2099-11-15T06:10:00.000Z"
+            },
+            "status": "completed",
+            "updatedAt": {
+              "$date": "2099-11-15T06:10:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [
+      [
+        "releaseQuarantinedConversion",
+        {
+          "conversion_id": "9001",
+          "note": "Synthetic reason the reviewer checked"
+        },
+        {
+          "id": "recorder-admin",
+          "label": "recorder@example.invalid",
+          "role": "superadmin"
+        },
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        {
+          "source": "admin_money_operations",
+          "idempotency_key": "recorded-request-0070-a",
+          "reason": "Synthetic reason the reviewer checked",
+          "before": {
+            "conversion_status": "quarantined",
+            "flag_reason": "unmatched_attribution",
+            "original_conversion_status": "approved",
+            "payout": "97.87",
+            "currency": "THB",
+            "ingest_fx_pending": false
+          },
+          "after": {
+            "conversion_status": "approved"
+          }
+        },
+        {
+          "clickProofReadByPreview": true
+        }
+      ]
+    ],
+    "ingest": []
+  }
+}

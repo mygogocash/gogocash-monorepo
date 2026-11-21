@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0614-no-0001",
+      "idempotency_key": "recorded-request-0614",
+      "partner": "optimise",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "208",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d0-daOsveqn9v+08LVWj/Xg9wBEJlE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T15:14:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/apply -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

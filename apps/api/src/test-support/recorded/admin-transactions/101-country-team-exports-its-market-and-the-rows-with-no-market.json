@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?type=withdrawal"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "1725",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"6bd-FW33N0CKjfFy0g3bNFT+efRV9lE\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged\n640511000000000000000001,withdrawal,640512000000000000000001,100,THB,pending,2099-11-14T06:00:00.000Z,,false\n640511000000000000000002,withdrawal,640512000000000000000001,24.951,THB,paid,2099-11-12T12:00:00.000Z,,false\n640511000000000000000004,withdrawal,640512000000000000000001,6.369999999999999,THB,Expired,2099-11-09T00:00:00.000Z,,false\n640511000000000000000005,withdrawal,640512000000000000000002,100,THB,awaiting_payout_details,2099-11-08T17:00:00.000Z,,false\n640511000000000000000010,withdrawal,640512000000000000000003,100,THB,pending,2099-11-08T16:59:59.999Z,,false\n640511000000000000000006,withdrawal,640512000000000000000001,100,THB,pending,2099-10-30T03:00:00.000Z,,true\n64051100000000000000000c,withdrawal,640512000000000000000003,100,THB,pending,2099-10-16T17:00:00.000Z,,false\n64051100000000000000000d,withdrawal,640512000000000000000003,100,THB,pending,2099-10-16T16:59:59.999Z,,false\n640511000000000000000007,withdrawal,640512000000000000000003,100,THB,returned,2099-10-10T03:00:00.000Z,,false\n640511000000000000000008,withdrawal,640512000000000000000005,100,THB,pending,2099-10-09T03:00:00.000Z,,false\n640511000000000000000009,withdrawal,640512000000000000000003,100,THB,pending,2099-10-08T03:00:00.000Z,,true\n64051100000000000000000a,withdrawal,640512000000000000000001,100,THB,paid,2099-10-07T03:00:00.000Z,,false\n64051100000000000000000b,withdrawal,640512000000000000000003,100,THB,rejected,2099-10-06T03:00:00.000Z,,false\n64051100000000000000000e,withdrawal,640512000000000000000003,100,THB,pending,2099-08-17T17:00:00.000Z,,false\n64051100000000000000000f,withdrawal,640512000000000000000003,100,THB,pending,2099-08-17T16:59:59.999Z,,false"
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"market\":{\"$in\":[\"TH\",null]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"market\":{\"$in\":[\"TH\",null]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

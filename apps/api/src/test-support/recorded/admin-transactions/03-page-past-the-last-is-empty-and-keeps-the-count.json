@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?page=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "66",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"42-1MFXq0Hh25Qcfax1unLfCm4ZH1s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "meta": {
+        "total": 40,
+        "page": 3,
+        "limit": 20,
+        "totalPages": 2
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{},\"sort\":{\"datetime_conversion\":-1},\"limit\":60}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":60}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

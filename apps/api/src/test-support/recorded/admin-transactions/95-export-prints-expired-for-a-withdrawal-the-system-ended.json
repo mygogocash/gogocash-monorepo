@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?type=withdrawal&status=rejected"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "296",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"128-lEtOCNA3OGiTOZhdsAlWkrnoXRI\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged\n640511000000000000000004,withdrawal,640512000000000000000001,6.369999999999999,THB,Expired,2099-11-09T00:00:00.000Z,,false\n64051100000000000000000b,withdrawal,640512000000000000000003,100,THB,rejected,2099-10-06T03:00:00.000Z,,false"
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"status\":\"rejected\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"status\":\"rejected\"},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
