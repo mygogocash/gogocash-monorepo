@@ -7,13 +7,19 @@ import {
   mongoEq,
   mongoFilter,
 } from 'src/common/mongo-query';
+import { revenueCatBenefitMembershipFilter } from 'src/customer-billing/revenuecat-benefit-eligibility';
+import type { RevenueCatOptions } from 'src/customer-billing/revenuecat.types';
+import { NOT_ERASED } from 'src/user/erased-member-refusal';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Membership } from '../membership/schemas/membership.schema';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import { mergeMarketScope } from '../scope/admin-geo-scope';
 import {
   CreditScoresPort,
   NO_CREDIT_TIER,
+  type BoostMembershipRow,
+  type CreditScoreConfigPatch,
   type CreditScoreConfigRow,
   type CreditScoreCountQuery,
   type CreditScoreListQuery,
@@ -22,10 +28,18 @@ import {
   type CreditScoreMarketRow,
   type CreditScoreMemberRow,
   type CreditTierCount,
+  type CurrentScoreRow,
+  type HeldScore,
+  type LatestScoreChangeRow,
+  type OverrideMemberRow,
+  type RatedMemberRow,
+  type ScoreAndTier,
   type ScoreChangeBeforeRow,
   type ScoreChangeInRangeRow,
+  type ScoreChangeInput,
   type ScoreChangeRow,
   type ScoreHistoryMemberRow,
+  type ScoreWrite,
   type ScoredMemberRow,
 } from './credit-scores.port';
 import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
@@ -61,6 +75,23 @@ const DETAIL_MEMBER_FIELDS = [
   'market',
 ] as const;
 const CONFIG_FIELDS = ['tiers', 'weights', 'max_score'] as const;
+/** Part 23b: what the override, the rating and its re-read read of a member. */
+const OVERRIDE_MEMBER_FIELDS = [
+  'market',
+  'anonymized_at',
+  'credit_score',
+  'credit_tier',
+] as const;
+const RATED_MEMBER_FIELDS = [
+  'credit_score',
+  'credit_tier',
+  'email_verified',
+  'mobile',
+  'username',
+  'birthdate',
+] as const;
+const CURRENT_SCORE_FIELDS = ['credit_score', 'credit_tier'] as const;
+const LATEST_CHANGE_FIELDS = ['change_type', 'new_score'] as const;
 
 type Stored = Record<string, unknown>;
 
@@ -85,6 +116,36 @@ function picked(row: unknown, fields: readonly string[]): Stored {
       .filter((field) => Object.prototype.hasOwnProperty.call(row, field))
       .map((field) => [field, plainValue((row as Stored)[field])]),
   );
+}
+
+/**
+ * Part 23b: the row's `fields` read by name, each as `plainValue` gives it,
+ * leaving out a field it does not hold. Main handed these rows to checks that
+ * read each field by name (`assertMemberNotErased` reads `anonymized_at` so,
+ * #4786), which answer the same for a lean row and for a Mongoose document;
+ * so does this pick, and no document crosses the port. (`picked` copies own
+ * fields only.)
+ */
+function pickedByName(row: unknown, fields: readonly string[]): Stored {
+  return Object.fromEntries(
+    fields
+      .map((field) => [field, (row as Stored)[field]] as const)
+      .filter(([, value]) => value !== undefined)
+      .map(([field, value]) => [field, plainValue(value)]),
+  );
+}
+
+/** A found row as `pickedByName` gives it, or null for no row. */
+function pickedByNameOrNull<Row>(
+  row: unknown,
+  fields: readonly string[],
+): Row | null {
+  return row ? (pickedByName(row, fields) as Row) : null;
+}
+
+/** A write's matched count as the port names it. */
+function scoreWrite(result: { matchedCount: number }): ScoreWrite {
+  return result.matchedCount === 1 ? 'written' : 'stale';
 }
 
 /** A found row as `pick` gives it, or null for no row. */
@@ -127,11 +188,12 @@ function listFilter(query: CreditScoreListQuery): Record<string, any> {
 }
 
 /**
- * #6402 Part 23a: the MongoDB side of `CreditScoresPort`. Every query is the
- * one `CreditScoresService` sent before the move: the same filters with their
- * keys in the same order, the same projections, sorts, windows, lean reads,
- * `maxTimeMS`, `.exec()` (or none, where the service awaited the query
- * itself) and pipelines, stage for stage.
+ * #6402 Parts 23a and 23b: the MongoDB side of `CreditScoresPort`. Every
+ * query and write is the one `CreditScoresService` sent before the move: the
+ * same filters and updates with their keys in the same order, the same
+ * options (`returnDocument`, `upsert`), projections, sorts, windows, lean
+ * reads, `maxTimeMS`, `.exec()` (or none, where the service awaited the
+ * query itself) and pipelines, stage for stage.
  *
  * No method is `async`: each builds its query and sends it at once, as the
  * service's inline query did, so a query that cannot even be built throws at
@@ -148,6 +210,8 @@ export class MongoCreditScoresAdapter extends CreditScoresPort {
     private readonly creditScoreAuditModel: Model<CreditScoreAudit>,
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
+    @InjectModel(Membership.name)
+    private readonly membershipModel: Model<Membership>,
   ) {
     super();
   }
@@ -313,6 +377,156 @@ export class MongoCreditScoresAdapter extends CreditScoresPort {
 
   countReferredMembers(memberId: string): Promise<number> {
     return this.userModel.countDocuments({ referred_by: memberId }).exec();
+  }
+
+  /* ---- #6402 Part 23b: the config save, the override and the rating ---- */
+
+  saveConfig(
+    patch: CreditScoreConfigPatch,
+  ): Promise<CreditScoreConfigRow | null> {
+    return this.creditScoreConfigModel
+      .findOneAndUpdate(
+        {},
+        { $set: patch },
+        { returnDocument: 'after', upsert: true },
+      )
+      .lean()
+      .exec()
+      .then((row) => pickedOrNull<CreditScoreConfigRow>(row, CONFIG_FIELDS));
+  }
+
+  findOverrideMember(memberId: string): Promise<OverrideMemberRow | null> {
+    return this.userModel
+      .findById(new Types.ObjectId(memberId))
+      .lean()
+      .exec()
+      .then((row) =>
+        pickedByNameOrNull<OverrideMemberRow>(row, OVERRIDE_MEMBER_FIELDS),
+      );
+  }
+
+  setOverrideScore(memberId: string, next: ScoreAndTier): Promise<ScoreWrite> {
+    // NOT_ERASED: a purge that commits after the read leaves this unmatched.
+    return this.userModel
+      .updateOne(
+        { _id: new Types.ObjectId(memberId), ...NOT_ERASED },
+        {
+          $set: {
+            credit_score: next.credit_score,
+            credit_tier: next.credit_tier,
+          },
+        },
+      )
+      .exec()
+      .then(scoreWrite);
+  }
+
+  addScoreChange(
+    memberId: string,
+    change: ScoreChangeInput,
+  ): Promise<ScoreChangeRow> {
+    return this.creditScoreAuditModel
+      .create({ user_id: new Types.ObjectId(memberId), ...change })
+      .then((audit) => plainValue(audit.toObject()) as ScoreChangeRow);
+  }
+
+  findRatedMember(memberId: string): Promise<RatedMemberRow | null> {
+    return this.userModel
+      .findById(new Types.ObjectId(memberId))
+      .lean()
+      .exec()
+      .then((row) =>
+        pickedByNameOrNull<RatedMemberRow>(row, RATED_MEMBER_FIELDS),
+      );
+  }
+
+  findBoostMembership(
+    memberId: string,
+    options: RevenueCatOptions,
+    at: Date,
+  ): Promise<BoostMembershipRow | null> {
+    return this.membershipModel
+      .findOne({
+        user_id: new Types.ObjectId(memberId),
+        ...revenueCatBenefitMembershipFilter(options, at),
+      })
+      .lean()
+      .exec()
+      .then((row) => (row ? (plainValue(row) as BoostMembershipRow) : null));
+  }
+
+  findLatestScoreChange(
+    memberId: string,
+  ): Promise<LatestScoreChangeRow | null> {
+    return this.creditScoreAuditModel
+      .findOne({ user_id: new Types.ObjectId(memberId) })
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+      .exec()
+      .then((row) =>
+        pickedByNameOrNull<LatestScoreChangeRow>(row, LATEST_CHANGE_FIELDS),
+      );
+  }
+
+  setCalculatedScore(
+    memberId: string,
+    held: HeldScore,
+    next: ScoreAndTier,
+  ): Promise<ScoreWrite> {
+    // A compare-and-set on the score and tier the read loaded: a null also
+    // matches a member that never stored the field.
+    return this.userModel
+      .updateOne(
+        {
+          _id: new Types.ObjectId(memberId),
+          credit_score: held.credit_score,
+          credit_tier: held.credit_tier,
+        },
+        {
+          $set: {
+            credit_score: next.credit_score,
+            credit_tier: next.credit_tier,
+          },
+        },
+      )
+      .exec()
+      .then(scoreWrite);
+  }
+
+  findCurrentScore(memberId: string): Promise<CurrentScoreRow | null> {
+    return this.userModel
+      .findById(new Types.ObjectId(memberId))
+      .lean()
+      .exec()
+      .then((row) =>
+        pickedByNameOrNull<CurrentScoreRow>(row, CURRENT_SCORE_FIELDS),
+      );
+  }
+
+  countConversionsSince(memberId: string, start: Date): Promise<number> {
+    return this.conversionModel
+      .countDocuments({
+        user_id: new Types.ObjectId(memberId),
+        createdAt: { $gte: start },
+      })
+      .exec();
+  }
+
+  sumConversionSpendSince(memberId: string, start: Date): Promise<number> {
+    return this.conversionModel
+      .aggregate([
+        {
+          $match: {
+            user_id: new Types.ObjectId(memberId),
+            createdAt: { $gte: start },
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$sale_amount' } } },
+      ])
+      .exec()
+      .then((monthlySpendAgg: Array<{ total?: number }>) =>
+        monthlySpendAgg.length > 0 ? (monthlySpendAgg[0].total ?? 0) : 0,
+      );
   }
 }
 

@@ -15,7 +15,9 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../activity/schemas/admin-activity-event.schema';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from './membership.service';
+import { MongoMembershipAdapter } from './membership.mongo.adapter';
 import {
   MembershipTier,
   MembershipTierSchema,
@@ -85,11 +87,10 @@ suite('Tier delete on a real replica set (#4367)', () => {
     );
     // No RevenueCat tier is configured: these races are about members only.
     service = new MembershipService(
-      userModel,
-      tierModel,
-      membershipModel,
+      new MongoMembershipAdapter(userModel, tierModel, membershipModel),
       new AdminActivityService(activityModel),
       createRevenueCatOptions({}),
+      new MongoTransactionAdapter(connection),
     );
   });
 

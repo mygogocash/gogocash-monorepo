@@ -1,0 +1,5 @@
+# The automated security review flags a mutation sweep's transient mutant
+
+- Lesson: Claude Code's background security review reads the checkout while a mutation sweep holds one mutant in a file, and reports that mutant as a live weakness (for example a GoGoPass boost read with its freshness condition dropped). Do not edit the file while the runner holds it: the runner restores each edit from memory with a sha256 check. Run the sweep against a committed head, then prove the restore with `git status --porcelain` and `git diff HEAD` (both empty) and show the committed line with `git show HEAD:<file>`.
+- Why: #6402 Part 23b's sweep (142 mutants, run in its own worktree on a local commit) was flagged mid-run for `BM-boost-last-verified-at-dropped`; after the sweep the tree equalled `HEAD` and the adapter still sent `revenueCatBenefitMembershipFilter(options, at)` unchanged. The #6856 re-check 3 met the same flag on an `$or` mutant.
+- Source: #6402 Part 23b (`apps/api/src/admin/credit-scores/credit-scores.mongo.adapter.ts`)

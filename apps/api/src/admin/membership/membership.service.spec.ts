@@ -15,6 +15,7 @@ import { model, Types } from 'mongoose';
 import { MongoError, MongoServerError } from 'mongodb';
 
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import {
   createRevenueCatOptions,
@@ -23,7 +24,9 @@ import {
 
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MembershipQueryDto } from './dto/membership.dto';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from './membership.service';
+import { MongoMembershipAdapter } from './membership.mongo.adapter';
 import { MembershipTierSchema } from './schemas/membership-tier.schema';
 import { MembershipSchema } from './schemas/membership.schema';
 
@@ -129,11 +132,14 @@ describe('MembershipService tier assignment boundary', () => {
       ),
     };
     service = new MembershipService(
-      {} as never,
-      membershipTierModel as never,
-      membershipModel as never,
+      new MongoMembershipAdapter(
+        {} as never,
+        membershipTierModel as never,
+        membershipModel as never,
+      ),
       {} as never,
       createRevenueCatOptions({}),
+      new MongoTransactionAdapter(membershipTierModel.db as never),
     );
   });
 
@@ -376,11 +382,14 @@ describe('MembershipService member list filters (#2887)', () => {
         .mockReturnValue({ exec: jest.fn().mockResolvedValue(0) }),
     };
     service = new MembershipService(
-      {} as never,
-      {} as never,
-      membershipModel as never,
+      new MongoMembershipAdapter(
+        {} as never,
+        {} as never,
+        membershipModel as never,
+      ),
       {} as never,
       createRevenueCatOptions({}),
+      new MongoTransactionAdapter({} as never),
     );
   });
 
@@ -449,11 +458,14 @@ describe('MembershipService tier delete (#4367)', () => {
   /** The service as the module builds it, with RevenueCat read from `env`. */
   function serviceWith(env: Record<string, string | undefined>) {
     return new MembershipService(
-      {} as never,
-      membershipTierModel as never,
-      membershipModel as never,
+      new MongoMembershipAdapter(
+        {} as never,
+        membershipTierModel as never,
+        membershipModel as never,
+      ),
       { appendRequired } as never,
       createRevenueCatOptions(env),
+      new MongoTransactionAdapter(membershipTierModel.db as never),
     );
   }
 
@@ -776,9 +788,9 @@ describe('MembershipService tier delete (#4367)', () => {
     // carrying another label, UnknownTransactionCommitResult, is rethrown as
     // it is (sessions.js:598-602).
     const otherLabel = new MongoServerError({
-      code: 11000,
-      codeName: 'DuplicateKey',
-      errmsg: 'E11000 duplicate key',
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+      errmsg: 'operation exceeded time limit',
       errorLabels: ['UnknownTransactionCommitResult'],
     });
     membershipTierModel.deleteOne.mockReturnValueOnce({
@@ -789,6 +801,29 @@ describe('MembershipService tier delete (#4367)', () => {
     expect(otherLabel.hasErrorLabel('TransientTransactionError')).toBe(false);
     expect(await outcomeOf()).toBe(otherLabel);
     expect(membershipModel.countDocuments).toHaveBeenCalledTimes(1);
+    expect(membershipTierModel.deleteOne).toHaveBeenCalledTimes(1);
+    expect(appendRequired).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns a raw duplicate key that leaves the run into DuplicateKeyError, its cause the store error, without a rerun (#6402 Part 21)', async () => {
+    // The transaction port's rule (#6557): no service reads 11000. No write
+    // of a tier delete meets a unique key, so this cannot happen there; the
+    // answer stays a 500 either way.
+    const duplicate = new MongoServerError({
+      code: 11000,
+      codeName: 'DuplicateKey',
+      errmsg: 'E11000 duplicate key',
+      errorLabels: ['UnknownTransactionCommitResult'],
+    });
+    membershipTierModel.deleteOne.mockReturnValueOnce({
+      exec: jest.fn().mockRejectedValue(duplicate),
+    });
+
+    const outcome = await outcomeOf();
+
+    expect(outcome).toBeInstanceOf(DuplicateKeyError);
+    expect((outcome as DuplicateKeyError).cause).toBe(duplicate);
     expect(membershipTierModel.deleteOne).toHaveBeenCalledTimes(1);
     expect(appendRequired).not.toHaveBeenCalled();
     expect(session.endSession).toHaveBeenCalledTimes(1);
@@ -842,15 +877,15 @@ describe('MembershipService tier create and edit, with their event (#3960)', () 
   });
 
   function serviceOver(membershipTierModel: Record<string, unknown>) {
+    const tierModel = {
+      db: { startSession: jest.fn().mockResolvedValue(session) },
+      ...membershipTierModel,
+    };
     return new MembershipService(
-      {} as never,
-      {
-        db: { startSession: jest.fn().mockResolvedValue(session) },
-        ...membershipTierModel,
-      } as never,
-      {} as never,
+      new MongoMembershipAdapter({} as never, tierModel as never, {} as never),
       { append, appendRequired } as never,
       createRevenueCatOptions({}),
+      new MongoTransactionAdapter(tierModel.db as never),
     );
   }
 

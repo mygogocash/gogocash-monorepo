@@ -90,6 +90,8 @@ import {
   MembershipTierSchema,
 } from '../src/admin/membership/schemas/membership-tier.schema';
 import { MembershipService } from '../src/admin/membership/membership.service';
+import { MEMBERSHIP_PORT_PROVIDER } from '../src/admin/membership/membership.mongo.adapter';
+import { TRANSACTION_PORT_PROVIDER } from '../src/data-access/transaction.mongo.adapter';
 import { HQ_ACCESS } from '../src/admin/scope/admin-geo-scope';
 import {
   AdminRegion,
@@ -635,6 +637,9 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         QuestTaskProgressService,
         QuestTaskStateInspectorService,
         MembershipService,
+        // #6402 Part 21: the membership service's port and transaction port.
+        MEMBERSHIP_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         AdminActivityService,
         CountriesService,
         COUNTRIES_PORT_PROVIDER,
@@ -1379,8 +1384,9 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         ),
       ),
     );
+    // #6402 Part 21: the service answers the port's plain row.
     const assignmentTimes = concurrentResults.map((result) =>
-      new Date(result.tier_assignment_started_at).getTime(),
+      new Date(result.tier_assignment_started_at as Date).getTime(),
     );
     expect(new Set(assignmentTimes).size).toBe(1);
     expect(

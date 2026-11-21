@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000063",
+    "body": {
+      "name": "Synthetic Books"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-kCtVD9kdvPzQvzlv1OeiiAANrBc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Category not found",
+      "timestamp": "2026-11-15T06:54:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000063"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000063\"}},\"limit\":1,\"singleBatch\":true}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000063\"}},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000063 -> 404: Category not found",
+          "NotFoundException: Category not found"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "name": "Synthetic Fenced"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-Fr2a7AGLKJUCBLabAvFuRr2wW9c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "timestamp": "2026-11-15T08:55:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\",\"status\":\"ready\",\"migration_version\":2},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "listIndexes offers {\"listIndexes\":\"offers\",\"cursor\":{}}",
+      "listIndexes policies {\"listIndexes\":\"policies\",\"cursor\":{}}",
+      "listIndexes policy_category_sources {\"listIndexes\":\"policy_category_sources\",\"cursor\":{}}",
+      "listIndexes policy_integrity_states {\"listIndexes\":\"policy_integrity_states\",\"cursor\":{}}",
+      "listIndexes policy_lifecycle_commands {\"listIndexes\":\"policy_lifecycle_commands\",\"cursor\":{}}",
+      "listIndexes policy_media_asset_registry {\"listIndexes\":\"policy_media_asset_registry\",\"cursor\":{}}",
+      "listIndexes policy_media_cleanup {\"listIndexes\":\"policy_media_cleanup\",\"cursor\":{}}",
+      "listIndexes policy_media_write_commands {\"listIndexes\":\"policy_media_write_commands\",\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 503: Policy category mutations are unavailable until the integrity migration is complete.",
+          "ServiceUnavailableException: Policy category mutations are unavailable until the integrity migration is complete."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

@@ -12,6 +12,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import {
   GoGoPassBillingEvent,
   GoGoPassBillingEventSchema,
@@ -28,6 +29,7 @@ import { UserDataModule } from 'src/user/user-data.module';
 
 import { MembershipSummaryService } from './membership-summary.service';
 import { MembershipController } from './membership.controller';
+import { MEMBERSHIP_PORT_PROVIDER } from './membership.mongo.adapter';
 import { MembershipService } from './membership.service';
 import {
   MembershipTier,
@@ -106,6 +108,8 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
   providers: [
     MembershipService,
     MembershipSummaryService,
+    MEMBERSHIP_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
     { provide: APP_INTERCEPTOR, useClass: RecordedAnswerInterceptor },

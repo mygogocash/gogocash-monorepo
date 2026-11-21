@@ -16,7 +16,7 @@
 
 {"module":"admin/commission-management","calls":4,"inTransaction":0}
 
-{"module":"admin/credit-scores","calls":27,"inTransaction":0}
+{"module":"admin/credit-scores","calls":26,"inTransaction":0}
 
 {"module":"admin/dashboard","calls":31,"inTransaction":0}
 
@@ -34,7 +34,7 @@
 
 {"module":"admin/member-summary","calls":2,"inTransaction":0}
 
-{"module":"admin/membership","calls":24,"inTransaction":8}
+{"module":"admin/membership","calls":20,"inTransaction":7}
 
 {"module":"admin/missing-orders","calls":32,"inTransaction":2}
 

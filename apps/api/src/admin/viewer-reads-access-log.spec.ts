@@ -179,15 +179,11 @@ function creditScoresWith(docs: unknown[], fail?: Error) {
   };
   const userModel = { find: jest.fn(() => chain) };
   const service = new CreditScoresService(
-    userModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     {} as never,
     {} as never,
     new MongoCreditScoresAdapter(
       userModel as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

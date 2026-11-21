@@ -5,39 +5,34 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
   adminV2MembershipTierInUseMessage,
   type AdminV2MembershipTierDeleteResponse,
 } from '@gogocash/contracts';
-import {
-  mongoCaseInsensitiveRegex,
-  mongoFilter,
-  requireObjectId,
-  requireOneOf,
-} from 'src/common/mongo-query';
+import { requireObjectId, requireOneOf } from 'src/common/mongo-query';
 import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
-import { User } from 'src/user/schemas/user.schema';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
-import { MembershipTier } from './schemas/membership-tier.schema';
-import { Membership } from './schemas/membership.schema';
+import { MembershipPort } from './membership.port';
 import {
   CreateMembershipTierDto,
   UpdateMembershipTierDto,
@@ -68,16 +63,16 @@ const MEMBERSHIP_TIER_REVENUECAT_MAPPED = 'MEMBERSHIP_TIER_REVENUECAT_MAPPED';
 @Injectable()
 export class MembershipService {
   constructor(
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
-    @InjectModel(MembershipTier.name)
-    private readonly membershipTierModel: Model<MembershipTier>,
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
+    // #6402 Part 21: the tiers, the memberships and the members they hold to
+    // are read and written only through this port.
+    private readonly membership: MembershipPort,
     private readonly adminActivity: AdminActivityService,
     // Required, not @Optional(): a build without it must fail, not drop OD1.
     @Inject(REVENUECAT_OPTIONS)
     private readonly revenueCatOptions: RevenueCatOptions,
+    // #6402 Part 21: each tier save, tier delete and tier change runs in one
+    // transaction of the transaction port.
+    private readonly transactions: TransactionPort,
   ) {}
 
   /**
@@ -93,31 +88,21 @@ export class MembershipService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return { active_memberships: 0, new_this_month: 0 };
     }
-    const memberIds = await this.listMemberIds(
-      undefined,
-      access,
-      ADMIN_V2_SUMMARY_MAX_TIME_MS,
-    );
-    const members = memberIds ? { user_id: { $in: memberIds } } : {};
+    const memberIds = await this.listMemberIds(undefined, access, true);
+    const members = memberIds ? { memberIds } : {};
 
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const [activeCount, newThisMonth] = await Promise.all([
-      this.membershipModel
-        .countDocuments(mongoFilter({ ...members, status: 'active' }))
-        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-        .exec(),
-      this.membershipModel
-        .countDocuments(
-          mongoFilter({
-            ...members,
-            status: 'active',
-            createdAt: { $gte: startOfMonth },
-          }),
-        )
-        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-        .exec(),
+      this.membership.countDocuments(
+        { ...members, status: 'active' },
+        { bounded: true },
+      ),
+      this.membership.countDocuments(
+        { ...members, status: 'active', createdSince: startOfMonth },
+        { bounded: true },
+      ),
     ]);
 
     return {
@@ -127,11 +112,7 @@ export class MembershipService {
   }
 
   async getTiers() {
-    return this.membershipTierModel
-      .find()
-      .sort({ sort_order: 1 })
-      .lean()
-      .exec();
+    return this.membership.listTiersInOrder();
   }
 
   /**
@@ -141,40 +122,32 @@ export class MembershipService {
    * that the log does not name.
    */
   async createTier(data: CreateMembershipTierDto, actor: AdminActor) {
-    const session = await this.membershipTierModel.db.startSession();
-    try {
-      return await session.withTransaction(async () => {
-        const [tier] = await this.membershipTierModel.create([data], {
-          session,
-        });
-        const row = tier.toObject() as unknown as Record<string, unknown>;
-        const changes = diffActivityFields(
-          Object.fromEntries(
-            MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, null]),
-          ),
-          Object.fromEntries(
-            MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, row[field]]),
-          ),
-          MEMBERSHIP_TIER_AUDIT_FIELDS,
-        );
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'membership_tier.created',
-            entity_type: 'membership_tier',
-            entity_id: String(tier._id),
-            summary: summarizeActivityChanges(changes),
-            metadata: { changes },
-          },
-          session,
-        );
-        return row;
-      });
-    } finally {
-      await session.endSession();
-    }
+    return this.transactions.run(async (tx) => {
+      const row = await this.membership.createTier(data, tx);
+      const changes = diffActivityFields(
+        Object.fromEntries(
+          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        Object.fromEntries(
+          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, row[field]]),
+        ),
+        MEMBERSHIP_TIER_AUDIT_FIELDS,
+      );
+      await this.appendTierActivity(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'membership_tier.created',
+          entity_type: 'membership_tier',
+          entity_id: String(row._id),
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        },
+        tx,
+      );
+      return row;
+    });
   }
 
   /**
@@ -209,64 +182,51 @@ export class MembershipService {
      * transaction, so the before values are the ones the save replaced, and
      * a lost event aborts the save.
      */
-    const session = await this.membershipTierModel.db.startSession();
-    try {
-      return await session.withTransaction(async () => {
-        const before = await this.membershipTierModel
-          .findById(tierId)
-          .session(session)
-          .lean()
-          .exec();
-        if (!before) {
-          throw new NotFoundException(`Tier ${id} not found`);
-        }
-        if (
-          data.is_active === false &&
-          tierId.toHexString() === this.revenueCatOptions.tierId
-        ) {
-          throw new ConflictException({
-            code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
-            message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
-          });
-        }
+    return this.transactions.run(async (tx) => {
+      const before = await this.membership.findTierById(
+        tierId.toHexString(),
+        tx,
+      );
+      if (!before) {
+        throw new NotFoundException(`Tier ${id} not found`);
+      }
+      if (
+        data.is_active === false &&
+        tierId.toHexString() === this.revenueCatOptions.tierId
+      ) {
+        throw new ConflictException({
+          code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
+          message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
+        });
+      }
 
-        const tier = await this.membershipTierModel
-          .findByIdAndUpdate(
-            tierId,
-            { $set: patch },
-            { returnDocument: 'after', session },
-          )
-          .lean()
-          .exec();
-        if (!tier) {
-          throw new NotFoundException(`Tier ${id} not found`);
-        }
+      const tier = await this.membership.findByIdAndUpdate(
+        tierId.toHexString(),
+        patch,
+        tx,
+      );
+      if (!tier) {
+        throw new NotFoundException(`Tier ${id} not found`);
+      }
 
-        const changes = diffActivityFields(
-          before as unknown as Record<string, unknown>,
-          tier as unknown as Record<string, unknown>,
-          Object.keys(patch),
+      const changes = diffActivityFields(before, tier, Object.keys(patch));
+      if (changes.length > 0) {
+        await this.appendTierActivity(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'membership_tier.updated',
+            entity_type: 'membership_tier',
+            entity_id: id,
+            summary: summarizeActivityChanges(changes),
+            metadata: { changes },
+          },
+          tx,
         );
-        if (changes.length > 0) {
-          await this.adminActivity.appendRequired(
-            {
-              actor_type: 'admin',
-              actor_id: actor.id,
-              actor_label: actor.label,
-              action: 'membership_tier.updated',
-              entity_type: 'membership_tier',
-              entity_id: id,
-              summary: summarizeActivityChanges(changes),
-              metadata: { changes },
-            },
-            session,
-          );
-        }
-        return tier;
-      });
-    } finally {
-      await session.endSession();
-    }
+      }
+      return tier;
+    });
   }
 
   /**
@@ -298,63 +258,53 @@ export class MembershipService {
   ): Promise<AdminV2MembershipTierDeleteResponse> {
     const tierId = requireObjectId(id, 'tier id');
 
-    const session = await this.membershipTierModel.db.startSession();
-    try {
-      await session.withTransaction(async () => {
-        const tier = await this.membershipTierModel
-          .findById(tierId)
-          .session(session)
-          .lean()
-          .exec();
-        if (!tier) {
-          throw new NotFoundException(`Tier ${id} not found`);
-        }
+    await this.transactions.run(async (tx) => {
+      const tier = await this.membership.findTierById(tierId.toHexString(), tx);
+      if (!tier) {
+        throw new NotFoundException(`Tier ${id} not found`);
+      }
 
-        if (tierId.toHexString() === this.revenueCatOptions.tierId) {
-          throw new ConflictException({
-            code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
-            message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
-          });
-        }
+      if (tierId.toHexString() === this.revenueCatOptions.tierId) {
+        throw new ConflictException({
+          code: MEMBERSHIP_TIER_REVENUECAT_MAPPED,
+          message: ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_MESSAGE,
+        });
+      }
 
-        const members = await this.membershipModel
-          .countDocuments({ tier_id: tierId, status: 'active' })
-          .session(session)
-          .exec();
-        if (members > 0) {
-          throw new ConflictException(
-            adminV2MembershipTierInUseMessage(members),
-          );
-        }
+      const members = await this.membership.countDocuments(
+        { tierId: tierId.toHexString(), status: 'active' },
+        { tx },
+      );
+      if (members > 0) {
+        throw new ConflictException(adminV2MembershipTierInUseMessage(members));
+      }
 
-        const { deletedCount } = await this.membershipTierModel
-          .deleteOne({ _id: tierId }, { session })
-          .exec();
-        if (deletedCount !== 1) {
-          throw new NotFoundException(`Tier ${id} not found`);
-        }
+      const deletedCount = await this.membership.deleteTierById(
+        tierId.toHexString(),
+        tx,
+      );
+      if (deletedCount !== 1) {
+        throw new NotFoundException(`Tier ${id} not found`);
+      }
 
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'membership_tier.deleted',
-            entity_type: 'membership_tier',
-            entity_id: tierId.toHexString(),
-            summary: `Deleted membership tier "${tier.name}"`,
-            metadata: {
-              name: tier.name,
-              price: tier.price,
-              currency: tier.currency,
-            },
+      await this.appendTierActivity(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'membership_tier.deleted',
+          entity_type: 'membership_tier',
+          entity_id: tierId.toHexString(),
+          summary: `Deleted membership tier "${tier.name}"`,
+          metadata: {
+            name: tier.name,
+            price: tier.price,
+            currency: tier.currency,
           },
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
+        },
+        tx,
+      );
+    });
 
     return { deleted: true };
   }
@@ -380,10 +330,16 @@ export class MembershipService {
       };
     }
 
-    const filter: Record<string, any> = {};
+    // The criteria in the order the filter took them before the move.
+    const criteria: {
+      status?: string;
+      renews?: boolean;
+      tierId?: string;
+      memberIds?: readonly string[];
+    } = {};
 
     if (query.status) {
-      filter.status = requireOneOf(
+      criteria.status = requireOneOf(
         query.status,
         ['active', 'cancelled', 'expired'] as const,
         'status',
@@ -393,31 +349,23 @@ export class MembershipService {
     // Only RevenueCat rows carry will_renew; an admin-granted membership has
     // no renewal of its own, so it counts as not auto-renewing.
     if (query.autoRenew === 'true') {
-      filter.will_renew = true;
+      criteria.renews = true;
     } else if (query.autoRenew === 'false') {
-      filter.will_renew = { $ne: true };
+      criteria.renews = false;
     }
 
     if (query.tierId) {
-      filter.tier_id = requireObjectId(query.tierId, 'tier id');
+      criteria.tierId = requireObjectId(query.tierId, 'tier id').toHexString();
     }
 
     const memberIds = await this.listMemberIds(query.search, access);
     if (memberIds) {
-      filter.user_id = { $in: memberIds };
+      criteria.memberIds = memberIds;
     }
 
     const [memberships, total] = await Promise.all([
-      this.membershipModel
-        .find(mongoFilter(filter))
-        .populate('user_id', 'email username')
-        .populate('tier_id', 'name price currency')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.membershipModel.countDocuments(mongoFilter(filter)).exec(),
+      this.membership.listNewestFirst(criteria, { skip, limit }),
+      this.membership.countDocuments(criteria),
     ]);
 
     return {
@@ -436,28 +384,21 @@ export class MembershipService {
    * or the admin is not head office, the members whose account matches the
    * search (email or username, any case) in the admin's markets
    * (`mergeMarketScope`: Thailand also matches an account with no market).
-   * Null when no member clause is needed. `maxTimeMS` bounds the read (the
-   * stats pass it; the list's read is unbounded, as before).
+   * Null when no member clause is needed. `bounded` holds the read to the
+   * summaries' time limit (the stats pass it; the list's read is unbounded,
+   * as before).
    */
   private async listMemberIds(
     search: string | undefined,
     access: AdminGeoAccess,
-    maxTimeMS?: number,
-  ): Promise<Types.ObjectId[] | null> {
+    bounded = false,
+  ): Promise<string[] | null> {
     if (!search && isHqCountrySet(access.countrySet)) return null;
-    const userMatch: Record<string, unknown> = {};
-    if (search) {
-      const searchRegex = mongoCaseInsensitiveRegex(search);
-      userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
-    }
-    const read = this.userModel
-      .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
-      .select('_id')
-      .lean();
-    const matchingUsers = await (
-      maxTimeMS === undefined ? read : read.maxTimeMS(maxTimeMS)
-    ).exec();
-    return matchingUsers.map((u) => new Types.ObjectId(u._id?.toString()));
+    return this.membership.memberIdsInMarkets(
+      search,
+      access.countrySet,
+      bounded,
+    );
   }
 
   /**
@@ -475,11 +416,10 @@ export class MembershipService {
     access: AdminGeoAccess,
   ): Promise<void> {
     if (isHqCountrySet(access.countrySet)) return;
-    const member = await this.userModel
-      .exists(
-        mongoFilter(mergeMarketScope({ _id: userObjectId }, access.countrySet)),
-      )
-      .exec();
+    const member = await this.membership.memberInMarkets(
+      userObjectId.toHexString(),
+      access.countrySet,
+    );
     if (!member) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
@@ -496,55 +436,33 @@ export class MembershipService {
     const tierObjectId = requireObjectId(tierId, 'tier id');
     await this.assertMemberInScope(userObjectId, access);
 
-    const session = await this.membershipTierModel.db.startSession();
-    try {
-      return await session.withTransaction(async () => {
-        // #4367: the fence against a tier delete (see
-        // `MembershipTier.assignment_fence`); its match is the 404 check.
-        // Fails closed: no matchedCount 1 (e.g. { acknowledged: false }) is not found.
-        const fence = await this.membershipTierModel
-          .updateOne(
-            { _id: tierObjectId },
-            { $inc: { assignment_fence: 1 } },
-            { session, timestamps: false },
-          )
-          .exec();
-        if (fence.matchedCount !== 1) {
-          throw new NotFoundException(`Tier ${tierId} not found`);
-        }
+    return this.transactions.run(async (tx) => {
+      // #4367: the fence against a tier delete (see
+      // `MembershipTier.assignment_fence`); its match is the 404 check.
+      // Fails closed: no matchedCount 1 (e.g. { acknowledged: false }) is not found.
+      const fenced = await this.membership.bumpAssignmentFence(
+        tierObjectId.toHexString(),
+        tx,
+      );
+      if (fenced !== 1) {
+        throw new NotFoundException(`Tier ${tierId} not found`);
+      }
 
-        const membership = await this.membershipModel
-          .findOneAndUpdate(
-            { user_id: userObjectId, source: { $in: ['admin', null] } },
-            [
-              {
-                $set: {
-                  tier_id: tierObjectId,
-                  tier_assignment_started_at: {
-                    $cond: [
-                      { $eq: ['$tier_id', tierObjectId] },
-                      '$tier_assignment_started_at',
-                      '$$NOW',
-                    ],
-                  },
-                },
-              },
-            ],
-            { returnDocument: 'after', updatePipeline: true, session },
-          )
-          .populate('tier_id', 'name price currency')
-          .lean()
-          .exec();
+      // The member's own membership moves to the tier; a new tier stamps
+      // `tier_assignment_started_at` with the server's clock, the same tier
+      // keeps it.
+      const membership = await this.membership.assignTier(
+        userObjectId.toHexString(),
+        tierObjectId.toHexString(),
+        tx,
+      );
 
-        if (!membership) {
-          await this.throwMembershipWriteFailure(userObjectId, userId);
-        }
+      if (!membership) {
+        await this.throwMembershipWriteFailure(userObjectId, userId);
+      }
 
-        return membership;
-      });
-    } finally {
-      await session.endSession();
-    }
+      return membership;
+    });
   }
 
   /** #5633: held to the admin's markets, as `changeTier` is. */
@@ -557,20 +475,11 @@ export class MembershipService {
     const userObjectId = requireObjectId(userId, 'user id');
     await this.assertMemberInScope(userObjectId, access);
 
-    const membership = await this.membershipModel
-      .findOneAndUpdate(
-        { user_id: userObjectId, source: { $in: ['admin', null] } },
-        {
-          $set: {
-            status: 'cancelled',
-            cancelled_at: new Date(),
-            cancellation_reason: reason,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const membership = await this.membership.cancel(
+      userObjectId.toHexString(),
+      reason,
+      new Date(),
+    );
 
     if (!membership) {
       await this.throwMembershipWriteFailure(userObjectId, userId);
@@ -583,14 +492,30 @@ export class MembershipService {
     userObjectId: Types.ObjectId,
     userId: string,
   ): Promise<never> {
-    const existing = await this.membershipModel
-      .exists({ user_id: userObjectId })
-      .exec();
+    const existing = await this.membership.hasMembership(
+      userObjectId.toHexString(),
+    );
     if (existing) {
       throw new ConflictException(
         'This membership is managed by RevenueCat and must be changed through the billing provider.',
       );
     }
     throw new NotFoundException(`Membership for user ${userId} not found`);
+  }
+
+  /**
+   * A tier save's or delete's Platform activity event, written in its run.
+   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
+   * the run's token hands its session over until the admin activity module
+   * moves behind the data-access layer (#6402 Part 3). This is the one
+   * reference to `mongoSessionOf` in this file, the named exception the lint
+   * will list when this folder joins it (#6402 Part 21b). A failed write is
+   * not caught: it ends the run.
+   */
+  private appendTierActivity(
+    entry: Parameters<AdminActivityService['appendRequired']>[0],
+    tx: TransactionToken,
+  ): Promise<void> {
+    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
   }
 }

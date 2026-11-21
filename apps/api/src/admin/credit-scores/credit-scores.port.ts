@@ -1,20 +1,22 @@
 /**
- * CreditScoresPort: the data-access port of the reads of `admin/credit-scores`
- * that write nothing (#6402 Part 23a). `CreditScoresService` sends them only
- * through it: the members list and its count, the members per tier and the
- * members a search matched, the scoring config, one member for the detail,
- * the audit trail and the score history, and the four inputs of a member's
- * score. `MongoCreditScoresAdapter` is the MongoDB side, and every adapter
- * runs `credit-scores.port.contract.ts`. Nothing here writes: the config
- * save, the override and the member's own rating read still use the models
- * until Part 23b.
+ * CreditScoresPort: the data-access port of `admin/credit-scores`.
+ * `CreditScoresService` reaches the store only through it. The reads that
+ * write nothing moved in #6402 Part 23a: the members list and its count, the
+ * members per tier and the members a search matched, the scoring config, one
+ * member for the detail, the audit trail and the score history, and the four
+ * inputs of a member's score. The three methods that write moved in Part 23b:
+ * the config save, an admin's override of a member's score, and the member's
+ * own rating, which stores a new score when it changes. `MongoCreditScoresAdapter`
+ * is the MongoDB side, and every adapter runs `credit-scores.port.contract.ts`.
  *
- * Every method is one read the service sent before the move, call for call,
- * so two methods hold the same read where the service sent it twice (the
- * detail's and the audit trail's member read). The config and the audit
- * trail are the admin module's own. The members belong to `user` and the
- * conversions to `withdraw`; they are read here as they were before the move
- * (#6402 question 2, option A).
+ * Every method is one call the service sent before the move, call for call,
+ * so a method holds the same call where the service sent it twice: the
+ * detail's and the audit trail's member read are two methods, and one
+ * method adds an audit row for the override and for the rating. The config,
+ * the audit trail and the GoGoPass memberships are the admin module's own.
+ * The members belong to `user` and the conversions to `withdraw`; they are
+ * read and written here as they were before the move (#6402 question 2,
+ * option A).
  *
  * Markets: `'all'` reads every member. A list of markets reads a member whose
  * `market` is one of them, and, when the home market (`TH`) is in the list, a
@@ -32,9 +34,15 @@
  * audit trail row has every stored field, because the route answers it
  * whole): a field the stored row lacks is absent, one stored as null stays
  * null, and every other value crosses as stored. A store failure rejects: no
- * method answers an empty list, a zero or a missing row for a database that
- * is down. No method logs.
+ * method answers an empty list, a zero, a missing row or `'stale'` for a
+ * database that is down. No method logs.
+ *
+ * Writes: each write stamps the row's `updatedAt`, and a new row's
+ * `createdAt`, with the time it is written. A write whose precondition no
+ * longer holds writes nothing and answers `'stale'`; one that matches a row
+ * answers `'written'`, even when the values it sets are already stored.
  */
+import type { RevenueCatOptions } from 'src/customer-billing/revenuecat.types';
 import type { AdminCountrySet } from '../scope/admin-geo-scope';
 import type {
   CreditScoreTier,
@@ -133,6 +141,77 @@ export type ScoreChangeInRangeRow = ScoreChangeBeforeRow & {
 /** The member as its score reads it: when the account opened. */
 export type ScoredMemberRow = { createdAt?: unknown };
 
+/** A save of the scoring config: each field the admin changed, whole. */
+export type CreditScoreConfigPatch = {
+  tiers?: Array<
+    Omit<CreditScoreTier, 'benefits' | 'benefit_keys'> & {
+      benefits?: string[];
+      benefit_keys?: string[];
+    }
+  >;
+  weights?: Partial<CreditScoreWeights>;
+  max_score?: number;
+};
+
+/** The member as an override reads it: its market, erasure, score and tier. */
+export type OverrideMemberRow = {
+  market?: unknown;
+  anonymized_at?: unknown;
+  credit_score?: number;
+  credit_tier?: string;
+};
+
+/** A score and the tier it names, as a write stores them. */
+export type ScoreAndTier = { credit_score: number; credit_tier: string };
+
+/**
+ * The score and tier a member held when it was read, each null where none
+ * was stored (null also stands for a field the member lacks).
+ */
+export type HeldScore = {
+  credit_score: number | null;
+  credit_tier: string | null;
+};
+
+/** What a write that has a precondition did. */
+export type ScoreWrite = 'written' | 'stale';
+
+/** An audit row to add for a member: every field but the member and the stamps. */
+export type ScoreChangeInput = {
+  previous_score: number;
+  new_score: number;
+  previous_tier: string;
+  new_tier: string;
+  change_type: string;
+  reason: string;
+  admin_id: string | null;
+  admin_label?: string | null;
+  admin_role?: string | null;
+  score_breakdown: Record<string, unknown>;
+};
+
+/** The member as its own rating reads it: its score, tier and profile checks. */
+export type RatedMemberRow = {
+  credit_score?: number;
+  credit_tier?: string;
+  email_verified?: unknown;
+  mobile?: unknown;
+  username?: unknown;
+  birthdate?: unknown;
+};
+
+/** A GoGoPass membership row whole, store ids as text. */
+export type BoostMembershipRow = Record<string, unknown>;
+
+/** The newest audit row as the rating reads it: what it was and the score it set. */
+export type LatestScoreChangeRow = {
+  change_type?: unknown;
+  new_score?: unknown;
+};
+
+/** The member's score and tier as stored now. */
+export type CurrentScoreRow = { credit_score?: number; credit_tier?: string };
+
 export abstract class CreditScoresPort {
   /**
    * The members that match `query`, the highest stored score first (members
@@ -230,4 +309,108 @@ export abstract class CreditScoresPort {
 
   /** How many members name `memberId`, exactly as given, as the member who referred them. */
   abstract countReferredMembers(memberId: string): Promise<number>;
+
+  /* ---- Part 23b: the config save, the override and the member's rating ---- */
+
+  /**
+   * Writes each field of `patch` whole over the stored config, leaving every
+   * field it does not name as stored. With no config stored it stores one
+   * from `patch`, the rest at the shipped defaults (no bands, every weight
+   * 0.25, a ceiling of 1000); it never stores a second config. Answers the
+   * config as stored after the write: its bands, weights and ceiling.
+   */
+  abstract saveConfig(
+    patch: CreditScoreConfigPatch,
+  ): Promise<CreditScoreConfigRow | null>;
+
+  /**
+   * Member `memberId`'s market, erasure stamp (`anonymized_at`), score and
+   * tier, each where stored; null when there is no such member.
+   */
+  abstract findOverrideMember(
+    memberId: string,
+  ): Promise<OverrideMemberRow | null>;
+
+  /**
+   * Sets member `memberId`'s score and tier to `next`, unless the member is
+   * gone or erased (an `anonymized_at` that is neither missing nor null):
+   * then it writes nothing and answers `'stale'`.
+   */
+  abstract setOverrideScore(
+    memberId: string,
+    next: ScoreAndTier,
+  ): Promise<ScoreWrite>;
+
+  /**
+   * Adds one audit row for member `memberId`, with `change` as given and a
+   * new row id. An admin label or role it leaves out is stored as null, and
+   * an empty `score_breakdown` is not stored. Answers the row as stored,
+   * with its id, `createdAt`, `updatedAt` and `__v` (0), ids as text.
+   */
+  abstract addScoreChange(
+    memberId: string,
+    change: ScoreChangeInput,
+  ): Promise<ScoreChangeRow>;
+
+  /**
+   * Member `memberId`'s score, tier, `email_verified`, `mobile`, `username`
+   * and `birthdate`, each where stored; null when there is no such member.
+   */
+  abstract findRatedMember(memberId: string): Promise<RatedMemberRow | null>;
+
+  /**
+   * Member `memberId`'s GoGoPass membership that gives the rating boost at
+   * `at`, whole: from RevenueCat (`source`), `active`, of the tier, the
+   * entitlement and the store environment `options` name and one of its
+   * products, started at or before `at`, ending after it, and verified in
+   * the 24 hours up to `at` (a check exactly 24 hours before counts). Null
+   * when there is none, and always when `options` names no tier or no
+   * product. Only the tier, the products, the entitlement and the
+   * environment are read from `options`.
+   */
+  abstract findBoostMembership(
+    memberId: string,
+    options: RevenueCatOptions,
+    at: Date,
+  ): Promise<BoostMembershipRow | null>;
+
+  /**
+   * Member `memberId`'s newest audit row (the higher row id first when two
+   * share the instant): what kind of change it was and the score it set,
+   * each where stored. Null when the member has none.
+   */
+  abstract findLatestScoreChange(
+    memberId: string,
+  ): Promise<LatestScoreChangeRow | null>;
+
+  /**
+   * Sets member `memberId`'s score and tier to `next` only while the member
+   * still holds `held` (a null in `held` matches a field stored as null or
+   * not stored). Otherwise, or with no such member, it writes nothing and
+   * answers `'stale'`. No other member is written.
+   */
+  abstract setCalculatedScore(
+    memberId: string,
+    held: HeldScore,
+    next: ScoreAndTier,
+  ): Promise<ScoreWrite>;
+
+  /** Member `memberId`'s score and tier, each where stored; null when there is no such member. */
+  abstract findCurrentScore(memberId: string): Promise<CurrentScoreRow | null>;
+
+  /** How many conversions member `memberId` has from `start` on (`start` itself counts). */
+  abstract countConversionsSince(
+    memberId: string,
+    start: Date,
+  ): Promise<number>;
+
+  /**
+   * The sum of the `sale_amount` of member `memberId`'s conversions from
+   * `start` on; an amount that is not a number adds nothing, and no
+   * conversion sums to 0.
+   */
+  abstract sumConversionSpendSince(
+    memberId: string,
+    start: Date,
+  ): Promise<number>;
 }

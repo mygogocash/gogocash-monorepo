@@ -1,9 +1,11 @@
 import { Types } from 'mongoose';
+import type { RevenueCatOptions } from 'src/customer-billing/revenuecat.types';
 import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
 import type {
   CreditScoreListQuery,
   CreditScoresPort,
   CreditTierCount,
+  ScoreChangeInput,
 } from './credit-scores.port';
 
 /**
@@ -28,6 +30,14 @@ import type {
  * with a fraction. Every read pins the exact keys of its rows (no store id
  * crosses), every sort and window is pinned, and every method rejects on a
  * store that is down.
+ *
+ * Part 23b (the writes and the rating's reads): every condition of a write
+ * or a read has a row that differs from the written or found row in that
+ * condition alone and is left alone (a write) or not read (a read), and
+ * every member-scoped write stores another member's row that it leaves as
+ * stored. Each bound has a row on it and a row just past it. Each text the
+ * GoGoPass boost matches exactly has a row in another case. A write's
+ * effect is read back from the store, field by field, outside the port.
  */
 export interface CreditScoresContractHarness {
   /** A port over the stores the suite empties before each test. */
@@ -36,12 +46,15 @@ export interface CreditScoresContractHarness {
   reset(): Promise<void>;
   /** Writes rows exactly as given, outside the port. */
   store(kind: StoreKind, ...rows: Row[]): Promise<void>;
-  /** A port whose database fails every read. */
+  /** Every row of `kind` as stored, in the order stored, read outside the port. */
+  rows(kind: StoreKind): Promise<Row[]>;
+  /** A port whose database fails every read and every write. */
   brokenPort(): CreditScoresPort;
 }
 
-/** Members (users), the scoring config, the audit trail and conversions. */
-export type StoreKind = 'members' | 'configs' | 'scoreChanges' | 'conversions';
+/** Members (users), the scoring config, the audit trail, conversions and GoGoPass memberships. */
+export type StoreKind =
+  'members' | 'configs' | 'scoreChanges' | 'conversions' | 'memberships';
 
 type Row = Record<string, unknown>;
 
@@ -151,6 +164,174 @@ function conversion(
     createdAt: SEEDED_AT,
     ...fields,
   };
+}
+
+/* ---- Part 23b: the config save, the override and the member's rating ---- */
+
+const membershipId = (n: number) => new Types.ObjectId(hexOf('c5a5', n));
+const boostTierId = (n: number) => new Types.ObjectId(hexOf('c5a6', n));
+const msFrom = (base: Date, ms: number) => new Date(base.getTime() + ms);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The instant the rating reads the GoGoPass boost at. */
+const BOOST_AT = at('2026-11-15T05:00:00.000Z');
+
+/** The GoGoPass terms of the boost. Synthetic: only the four terms are read. */
+const BOOST_TERMS: RevenueCatOptions = {
+  acceptedEnvironment: 'production',
+  apiBaseUrl: 'https://revenuecat.example.invalid/v1',
+  apiKey: 'synthetic-api-key',
+  enabled: true,
+  entitlementId: 'gogopass',
+  pilotUserIds: [],
+  productIds: ['gogopass_annual_v2', 'gogopass_monthly_v2'],
+  purchaseOpensAt: null,
+  restoreBehavior: 'keep_original',
+  tierId: boostTierId(3).toHexString(),
+  webhookAuthorization: 'synthetic-authorization',
+  webhookHmacSecret: 'synthetic-secret',
+};
+
+/**
+ * Member `memberN`'s GoGoPass membership, `n`: one that gives the boost at
+ * BOOST_AT under BOOST_TERMS, every condition met with room to spare.
+ */
+function membership(n: number, memberN: number, fields: Row = {}): Row {
+  return {
+    _id: membershipId(n),
+    user_id: memberId(memberN),
+    tier_id: boostTierId(3),
+    tier_assignment_started_at: at('2026-10-01T00:00:00.000Z'),
+    status: 'active',
+    start_date: at('2026-11-01T00:00:00.000Z'),
+    end_date: at('2026-12-01T00:00:00.000Z'),
+    cancelled_at: null,
+    cancellation_reason: null,
+    source: 'revenuecat',
+    provider_app_user_id: `synthetic-app-user-${memberN}`,
+    provider_entitlement_id: 'gogopass',
+    provider_product_id: 'gogopass_annual_v2',
+    provider_environment: 'production',
+    last_verified_at: msFrom(BOOST_AT, -60 * 60 * 1000),
+    provider_entitlement_periods: [
+      {
+        start_date: at('2026-11-01T00:00:00.000Z'),
+        end_date: at('2026-12-01T00:00:00.000Z'),
+        tier_id: boostTierId(3),
+        entitlement_id: 'gogopass',
+        product_id: 'gogopass_annual_v2',
+        environment: 'production',
+      },
+    ],
+    createdAt: SEEDED_AT,
+    updatedAt: SEEDED_AT,
+    __v: 0,
+    ...fields,
+  };
+}
+
+const isStoreId = (value: unknown): value is Types.ObjectId =>
+  (value as { _bsontype?: unknown } | null)?._bsontype === 'ObjectId';
+
+/** A stored value as a port hands it on: every store id as its text, at any depth. */
+function withTextIds(value: unknown): unknown {
+  if (isStoreId(value)) return value.toHexString();
+  if (Array.isArray(value)) return value.map(withTextIds);
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, withTextIds(item)]),
+    );
+  }
+  return value;
+}
+
+/** One band of a stored config. */
+function band(name: string, min: number, max: number, fields: Row = {}): Row {
+  return {
+    name,
+    min_score: min,
+    max_score: max,
+    color: '#606060',
+    benefits: [],
+    benefit_keys: [],
+    ...fields,
+  };
+}
+
+const SAVED_WEIGHTS = {
+  conversion_count: 0.4,
+  total_spend: 0.3,
+  referral_count: 0.2,
+  account_age_days: 0.1,
+};
+const SHIPPED_WEIGHTS = {
+  conversion_count: 0.25,
+  total_spend: 0.25,
+  referral_count: 0.25,
+  account_age_days: 0.25,
+};
+
+/** Config `n`: two bands up to 1000, the saved weights. */
+function config(n: number, fields: Row = {}): Row {
+  return {
+    _id: configId(n),
+    tiers: [band('Low', 0, 300), band('High', 301, 1000)],
+    weights: SAVED_WEIGHTS,
+    max_score: 1000,
+    createdAt: SEEDED_AT,
+    updatedAt: SEEDED_AT,
+    __v: 0,
+    ...fields,
+  };
+}
+
+/** The audit row an admin's override adds. */
+function overrideChange(
+  fields: Partial<ScoreChangeInput> = {},
+): ScoreChangeInput {
+  return {
+    previous_score: 420,
+    new_score: 650,
+    previous_tier: 'Silver',
+    new_tier: 'Gold',
+    change_type: 'manual_override',
+    reason: 'Synthetic reason',
+    admin_id: 'synthetic-admin',
+    admin_label: 'admin@example.invalid',
+    admin_role: 'superadmin',
+    score_breakdown: {},
+    ...fields,
+  };
+}
+
+/** The audit row a member's rating adds: no admin label or role. */
+function calculatedChange(): ScoreChangeInput {
+  return {
+    previous_score: 0,
+    new_score: 63,
+    previous_tier: 'none',
+    new_tier: 'Bronze',
+    change_type: 'calculated',
+    reason: 'auto_recompute_on_read',
+    admin_id: null,
+    score_breakdown: {
+      final_score: 63,
+      base_score: 63,
+      gogopass_bonus_score: 0,
+    },
+  };
+}
+
+/** The stored row whose `_id` is `id`, or undefined. */
+const rowWithId = (rows: Row[], id: Types.ObjectId) =>
+  rows.find((row) => isStoreId(row._id) && row._id.equals(id));
+
+/** A stamp written between `before` and now. */
+function expectStampedSince(value: unknown, before: number): void {
+  expect(value).toBeInstanceOf(Date);
+  const time = (value as Date).getTime();
+  expect(time).toBeGreaterThanOrEqual(before);
+  expect(time).toBeLessThanOrEqual(Date.now());
 }
 
 const ids = (rows: ReadonlyArray<{ _id: unknown }>) =>
@@ -413,6 +594,46 @@ export function describeCreditScoresPortContract(
         expect(ids(every)).toEqual(idsOf(5, 4, 3, 2, 1));
       });
 
+      // #6856 re-check 3, L3: a maximum alone reads a stored score, never a
+      // null or missing one as 0.
+      it('leaves out a member whose score is null or missing for a maximum alone', async () => {
+        const noScore = member(4);
+        delete noScore.credit_score;
+        await store(
+          'members',
+          member(1),
+          member(2),
+          member(3, { credit_score: null }),
+          noScore,
+        );
+
+        const listed = await port().listMembers(query({ maxScore: 300 }), {
+          skip: 0,
+          limit: 10,
+        });
+
+        expect(ids(listed)).toEqual(idsOf(2, 1));
+      });
+
+      // #6856 re-check 3, L4: the market scope matches each code exactly.
+      it('keeps a blank market and lower-case codes out of a set of codes that holds the home market', async () => {
+        await store(
+          'members',
+          member(1, { market: '' }),
+          member(2, { market: 'vn' }),
+          member(3, { market: 'th' }),
+          member(4),
+          member(5, { market: 'VN' }),
+        );
+
+        const listed = await port().listMembers(
+          query({ countrySet: ['VN', 'TH'] }),
+          { skip: 0, limit: 10 },
+        );
+
+        expect(ids(listed)).toEqual(idsOf(5, 4));
+      });
+
       it('keeps only the member that passes every filter: each decoy fails one filter alone', async () => {
         const wanted = {
           email: 'ann@example.invalid',
@@ -547,6 +768,35 @@ export function describeCreditScoresPortContract(
         expect(
           await port().countMembers(query({ tier: 'none', countrySet: [] })),
         ).toBe(0);
+      });
+
+      it('counts no member whose score is null or missing for a maximum alone', async () => {
+        const noScore = member(4);
+        delete noScore.credit_score;
+        await store(
+          'members',
+          member(1),
+          member(2),
+          member(3, { credit_score: null }),
+          noScore,
+        );
+
+        expect(await port().countMembers(query({ maxScore: 300 }))).toBe(2);
+      });
+
+      it('counts no blank market and no lower-case code for a set of codes that holds the home market', async () => {
+        await store(
+          'members',
+          member(1, { market: '' }),
+          member(2, { market: 'vn' }),
+          member(3, { market: 'th' }),
+          member(4),
+          member(5, { market: 'VN' }),
+        );
+
+        expect(
+          await port().countMembers(query({ countrySet: ['VN', 'TH'] })),
+        ).toBe(2);
       });
 
       it('counts 0 when no member matches', async () => {
@@ -703,6 +953,37 @@ export function describeCreditScoresPortContract(
         ).toEqual([]);
       });
 
+      it('counts no member whose score is null or missing for a maximum alone', async () => {
+        const noScore = member(4);
+        delete noScore.credit_score;
+        await store(
+          'members',
+          member(1),
+          member(2),
+          member(3, { credit_score: null }),
+          noScore,
+        );
+
+        expect(
+          await port().countMembersPerTier(query({ maxScore: 300 })),
+        ).toStrictEqual([{ tier: 'Bronze', count: 2 }]);
+      });
+
+      it('counts no blank market and no lower-case code for a set of codes that holds the home market', async () => {
+        await store(
+          'members',
+          member(1, { market: '' }),
+          member(2, { market: 'vn' }),
+          member(3, { market: 'th' }),
+          member(4),
+          member(5, { market: 'VN' }),
+        );
+
+        expect(
+          await port().countMembersPerTier(query({ countrySet: ['VN', 'TH'] })),
+        ).toStrictEqual([{ tier: 'Bronze', count: 2 }]);
+      });
+
       it('answers no entry when no member matches', async () => {
         await store('members', member(1));
 
@@ -841,6 +1122,41 @@ export function describeCreditScoresPortContract(
             countrySet: [],
           }),
         ).toEqual([]);
+      });
+
+      it('reads no member whose score is null or missing for a maximum alone', async () => {
+        const noScore = member(4);
+        delete noScore.credit_score;
+        await store(
+          'members',
+          member(1),
+          member(2),
+          member(3, { credit_score: null }),
+          noScore,
+        );
+
+        expect(
+          await port().listMatchedMemberIds(
+            query({ search: 'member', maxScore: 300 }),
+          ),
+        ).toEqual(idsOf(2, 1));
+      });
+
+      it('reads no blank market and no lower-case code for a set of codes that holds the home market', async () => {
+        await store(
+          'members',
+          member(1, { market: '' }),
+          member(2, { market: 'vn' }),
+          member(3, { market: 'th' }),
+          member(4),
+          member(5, { market: 'VN' }),
+        );
+
+        expect(
+          await port().listMatchedMemberIds(
+            query({ search: 'member', countrySet: ['VN', 'TH'] }),
+          ),
+        ).toEqual(idsOf(5, 4));
       });
 
       it('reads at most 100 ids and leaves out the oldest member', async () => {
@@ -1286,7 +1602,757 @@ export function describeCreditScoresPortContract(
       });
     });
 
+    describe('saveConfig', () => {
+      it('stores one config from the patch when none is stored, the rest at the shipped defaults, and answers it', async () => {
+        const before = Date.now();
+
+        const saved = await port().saveConfig({ weights: SAVED_WEIGHTS });
+
+        const rows = await harness.rows('configs');
+        expect(rows).toHaveLength(1);
+        expect(Object.keys(rows[0]).sort()).toEqual([
+          '__v',
+          '_id',
+          'createdAt',
+          'max_score',
+          'tiers',
+          'updatedAt',
+          'weights',
+        ]);
+        expect(rows[0]).toMatchObject({
+          tiers: [],
+          weights: SAVED_WEIGHTS,
+          max_score: 1000,
+          __v: 0,
+        });
+        expectStampedSince(rows[0].createdAt, before);
+        expectStampedSince(rows[0].updatedAt, before);
+        expect(saved).toStrictEqual({
+          tiers: [],
+          weights: SAVED_WEIGHTS,
+          max_score: 1000,
+        });
+        expectExactPortRow(saved, ['tiers', 'weights', 'max_score']);
+      });
+
+      it('stores the shipped weights and no bands beside a ceiling saved alone when none is stored', async () => {
+        const saved = await port().saveConfig({ max_score: 500 });
+
+        const rows = await harness.rows('configs');
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          tiers: [],
+          weights: SHIPPED_WEIGHTS,
+          max_score: 500,
+        });
+        expect(saved).toStrictEqual({
+          tiers: [],
+          weights: SHIPPED_WEIGHTS,
+          max_score: 500,
+        });
+      });
+
+      it('stores every field of a whole patch as given when none is stored', async () => {
+        const tiers = [
+          band('Low', 0, 300, { benefits: ['Synthetic'], benefit_keys: ['k'] }),
+          band('High', 301, 900),
+        ];
+
+        const saved = await port().saveConfig({
+          tiers: tiers as never,
+          weights: SAVED_WEIGHTS,
+          max_score: 900,
+        });
+
+        const rows = await harness.rows('configs');
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          tiers,
+          weights: SAVED_WEIGHTS,
+          max_score: 900,
+        });
+        expect(saved).toStrictEqual({
+          tiers,
+          weights: SAVED_WEIGHTS,
+          max_score: 900,
+        });
+      });
+
+      it('writes only the fields of the patch over the stored config, keeps the rest and its id, and stores no second config', async () => {
+        const stored = config(1);
+        await store('configs', stored);
+        const before = Date.now();
+
+        const saved = await port().saveConfig({ max_score: 900 });
+
+        const rows = await harness.rows('configs');
+        expect(rows).toHaveLength(1);
+        expectStampedSince(rows[0].updatedAt, before);
+        expect(withTextIds({ ...rows[0], updatedAt: 'stamped' })).toStrictEqual(
+          withTextIds({ ...stored, max_score: 900, updatedAt: 'stamped' }),
+        );
+        expect(saved).toStrictEqual({
+          tiers: stored.tiers,
+          weights: SAVED_WEIGHTS,
+          max_score: 900,
+        });
+      });
+
+      it('writes the bands whole and in the order given, and the weights whole, over the stored ones', async () => {
+        const stored = config(1, { max_score: 700 });
+        await store('configs', stored);
+        const tiers = [band('Top', 301, 700), band('Base', 0, 300)];
+
+        const saved = await port().saveConfig({
+          tiers: tiers as never,
+          weights: SHIPPED_WEIGHTS,
+        });
+
+        const rows = await harness.rows('configs');
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          tiers,
+          weights: SHIPPED_WEIGHTS,
+          max_score: 700,
+        });
+        expect(saved).toStrictEqual({
+          tiers,
+          weights: SHIPPED_WEIGHTS,
+          max_score: 700,
+        });
+      });
+    });
+
+    describe("the override's and the rating's member reads", () => {
+      it("findOverrideMember reads the member's market, erasure stamp, score and tier, and nothing else", async () => {
+        await store(
+          'members',
+          member(2, { market: 'SG', anonymized_at: SEEDED_AT }),
+          member(1, { market: 'VN', anonymized_at: null }),
+        );
+
+        const found = await port().findOverrideMember(idOf(1));
+
+        expect(found).toStrictEqual({
+          market: 'VN',
+          anonymized_at: null,
+          credit_score: 101,
+          credit_tier: 'Bronze',
+        });
+        expectExactPortRow(found, [
+          'market',
+          'anonymized_at',
+          'credit_score',
+          'credit_tier',
+        ]);
+      });
+
+      it('findOverrideMember keeps a stamp as stored, leaves out what the member lacks, and answers null for no member', async () => {
+        await store('members', bare(2, { anonymized_at: SEEDED_AT }));
+
+        expect(await port().findOverrideMember(idOf(2))).toStrictEqual({
+          anonymized_at: SEEDED_AT,
+        });
+        expect(await port().findOverrideMember(idOf(1))).toBeNull();
+      });
+
+      it("findRatedMember reads the member's score, tier, email check, mobile, username and birthdate, and nothing else", async () => {
+        await store(
+          'members',
+          member(2, { birthdate: '1991-01-02', credit_score: 7 }),
+          member(1, { birthdate: '1990-01-02' }),
+        );
+
+        const found = await port().findRatedMember(idOf(1));
+
+        expect(found).toStrictEqual({
+          credit_score: 101,
+          credit_tier: 'Bronze',
+          email_verified: true,
+          mobile: 'synthetic-mobile-1',
+          username: 'member1',
+          birthdate: '1990-01-02',
+        });
+        expectExactPortRow(found, [
+          'credit_score',
+          'credit_tier',
+          'email_verified',
+          'mobile',
+          'username',
+          'birthdate',
+        ]);
+      });
+
+      it('findRatedMember keeps a null as stored, leaves out what the member lacks, and answers null for no member', async () => {
+        await store('members', bare(2, { username: null, mobile: '  ' }));
+
+        expect(await port().findRatedMember(idOf(2))).toStrictEqual({
+          username: null,
+          mobile: '  ',
+        });
+        expect(await port().findRatedMember(idOf(1))).toBeNull();
+      });
+
+      it("findCurrentScore reads the member's score and tier alone", async () => {
+        await store(
+          'members',
+          member(2),
+          member(1, { credit_score: 650, credit_tier: 'Gold' }),
+        );
+
+        const found = await port().findCurrentScore(idOf(1));
+
+        expect(found).toStrictEqual({ credit_score: 650, credit_tier: 'Gold' });
+        expectExactPortRow(found, ['credit_score', 'credit_tier']);
+      });
+
+      it('findCurrentScore keeps a null as stored, leaves out what the member lacks, and answers null for no member', async () => {
+        await store('members', bare(2, { credit_tier: null }));
+
+        expect(await port().findCurrentScore(idOf(2))).toStrictEqual({
+          credit_tier: null,
+        });
+        expect(await port().findCurrentScore(idOf(1))).toBeNull();
+      });
+    });
+
+    describe('setOverrideScore', () => {
+      it("sets the member's score and tier and nothing else of it, and leaves its twin, stored first, as stored", async () => {
+        const twin = member(2, { credit_score: 420, credit_tier: 'Silver' });
+        const target = member(1, { credit_score: 420, credit_tier: 'Silver' });
+        await store('members', twin, target);
+        const before = Date.now();
+
+        const write = await port().setOverrideScore(idOf(1), {
+          credit_score: 650,
+          credit_tier: 'Gold',
+        });
+
+        expect(write).toBe('written');
+        const rows = await harness.rows('members');
+        const written = rowWithId(rows, memberId(1))!;
+        expectStampedSince(written.updatedAt, before);
+        expect(withTextIds({ ...written, updatedAt: 'stamped' })).toStrictEqual(
+          withTextIds({
+            ...target,
+            credit_score: 650,
+            credit_tier: 'Gold',
+            updatedAt: 'stamped',
+          }),
+        );
+        expect(withTextIds(rowWithId(rows, memberId(2)))).toStrictEqual(
+          withTextIds(twin),
+        );
+      });
+
+      it('writes a member whose erasure stamp is null or not stored', async () => {
+        const noStamp = member(1);
+        await store('members', member(2, { anonymized_at: null }), noStamp);
+
+        expect(
+          await port().setOverrideScore(idOf(2), {
+            credit_score: 9,
+            credit_tier: 'none',
+          }),
+        ).toBe('written');
+        expect(
+          await port().setOverrideScore(idOf(1), {
+            credit_score: 8,
+            credit_tier: 'none',
+          }),
+        ).toBe('written');
+        const rows = await harness.rows('members');
+        expect(rowWithId(rows, memberId(2))).toMatchObject({ credit_score: 9 });
+        expect(rowWithId(rows, memberId(1))).toMatchObject({ credit_score: 8 });
+      });
+
+      it('writes nothing to an erased member and answers stale', async () => {
+        const erased = member(1, {
+          credit_score: 420,
+          anonymized_at: SEEDED_AT,
+        });
+        await store('members', erased);
+
+        const write = await port().setOverrideScore(idOf(1), {
+          credit_score: 650,
+          credit_tier: 'Gold',
+        });
+
+        expect(write).toBe('stale');
+        expect(withTextIds(await harness.rows('members'))).toStrictEqual(
+          withTextIds([erased]),
+        );
+      });
+
+      it('answers stale for a member that is not stored, and writes and adds no member', async () => {
+        const other = member(2, { credit_score: 420 });
+        await store('members', other);
+
+        const write = await port().setOverrideScore(idOf(1), {
+          credit_score: 650,
+          credit_tier: 'Gold',
+        });
+
+        expect(write).toBe('stale');
+        expect(withTextIds(await harness.rows('members'))).toStrictEqual(
+          withTextIds([other]),
+        );
+      });
+
+      it('answers written for a score and tier the member already holds', async () => {
+        await store(
+          'members',
+          member(1, { credit_score: 650, credit_tier: 'Gold' }),
+        );
+
+        expect(
+          await port().setOverrideScore(idOf(1), {
+            credit_score: 650,
+            credit_tier: 'Gold',
+          }),
+        ).toBe('written');
+      });
+    });
+
+    describe('addScoreChange', () => {
+      const OVERRIDE_KEYS = [
+        '_id',
+        'user_id',
+        'previous_score',
+        'new_score',
+        'previous_tier',
+        'new_tier',
+        'change_type',
+        'reason',
+        'admin_id',
+        'admin_label',
+        'admin_role',
+        'createdAt',
+        'updatedAt',
+        '__v',
+      ];
+
+      it("adds the override's row for the member with a new id and its stamps, leaves the stored rows, and answers it as stored with its ids as text", async () => {
+        const earlier = [
+          change(1, 1, SEEDED_AT),
+          change(2, 2, at('2026-11-02T00:00:00.000Z')),
+        ];
+        await store('scoreChanges', ...earlier);
+        const before = Date.now();
+
+        const added = await port().addScoreChange(idOf(1), overrideChange());
+
+        const rows = await harness.rows('scoreChanges');
+        expect(rows).toHaveLength(3);
+        expect(withTextIds(rows.slice(0, 2))).toStrictEqual(
+          withTextIds(earlier),
+        );
+        const fresh = rows[2];
+        expect(Object.keys(fresh).sort()).toEqual([...OVERRIDE_KEYS].sort());
+        expect(isStoreId(fresh._id)).toBe(true);
+        expect(isStoreId(fresh.user_id)).toBe(true);
+        const { score_breakdown: _emptyBreakdown, ...sent } = overrideChange();
+        expect(withTextIds(fresh)).toMatchObject({
+          ...sent,
+          user_id: idOf(1),
+          __v: 0,
+        });
+        expectStampedSince(fresh.createdAt, before);
+        expect(fresh.updatedAt).toEqual(fresh.createdAt);
+        expect(added).toStrictEqual(withTextIds(fresh));
+        expectExactPortRow(added, OVERRIDE_KEYS);
+      });
+
+      it("adds the rating's row with a null admin label and role and its breakdown whole", async () => {
+        const added = await port().addScoreChange(idOf(1), calculatedChange());
+
+        const rows = await harness.rows('scoreChanges');
+        expect(rows).toHaveLength(1);
+        expect(withTextIds(rows[0])).toMatchObject({
+          ...calculatedChange(),
+          user_id: idOf(1),
+          admin_label: null,
+          admin_role: null,
+        });
+        expect(added).toStrictEqual(withTextIds(rows[0]));
+        expectExactPortRow(added, [...OVERRIDE_KEYS, 'score_breakdown']);
+      });
+
+      it('adds a new row with a new id each time', async () => {
+        const first = await port().addScoreChange(idOf(1), overrideChange());
+        const second = await port().addScoreChange(idOf(1), overrideChange());
+
+        expect(await harness.rows('scoreChanges')).toHaveLength(2);
+        expect(first._id).not.toBe(second._id);
+      });
+    });
+
+    describe('findBoostMembership', () => {
+      const boost = (memberN: number, terms: RevenueCatOptions = BOOST_TERMS) =>
+        port().findBoostMembership(idOf(memberN), terms, BOOST_AT);
+
+      it("reads the member's membership that gives the boost, whole, every store id as text, and not another member's", async () => {
+        const mine = membership(1, 1);
+        await store('memberships', membership(2, 2), mine);
+
+        const found = await boost(1);
+
+        expect(found).toStrictEqual(withTextIds(mine));
+        expectExactPortRow(found, Object.keys(mine));
+      });
+
+      it.each<[string, Row]>([
+        ['ends at the instant read', { end_date: BOOST_AT }],
+        [
+          'starts 1 ms after the instant read',
+          { start_date: msFrom(BOOST_AT, 1) },
+        ],
+        [
+          'was last verified 1 ms more than 24 hours before the instant read',
+          { last_verified_at: msFrom(BOOST_AT, -DAY_MS - 1) },
+        ],
+        ['was never verified', { last_verified_at: null }],
+        ['is cancelled', { status: 'cancelled' }],
+        ['is active in another case', { status: 'Active' }],
+        ['an admin gave', { source: 'admin' }],
+        ['is from RevenueCat in another case', { source: 'RevenueCat' }],
+        ['is of another tier', { tier_id: boostTierId(4) }],
+        ['holds its tier as text', { tier_id: boostTierId(3).toHexString() }],
+        [
+          'is of another entitlement',
+          { provider_entitlement_id: 'gogopass_plus' },
+        ],
+        [
+          'is of the entitlement in another case',
+          { provider_entitlement_id: 'GoGoPass' },
+        ],
+        ['is from the sandbox', { provider_environment: 'sandbox' }],
+        [
+          'is from production in another case',
+          { provider_environment: 'Production' },
+        ],
+        [
+          'is of a product the terms do not name',
+          { provider_product_id: 'gogopass_weekly_v2' },
+        ],
+        [
+          'is of a product of the terms in another case',
+          { provider_product_id: 'GOGOPASS_ANNUAL_V2' },
+        ],
+      ])('reads no membership that %s', async (_case, fields) => {
+        await store('memberships', membership(1, 1, fields));
+
+        expect(await boost(1)).toBeNull();
+      });
+
+      it("reads no other member's membership, and none that holds the member's id as text", async () => {
+        await store(
+          'memberships',
+          membership(2, 2),
+          membership(3, 3, { user_id: idOf(1) }),
+        );
+
+        expect(await boost(1)).toBeNull();
+        expect(await boost(2)).not.toBeNull();
+      });
+
+      it('reads a membership on each bound: started at the instant read, ending 1 ms after it, verified exactly 24 hours before it', async () => {
+        await store(
+          'memberships',
+          membership(1, 1, { start_date: BOOST_AT }),
+          membership(2, 2, { end_date: msFrom(BOOST_AT, 1) }),
+          membership(3, 3, { last_verified_at: msFrom(BOOST_AT, -DAY_MS) }),
+        );
+
+        expect(await boost(1)).toMatchObject({ start_date: BOOST_AT });
+        expect(await boost(2)).toMatchObject({
+          end_date: msFrom(BOOST_AT, 1),
+        });
+        expect(await boost(3)).toMatchObject({
+          last_verified_at: msFrom(BOOST_AT, -DAY_MS),
+        });
+      });
+
+      it('reads a membership of each product the terms name', async () => {
+        await store(
+          'memberships',
+          membership(1, 1, { provider_product_id: 'gogopass_annual_v2' }),
+          membership(2, 2, { provider_product_id: 'gogopass_monthly_v2' }),
+        );
+
+        expect(await boost(1)).toMatchObject({
+          provider_product_id: 'gogopass_annual_v2',
+        });
+        expect(await boost(2)).toMatchObject({
+          provider_product_id: 'gogopass_monthly_v2',
+        });
+      });
+
+      it('reads a membership the rating itself refuses later: verified after the instant read, its benefits ended, no period covering the instant', async () => {
+        const later = membership(1, 1, {
+          last_verified_at: msFrom(BOOST_AT, 60 * 1000),
+          benefits_terminated_at: msFrom(BOOST_AT, -DAY_MS),
+          provider_entitlement_periods: [],
+        });
+        await store('memberships', later);
+
+        expect(await boost(1)).toStrictEqual(withTextIds(later));
+      });
+
+      it('reads none when the terms name no tier or no product, whatever is stored', async () => {
+        await store('memberships', membership(1, 1));
+
+        expect(await boost(1, { ...BOOST_TERMS, tierId: '' })).toBeNull();
+        expect(await boost(1, { ...BOOST_TERMS, productIds: [] })).toBeNull();
+        expect(await boost(1)).not.toBeNull();
+      });
+    });
+
+    describe('findLatestScoreChange', () => {
+      it("reads the member's newest row by its createdAt, what kind it was and the score it set, and nothing else; another member's newer row is not it", async () => {
+        await store(
+          'scoreChanges',
+          change(1, 1, at('2026-11-01T00:00:00.000Z')),
+          change(3, 1, at('2026-11-03T00:00:00.000Z'), {
+            change_type: 'manual_override',
+          }),
+          change(2, 1, at('2026-11-02T00:00:00.000Z')),
+          change(4, 2, at('2026-11-04T00:00:00.000Z')),
+        );
+
+        const latest = await port().findLatestScoreChange(idOf(1));
+
+        expect(latest).toStrictEqual({
+          change_type: 'manual_override',
+          new_score: 30,
+        });
+        expectExactPortRow(latest, ['change_type', 'new_score']);
+      });
+
+      it('takes the higher row id of two rows of one instant, the lower stored first', async () => {
+        const instant = at('2026-11-05T00:00:00.000Z');
+        await store(
+          'scoreChanges',
+          change(5, 1, instant),
+          change(6, 1, instant, { change_type: 'manual_override' }),
+        );
+
+        expect(await port().findLatestScoreChange(idOf(1))).toStrictEqual({
+          change_type: 'manual_override',
+          new_score: 60,
+        });
+      });
+
+      it('leaves out what the newest row lacks, and answers null for a member with no row', async () => {
+        const bareChange = change(1, 2, SEEDED_AT);
+        delete bareChange.change_type;
+        await store('scoreChanges', bareChange);
+
+        expect(await port().findLatestScoreChange(idOf(2))).toStrictEqual({
+          new_score: 10,
+        });
+        expect(await port().findLatestScoreChange(idOf(1))).toBeNull();
+      });
+    });
+
+    describe('setCalculatedScore', () => {
+      const HELD = { credit_score: 420, credit_tier: 'Silver' };
+      const NEXT = { credit_score: 63, credit_tier: 'Bronze' };
+
+      it('sets the score and tier while the member holds the ones read, and leaves its twin, stored first, as stored', async () => {
+        const twin = member(2, HELD);
+        const target = member(1, HELD);
+        await store('members', twin, target);
+        const before = Date.now();
+
+        expect(await port().setCalculatedScore(idOf(1), HELD, NEXT)).toBe(
+          'written',
+        );
+
+        const rows = await harness.rows('members');
+        const written = rowWithId(rows, memberId(1))!;
+        expectStampedSince(written.updatedAt, before);
+        expect(withTextIds({ ...written, updatedAt: 'stamped' })).toStrictEqual(
+          withTextIds({ ...target, ...NEXT, updatedAt: 'stamped' }),
+        );
+        expect(withTextIds(rowWithId(rows, memberId(2)))).toStrictEqual(
+          withTextIds(twin),
+        );
+      });
+
+      it.each<[string, Row]>([
+        ['the score moved after the read', { credit_score: 421 }],
+        ['the tier moved after the read', { credit_tier: 'Gold' }],
+      ])('writes nothing and answers stale when %s', async (_case, moved) => {
+        const stored = member(1, { ...HELD, ...moved });
+        await store('members', stored);
+
+        expect(await port().setCalculatedScore(idOf(1), HELD, NEXT)).toBe(
+          'stale',
+        );
+        expect(withTextIds(await harness.rows('members'))).toStrictEqual(
+          withTextIds([stored]),
+        );
+      });
+
+      it('reads a held null as a field stored as null or not stored', async () => {
+        const noFields = member(1);
+        delete noFields.credit_score;
+        delete noFields.credit_tier;
+        await store(
+          'members',
+          noFields,
+          member(2, { credit_score: null, credit_tier: null }),
+        );
+        const held = { credit_score: null, credit_tier: null };
+
+        expect(await port().setCalculatedScore(idOf(1), held, NEXT)).toBe(
+          'written',
+        );
+        expect(await port().setCalculatedScore(idOf(2), held, NEXT)).toBe(
+          'written',
+        );
+        const rows = await harness.rows('members');
+        expect(rowWithId(rows, memberId(1))).toMatchObject(NEXT);
+        expect(rowWithId(rows, memberId(2))).toMatchObject(NEXT);
+      });
+
+      it('answers stale for a held null when a score of 0 or a tier is stored', async () => {
+        const stored = [
+          member(1, { credit_score: 0, credit_tier: null }),
+          member(2, { credit_score: null, credit_tier: 'none' }),
+        ];
+        await store('members', ...stored);
+        const held = { credit_score: null, credit_tier: null };
+
+        expect(await port().setCalculatedScore(idOf(1), held, NEXT)).toBe(
+          'stale',
+        );
+        expect(await port().setCalculatedScore(idOf(2), held, NEXT)).toBe(
+          'stale',
+        );
+        expect(withTextIds(await harness.rows('members'))).toStrictEqual(
+          withTextIds(stored),
+        );
+      });
+
+      it('answers stale for a member that is not stored, and writes and adds no member', async () => {
+        const other = member(2, HELD);
+        await store('members', other);
+
+        expect(await port().setCalculatedScore(idOf(1), HELD, NEXT)).toBe(
+          'stale',
+        );
+        expect(withTextIds(await harness.rows('members'))).toStrictEqual(
+          withTextIds([other]),
+        );
+      });
+    });
+
+    describe("the rating's month reads", () => {
+      const START = at('2026-11-01T00:00:00.000Z');
+
+      it("counts and sums the member's own conversions from the start on: one at the start counts; one 1 ms before, another member's and one that holds the id as text do not", async () => {
+        await store(
+          'conversions',
+          conversion(1, 1, 100, { createdAt: START }),
+          conversion(2, 1, 250.5, { createdAt: msFrom(START, DAY_MS) }),
+          conversion(3, 1, 1_000, { createdAt: msFrom(START, -1) }),
+          conversion(4, 2, 2_000, { createdAt: START }),
+          conversion(5, 1, 5_000, { user_id: idOf(1), createdAt: START }),
+        );
+
+        expect(await port().countConversionsSince(idOf(1), START)).toBe(2);
+        expect(await port().sumConversionSpendSince(idOf(1), START)).toBe(
+          350.5,
+        );
+      });
+
+      it('adds nothing for an amount that is not a number', async () => {
+        await store(
+          'conversions',
+          conversion(1, 1, 100, { createdAt: START }),
+          conversion(2, 1, '999', { createdAt: START }),
+          conversion(3, 1, null, { createdAt: START }),
+        );
+
+        expect(await port().countConversionsSince(idOf(1), START)).toBe(3);
+        expect(await port().sumConversionSpendSince(idOf(1), START)).toBe(100);
+      });
+
+      it('counts and sums 0 for a member with no conversion from the start on', async () => {
+        await store(
+          'conversions',
+          conversion(1, 1, 100, { createdAt: msFrom(START, -1) }),
+          conversion(2, 2, 100, { createdAt: START }),
+        );
+
+        expect(await port().countConversionsSince(idOf(1), START)).toBe(0);
+        expect(await port().sumConversionSpendSince(idOf(1), START)).toBe(0);
+      });
+    });
+
     describe('a store that is down', () => {
+      it('rejects every Part 23b read and write, never an empty answer or stale', async () => {
+        const broken = harness.brokenPort();
+        const START = at('2026-11-01T00:00:00.000Z');
+        const calls: Array<[string, () => Promise<unknown>]> = [
+          ['saveConfig', () => broken.saveConfig({ max_score: 900 })],
+          ['findOverrideMember', () => broken.findOverrideMember(idOf(1))],
+          [
+            'setOverrideScore',
+            () =>
+              broken.setOverrideScore(idOf(1), {
+                credit_score: 1,
+                credit_tier: 'none',
+              }),
+          ],
+          [
+            'addScoreChange',
+            () => broken.addScoreChange(idOf(1), overrideChange()),
+          ],
+          ['findRatedMember', () => broken.findRatedMember(idOf(1))],
+          [
+            'findBoostMembership',
+            () => broken.findBoostMembership(idOf(1), BOOST_TERMS, BOOST_AT),
+          ],
+          [
+            'findLatestScoreChange',
+            () => broken.findLatestScoreChange(idOf(1)),
+          ],
+          [
+            'setCalculatedScore',
+            () =>
+              broken.setCalculatedScore(
+                idOf(1),
+                { credit_score: null, credit_tier: null },
+                { credit_score: 1, credit_tier: 'none' },
+              ),
+          ],
+          ['findCurrentScore', () => broken.findCurrentScore(idOf(1))],
+          [
+            'countConversionsSince',
+            () => broken.countConversionsSince(idOf(1), START),
+          ],
+          [
+            'sumConversionSpendSince',
+            () => broken.sumConversionSpendSince(idOf(1), START),
+          ],
+        ];
+
+        const outcomes: Record<string, string> = {};
+        for (const [method, call] of calls) {
+          outcomes[method] = await call().then(
+            () => 'answered',
+            () => 'rejected',
+          );
+        }
+
+        expect(outcomes).toStrictEqual(
+          Object.fromEntries(calls.map(([method]) => [method, 'rejected'])),
+        );
+      });
+
       it('rejects every read, never an empty answer', async () => {
         const broken = harness.brokenPort();
         const reads: Array<[string, () => Promise<unknown>]> = [

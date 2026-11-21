@@ -1,18 +1,27 @@
 import { Types } from 'mongoose';
 
 /**
- * #6402 Part 23a test support: the four collections the credit-score reads
- * touch (`users`, `creditscoreconfigs`, `creditscoreaudits`, `conversions`),
- * held in memory behind just enough of a Mongoose model for
- * `MongoCreditScoresAdapter` to run its real queries on them.
+ * #6402 Part 23a test support: the collections the credit-score port touches
+ * (`users`, `creditscoreconfigs`, `creditscoreaudits`, `conversions` and,
+ * since Part 23b, `memberships`), held in memory behind just enough of a
+ * Mongoose model for `MongoCreditScoresAdapter` to run its real queries and
+ * writes on them.
  *
- * Values compare as MongoDB compares them and nothing is cast: an ObjectId
- * equals only an ObjectId, text only text, a Date only a Date. The one cast is
- * Mongoose's own: `findById` turns a 24-hex text into the ObjectId the schema
- * declares for `_id`. The evaluator is strict: an operator, option or stage
- * the reads do not build throws, so a wrong query fails the test that runs it.
- * A read that never called `lean()` answers documents (not plain rows), and a
- * query runs once, as a Mongoose query does.
+ * Values compare as MongoDB compares them: an ObjectId equals only an
+ * ObjectId, text only text, a Date only a Date. The one cast is Mongoose's
+ * own: a 24-hex text sent for a path the schema declares a store id (`_id`,
+ * and each model's `idPaths`) becomes that store id, in a filter and in a new
+ * row, but never inside a pipeline, which Mongoose does not cast. The
+ * evaluator is strict: an operator, option or stage the port does not build
+ * throws, so a wrong query fails the test that runs it. A read that never
+ * called `lean()` answers documents (not plain rows), and a query runs once,
+ * as a Mongoose query does.
+ *
+ * Part 23b's writes do what Mongoose and MongoDB do for these schemas: a
+ * write stamps `updatedAt` (and a new row `createdAt` and `__v: 0`), an
+ * update writes the first row that matches in the order stored, an upsert
+ * that matches nothing stores the schema's defaults beside the sent fields,
+ * and a new audit row takes its defaults and leaves out an empty object.
  *
  * Used only by the specs in this folder; nothing in the API imports it.
  */
@@ -27,8 +36,71 @@ class FakeDocument {
   constructor(private readonly _doc: Doc) {}
 
   toObject(): Doc {
-    return { ...this._doc };
+    return structuredCopy(this._doc);
   }
+}
+
+/** What the fake knows of a model's schema: what Mongoose adds or casts. */
+type FakeSchema = {
+  /** Paths besides `_id` that the schema declares a store id. */
+  idPaths?: readonly string[];
+  /** `timestamps: true`: `updatedAt` on every write, `createdAt` on a new row. */
+  timestamps?: boolean;
+  /** The schema's defaults, in its order, for the paths a new row lacks. */
+  defaults?: () => Doc;
+};
+
+const HEX_ID = /^[0-9a-f]{24}$/i;
+
+/** Mongoose's cast of a value sent for a store-id path. */
+function castId(value: unknown): unknown {
+  if (typeof value === 'string' && HEX_ID.test(value)) {
+    return new Types.ObjectId(value);
+  }
+  if (Array.isArray(value)) return value.map(castId);
+  return value;
+}
+
+/** A filter with its store-id paths cast, as Mongoose sends it. */
+function castFilter(filter: Doc, idPaths: readonly string[]): Doc {
+  return Object.fromEntries(
+    Object.entries(filter).map(([key, cond]) => {
+      if (!idPaths.includes(key)) return [key, cond];
+      if (
+        cond !== null &&
+        typeof cond === 'object' &&
+        !Array.isArray(cond) &&
+        !isObjectId(cond) &&
+        !(cond instanceof Date)
+      ) {
+        return [
+          key,
+          Object.fromEntries(
+            Object.entries(cond as Doc).map(([op, arg]) => [
+              op,
+              op === '$exists' ? arg : castId(arg),
+            ]),
+          ),
+        ];
+      }
+      return [key, castId(cond)];
+    }),
+  );
+}
+
+/** Mongoose's `minimize`: an empty object is not stored. */
+function minimized(doc: Doc): Doc {
+  return Object.fromEntries(
+    Object.entries(doc).filter(
+      ([, value]) =>
+        !(
+          value !== null &&
+          typeof value === 'object' &&
+          Object.getPrototypeOf(value) === Object.prototype &&
+          Object.keys(value).length === 0
+        ),
+    ),
+  );
 }
 
 const isObjectId = (value: unknown): value is Types.ObjectId =>
@@ -116,6 +188,14 @@ function matchesCondition(value: unknown, cond: unknown): boolean {
           const order = comparable(value, arg);
           return order !== null && order >= 0;
         }
+        case '$gt': {
+          const order = comparable(value, arg);
+          return order !== null && order > 0;
+        }
+        case '$exists':
+          if (typeof arg !== 'boolean')
+            throw new Error('$exists takes a boolean');
+          return (value !== undefined) === arg;
         case '$lte': {
           const order = comparable(value, arg);
           return order !== null && order <= 0;
@@ -229,7 +309,7 @@ function sortRows(rows: Doc[], sort: Doc | undefined): Doc[] {
   });
 }
 
-/** One collection: its rows, and a failure every read meets when set. */
+/** One collection: its rows, and a failure every read and write meets when set. */
 class FakeCollection {
   docs: Doc[] = [];
   failWith: Error | null = null;
@@ -388,29 +468,193 @@ function runPipeline(collection: FakeCollection, pipeline: unknown[]): Doc[] {
   return rows;
 }
 
+/** A write Mongoose builds and runs once, on `exec()` or when awaited. */
+class FakeWrite {
+  private ran = false;
+
+  constructor(
+    private readonly collection: FakeCollection,
+    private readonly write: () => unknown,
+  ) {}
+
+  lean(): this {
+    return this;
+  }
+
+  exec(): Promise<unknown> {
+    if (this.ran) {
+      return Promise.reject(new Error('Query was already executed'));
+    }
+    this.ran = true;
+    if (this.collection.failWith) {
+      return Promise.reject(this.collection.failWith);
+    }
+    try {
+      return Promise.resolve(this.write());
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  then<A, B>(
+    resolve?: (value: unknown) => A | PromiseLike<A>,
+    reject?: (reason: unknown) => B | PromiseLike<B>,
+  ): Promise<A | B> {
+    return this.exec().then(resolve, reject);
+  }
+}
+
+/** The `$set` of an update: the one operator the port's updates send. */
+function setOf(update: Doc): Doc {
+  const operators = Object.keys(update);
+  if (operators.length === 0) throw new Error('an update sets something');
+  if (operators.every((key) => !key.startsWith('$'))) {
+    // Mongoose sends an update with no operator as a `$set` of it.
+    return update;
+  }
+  if (operators.length !== 1 || operators[0] !== '$set') {
+    throw new Error(
+      `the fake updates with $set alone, not ${operators.join(', ')}`,
+    );
+  }
+  return update.$set as Doc;
+}
+
 /** Just enough of a Mongoose model over one collection. */
 class FakeModel {
-  constructor(readonly collection: FakeCollection) {}
+  private readonly idPaths: readonly string[];
+
+  constructor(
+    readonly collection: FakeCollection,
+    private readonly schema: FakeSchema = {},
+  ) {
+    this.idPaths = ['_id', ...(schema.idPaths ?? [])];
+  }
+
+  private cast(filter: Doc): Doc {
+    return castFilter(filter, this.idPaths);
+  }
 
   find(filter: Doc = {}): FakeQuery {
-    return new FakeQuery(this.collection, filter, 'many');
+    return new FakeQuery(this.collection, this.cast(filter), 'many');
   }
 
   findOne(filter: Doc = {}): FakeQuery {
-    return new FakeQuery(this.collection, filter, 'one');
+    return new FakeQuery(this.collection, this.cast(filter), 'one');
   }
 
   /** Mongoose casts the `_id` it is given, as the schema declares it. */
   findById(id: unknown): FakeQuery {
-    const cast =
-      typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id)
-        ? new Types.ObjectId(id)
-        : id;
-    return new FakeQuery(this.collection, { _id: cast }, 'one');
+    return new FakeQuery(this.collection, this.cast({ _id: id }), 'one');
   }
 
   countDocuments(filter: Doc = {}): FakeQuery {
-    return new FakeQuery(this.collection, filter, 'count');
+    return new FakeQuery(this.collection, this.cast(filter), 'count');
+  }
+
+  /** The stamps a write adds to the fields it sets. */
+  private stamped(fields: Doc, now: Date): Doc {
+    return this.schema.timestamps ? { ...fields, updatedAt: now } : fields;
+  }
+
+  /** `updateOne(filter, update)`: the first matching row, in the order stored. */
+  updateOne(filter: Doc, update: Doc, ...options: unknown[]): FakeWrite {
+    if (options.length > 0) throw new Error('the fake updates with no options');
+    const cast = this.cast(filter);
+    return new FakeWrite(this.collection, () => {
+      const index = this.collection.docs.findIndex((doc) => matches(doc, cast));
+      if (index < 0) {
+        return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+      }
+      const set = this.stamped(setOf(update), new Date());
+      this.collection.docs[index] = {
+        ...this.collection.docs[index],
+        ...structuredCopy(set),
+      };
+      return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+    });
+  }
+
+  /**
+   * `findOneAndUpdate(filter, update, { returnDocument, upsert })`: the first
+   * matching row, or with `upsert` a new row of the schema's defaults and the
+   * sent fields when none matches.
+   */
+  findOneAndUpdate(filter: Doc, update: Doc, options: Doc = {}): FakeWrite {
+    const known = ['returnDocument', 'upsert'];
+    for (const key of Object.keys(options)) {
+      if (!known.includes(key))
+        throw new Error(`the fake does not read ${key}`);
+    }
+    const returnDocument = options.returnDocument ?? 'before';
+    if (returnDocument !== 'before' && returnDocument !== 'after') {
+      throw new Error('returnDocument is before or after');
+    }
+    const cast = this.cast(filter);
+    let isLean = false;
+    const write = new FakeWrite(this.collection, () => {
+      const now = new Date();
+      const set = this.stamped(setOf(update), now);
+      const index = this.collection.docs.findIndex((doc) => matches(doc, cast));
+      let before: Doc | null = null;
+      let after: Doc | null = null;
+      if (index >= 0) {
+        before = structuredCopy(this.collection.docs[index]);
+        after = { ...before, ...structuredCopy(set) };
+        this.collection.docs[index] = after;
+      } else if (options.upsert === true) {
+        const defaults = this.schema.defaults?.() ?? {};
+        const onInsert = Object.fromEntries(
+          Object.entries(defaults).filter(([key]) => !(key in set)),
+        );
+        after = {
+          _id: new Types.ObjectId(),
+          ...(this.schema.timestamps ? { createdAt: now } : {}),
+          __v: 0,
+          ...onInsert,
+          ...structuredCopy(set),
+        };
+        this.collection.docs.push(after);
+      }
+      const answer = returnDocument === 'after' ? after : before;
+      if (!answer) return null;
+      const row = structuredCopy(answer);
+      return isLean ? row : new FakeDocument(row);
+    });
+    write.lean = () => {
+      isLean = true;
+      return write;
+    };
+    return write;
+  }
+
+  /** `Model.create(doc)` of one row: a new id, the schema's defaults, the stamps. */
+  create(doc: Doc, ...options: unknown[]): Promise<FakeDocument> {
+    if (options.length > 0 || Array.isArray(doc)) {
+      throw new Error('the fake creates one row with no options');
+    }
+    if (this.collection.failWith) {
+      return Promise.reject(this.collection.failWith);
+    }
+    const now = new Date();
+    const given = Object.fromEntries(
+      Object.entries(doc).map(([key, value]) => [
+        key,
+        this.idPaths.includes(key) ? castId(value) : copyValue(value),
+      ]),
+    );
+    const defaults = this.schema.defaults?.() ?? {};
+    const row = minimized({
+      ...Object.fromEntries(
+        Object.entries(defaults).filter(([key]) => !(key in given)),
+      ),
+      ...given,
+      _id: new Types.ObjectId(),
+      ...(this.schema.timestamps ? { createdAt: now, updatedAt: now } : {}),
+      __v: 0,
+    });
+    this.collection.docs.push(row);
+    return Promise.resolve(new FakeDocument(structuredCopy(row)));
   }
 
   aggregate(pipeline: unknown[], options?: Doc): { exec(): Promise<Doc[]> } {
@@ -443,14 +687,44 @@ export type CreditScoresModels = {
   configs: FakeModel;
   audits: FakeModel;
   conversions: FakeModel;
+  memberships: FakeModel;
 };
 
-/** The four collections, empty. */
+/** The five collections, empty, each with what its schema adds and casts. */
 export function creditScoresModels(): CreditScoresModels {
   return {
-    users: new FakeModel(new FakeCollection()),
-    configs: new FakeModel(new FakeCollection()),
-    audits: new FakeModel(new FakeCollection()),
-    conversions: new FakeModel(new FakeCollection()),
+    users: new FakeModel(new FakeCollection(), { timestamps: true }),
+    configs: new FakeModel(new FakeCollection(), {
+      timestamps: true,
+      // `CreditScoreConfigSchema`: no bands, every weight 0.25, 1000.
+      defaults: () => ({
+        tiers: [],
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      }),
+    }),
+    audits: new FakeModel(new FakeCollection(), {
+      idPaths: ['user_id'],
+      timestamps: true,
+      // `CreditScoreAuditSchema`'s defaults.
+      defaults: () => ({
+        admin_id: null,
+        admin_label: null,
+        admin_role: null,
+        score_breakdown: {},
+      }),
+    }),
+    // `ConversionSchema` declares `user_id` with `type: Types.ObjectId`,
+    // which compiles to Mixed: Mongoose casts nothing there.
+    conversions: new FakeModel(new FakeCollection(), { timestamps: true }),
+    memberships: new FakeModel(new FakeCollection(), {
+      idPaths: ['user_id', 'tier_id'],
+      timestamps: true,
+    }),
   };
 }

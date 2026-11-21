@@ -611,14 +611,15 @@
       "kind": "opening",
       "file": "admin/membership/membership.service.ts",
       "enclosing": "MembershipService.createTier",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "membershipTierModel"
+        "tierModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "MembershipPort.createTier",
+        "this.appendTierActivity"
       ],
       "unresolved": false
     },
@@ -626,14 +627,17 @@
       "kind": "opening",
       "file": "admin/membership/membership.service.ts",
       "enclosing": "MembershipService.updateTier",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "membershipTierModel"
+        "membership",
+        "tierModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "MembershipPort.findByIdAndUpdate",
+        "MembershipPort.findTierById",
+        "this.appendTierActivity"
       ],
       "unresolved": false
     },
@@ -641,15 +645,19 @@
       "kind": "opening",
       "file": "admin/membership/membership.service.ts",
       "enclosing": "MembershipService.deleteTier",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
+        "membership",
         "membershipModel",
-        "membershipTierModel"
+        "tierModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "MembershipPort.countDocuments",
+        "MembershipPort.deleteTierById",
+        "MembershipPort.findTierById",
+        "this.appendTierActivity"
       ],
       "unresolved": false
     },
@@ -657,14 +665,17 @@
       "kind": "opening",
       "file": "admin/membership/membership.service.ts",
       "enclosing": "MembershipService.changeTier",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "membershipModel",
-        "membershipTierModel"
+        "tierModel"
       ],
       "collections": [],
-      "sessionPassedTo": [],
+      "sessionPassedTo": [
+        "MembershipPort.assignTier",
+        "MembershipPort.bumpAssignmentFence"
+      ],
       "unresolved": false
     },
     {
