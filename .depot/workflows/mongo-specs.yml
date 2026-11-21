@@ -1,0 +1,208 @@
+name: Real-MongoDB specs in shards
+
+# The apps/api real-MongoDB specs on Depot runners, split over shard jobs, on
+# demand only (#6768 item 1, step a). Nothing calls this workflow: not ci.yml,
+# not a pull request, not a push. Running it on pull requests is step (b), a
+# separate change.
+#
+# MongoDB: each shard runs `npm run test:mongo -w gogocash-api -- <its files>`,
+# the command builders run through heavy1 on the Mac Studio. Its runner,
+# scripts/mongo-test-replset.mjs, downloads the pinned MongoDB 8.3.7 archive
+# from fastdl.mongodb.org, checks the archive's SHA-256 and then the mongod
+# binary's against the hashes pinned in it, and starts a loopback replica set.
+# heavy1 runs no container image; this runner is where its MongoDB comes from,
+# so the shards run the same build. The runner overwrites MONGO_TEST_URI,
+# QA_LOCAL_MONGO_URI, MONGO_URI and MISSING_ORDERS_NATIVE_MONGO_URI, so a shard
+# cannot reach any other database. No secret, no variable, a read-only token.
+#
+# The plan job (scripts/ci/mongo-specs.mjs plan) picks the spec files:
+#   full      what `npm run test:mongo` takes with no paths: the
+#             *.mongo.spec.ts and *.mongo.integration.spec.ts files under
+#             apps/api/src and the *.e2e-spec.ts files under apps/api/test
+#             that read MONGO_TEST_URI, QA_LOCAL_MONGO_URI or MONGO_URI.
+#   affected  of those, the ones the checkout can change. A changed file is
+#             one that differs between the working tree and its merge base
+#             with origin/main, or is untracked. Under apps/api it selects:
+#               - every spec in its module folder: the nearest folder above
+#                 it, below src, with a *.module.ts file (with none, its first
+#                 folder under src; all of test is one folder). A nested folder
+#                 with its own *.module.ts is a module of its own;
+#               - every spec that imports it, directly or through other files
+#                 (relative and src/ imports, require, jest.mock; `import type`
+#                 does not count, swc erases it);
+#               - every spec that reaches the recordings folder it is in
+#                 (src/test-support/recorded/<name>) through a file that names
+#                 that folder.
+#             A change outside apps/api selects nothing, even one to the
+#             runner, the lockfile or the jest config: dispatch `full` then.
+# It splits them into `shards` jobs (default 4, at most 8) by size, heaviest
+# first onto the lightest shard. A spec's size is its own bytes plus the
+# recordings folders it or a file it imports names. No timing table exists.
+#
+# Each shard writes a JSON artifact (each suite, then its passed, failed and
+# skipped tests, then its time), read from the jest reports the runner keeps
+# in MONGO_TEST_REPORT_DIR, and a short job summary. The summary job joins the
+# shards: the total wall time, the shard minutes (runner minutes, as measured
+# inside each shard job; Depot's own timings are in `depot ci metrics`), the
+# slowest shard, and every failed suite. It fails when a shard, a suite or a
+# report does.
+#
+# Caches: setup-node-monorepo restores node_modules and the turbo cache and
+# never saves them here (cache-write keeps its "false" default). Each shard
+# downloads the mongod archive and checks its pinned hashes, as the nightly
+# does. This workflow saves no cache.
+#
+# A `depot ci run` (how the trials ran) sends no inputs and is not a
+# workflow_dispatch event, so mode and shards fall back to affected and 4.
+#
+# The concurrency group is per ref: a new dispatch on the same ref replaces
+# the run in progress. A `depot ci run` sees ref refs/heads/main whatever the
+# local branch, so two of them, or one and a dispatch on main, cancel each
+# other: start them one at a time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "affected: the specs the branch can change, against origin/main. full: every real-MongoDB spec."
+        type: choice
+        options:
+          - affected
+          - full
+        default: affected
+      shards:
+        description: "Shard jobs, 1 to 8."
+        type: number
+        default: 4
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mongo-specs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan the spec files
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+      shards: ${{ steps.plan.outputs.shards }}
+      started_at: ${{ steps.start.outputs.at }}
+    steps:
+      - name: Note the start time
+        id: start
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # affected needs the merge base with origin/main.
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # The plan installs nothing.
+          package-manager-cache: false
+      - name: Plan the spec files
+        id: plan
+        env:
+          MODE: ${{ inputs.mode || 'affected' }}
+          SHARDS: ${{ inputs.shards || 4 }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
+          node scripts/ci/mongo-specs.mjs plan --mode "$MODE" --shards "$SHARDS" --base origin/main
+
+  shard:
+    name: Shard ${{ matrix.shard }} of ${{ matrix.total }}
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: depot-ubuntu-24.04-8
+    # The whole suite ran in one job in about 6.5 minutes (nightly, 20 Nov
+    # 2026); a shard runs a part of it, plus a cold npm ci or mongod download.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Note the start time
+        run: echo "SHARD_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      # The files arrive as one space-separated line; the plan refuses any spec
+      # path with a character outside [A-Za-z0-9._/-], and the runner checks
+      # each one is a spec file of apps/api.
+      - name: Run the shard's real-MongoDB specs
+        id: tests
+        env:
+          SPEC_FILES: ${{ matrix.files }}
+          MONGO_TEST_REPORT_DIR: ${{ runner.temp }}/mongo-specs-reports
+        run: |
+          set -euo pipefail
+          mkdir -p "$MONGO_TEST_REPORT_DIR"
+          read -r -a files <<< "$SPEC_FILES"
+          npm run test:mongo -w gogocash-api -- "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/mongo-specs.log"
+      - name: Write the shard report
+        if: always()
+        env:
+          SPEC_FILES: ${{ matrix.files }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ matrix.total }}
+          OUTCOME: ${{ steps.tests.outcome }}
+          MONGO_TEST_REPORT_DIR: ${{ runner.temp }}/mongo-specs-reports
+        run: |
+          set -euo pipefail
+          node scripts/ci/mongo-specs.mjs shard-report --reports "$MONGO_TEST_REPORT_DIR" \
+            --shard "$SHARD" --total "$TOTAL" --files "$SPEC_FILES" --outcome "$OUTCOME" \
+            --started-at "$SHARD_STARTED_AT" --out "$RUNNER_TEMP/mongo-specs-shard-$SHARD.json"
+      - name: Upload the shard report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mongo-specs-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mongo-specs-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          # A retried shard job replaces its first attempt's report.
+          overwrite: true
+          retention-days: 14
+
+  summary:
+    name: Join the shards
+    needs: [plan, shard]
+    if: always()
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      - name: Download the shard reports
+        if: needs.plan.outputs.shards != '' && needs.plan.outputs.shards != '0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mongo-specs-shard-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/mongo-specs-shards
+      - name: Join the shard reports
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SHARDS: ${{ needs.plan.outputs.shards }}
+          STARTED_AT: ${{ needs.plan.outputs.started_at }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/mongo-specs.mjs summary --dir "$RUNNER_TEMP/mongo-specs-shards" \
+            --shards "$SHARDS" --started-at "$STARTED_AT" --plan-result "$PLAN_RESULT" \
+            --out "$RUNNER_TEMP/mongo-specs-summary.json"
+      - name: Upload the summary
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mongo-specs-summary
+          path: ${{ runner.temp }}/mongo-specs-summary.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14

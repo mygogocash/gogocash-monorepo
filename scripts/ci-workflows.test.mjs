@@ -28,6 +28,25 @@ import {
   resolveTouchedAreas,
   toShellFlags,
 } from './ci/touched-areas.mjs';
+import {
+  buildPlan,
+  changedFiles,
+  dependentsGraph,
+  fullSpecs,
+  importSpecifiers,
+  joinShards,
+  main as mongoSpecsMain,
+  moduleFileLookup,
+  moduleFolderOf,
+  parsePlanInputs,
+  recordingNames,
+  resolveImport,
+  selectAffected,
+  shardReport,
+  shardSpecs,
+  suitesFromJestReport,
+} from './ci/mongo-specs.mjs';
+import { findMongoSpecs } from './mongo-test-replset.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
@@ -5141,4 +5160,497 @@ test('actions/cache with its post-step save stays where no main run reads what i
   const e2e = jobBlock(read(E2E_PREVIEW), 'e2e');
   assert.match(e2e, /uses:\s*actions\/cache@/);
   assert.match(e2e, /^ {4}if: .*\(github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/main'\)\s*$/m);
+});
+
+// #6768 item 1, step (a): the real-MongoDB specs in shard jobs, on demand only.
+// The planner (scripts/ci/mongo-specs.mjs) has no dependency, so its tests live
+// here, in the one file the install-free workflows job runs.
+const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
+const UPLOAD_ARTIFACT_PIN = '043fb46d1a93c77aae656e7c1c64a875d1fc6a0a';
+
+// The block of one workflow_dispatch input: its lines eight spaces deep.
+const dispatchInput = (body, name) => {
+  const lines = body.split('\n');
+  const at = lines.indexOf(`      ${name}:`);
+  assert.notEqual(at, -1, `missing workflow_dispatch input: ${name}`);
+  const block = [];
+  for (const line of lines.slice(at + 1)) {
+    if (!line.startsWith('        ')) break;
+    block.push(line.trim());
+  }
+  return block;
+};
+
+// The run script of a named step, wherever its `if:` and `env:` lines sit.
+const namedStepScript = (body, stepName) => {
+  const lines = body.split('\n');
+  const start = lines.indexOf(`      - name: ${stepName}`);
+  assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
+  let at = start + 1;
+  while (at < lines.length && lines[at] !== '        run: |') {
+    assert.ok(!lines[at].startsWith('      - '), `${stepName} must be a shell run step`);
+    at += 1;
+  }
+  const script = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.startsWith('      - ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    script.push(line.startsWith('          ') ? line.slice(10) : line.trim());
+  }
+  return script.join('\n').trimEnd();
+};
+
+test('the sharded real-MongoDB specs run on dispatch only, with a read-only token, no secret and no variable (#6768)', () => {
+  const w = read(MONGO_SPECS);
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]),
+    ['workflow_dispatch'],
+    'the only trigger is workflow_dispatch: step (b), the pull request job, is a separate change',
+  );
+  assert.deepEqual(dispatchInput(w, 'mode').filter((line) => !line.startsWith('description:')), [
+    'type: choice',
+    'options:',
+    '- affected',
+    '- full',
+    'default: affected',
+  ]);
+  assert.deepEqual(dispatchInput(w, 'shards').filter((line) => !line.startsWith('description:')), [
+    'type: number',
+    'default: 4',
+  ]);
+  assert.equal((w.match(/^[ \t]*permissions:/gm) ?? []).length, 1, 'one permissions: line: none at job level');
+  const permissions = /^permissions:[ \t]*\n((?:[ \t]+.*\n)*)/m.exec(w)?.[1] ?? '';
+  assert.deepEqual(
+    permissions.split('\n').map((line) => line.replace(/\s*#.*$/, '').trim()).filter(Boolean),
+    ['contents: read'],
+  );
+  assert.doesNotMatch(w, /\bsecrets\b/, 'no secrets context, in any syntax');
+  assert.doesNotMatch(w, /\bvars\b/, 'no vars context, in any syntax');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: mongo-specs-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
+    'one group per ref; a new dispatch on the ref replaces the run in progress',
+  );
+  for (const job of ['plan', 'shard', 'summary']) {
+    assert.match(jobBlock(w, job), /^ {4}timeout-minutes: \d+$/m, `${job} has a timeout`);
+  }
+  const ci = read(CI);
+  assert.doesNotMatch(ci, /mongo-specs/, 'ci.yml does not call this workflow or its planner (step b is separate)');
+});
+
+test('each shard runs test:mongo on its files with the runner heavy1 uses, on depot-ubuntu-24.04-8, and saves no cache (#6768)', () => {
+  const w = read(MONGO_SPECS);
+  const shard = jobBlock(w, 'shard');
+  assert.match(shard, /^ {4}runs-on: depot-ubuntu-24\.04-8$/m);
+  assert.match(shard, /^ {4}needs: plan$/m);
+  assert.match(shard, /^ {4}if: needs\.plan\.outputs\.count != '0'$/m, 'no shard runs when nothing is selected');
+  assert.match(shard, /^ {6}fail-fast: false$/m, 'one red shard does not cancel the others');
+  assert.match(shard, /^ {6}matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.matrix\) \}\}$/m);
+  assert.equal(
+    namedStepScript(w, "Run the shard's real-MongoDB specs"),
+    [
+      'set -euo pipefail',
+      'mkdir -p "$MONGO_TEST_REPORT_DIR"',
+      'read -r -a files <<< "$SPEC_FILES"',
+      'npm run test:mongo -w gogocash-api -- "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/mongo-specs.log"',
+    ].join('\n'),
+    'the exact command, under pipefail so a red run is a red step through tee',
+  );
+  assert.equal((w.match(/test:mongo/g) ?? []).length, 3, 'one invocation, and the two header lines that name it');
+  assert.match(shard, /^ {10}MONGO_TEST_REPORT_DIR: \$\{\{ runner\.temp \}\}\/mongo-specs-reports$/m);
+  assert.match(shard, /^ {10}SPEC_FILES: \$\{\{ matrix\.files \}\}$/m);
+  // No expression inside a run script: the spec list reaches the shell through env only.
+  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
+    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
+    assert.doesNotMatch(body, /\$\{\{/, 'a run script reads expressions through env, never inline');
+  }
+  // Restore only: the composite's cache-write keeps its "false" default, and
+  // nothing in this workflow saves a cache.
+  assert.match(shard, /^ {6}- uses: \.\/\.depot\/actions\/setup-node-monorepo$/m);
+  assert.doesNotMatch(w, /setup-node-monorepo\n {8}with:/, 'the composite is called with no inputs');
+  assert.doesNotMatch(stripComments(w), /cache-write/);
+  assert.doesNotMatch(stripComments(w), /actions\/cache/);
+  for (const step of ['Write the shard report', 'Upload the shard report']) {
+    assert.ok(w.includes(`      - name: ${step}\n        if: always()\n`), `${step} runs after a red test step too`);
+  }
+  assert.ok(w.includes(`uses: actions/upload-artifact@${UPLOAD_ARTIFACT_PIN} # v7.0.1`));
+  assert.match(w, /uses: actions\/download-artifact@[0-9a-f]{40} # v\d+\.\d+\.\d+$/m, 'download-artifact is pinned to a commit');
+});
+
+test('the plan falls back to affected and 4 shards under depot ci run, and the summary joins every shard (#6768)', () => {
+  const w = read(MONGO_SPECS);
+  const plan = jobBlock(w, 'plan');
+  assert.match(plan, /^ {10}MODE: \$\{\{ inputs\.mode \|\| 'affected' \}\}$/m);
+  assert.match(plan, /^ {10}SHARDS: \$\{\{ inputs\.shards \|\| 4 \}\}$/m);
+  assert.match(plan, /^ {10}fetch-depth: 0$/m, 'affected needs the merge base with origin/main');
+  assert.match(plan, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
+  assert.equal(
+    namedStepScript(w, 'Plan the spec files'),
+    [
+      'set -euo pipefail',
+      'git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main',
+      'node scripts/ci/mongo-specs.mjs plan --mode "$MODE" --shards "$SHARDS" --base origin/main',
+    ].join('\n'),
+  );
+  const summary = jobBlock(w, 'summary');
+  assert.match(summary, /^ {4}needs: \[plan, shard\]$/m);
+  assert.match(summary, /^ {4}if: always\(\)$/m, 'the summary reports a red or skipped shard too');
+  assert.match(summary, /^ {4}runs-on: depot-ubuntu-24\.04$/m);
+  assert.match(summary, /^ {10}PLAN_RESULT: \$\{\{ needs\.plan\.result \}\}$/m);
+});
+
+// Runs a workflow step's own script under bash -e, as Depot does, from the repo root.
+const runMongoSpecsStep = (stepName, env) =>
+  spawnSync('bash', ['-e', '-c', namedStepScript(read(MONGO_SPECS), stepName)], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, ...env },
+  });
+
+test('the shard report and summary steps turn jest reports into the joined result (#6768)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mongo-specs-steps-'));
+  try {
+    const reports = join(dir, 'reports');
+    mkdirSync(reports);
+    const api = resolve(repoRoot, 'apps/api');
+    writeFileSync(
+      join(reports, 'jest-report.json'),
+      JSON.stringify({
+        testResults: [
+          {
+            name: join(api, 'src/one/one.mongo.spec.ts'),
+            // jest 30's --json shape: startTime and endTime, no perfStats.
+            status: 'focused',
+            startTime: 1000,
+            endTime: 3500,
+            assertionResults: [{ status: 'passed' }, { status: 'passed' }, { status: 'pending' }],
+          },
+          {
+            name: join(api, 'src/two/two.mongo.spec.ts'),
+            status: 'failed',
+            startTime: 1000,
+            endTime: 2000,
+            assertionResults: [{ status: 'passed' }, { status: 'failed' }],
+          },
+        ],
+      }),
+    );
+    const summaryFile = join(dir, 'summary.md');
+    const shardRun = runMongoSpecsStep('Write the shard report', {
+      SPEC_FILES: 'src/one/one.mongo.spec.ts src/two/two.mongo.spec.ts test/three.e2e-spec.ts',
+      SHARD: '2',
+      TOTAL: '3',
+      OUTCOME: 'failure',
+      MONGO_TEST_REPORT_DIR: reports,
+      SHARD_STARTED_AT: String(Math.floor(Date.now() / 1000) - 90),
+      RUNNER_TEMP: dir,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+    assert.equal(shardRun.status, 0, shardRun.stderr);
+    const report = JSON.parse(readFileSync(join(dir, 'mongo-specs-shard-2.json'), 'utf8'));
+    assert.deepEqual(report.suites, [
+      { suite: 'src/one/one.mongo.spec.ts', passed: 2, failed: 0, skipped: 1, durationMs: 2500, status: 'passed' },
+      { suite: 'src/two/two.mongo.spec.ts', passed: 1, failed: 1, skipped: 0, durationMs: 1000, status: 'failed' },
+    ]);
+    assert.deepEqual(report.missing, ['test/three.e2e-spec.ts'], 'a spec no report lists is named');
+    assert.equal(report.outcome, 'failure');
+    assert.ok(report.seconds >= 89 && report.seconds <= 120, String(report.seconds));
+    assert.match(readFileSync(summaryFile, 'utf8'), /FAILED src\/two\/two\.mongo\.spec\.ts/);
+
+    const shards = join(dir, 'mongo-specs-shards');
+    mkdirSync(shards);
+    writeFileSync(join(shards, 'mongo-specs-shard-2.json'), JSON.stringify(report));
+    const joinRun = runMongoSpecsStep('Join the shard reports', {
+      PLAN_RESULT: 'success',
+      SHARDS: '2',
+      STARTED_AT: String(Math.floor(Date.now() / 1000) - 300),
+      RUNNER_TEMP: dir,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+    assert.equal(joinRun.status, 1, 'a failed suite, a missing spec and a missing shard fail the summary');
+    const joined = JSON.parse(readFileSync(join(dir, 'mongo-specs-summary.json'), 'utf8'));
+    assert.deepEqual(joined.failedSuites, ['src/two/two.mongo.spec.ts']);
+    assert.deepEqual(joined.missing, ['test/three.e2e-spec.ts']);
+    assert.ok(joined.problems.includes('shard 1 wrote no report'), joined.problems.join('\n'));
+    assert.match(joinRun.stdout, /Total wall time: /);
+    assert.match(joinRun.stdout, /Shard minutes \(runner minutes, measured inside each shard job\): /);
+    assert.match(joinRun.stdout, /Slowest shard: 2, /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs plan inputs: mode is affected or full, shards a whole number from 1 to 8 (#6768)', () => {
+  assert.deepEqual(parsePlanInputs({ mode: 'affected', shards: '4' }), { mode: 'affected', shards: 4 });
+  assert.deepEqual(parsePlanInputs({ mode: ' full ', shards: '8' }), { mode: 'full', shards: 8 });
+  for (const [mode, shards] of [['', '4'], ['Full', '4'], ['all', '4'], ['full', '0'], ['full', '9'], ['full', '1.5'], ['full', ''], ['full', '-1']]) {
+    assert.throws(() => parsePlanInputs({ mode, shards }), /^Error: refused: /);
+  }
+});
+
+test('mongo-specs moduleFolderOf: the nearest folder with a module file, below src (#6768)', () => {
+  const modules = new Set(['src/admin', 'src/admin/roles', 'src/offer']);
+  const has = (folder) => modules.has(folder);
+  assert.equal(moduleFolderOf('src/admin/admin.service.ts', has), 'src/admin');
+  assert.equal(moduleFolderOf('src/admin/banners/x.port.ts', has), 'src/admin', 'a folder with no module file belongs to the module above it');
+  assert.equal(moduleFolderOf('src/admin/roles/role.ts', has), 'src/admin/roles', 'a nested module is its own');
+  assert.equal(moduleFolderOf('src/test-support/recorded/x/01.json', has), 'src/test-support', 'no module below src: the first folder');
+  assert.equal(moduleFolderOf('src/main.ts', has), 'src');
+  assert.equal(moduleFolderOf('test/helpers/boot.ts', has), 'test');
+  assert.equal(moduleFolderOf('package.json', has), null);
+  assert.equal(moduleFolderOf('scripts/x.ts', has), null);
+});
+
+test('mongo-specs importSpecifiers: runtime imports only; import type and export type are erased (#6768)', () => {
+  const source = [
+    "import { A } from './a';",
+    "import type { B } from './b';",
+    'import {',
+    '  C,',
+    '  D,',
+    "} from 'src/c';",
+    "import { type E, F } from './ef';",
+    "export * from './g';",
+    "export type { H } from './h';",
+    "export { I } from './i';",
+    "import './side-effect';",
+    "const j = require('./j');",
+    "jest.mock('./k');",
+    "const l = await import('./l');",
+    "import mongoose from 'mongoose';",
+  ].join('\n');
+  assert.deepEqual(importSpecifiers(source), ['./a', 'src/c', './ef', './g', './i', 'mongoose', './side-effect', './j', './k', './l']);
+  assert.deepEqual(recordingNames("dir(`${__dirname}/../test-support/recorded/offer-x`); x('test-support/recorded/offer-x/01.json');"), ['offer-x']);
+});
+
+test('mongo-specs resolveImport: relative and src/ paths with the jest extensions; packages are not files (#6768)', () => {
+  const files = new Set(['src/a/b.ts', 'src/a/index.ts', 'src/c/data.json', 'test/util.js']);
+  const exists = (relative) => files.has(relative);
+  assert.equal(resolveImport('./b', 'src/a/x.ts', exists), 'src/a/b.ts');
+  assert.equal(resolveImport('../a', 'src/c/y.ts', exists), 'src/a/index.ts');
+  assert.equal(resolveImport('src/c/data.json', 'test/z.e2e-spec.ts', exists), 'src/c/data.json');
+  assert.equal(resolveImport('./util', 'test/z.e2e-spec.ts', exists), 'test/util.js');
+  assert.equal(resolveImport('mongoose', 'src/a/x.ts', exists), null);
+  assert.equal(resolveImport('./missing', 'src/a/x.ts', exists), null);
+  assert.equal(resolveImport('../../../scripts/x', 'src/a/x.ts', exists), null, 'never outside apps/api');
+});
+
+// A small apps/api: two modules (a, b) with a nested module in a, a recorded
+// spec that replays a recordings folder through a helper, and an e2e spec.
+const writeFixtureApi = (root) => {
+  const files = {
+    'apps/api/src/a/a.module.ts': 'export class AModule {}\n',
+    'apps/api/src/a/a.service.ts': 'export const a = 1;\n',
+    'apps/api/src/a/a.mongo.spec.ts': "const uri = process.env.QA_LOCAL_MONGO_URI; it('a', () => {});\n",
+    'apps/api/src/a/nested/nested.module.ts': 'export class NestedModule {}\n',
+    'apps/api/src/a/nested/nested.mongo.spec.ts': "const uri = process.env.QA_LOCAL_MONGO_URI; it('n', () => {});\n",
+    'apps/api/src/b/b.module.ts': 'export class BModule {}\n',
+    'apps/api/src/b/b.ts': "import { a } from '../a/a.service';\nexport const b = a;\n",
+    'apps/api/src/b/b.mongo.integration.spec.ts': "import { b } from './b';\nconst uri = process.env.MONGO_TEST_URI;\n",
+    'apps/api/src/b/types-only.mongo.spec.ts': "import type { a } from '../a/a.service';\nconst uri = process.env.QA_LOCAL_MONGO_URI;\n",
+    'apps/api/src/c/c.module.ts': 'export class CModule {}\n',
+    'apps/api/src/c/c-recording.ts': 'export const dir = `${__dirname}/../test-support/recorded/c-steps`;\n',
+    'apps/api/src/c/c.recorded.mongo.spec.ts': "import { dir } from './c-recording';\nconst uri = process.env.QA_LOCAL_MONGO_URI;\n",
+    'apps/api/src/test-support/recorded/c-steps/01-first.json': '{}\n',
+    'apps/api/src/d/d.module.ts': 'export class DModule {}\n',
+    'apps/api/src/d/d.mongo.spec.ts': "it('reads no URI variable', () => {});\n",
+    'apps/api/test/x.e2e-spec.ts': "import { b } from '../src/b/b';\nconst uri = process.env.MONGO_URI;\n",
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return join(root, 'apps/api');
+};
+
+test('mongo-specs full is exactly what test:mongo runs with no paths (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-full-'));
+  try {
+    const api = writeFixtureApi(root);
+    const { unit, e2e } = findMongoSpecs(api);
+    assert.deepEqual(fullSpecs(api), [...unit, ...e2e]);
+    assert.ok(!fullSpecs(api).includes('src/d/d.mongo.spec.ts'), 'a spec that reads no URI variable is not run');
+    const plan = buildPlan({ apiDir: api, mode: 'full', shards: 4, changed: { files: [] } });
+    assert.equal(plan.selected.length, 6);
+    assert.equal(plan.shards.length, 4);
+    assert.deepEqual(plan.shards.flatMap((shard) => shard.files).sort(), [...unit, ...e2e].sort(), 'every spec in exactly one shard');
+    assert.deepEqual(plan.matrix.include.map((leg) => leg.total), [4, 4, 4, 4]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs affected: the module folder, the files that depend on a change, and the recordings it replays (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-affected-'));
+  try {
+    const api = writeFixtureApi(root);
+    const specs = fullSpecs(api);
+    const dependents = dependentsGraph(api);
+    const hasModuleFile = moduleFileLookup(api);
+    const pick = (changed) => selectAffected({ specs, changed, dependents, hasModuleFile }).map(({ spec }) => spec);
+    assert.deepEqual(pick(['src/a/a.service.ts']), [
+      'src/a/a.mongo.spec.ts',
+      'src/b/b.mongo.integration.spec.ts',
+      'test/x.e2e-spec.ts',
+    ], 'the module folder, then every spec that reaches the file through imports; not the nested module, not an import type');
+    assert.deepEqual(pick(['src/a/nested/nested.module.ts']), ['src/a/nested/nested.mongo.spec.ts']);
+    assert.deepEqual(
+      pick(['src/test-support/recorded/c-steps/01-first.json']),
+      ['src/c/c.recorded.mongo.spec.ts'],
+      'a changed recording selects the spec that replays it through a helper',
+    );
+    assert.deepEqual(pick(['src/b/b.mongo.integration.spec.ts']), [
+      'src/b/b.mongo.integration.spec.ts',
+      'src/b/types-only.mongo.spec.ts',
+    ]);
+    assert.deepEqual(pick([]), []);
+    // Outside apps/api, nothing is selected, and the matrix keeps one skipped leg.
+    const plan = buildPlan({ apiDir: api, mode: 'affected', shards: 4, changed: { files: ['scripts/mongo-test-replset.mjs', 'package-lock.json'] } });
+    assert.equal(plan.selected.length, 0);
+    assert.deepEqual(plan.matrix, { include: [{ shard: 0, total: 0, count: 0, files: '' }] });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs refuses a spec path the shard step could not split safely (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-unsafe-'));
+  try {
+    const api = writeFixtureApi(root);
+    writeFileSync(join(api, 'src/a/two words.mongo.spec.ts'), 'const uri = process.env.QA_LOCAL_MONGO_URI;\n');
+    assert.throws(() => buildPlan({ apiDir: api, mode: 'full', shards: 2, changed: { files: [] } }), /two words/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs changedFiles: the working tree against the merge base, renames as both names, untracked files, and nothing ignored (#6768)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mongo-specs-git-'));
+  try {
+    const git = (...args) => {
+      const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(root, '.gitignore'), 'ignored/\n');
+    writeFileSync(join(root, 'kept.txt'), 'one\n');
+    writeFileSync(join(root, 'moved.txt'), 'a file long enough to be seen as a rename\n'.repeat(4));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git('switch', '-q', '-c', 'feature');
+    git('mv', 'moved.txt', 'renamed.txt');
+    writeFileSync(join(root, 'committed.txt'), 'new\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'feature');
+    writeFileSync(join(root, 'kept.txt'), 'two\n');
+    writeFileSync(join(root, 'untracked.txt'), 'u\n');
+    mkdirSync(join(root, 'ignored'));
+    writeFileSync(join(root, 'ignored/x.txt'), 'i\n');
+    const { mergeBase, files } = changedFiles(root, 'origin/main');
+    assert.equal(mergeBase, git('rev-parse', 'origin/main'));
+    assert.deepEqual(files, ['committed.txt', 'kept.txt', 'moved.txt', 'renamed.txt', 'untracked.txt']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs shardSpecs: every spec once, heaviest first onto the lightest shard, never more shards than specs (#6768)', () => {
+  const weights = { a: 9, b: 7, c: 5, d: 3, e: 3, f: 1 };
+  const shards = shardSpecs(Object.keys(weights), 3, (spec) => weights[spec]);
+  // a, b, c open the three shards; d goes to c's (5), e to b's (7), f to c's (8).
+  assert.deepEqual(shards.map(({ files, weight }) => ({ files, weight })), [
+    { files: ['a'], weight: 9 },
+    { files: ['b', 'e'], weight: 10 },
+    { files: ['c', 'd', 'f'], weight: 9 },
+  ]);
+  assert.deepEqual(shardSpecs(Object.keys(weights), 3, (spec) => weights[spec]), shards, 'the same input gives the same shards');
+  assert.equal(shardSpecs(['x', 'y'], 4, () => 1).length, 2);
+  assert.deepEqual(shardSpecs(['y', 'x'], 1, () => 1)[0].files, ['x', 'y']);
+});
+
+test('mongo-specs reports: a suite with no passed or failed test is skipped, a thrown suite failed, an unreadable report is a problem (#6768)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mongo-specs-report-'));
+  try {
+    const api = join(dir, 'apps/api');
+    mkdirSync(api, { recursive: true });
+    const suites = suitesFromJestReport(
+      {
+        testResults: [
+          { name: join(api, 'src/s.mongo.spec.ts'), status: 'passed', perfStats: { start: 5, end: 9 }, assertionResults: [{ status: 'pending' }, { status: 'todo' }] },
+          { name: join(api, 'src/t.mongo.spec.ts'), status: 'failed', assertionResults: [] },
+        ],
+      },
+      api,
+    );
+    assert.deepEqual(suites, [
+      { suite: 'src/s.mongo.spec.ts', passed: 0, failed: 0, skipped: 2, durationMs: 4, status: 'skipped' },
+      { suite: 'src/t.mongo.spec.ts', passed: 0, failed: 0, skipped: 0, durationMs: 0, status: 'failed' },
+    ]);
+    writeFileSync(join(dir, 'jest-e2e-report.json'), '{not json');
+    const report = shardReport({ reportsDir: dir, apiDir: api, shard: 1, total: 1, files: ['test/x.e2e-spec.ts'], outcome: 'success', startedAt: 100, finishedAt: 160 });
+    assert.equal(report.seconds, 60);
+    assert.deepEqual(report.missing, ['test/x.e2e-spec.ts']);
+    assert.equal(report.problems.length, 1);
+    assert.match(report.problems[0], /^jest-e2e-report\.json could not be read: /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('mongo-specs joinShards: totals, the slowest shard, and every reason to fail (#6768)', () => {
+  const suite = (name, status = 'passed') => ({ suite: name, passed: status === 'passed' ? 2 : 0, failed: status === 'failed' ? 1 : 0, skipped: 0, durationMs: 10, status });
+  const shard = (index, seconds, suites, outcome = 'success') => ({ shard: index, seconds, suites, missing: [], problems: [], outcome });
+  const green = joinShards({
+    reports: [shard(2, 80, [suite('b')]), shard(1, 50, [suite('a'), suite('c')])],
+    expectedShards: 2,
+    planResult: 'success',
+    startedAt: 1000,
+    finishedAt: 1200,
+  });
+  assert.equal(green.ok, true);
+  assert.equal(green.wallSeconds, 200);
+  assert.equal(green.shardSeconds, 130);
+  assert.deepEqual(green.slowest, { shard: 2, seconds: 80, suites: 1 });
+  assert.deepEqual(green.tests, { passed: 6, failed: 0, skipped: 0 });
+  assert.deepEqual(green.shards.map(({ shard: index }) => index), [1, 2]);
+  const cases = [
+    [{ reports: [shard(1, 5, [suite('a', 'failed')])], expectedShards: 1 }, (j) => assert.deepEqual(j.failedSuites, ['a'])],
+    [{ reports: [shard(1, 5, [suite('a', 'skipped')])], expectedShards: 1 }, (j) => assert.deepEqual(j.failedSuites, ['a'])],
+    [{ reports: [shard(1, 5, [suite('a')])], expectedShards: 2 }, (j) => assert.deepEqual(j.problems, ['shard 2 wrote no report'])],
+    [{ reports: [shard(1, 5, [suite('a')], 'failure')], expectedShards: 1 }, (j) => assert.deepEqual(j.problems, ['shard 1: the test step ended failure'])],
+    [{ reports: [], expectedShards: 0, planResult: 'failure', startedAt: 0 }, (j) => {
+      assert.deepEqual(j.problems, ['the plan job ended failure']);
+      assert.equal(j.wallSeconds, 0);
+    }],
+  ];
+  for (const [input, check] of cases) {
+    const joined = joinShards({ planResult: 'success', startedAt: 1, finishedAt: 2, ...input });
+    assert.equal(joined.ok, false);
+    check(joined);
+  }
+});
+
+test('mongo-specs summary: nothing selected passes; a failed plan fails (#6768)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mongo-specs-summary-'));
+  const saved = process.env.GITHUB_STEP_SUMMARY;
+  delete process.env.GITHUB_STEP_SUMMARY;
+  const writes = [];
+  const realWrite = process.stdout.write;
+  process.stdout.write = (chunk) => writes.push(String(chunk)) > 0;
+  try {
+    assert.equal(mongoSpecsMain(['summary', '--dir', join(dir, 'none'), '--shards', '0', '--started-at', '100', '--plan-result', 'success']), 0);
+    assert.equal(mongoSpecsMain(['summary', '--dir', join(dir, 'none'), '--shards', '', '--started-at', '', '--plan-result', 'failure']), 1);
+  } finally {
+    process.stdout.write = realWrite;
+    if (saved === undefined) delete process.env.GITHUB_STEP_SUMMARY;
+    else process.env.GITHUB_STEP_SUMMARY = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.match(writes.join(''), /No spec was selected, so no shard ran\./);
+  assert.match(writes.join(''), /PROBLEM the plan job ended failure/);
 });
