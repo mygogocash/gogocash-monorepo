@@ -46,9 +46,15 @@ describeLocalMongo(
           autoCreate: false,
         })
         .asPromise();
-      const users = connection.model(User.name, UserSchema);
-      const tiers = connection.model(MembershipTier.name, MembershipTierSchema);
-      const memberships = connection.model(Membership.name, MembershipSchema);
+      const users: Model<User> = connection.model(User.name, UserSchema);
+      const tiers: Model<MembershipTier> = connection.model(
+        MembershipTier.name,
+        MembershipTierSchema,
+      );
+      const memberships: Model<Membership> = connection.model(
+        Membership.name,
+        MembershipSchema,
+      );
       for (const model of [users, tiers, memberships] as Model<unknown>[]) {
         await model.createCollection();
       }
