@@ -33,6 +33,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import { AdminInviteService } from './admin-invite.service';
@@ -636,6 +637,9 @@ import {
     // #6402 Part 27: the admin banners' port (the Banner, SpecificPageBanner
     // and AllBrandBanner models).
     ADMIN_BANNERS_PORT_PROVIDER,
+    // #6402 Part 27b: the landing rails' and curated-list check's port (the
+    // LandingRailConfig and Offer models).
+    ADMIN_CURATED_LISTS_PORT_PROVIDER,
     BrandPagesService,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,

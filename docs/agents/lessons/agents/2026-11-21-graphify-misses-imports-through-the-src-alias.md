@@ -1,0 +1,5 @@
+# The code graph misses a file that imports a service through the src/ alias
+
+- Lesson: `graphify explain <Service> --graph <graph.json>` lists the files that import a service by a relative path (`./admin.service`, `../admin.service`) and misses every file that imports it through the `src/` path alias (`from 'src/admin/admin.service'`). Use the graph beside a whole-repo `git grep -w <Service>`, never instead of it, and grep the alias form on its own (`git grep -l "from 'src/<path>'"`) to see what the graph cannot.
+- Why: For #6402 Part 27b the graph of main `f8f7adcebb` listed 34 files around `AdminService`. All 34 import it by a relative path. The only three files that import it through `src/` (`brand-pages.recorded.mongo.spec.ts` and the two money-operations recorded specs, each providing a stand-in for the service) were absent from the graph and found by the grep. None builds the real class, so the DI trap was unaffected, but a site that did would have been missed.
+- Source: #6402 Part 27b
