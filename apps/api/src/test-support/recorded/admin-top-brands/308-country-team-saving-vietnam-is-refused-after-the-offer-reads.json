@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/top-brands?market=VN",
+    "body": {
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000001",
+          "cashback": ""
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": ""
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-hObqNKnjLw6oJTce88QJEAevQ8c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T10:08:00.000Z",
+      "path": "/admin/top-brands?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"brand_id\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/top-brands?market=[redacted] -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

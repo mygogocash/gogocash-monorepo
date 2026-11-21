@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-31tuhtFkkDwPsMi22BpqI1c9TlM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:58:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b00100000000000000000c"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b00100000000000000000c\"}]}}}",
+      "find topbrandconfigs {\"find\":\"topbrandconfigs\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/top-brands -> 500: Cast to ObjectId failed for value \"legacy-brand\" (type string) at path \"_id\" for model \"Brand\"",
+          "CastError: Cast to ObjectId failed for value \"legacy-brand\" (type string) at path \"_id\" for model \"Brand\""
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

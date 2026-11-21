@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails",
+    "body": {
+      "rails": [
+        {
+          "railId": "",
+          "title": "Sent ",
+          "link": "/sent/",
+          "position": 0,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-7xWtbfpIXZ7B4OCEhBaCUJrTFvs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "rails.0.railId should not be empty",
+      "timestamp": "2026-11-15T10:23:00.000Z",
+      "path": "/admin/landing-rails"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/landing-rails -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

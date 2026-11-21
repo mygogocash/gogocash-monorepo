@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands?market=VN"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "136",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"88-CCdhiJqnRXxT8h3lsW/DH1RrcnY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:03:00.000Z",
+      "path": "/admin/top-brands?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/top-brands?market=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "TopBrandConfig",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "market": "VN"
+          }
+        ]
+      }
+    ]
+  }
+}

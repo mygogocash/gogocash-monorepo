@@ -58,7 +58,7 @@
 
 {"module":"admin/scope","calls":3,"inTransaction":0}
 
-{"module":"admin/search","calls":27,"inTransaction":0}
+{"module":"admin/search","calls":23,"inTransaction":0}
 
 {"module":"admin/session","calls":6,"inTransaction":0}
 

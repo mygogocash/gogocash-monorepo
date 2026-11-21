@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/landing-rails?market=VN"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-dPy/9wW0724emTusoXLVXM254oQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:02:00.000Z",
+      "path": "/admin/landing-rails?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/landing-rails?market=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "LandingRailConfig",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "market": "VN"
+          }
+        ]
+      }
+    ]
+  }
+}

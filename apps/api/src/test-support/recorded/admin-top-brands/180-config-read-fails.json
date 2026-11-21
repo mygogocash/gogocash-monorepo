@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-ca+gpbTXfpEJFWHMngo7WF1aS6k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:00:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/top-brands -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "TopBrandConfig",
+        "method": "findOne",
+        "nth": 1,
+        "call": []
+      }
+    ]
+  }
+}

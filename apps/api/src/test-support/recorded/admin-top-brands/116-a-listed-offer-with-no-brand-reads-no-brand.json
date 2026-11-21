@@ -1,0 +1,108 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "776",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"308-WOkrmHaZuef5fuF72RMtbOOl4DM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "order": [
+        "24b001000000000000000003"
+      ],
+      "orderDesktop": [
+        "24b001000000000000000003"
+      ],
+      "orderMobile": [
+        "24b001000000000000000003"
+      ],
+      "brands": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": "2%"
+        }
+      ],
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": "2%"
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": "2%"
+        }
+      ],
+      "items": [
+        {
+          "_id": "24b001000000000000000003",
+          "offer_id": 2403,
+          "merchant_id": 2403,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 3",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "commission_store": 2,
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        }
+      ],
+      "maxBrands": 30
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000003\"}]}}}",
+      "find topbrandconfigs {\"find\":\"topbrandconfigs\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails?market=VN",
+    "body": {
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Sent trending",
+          "link": "/sent/trending",
+          "position": 0,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-3EFrWE8lQUqnCT3dEPuvK1Rhx3k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T10:08:00.000Z",
+      "path": "/admin/landing-rails?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/landing-rails?market=[redacted] -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

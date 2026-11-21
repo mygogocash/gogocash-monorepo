@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-specific-page/all-shops?market=VN"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-Jn9d6hHzk4d/1gNQagf90//Qp+Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T13:01:00.000Z",
+      "path": "/admin/banner-specific-page/all-shops?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/banner-specific-page/all-shops?market=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "SpecificPageBanner",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "target": "all-shops",
+            "market": "VN"
+          }
+        ]
+      }
+    ]
+  }
+}

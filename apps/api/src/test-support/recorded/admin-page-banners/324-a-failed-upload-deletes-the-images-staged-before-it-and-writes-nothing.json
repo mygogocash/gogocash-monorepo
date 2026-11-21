@@ -1,0 +1,98 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/all-shops",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24b"
+    },
+    "body": "--SyntheticBoundary24b\r\nContent-Disposition: form-data; name=\"image_1\"; filename=\"synthetic-new-1.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of synthetic-new-1.png\r\n--SyntheticBoundary24b\r\nContent-Disposition: form-data; name=\"image_2\"; filename=\"synthetic-new-2.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of synthetic-new-2.png\r\n--SyntheticBoundary24b--\r\n"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-eQvm+zurzTrXpPuaSJRtbBrFyLA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:24:00.000Z",
+      "path": "/admin/banner-specific-page/all-shops"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "_id": {
+            "$oid": "24b003000000000000000066"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"_id\":{\"$oid\":\"24b003000000000000000066\"}},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-specific-page/all-shops -> 500: image store down",
+          "Error: image store down"
+        ]
+      }
+    ],
+    "media": [
+      [
+        "upload",
+        {
+          "field": "image_1",
+          "name": "synthetic-new-1.png",
+          "type": "image/png",
+          "size": 44
+        },
+        "banner-specific-page",
+        "ok"
+      ],
+      [
+        "upload",
+        {
+          "field": "image_2",
+          "name": "synthetic-new-2.png",
+          "type": "image/png",
+          "size": 44
+        },
+        "banner-specific-page",
+        "fails"
+      ],
+      [
+        "deleteStored",
+        "https://media.example.invalid/banner-specific-page/synthetic-new-1.png",
+        "ok"
+      ]
+    ],
+    "failures": []
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/all-shops?market=XX",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-kfPbpfAzjGhcFWh5pxpf6UhPmtw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be TH or a registered country",
+      "timestamp": "2026-11-15T10:11:00.000Z",
+      "path": "/admin/banner-specific-page/all-shops?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-specific-page/all-shops?market=[redacted] -> 400: market must be TH or a registered country",
+          "BadRequestException: market must be TH or a registered country"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

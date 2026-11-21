@@ -1,0 +1,205 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home",
+    "body": {
+      "link_1": "https://shop.example.invalid/th"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "40",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"28-tHKklp88Pws2+z4h964C/AnuYI4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Update banner home success"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "banners",
+        "filter": {
+          "market": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T06:59:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "link_1": "https://shop.example.invalid/th",
+            "link_kind_1": "external",
+            "link_2": "",
+            "link_kind_2": "external",
+            "link_3": "",
+            "link_kind_3": "external",
+            "link_4": "",
+            "link_kind_4": "external",
+            "link_5": "",
+            "link_kind_5": "external",
+            "updatedAt": {
+              "$date": "2026-11-15T06:59:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find banners {\"find\":\"banners\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "find banners {\"find\":\"banners\",\"filter\":{\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}",
+      "find banners {\"find\":\"banners\",\"filter\":{\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify banners {\"findAndModify\":\"banners\",\"query\":{\"market\":{\"$exists\":false}},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T06:59:00.000Z\"},\"__v\":0},\"$set\":{\"link_1\":\"https://shop.example.invalid/th\",\"link_kind_1\":\"external\",\"link_2\":\"\",\"link_kind_2\":\"external\",\"link_3\":\"\",\"link_kind_3\":\"external\",\"link_4\":\"\",\"link_kind_4\":\"external\",\"link_5\":\"\",\"link_kind_5\":\"external\",\"updatedAt\":{\"$date\":\"2026-11-15T06:59:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "banners": [
+        {
+          "op": "inserted",
+          "row": {
+            "createdAt": {
+              "$date": "2026-11-15T06:59:00.000Z"
+            },
+            "link_1": "https://shop.example.invalid/th",
+            "link_2": "",
+            "link_3": "",
+            "link_4": "",
+            "link_5": "",
+            "link_kind_1": "external",
+            "link_kind_2": "external",
+            "link_kind_3": "external",
+            "link_kind_4": "external",
+            "link_kind_5": "external",
+            "updatedAt": {
+              "$date": "2026-11-15T06:59:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af958340305060402000001"
+            },
+            "action": "banner.home.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "home",
+            "entity_type": "banner",
+            "metadata": {
+              "changes": [
+                {
+                  "field": "link_1",
+                  "from": null,
+                  "to": "https://shop.example.invalid/th"
+                },
+                {
+                  "field": "link_2",
+                  "from": null,
+                  "to": ""
+                },
+                {
+                  "field": "link_3",
+                  "from": null,
+                  "to": ""
+                },
+                {
+                  "field": "link_4",
+                  "from": null,
+                  "to": ""
+                },
+                {
+                  "field": "link_5",
+                  "from": null,
+                  "to": ""
+                },
+                {
+                  "field": "link_kind_1",
+                  "from": null,
+                  "to": "external"
+                },
+                {
+                  "field": "link_kind_2",
+                  "from": null,
+                  "to": "external"
+                },
+                {
+                  "field": "link_kind_3",
+                  "from": null,
+                  "to": "external"
+                },
+                {
+                  "field": "link_kind_4",
+                  "from": null,
+                  "to": "external"
+                },
+                {
+                  "field": "link_kind_5",
+                  "from": null,
+                  "to": "external"
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T06:59:00.000Z"
+            },
+            "summary": "link_1 (none) <U+2192> https://shop.example.invalid/th; link_2 (none) <U+2192> (none); link_3 (none) <U+2192> (none); link_4 (none) <U+2192> (none); link_5 (none) <U+2192> (none); link_kind_1 (none) <U+2192> external; link_kind_2 (none) <U+2192> external; link_kind_3 (none) <U+2192> external; link_kind_4 (none) <U+2192> external; link_kind_5 (none) <U+2192> external"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

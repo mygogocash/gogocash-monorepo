@@ -1,0 +1,105 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/top-brands",
+    "body": {
+      "brandsDesktop": [],
+      "brandsMobile": []
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-poolwM12p85WwQwYnBZdSX7DI+M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:27:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T11:27:00.000Z"
+            },
+            "__v": 0,
+            "market": "TH"
+          },
+          "$set": {
+            "brands": [],
+            "brandsDesktop": [],
+            "brandsMobile": [],
+            "updatedAt": {
+              "$date": "2026-11-15T11:27:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "findAndModify topbrandconfigs {\"findAndModify\":\"topbrandconfigs\",\"query\":{},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T11:27:00.000Z\"},\"__v\":0,\"market\":\"TH\"},\"$set\":{\"brands\":[],\"brandsDesktop\":[],\"brandsMobile\":[],\"updatedAt\":{\"$date\":\"2026-11-15T11:27:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "topbrandconfigs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b004000000000000000001"
+            },
+            "brands": [],
+            "brandsDesktop": [],
+            "brandsMobile": [],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T11:27:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/top-brands -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "Offer",
+        "method": "updateMany",
+        "nth": 1,
+        "call": [
+          {
+            "extra_store": true
+          },
+          {
+            "$set": {
+              "extra_store": false
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
