@@ -40,6 +40,7 @@ import {
   commandLog as wireTextLog,
   storeFailures,
 } from '../member-activity/testing/recorded-effects';
+import { AdminRegion } from '../scope/admin-region.schema';
 import { rowChanges } from '../search/testing/search-recording-kit';
 import { AdminOfferRoutesRecordedModule } from './offer-routes-recording';
 
@@ -445,6 +446,30 @@ export function useMerchandisingApp(
       return () => spy.mockRestore();
     };
 
+  /**
+   * #6860: a step's `around` for a caller in a region the boot seed does not
+   * make. `admin_regions` holds only `sea` (the compiled four markets,
+   * Thailand among them), so a region of other markets is stored before the
+   * request and removed after it, through the connection that monitors
+   * nothing. `admin_regions` is not one of the recorded collections: the scope
+   * read leaves no command or row change in a recording.
+   */
+  const inRegion =
+    (slug: string, countryCodes: readonly string[]) =>
+    async (go: () => Promise<void>): Promise<void> => {
+      const regions = side.collection(collectionOf(AdminRegion.name));
+      await regions.insertOne({
+        slug,
+        label: `Synthetic ${slug}`,
+        countryCodes: [...countryCodes],
+      });
+      try {
+        await go();
+      } finally {
+        await regions.deleteOne({ slug });
+      }
+    };
+
   return {
     step,
     run,
@@ -454,5 +479,6 @@ export function useMerchandisingApp(
     failOn,
     failMedia,
     failService,
+    inRegion,
   };
 }
