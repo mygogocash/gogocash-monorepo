@@ -10,6 +10,9 @@ import { UserSchema } from 'src/user/schemas/user.schema';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { AdminService } from './admin.service';
+import { MongoDashboardMembersAdapter } from './dashboard/dashboard-members.mongo.adapter';
+import { MongoDashboardEngagementAdapter } from './dashboard/dashboard-engagement.mongo.adapter';
+import { MongoDashboardMoneyAdapter } from './dashboard/dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 
@@ -119,20 +122,28 @@ describeLocalMongo(
         aggregate: async () => [{}],
         distinct: async () => [],
       };
+      const withdrawReads = {
+        aggregate: withdrawModel.aggregate.bind(withdrawModel),
+        countDocuments: async () => 0,
+        distinct: async () => [],
+      };
       dashboard = new DashboardService(
-        empty as never,
-        empty as never,
-        empty as never,
-        {
-          aggregate: withdrawModel.aggregate.bind(withdrawModel),
-          countDocuments: async () => 0,
-          distinct: async () => [],
-        } as never,
-        empty as never,
-        empty as never,
-        empty as never,
-        { aggregate: async () => [] } as never,
-        empty as never,
+        new MongoDashboardMembersAdapter(
+          empty as never,
+          empty as never,
+          empty as never,
+          empty as never,
+          empty as never,
+          withdrawReads as never,
+        ),
+        new MongoDashboardMoneyAdapter(empty as never, withdrawReads as never),
+        new MongoDashboardEngagementAdapter(
+          empty as never,
+          empty as never,
+          empty as never,
+          { aggregate: async () => [] } as never,
+          empty as never,
+        ),
         {
           get: async () => ({ cached: true }),
           set: async () => undefined,

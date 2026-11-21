@@ -22,6 +22,7 @@ import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { CreditScoresController } from './credit-scores.controller';
 import { CreditScoresService } from './credit-scores.service';
+import { CREDIT_SCORES_PORT_PROVIDER } from './credit-scores.mongo.adapter';
 import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import { CreditScoreConfig } from './schemas/credit-score-config.schema';
 
@@ -91,6 +92,7 @@ describe('PUT /admin/credit-scores/config judges the weights the body sent (#524
       providers: [
         Reflector,
         CreditScoresService,
+        CREDIT_SCORES_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: {} },
         {
           provide: getModelToken(CreditScoreConfig.name),

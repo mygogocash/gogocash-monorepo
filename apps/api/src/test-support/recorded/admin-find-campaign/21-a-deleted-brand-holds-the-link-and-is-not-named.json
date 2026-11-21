@@ -1,0 +1,111 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/find-campaign",
+    "body": {
+      "partner": "involve",
+      "link": "https://deleted.example.invalid/c/delta"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "387",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"183-lIwztVPEvRFlqs7SiKQU8fimogQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "found",
+      "name": "Synthetic Campaign 5",
+      "campaign_id": "5005",
+      "rate": "4%",
+      "countries": [
+        "Thailand"
+      ],
+      "approved": true,
+      "tracking_days": 30,
+      "confirm_days": 60,
+      "cashback_rule": null,
+      "cashback_rule_note": null,
+      "currency": "THB",
+      "owner": {
+        "in_your_markets": true,
+        "program_id": "360100000000000000000005",
+        "program_name": "Synthetic Campaign 5",
+        "brand": null,
+        "countries": [
+          "TH"
+        ],
+        "is_worldwide": false
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string",
+            "$ne": ""
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1,
+          "partner_display_name": 1,
+          "commissions": 1,
+          "countries": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "partner_description": 1,
+          "description": 1,
+          "source": 1,
+          "tracking_link": 1,
+          "commission_tracking": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "categories": 1,
+          "brand_id": 1,
+          "offer_name_display": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$oid": "360200000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "disabled": 1,
+          "switched_off": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "optimise": []
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000001/reject",
+    "body": {
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "145",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"91-6IlcMX9k31BbEpHWiPcQr5Mm294\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:52:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/reject"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "rejected",
+            "extra_store": false,
+            "reviewed_by": "recorder-admin",
+            "reviewed_at": {
+              "$date": "2026-11-15T05:52:00.000Z"
+            },
+            "rejection_reason": "Synthetic reason",
+            "updatedAt": {
+              "$date": "2026-11-15T05:52:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000001"
+            },
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "cashback_allowed": true,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": false,
+            "merchant_id": 7001,
+            "offer_id": 7001,
+            "offer_name": "Synthetic Programme 1",
+            "rejection_reason": "Synthetic reason",
+            "reviewed_at": {
+              "$date": "2026-11-15T05:52:00.000Z"
+            },
+            "reviewed_by": "recorder-admin",
+            "source": "involve",
+            "status": "rejected",
+            "updatedAt": {
+              "$date": "2026-11-15T05:52:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/360100000000000000000001/reject -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

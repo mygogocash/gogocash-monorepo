@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-offer/360100000000000000000001",
+    "body": {
+      "upsize_max_cap": "50",
+      "upsize_max_cap_currency": "USD"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "201",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c9-c5jUoolb6TtLzK4YwcApcKgidnY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Use THB for this program's upsize Max cap: its purchases are paid out in THB.",
+      "timestamp": "2026-11-15T06:45:00.000Z",
+      "path": "/admin/update-offer/360100000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "upsize_max_cap": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-offer/360100000000000000000001 -> 400: Use THB for this program's upsize Max cap: its purchases are paid out in THB.",
+          "BadRequestException: Use THB for this program's upsize Max cap: its purchases are paid out in THB."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

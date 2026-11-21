@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/20060000000000000000003c/pause",
+    "body": {}
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-RXYBSrq+63KqAZIsjzU062jTO+M\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Subscription 20060000000000000000003c not found",
+      "timestamp": "2026-11-15T16:59:00.000Z",
+      "path": "/admin/subscription/subscriptions/20060000000000000000003c/pause"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "20060000000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/subscriptions/20060000000000000000003c/pause -> 404: Subscription 20060000000000000000003c not found",
+          "NotFoundException: Subscription 20060000000000000000003c not found"
+        ]
+      }
+    ]
+  }
+}

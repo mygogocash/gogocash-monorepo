@@ -1,0 +1,128 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/20060000000000000000000b/pause",
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "361",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"169-lqkthSqk7Bckaj28RwCpvwOrctI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "20060000000000000000000b",
+      "user_id": "20010000000000000000000A",
+      "plan_id": "200500000000000000000001",
+      "status": "paused",
+      "current_period_start": "2026-11-01T05:00:00.000Z",
+      "current_period_end": "2026-12-01T05:00:00.000Z",
+      "paused_at": "2026-11-15T17:13:00.000Z",
+      "cancelled_at": null,
+      "createdAt": "2026-11-02T06:00:00.000Z",
+      "updatedAt": "2026-11-15T17:13:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "20060000000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "20010000000000000000000a"
+              }
+            ]
+          },
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "20060000000000000000000b"
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "paused",
+            "paused_at": {
+              "$date": "2026-11-15T17:13:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T17:13:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "subscriptions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "20060000000000000000000b"
+            },
+            "cancelled_at": null,
+            "createdAt": {
+              "$date": "2026-11-02T06:00:00.000Z"
+            },
+            "current_period_end": {
+              "$date": "2026-12-01T05:00:00.000Z"
+            },
+            "current_period_start": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "paused_at": {
+              "$date": "2026-11-15T17:13:00.000Z"
+            },
+            "plan_id": {
+              "$oid": "200500000000000000000001"
+            },
+            "status": "paused",
+            "updatedAt": {
+              "$date": "2026-11-15T17:13:00.000Z"
+            },
+            "user_id": "20010000000000000000000A"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

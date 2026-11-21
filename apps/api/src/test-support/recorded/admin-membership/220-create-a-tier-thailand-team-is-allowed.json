@@ -1,0 +1,193 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/membership/tiers",
+    "body": {
+      "name": "Synthetic Tier Created"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "252",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fc-or8uoYOcO+yCluEuSikjlsxViqs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "name": "Synthetic Tier Created",
+      "price": 0,
+      "currency": "THB",
+      "benefits": [],
+      "cashback_bonus_percent": 0,
+      "is_active": true,
+      "sort_order": 0,
+      "_id": "6af96fe00200060402000001",
+      "createdAt": "2026-11-15T08:40:00.000Z",
+      "updatedAt": "2026-11-15T08:40:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T08:40:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "membership_tier.created",
+        "entity_type": "membership_tier",
+        "entity_id": "6af96fe00200060402000001",
+        "summary": "name (none) → Synthetic Tier Created; price (none) → 0; currency (none) → THB; benefits (none) → (none); cashback_bonus_percent (none) → 0; is_active (none) → true; sort_order (none) → 0",
+        "metadata": {
+          "changes": [
+            {
+              "field": "name",
+              "from": null,
+              "to": "Synthetic Tier Created"
+            },
+            {
+              "field": "price",
+              "from": null,
+              "to": 0
+            },
+            {
+              "field": "currency",
+              "from": null,
+              "to": "THB"
+            },
+            {
+              "field": "benefits",
+              "from": null,
+              "to": []
+            },
+            {
+              "field": "cashback_bonus_percent",
+              "from": null,
+              "to": 0
+            },
+            {
+              "field": "is_active",
+              "from": null,
+              "to": true
+            },
+            {
+              "field": "sort_order",
+              "from": null,
+              "to": 0
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "membershiptiers",
+        "document": {
+          "name": "Synthetic Tier Created",
+          "price": 0,
+          "currency": "THB",
+          "benefits": [],
+          "cashback_bonus_percent": 0,
+          "is_active": true,
+          "sort_order": 0,
+          "createdAt": {
+            "$date": "2026-11-15T08:40:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:40:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:40:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "membership_tier.created",
+          "entity_type": "membership_tier",
+          "entity_id": "6af96fe00200060402000001",
+          "summary": "name (none) <U+2192> Synthetic Tier Created; price (none) <U+2192> 0; currency (none) <U+2192> THB; benefits (none) <U+2192> (none); cashback_bonus_percent (none) <U+2192> 0; is_active (none) <U+2192> true; sort_order (none) <U+2192> 0",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": null,
+                "to": "Synthetic Tier Created"
+              },
+              {
+                "field": "price",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "currency",
+                "from": null,
+                "to": "THB"
+              },
+              {
+                "field": "benefits",
+                "from": null,
+                "to": []
+              },
+              {
+                "field": "cashback_bonus_percent",
+                "from": null,
+                "to": 0
+              },
+              {
+                "field": "is_active",
+                "from": null,
+                "to": true
+              },
+              {
+                "field": "sort_order",
+                "from": null,
+                "to": 0
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "membershiptiers": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af96fe00200060402000001"
+            },
+            "benefits": [],
+            "cashback_bonus_percent": 0,
+            "createdAt": {
+              "$date": "2026-11-15T08:40:00.000Z"
+            },
+            "currency": "THB",
+            "is_active": true,
+            "name": "Synthetic Tier Created",
+            "price": 0,
+            "sort_order": 0,
+            "updatedAt": {
+              "$date": "2026-11-15T08:40:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

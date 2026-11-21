@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/tracking",
+    "body": {
+      "tracking_link": "https://atrack.example.invalid/one"
+    }
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "content-length": "320",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"140-eMc63UYOW3De3jURyPxobNEMNrM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 422,
+      "message": "Only an AccessTrade programme can use an AccessTrade link. This programme cannot put the member tag on it, so orders through it could never be credited. Attach the AccessTrade programme instead.",
+      "timestamp": "2026-11-15T11:46:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/tracking"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/tracking -> 422: Only an AccessTrade programme can use an AccessTrade link. This programme cannot put the member tag on it, so orders through it could never be credited. Attach the AccessTrade programme instead.",
+          "UnprocessableEntityException: Only an AccessTrade programme can use an AccessTrade link. This programme cannot put the member tag on it, so orders through it could never be credited. Attach the AccessTrade programme instead."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

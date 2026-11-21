@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home",
+    "body": {
+      "colour": "red"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-fQHjTdbz37IsJ6qyDaFjUIUlTqw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property colour should not exist",
+      "timestamp": "2026-11-15T07:23:00.000Z",
+      "path": "/admin/banner-home"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-home -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

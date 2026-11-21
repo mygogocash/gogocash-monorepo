@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/subscription/plans",
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic description",
+      "price": 59,
+      "billing_cycle": "monthly"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-bqkwhHUfTWOR0mXrV4hSgYDUfoU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:20:00.000Z",
+      "path": "/admin/subscription/plans"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "subscriptionplans",
+        "document": {
+          "name": "Synthetic Plan Created",
+          "description": "Synthetic description",
+          "price": 59,
+          "currency": "THB",
+          "billing_cycle": "monthly",
+          "features": [],
+          "trial_days": 0,
+          "is_active": true,
+          "createdAt": {
+            "$date": "2026-11-15T10:20:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:20:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/subscription/plans -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

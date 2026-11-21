@@ -4,8 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ADMIN_V2_MEMBER_SUMMARY_ID_MESSAGE,
   ADMIN_V2_MEMBER_SUMMARY_NOT_FOUND_MESSAGE,
@@ -15,17 +14,15 @@ import {
 import { toIso2Server } from 'src/utils/country';
 import { UserReadPort } from 'src/user/user-read.port';
 import { buildWithdrawUserSummary } from 'src/withdraw/admin-user-summary';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   assertInScope,
   isEmptyCountryAssignment,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { MemberSummaryPort } from './member-summary.port';
 
 const OBJECT_ID = /^[a-fA-F0-9]{24}$/;
-const MAX_TIME_MS = 5_000;
 
 type MemberSummaryRead = {
   summary: AdminV2MemberSummary;
@@ -84,16 +81,14 @@ function counted(rows: readonly MoneyGroup[]): number {
  * #5708 S18 slice 3: one member, read only. `buildWithdrawUserSummary` is
  * called for the join time and the verified flags. Its profile (email,
  * phone, wallet address, street) is not returned and not logged.
- * `adminV2MemberSummary` is the only object that leaves.
+ * `adminV2MemberSummary` is the only object that leaves. #6402 Part 6: the
+ * two money reads go through `MemberSummaryPort`.
  */
 @Injectable()
 export class MemberSummaryService {
   constructor(
     private readonly users: UserReadPort,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
+    private readonly money: MemberSummaryPort,
   ) {}
 
   async getOne(id: string, access: AdminGeoAccess): Promise<MemberSummaryRead> {
@@ -114,49 +109,10 @@ export class MemberSummaryService {
       throw new NotFoundException(ADMIN_V2_MEMBER_SUMMARY_NOT_FOUND_MESSAGE);
     }
     const heldMarket = scopeMarket(user.market);
-    const objectId = new Types.ObjectId(id);
-    const userMatch = { $in: [objectId, id] };
+    // The id as typed: the port matches its text arm as given (#6829).
     const [conversions, withdraws] = await Promise.all([
-      this.conversionModel
-        .aggregate<MoneyGroup>([
-          {
-            $match: {
-              user_id: userMatch,
-              conversion_status: { $ne: 'rejected' },
-            },
-          },
-          {
-            $group: {
-              _id: { $ifNull: ['$currency', 'THB'] },
-              count: { $sum: 1 },
-              cashback_total: { $sum: { $ifNull: ['$locked_cashback', 0] } },
-            },
-          },
-        ])
-        .option({ maxTimeMS: MAX_TIME_MS })
-        .exec(),
-      this.withdrawModel
-        .aggregate<MoneyGroup>([
-          {
-            $match: {
-              user_id: userMatch,
-              status: { $nin: ['rejected', 'returned'] },
-              $or: [
-                { parent_withdraw_id: null },
-                { parent_withdraw_id: { $exists: false } },
-              ],
-            },
-          },
-          {
-            $group: {
-              _id: { $ifNull: ['$currency', 'THB'] },
-              count: { $sum: 1 },
-              withdrawn_total: { $sum: { $ifNull: ['$amount_net', 0] } },
-            },
-          },
-        ])
-        .option({ maxTimeMS: MAX_TIME_MS })
-        .exec(),
+      this.money.conversionTotals(id),
+      this.money.withdrawalTotals(id),
     ]);
     const summary = adminV2MemberSummary({
       _id: id,

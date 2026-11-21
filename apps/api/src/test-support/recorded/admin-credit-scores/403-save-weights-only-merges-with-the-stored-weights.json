@@ -1,0 +1,238 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "weights": {
+        "conversion_count": 0.5,
+        "total_spend": 0.2
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "676",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2a4-Ou7Sy5z6+mLUqsU/Ug5y2JghezE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "tiers": [
+        {
+          "name": "Bronze",
+          "min_score": 0,
+          "max_score": 200,
+          "color": "#101010",
+          "benefits": [
+            "Synthetic benefit 0"
+          ],
+          "benefit_keys": [
+            "synthetic_key_0"
+          ]
+        },
+        {
+          "name": "Silver",
+          "min_score": 201,
+          "max_score": 500,
+          "color": "#202020",
+          "benefits": [
+            "Synthetic benefit 1"
+          ],
+          "benefit_keys": [
+            "synthetic_key_1"
+          ]
+        },
+        {
+          "name": "Gold",
+          "min_score": 501,
+          "max_score": 800,
+          "color": "#303030",
+          "benefits": [
+            "Synthetic benefit 2"
+          ],
+          "benefit_keys": [
+            "synthetic_key_2"
+          ]
+        },
+        {
+          "name": "Platinum",
+          "min_score": 801,
+          "max_score": 1000,
+          "color": "#404040",
+          "benefits": [
+            "Synthetic benefit 3"
+          ],
+          "benefit_keys": [
+            "synthetic_key_3"
+          ]
+        }
+      ],
+      "weights": {
+        "conversion_count": 0.5,
+        "total_spend": 0.2,
+        "referral_count": 0.2,
+        "account_age_days": 0.1
+      },
+      "max_score": 1000
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T11:43:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.config_updated",
+        "entity_type": "credit_score_config",
+        "summary": "Updated credit score configuration",
+        "metadata": {
+          "changed_fields": [
+            "weights"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T11:43:00.000Z"
+            },
+            "__v": 0,
+            "tiers": [],
+            "max_score": 1000
+          },
+          "$set": {
+            "weights": {
+              "conversion_count": 0.5,
+              "total_spend": 0.2,
+              "referral_count": 0.2,
+              "account_age_days": 0.1
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T11:43:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:43:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.config_updated",
+          "entity_type": "credit_score_config",
+          "summary": "Updated credit score configuration",
+          "metadata": {
+            "changed_fields": [
+              "weights"
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "creditscoreconfigs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200700000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "max_score": 1000,
+            "tiers": [
+              {
+                "benefit_keys": [
+                  "synthetic_key_0"
+                ],
+                "benefits": [
+                  "Synthetic benefit 0"
+                ],
+                "color": "#101010",
+                "max_score": 200,
+                "min_score": 0,
+                "name": "Bronze"
+              },
+              {
+                "benefit_keys": [
+                  "synthetic_key_1"
+                ],
+                "benefits": [
+                  "Synthetic benefit 1"
+                ],
+                "color": "#202020",
+                "max_score": 500,
+                "min_score": 201,
+                "name": "Silver"
+              },
+              {
+                "benefit_keys": [
+                  "synthetic_key_2"
+                ],
+                "benefits": [
+                  "Synthetic benefit 2"
+                ],
+                "color": "#303030",
+                "max_score": 800,
+                "min_score": 501,
+                "name": "Gold"
+              },
+              {
+                "benefit_keys": [
+                  "synthetic_key_3"
+                ],
+                "benefits": [
+                  "Synthetic benefit 3"
+                ],
+                "color": "#404040",
+                "max_score": 1000,
+                "min_score": 801,
+                "name": "Platinum"
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T11:43:00.000Z"
+            },
+            "weights": {
+              "account_age_days": 0.1,
+              "conversion_count": 0.5,
+              "referral_count": 0.2,
+              "total_spend": 0.2
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

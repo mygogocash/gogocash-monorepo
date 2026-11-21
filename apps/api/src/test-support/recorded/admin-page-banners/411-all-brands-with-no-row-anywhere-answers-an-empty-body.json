@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-specific-page/all-brands"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "all_brand_banners",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find all_brand_banners {\"find\":\"all_brand_banners\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

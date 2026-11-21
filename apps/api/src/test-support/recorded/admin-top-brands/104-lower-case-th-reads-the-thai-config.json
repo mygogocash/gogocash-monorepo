@@ -1,0 +1,169 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands?market=th"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1636",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"664-DSDrzqB8mbmnnak/KAGzxhKCO2o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "order": [
+        "24b001000000000000000003"
+      ],
+      "orderDesktop": [
+        "24b001000000000000000003"
+      ],
+      "orderMobile": [
+        "24b001000000000000000001",
+        "24b001000000000000000003"
+      ],
+      "brands": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": "2%"
+        }
+      ],
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": "2%"
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b001000000000000000001",
+          "cashback": "4%",
+          "brandId": "24b002000000000000000001"
+        },
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": "2%"
+        }
+      ],
+      "items": [
+        {
+          "_id": "24b001000000000000000003",
+          "offer_id": 2403,
+          "merchant_id": 2403,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 3",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "commission_store": 2,
+          "logo": "",
+          "logo_desktop": "",
+          "logo_mobile": "",
+          "logo_circle": "",
+          "banner": "",
+          "banner_mobile": ""
+        },
+        {
+          "_id": "24b001000000000000000001",
+          "offer_id": 2401,
+          "merchant_id": 2401,
+          "source": "involve",
+          "offer_name": "Synthetic Programme 1",
+          "countries_iso": [
+            "TH"
+          ],
+          "currency": "THB",
+          "status": "approved",
+          "disabled": false,
+          "extra_store": false,
+          "createdAt": "2026-11-01T05:00:00.000Z",
+          "updatedAt": "2026-11-01T05:00:00.000Z",
+          "brand_id": "24b002000000000000000001",
+          "commission_store": 4,
+          "logo": "https://media.example.invalid/brands/1/logo.png",
+          "logo_desktop": "https://media.example.invalid/brands/1/logo.png",
+          "logo_mobile": "https://media.example.invalid/brands/1/logo.png",
+          "logo_circle": "https://media.example.invalid/brands/1/circle.png",
+          "banner": "https://media.example.invalid/brands/1/banner.png",
+          "banner_mobile": "https://media.example.invalid/brands/1/banner.png"
+        }
+      ],
+      "maxBrands": 30
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000003"
+              },
+              {
+                "$oid": "24b001000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b002000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_name": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find brands {\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b002000000000000000001\"}]}},\"projection\":{\"brand_name\":1,\"logo\":1,\"logo_asset\":1,\"logo_circle\":1,\"logo_circle_asset\":1,\"banner\":1,\"banner_asset\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000003\"},{\"$oid\":\"24b001000000000000000001\"}]}}}",
+      "find topbrandconfigs {\"find\":\"topbrandconfigs\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

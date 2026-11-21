@@ -1,0 +1,142 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/membership/tiers/200200000000000000000004"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-sVfJQj54VHOAwj+hmq8RTMGcte8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deleted": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T10:09:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "membership_tier.deleted",
+        "entity_type": "membership_tier",
+        "entity_id": "200200000000000000000004",
+        "summary": "Deleted membership tier \"Synthetic Tier Unused\"",
+        "metadata": {
+          "name": "Synthetic Tier Unused",
+          "price": 400,
+          "currency": "THB"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "assignment_fence": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "tier_id": {
+                "$oid": "200200000000000000000004"
+              },
+              "status": "active"
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "membershiptiers",
+        "filter": {
+          "_id": {
+            "$oid": "200200000000000000000004"
+          }
+        },
+        "limit": 1,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:09:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "membership_tier.deleted",
+          "entity_type": "membership_tier",
+          "entity_id": "200200000000000000000004",
+          "summary": "Deleted membership tier \"Synthetic Tier Unused\"",
+          "metadata": {
+            "name": "Synthetic Tier Unused",
+            "price": 400,
+            "currency": "THB"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "membershiptiers": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "200200000000000000000004"
+            },
+            "benefits": [
+              "Synthetic benefit 4"
+            ],
+            "cashback_bonus_percent": 4,
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "is_active": false,
+            "name": "Synthetic Tier Unused",
+            "price": 400,
+            "sort_order": 4,
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

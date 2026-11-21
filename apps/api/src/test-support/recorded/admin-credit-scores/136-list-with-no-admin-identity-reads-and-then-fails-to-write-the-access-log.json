@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-caipRCEYeoOHBVpWz/m7hhbArfg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T07:16:00.000Z",
+      "path": "/admin/credit-scores"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": 20,
+        "sort": [
+          [
+            "credit_score",
+            -1
+          ]
+        ],
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

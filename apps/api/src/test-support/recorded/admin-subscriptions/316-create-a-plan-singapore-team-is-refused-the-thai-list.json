@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/subscription/plans",
+    "body": {
+      "name": "Synthetic Plan Created",
+      "description": "Synthetic description",
+      "price": 59,
+      "billing_cycle": "monthly"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "182",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b6-FP02CGY/fK1JqhEcCB7qmcRRtL0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Only admins whose markets include Thailand can change the subscription plans.",
+      "timestamp": "2026-11-15T10:16:00.000Z",
+      "path": "/admin/subscription/plans"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/subscription/plans -> 403: Only admins whose markets include Thailand can change the subscription plans.",
+          "ForbiddenException: Only admins whose markets include Thailand can change the subscription plans."
+        ]
+      }
+    ]
+  }
+}

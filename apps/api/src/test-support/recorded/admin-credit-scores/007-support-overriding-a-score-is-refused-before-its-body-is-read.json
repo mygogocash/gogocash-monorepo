@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/200100000000000000000001/override",
+    "body": {
+      "newScore": "x"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "217",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d9-cxg4R2IoHg9LoJdjJgNO2MiZd/8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T05:07:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000001/override"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/200100000000000000000001/override -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

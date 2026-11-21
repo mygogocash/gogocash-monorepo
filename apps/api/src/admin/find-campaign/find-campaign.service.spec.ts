@@ -5,6 +5,7 @@ import {
 } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoFindCampaignAdapter } from './find-campaign.mongo.adapter';
 import { FindCampaignService } from './find-campaign.service';
 
 type OfferRow = Record<string, unknown>;
@@ -58,8 +59,7 @@ function makeService(
     })),
   };
   const service = new FindCampaignService(
-    offerModel as never,
-    brandModel as never,
+    new MongoFindCampaignAdapter(offerModel as never, brandModel as never),
     { findOfferByOfferId } as never,
   );
   return { service, offerModel, brandModel, findOfferByOfferId };

@@ -1,0 +1,5 @@
+# A lazy list read that maps its rows defers the model's own `then`
+
+- Lesson: When a read in a service's `Promise.all` list must map its rows before they cross a port (a stored id to its hex text), build the model's aggregate at once, so a build failure still throws at once, and return a thenable whose `then` calls the aggregate's own `then` with the map only when first awaited, keeping that one promise for every later await. `Promise.resolve(read).then(map)` looks lazy but sends the read a microtask after the call, while the list is still being built; a test that checks "nothing sent" synchronously right after the call cannot see it, so let a `setImmediate` turn pass before that check.
+- Why: #6402 Part 11b's favourites read answers the favourites' `offer_id` ObjectIds as text. The eager variant (W11) died only on the adapter spec's laziness test with the `setImmediate` turn; with that turn removed (W11-RED) every spec passed.
+- Source: #6402 Part 11b (the dashboard catalogue and engagement reads)

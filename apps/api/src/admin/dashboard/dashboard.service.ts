@@ -1,39 +1,16 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, type PipelineStage } from 'mongoose';
-import { User } from 'src/user/schemas/user.schema';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
   cutMoney2,
-  cutMoney2Expression,
   cutMoneyToMinor,
-  cutMoneyToMinorExpression,
   sumMoneyLines,
 } from 'src/withdraw/cut-money';
-import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
-import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
-import { UPSIZE_MAX_CAP_FIELDS } from 'src/withdraw/upsize-max-cap';
-import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
-import { notSelfVoidedMongoFilter } from 'src/withdraw/withdraw-dual-payout';
-import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
-import { ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES } from '@gogocash/contracts';
-import { Quest } from 'src/point/schemas/quest.schema';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   resolvePublicOfferLogo,
   type OfferLogoFields,
 } from 'src/offer/offer-logo.util';
-import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
-import { Point } from 'src/point/schemas/point.schema';
-import { PURCHASE_CREDIT_ACTIONS } from 'src/point/purchase-balance-only';
 import {
-  BANGKOK_TIMEZONE,
   MS_DAY,
   dashboardRange,
   type DashboardRangeWindow,
@@ -46,13 +23,20 @@ import {
   distinctIdSet,
   growthTruthWindows,
 } from './growth-truth';
+import { DashboardEngagementPort } from './dashboard-engagement.port';
+import { DashboardMembersPort } from './dashboard-members.port';
+import {
+  DASHBOARD_CURRENCY,
+  DashboardMoneyPort,
+  FINANCIAL_INCLUDED_STATUSES,
+  type StoredWalletFee,
+  type WalletFee,
+} from './dashboard-money.port';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   clampRequestedMarket,
   isEmptyCountryAssignment,
-  marketScopeFilter,
-  mergeMarketScope,
   type AdminCountrySet,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
@@ -107,16 +91,6 @@ type DashboardAlertRow = {
   deltaPct?: number;
 };
 
-const DASHBOARD_CURRENCY = 'THB' as const;
-// `yet to consume` (#5456, founder 4 Nov 2026): Involve's word for a travel
-// booking whose stay has not happened yet. It is open money, like pending, so
-// it counts in every total pending counts in and is never an unknown status.
-const FINANCIAL_INCLUDED_STATUSES = [
-  'approved',
-  'pending',
-  'paid',
-  'yet to consume',
-] as const;
 const KNOWN_CONVERSION_STATUSES = new Set([
   ...FINANCIAL_INCLUDED_STATUSES,
   'rejected',
@@ -151,88 +125,6 @@ const DASHBOARD_AVAILABILITY = {
     reason: 'Quest engagement and attribution analytics are not connected.',
   },
 } as const;
-
-/**
- * `ACTIVE_OFFER_FILTER` as an aggregation expression (#1835).
- *
- * The sibling accumulators in the offer `health` group gate on `disabled` alone
- * — a looser population than the one that can actually mint. That is fine for
- * media gaps, which are a presentation concern, but the merchant-authority
- * count below is compared against the mint's own behaviour, so it has to be
- * measured over exactly the offers the mint will accept. Keep this in step with
- * `src/offer/active-offer-filter.ts`; the two are the same rule in two dialects
- * and nothing but this comment forces them to agree.
- *
- * Absent fields resolve the same way the query form does: a missing `status`
- * yields `null`, which is not in the excluded list, so a legacy row with no
- * status stays active.
- */
-const ACTIVE_OFFER_MATCH_EXPR = {
-  $and: [
-    { $ne: ['$disabled', true] },
-    { $not: [{ $in: ['$status', ['pending_review', 'rejected']] }] },
-    { $ne: ['$partner_availability', 'unavailable'] },
-    // #2874 `CASHBACK_ALLOWED_CLAUSE`: a missing field is not `false`, so
-    // only an explicit `false` drops out.
-    { $ne: ['$cashback_allowed', false] },
-  ],
-};
-
-/**
- * True when an offer has no usable reviewed merchant domain (#1835).
- *
- * "Usable" here is the MINT's rule, not the backfill tool's. `merchant_domains`
- * has two validators in this repo and they answer different questions:
- *
- *   - `reviewedMerchantAuthorities` (affiliate-tracking.service.ts) decides
- *     whether the mint has an authority to route against. Loose: any non-blank
- *     string survives the container check.
- *   - `normalizedHostname` (merchant-domain-authority-backfill.ts) decides what
- *     is safe to WRITE. Stricter — it also rejects IPs and anything `tldts`
- *     cannot resolve to a registrable domain.
- *
- * This count answers the first question, because an operator reading it wants
- * to know how many offers the mint currently treats as unconfigured. An entry
- * that is present but malformed is therefore NOT counted here; it already
- * raises the `discarded` warn on the mint path, which is a different signal
- * with a different fix.
- *
- * `$and` in the aggregation language is not specified to short-circuit, so the
- * length check re-guards the type rather than relying on the clause before it.
- */
-const UNREVIEWED_MERCHANT_DOMAINS_EXPR = {
-  $eq: [
-    {
-      $size: {
-        $filter: {
-          input: {
-            $cond: [{ $isArray: '$merchant_domains' }, '$merchant_domains', []],
-          },
-          as: 'domain',
-          cond: {
-            $gt: [
-              {
-                $strLenCP: {
-                  $trim: {
-                    input: {
-                      $cond: [
-                        { $eq: [{ $type: '$$domain' }, 'string'] },
-                        '$$domain',
-                        '',
-                      ],
-                    },
-                  },
-                },
-              },
-              0,
-            ],
-          },
-        },
-      },
-    },
-    0,
-  ],
-};
 
 function finiteNumber(value: unknown): number {
   const number = Number(value);
@@ -373,47 +265,6 @@ function conversionTotals(value: unknown): ConversionTotals {
   };
 }
 
-function numericMongoField(field: string) {
-  return {
-    $convert: {
-      input: field,
-      to: 'double',
-      onError: 0,
-      onNull: 0,
-    },
-  };
-}
-
-function conversionMatch(window: { from: Date; to: Date }) {
-  return {
-    $match: {
-      datetime_conversion: { $gte: window.from, $lte: window.to },
-    },
-  };
-}
-
-function dashboardCommercialConversionScope(
-  window?: { from: Date; to: Date },
-  countrySet: AdminCountrySet = 'all',
-) {
-  return {
-    $match: mergeMarketScope(
-      {
-        quest_synthetic_reward: { $ne: true },
-        // The legacy admin reward writer pre-dates the explicit marker. Keep its
-        // stable reserved identity out of commercial analytics as well.
-        offer_name: { $ne: 'reward_conversion_quest' },
-        ...(window
-          ? {
-              datetime_conversion: { $gte: window.from, $lte: window.to },
-            }
-          : {}),
-      },
-      countrySet,
-    ),
-  };
-}
-
 /**
  * An assignment that resolved to no countries (for example a region scope
  * whose region record is missing) is refused. `marketScopeFilter([])` matches
@@ -446,145 +297,6 @@ function insightsCountrySet(
     throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
   }
   return clamped.kind === 'value' ? [clamped.value] : access.countrySet;
-}
-
-function normalizedMongoString(field: string, casing: 'lower' | 'upper') {
-  // Trimmed as well as cased: a padded legacy value ('  PAID  ', ' thb ') would
-  // otherwise fail every $in below and drop its money out of the totals. Mirrors
-  // the JS canonicalisers, which all trim before comparing.
-  const value = {
-    $trim: {
-      input: {
-        $convert: {
-          input: field,
-          to: 'string',
-          onError: '',
-          onNull: '',
-        },
-      },
-    },
-  };
-  return casing === 'lower' ? { $toLower: value } : { $toUpper: value };
-}
-
-/**
- * Mongo expression folding a stored `conversion_status` to its canonical form:
- * lowercased, `paid -> approved`, missing -> `unknown`.
- *
- * Used as the `byStatus` group key so a legacy `paid` row is counted as
- * approved rather than minting a separate bucket the dashboard has to
- * remember to add in everywhere.
- */
-function canonicalConversionStatusExpr() {
-  return {
-    $let: {
-      vars: {
-        // Mirrors canonicalConversionStatus: TRIM then lowercase. Without
-        // $trim a padded '  PAID  ' lowers to '  paid  ', misses the fold and
-        // mints its own bucket — the exact split this expression removes.
-        lowered: {
-          $toLower: {
-            $trim: { input: { $ifNull: ['$conversion_status', 'unknown'] } },
-          },
-        },
-      },
-      in: {
-        $cond: [{ $eq: ['$$lowered', 'paid'] }, 'approved', '$$lowered'],
-      },
-    },
-  };
-}
-
-/**
- * #3106: one stored amount as a dashboard money line, cut to 2 decimals before
- * any `$sum` adds it, so a total is the sum of cut lines.
- */
-function moneyLine(field: string) {
-  return cutMoney2Expression(numericMongoField(field));
-}
-
-function financiallyEligibleAmount(field: string) {
-  return {
-    $cond: [
-      {
-        $and: [
-          {
-            $eq: [
-              normalizedMongoString('$currency', 'upper'),
-              DASHBOARD_CURRENCY,
-            ],
-          },
-          {
-            $in: [
-              normalizedMongoString('$conversion_status', 'lower'),
-              FINANCIAL_INCLUDED_STATUSES,
-            ],
-          },
-        ],
-      },
-      moneyLine(field),
-      0,
-    ],
-  };
-}
-
-function nativeFinanciallyEligibleAmount(field: string) {
-  return {
-    $cond: [
-      {
-        $in: [
-          normalizedMongoString('$conversion_status', 'lower'),
-          FINANCIAL_INCLUDED_STATUSES,
-        ],
-      },
-      moneyLine(field),
-      0,
-    ],
-  };
-}
-
-/**
- * #3679 (D22, decided 25 Oct 2026): dashboard money is shown per currency,
- * in that currency, and amounts in different currencies are never added
- * together. One money line per currency: the conversions in that currency
- * (every status, like the conversion counts) and the eligible sale and
- * payout in that currency, each row cut to 2 decimals before the sum. It
- * is the `currencyBreakdown` rule.
- */
-function currencyMoneyAccumulators() {
-  return {
-    conversions: { $sum: 1 },
-    gmv: { $sum: nativeFinanciallyEligibleAmount('$sale_amount') },
-    payout: { $sum: nativeFinanciallyEligibleAmount('$payout') },
-  };
-}
-
-/** The currency a conversion's money is shown in: trimmed, upper case. */
-function conversionCurrencyKey() {
-  return normalizedMongoString('$currency', 'upper');
-}
-
-/**
- * The Top brands row identity. `topOfferCurrencies` groups by the same keys
- * plus the currency (#3679). The topOffers `$lookup` reads `_id.offerId`
- * and `_id.networkId`, so keep these names.
- */
-function topOfferGroupId() {
-  return {
-    networkId: { $toLower: { $ifNull: ['$source', 'involve'] } },
-    providerAccount: {
-      $ifNull: [
-        '$provider_account',
-        { $ifNull: ['$network_account', 'default'] },
-      ],
-    },
-    offerId: '$offer_id',
-  };
-}
-
-/** The By partner row identity (#3679, as `topOfferGroupId`). */
-function networkGroupId() {
-  return { $toLower: { $ifNull: ['$source', 'involve'] } };
 }
 
 /** One money line per currency, as `currencyBreakdown` rows (#3679). */
@@ -652,8 +364,6 @@ function currencyMoneyByRow(
  * `FeeRate.max_cap`), or null when either is not a finite number: the share
  * is then left out, never worked out on a guessed fee.
  */
-type WalletFee = { system: number; max_cap: number };
-
 function walletFeeOf(raw: unknown): WalletFee | null {
   const fee = (raw ?? {}) as Record<string, unknown>;
   const system = fee.system;
@@ -664,215 +374,6 @@ function walletFeeOf(raw: unknown): WalletFee | null {
     Number.isFinite(maxCap)
     ? { system, max_cap: maxCap }
     : null;
-}
-
-/**
- * BE-27 (#4366): how long the share read may run on the database. It is the
- * only dashboard read that joins `offers` once per order, so it is its own
- * read with its own bound, beside the others: past the bound MongoDB stops
- * it and the dashboard answers without the share, as when the fee cannot be
- * read. The other blocks never wait on it for more than this.
- */
-const SHARE_READ_MAX_TIME_MS = 3_000;
-
-/**
- * The conversion fields the share read keeps: the window, status, currency
- * and commission it groups, the offer join's identity, who the order
- * belongs to, and what the wallet's `payoutNew` stages read. The spec walks
- * the stages and fails when one they read is missing here. The raw partner
- * payload never enters.
- */
-const SHARE_CONVERSION_FIELDS = {
-  datetime_conversion: 1,
-  conversion_status: 1,
-  currency: 1,
-  payout: 1,
-  offer_id: 1,
-  offer_name: 1,
-  source: 1,
-  catalog_offer_id: 1,
-  catalog_offer_source: 1,
-  user_id: 1,
-  aff_sub1: 1,
-  createdAt: 1,
-  attribution_source: 1,
-  catalog_max_cap: 1,
-  catalog_policy_version: 1,
-  catalog_currency: 1,
-  original_currency: 1,
-  quest_synthetic_reward: 1,
-  terms_fee_percent: 1,
-  terms_max_cap: 1,
-  locked_cashback: 1,
-  upsize_window_matched: 1,
-  upsize_max_cap_snapshot: 1,
-} as const;
-
-/** The offer fields the wallet's Max cap reads (`buildConversionMaxCapExpression`). */
-const OFFER_CAP_FIELDS: Record<string, 1> = {
-  max_cap: 1,
-  ...Object.fromEntries(UPSIZE_MAX_CAP_FIELDS.map((field) => [field, 1])),
-};
-
-/**
- * True when a member's wallet holds the order. The wallet reads a member's
- * orders by `user_id` (an ObjectId) or, for a legacy row, by an `aff_sub1`
- * of exactly `user_id:<their id>` (`buildUserConversionScopeFilter`). A
- * guest click (`user_id:guest`), a hand-pasted link or no tag at all is in
- * no wallet. `(?![\s\S])` ends the match at the end of the text, where `$`
- * would also let a trailing newline through, which the wallet's exact match
- * does not.
- */
-function heldByAWallet() {
-  return {
-    $or: [
-      { $eq: [{ $type: '$user_id' }, 'objectId'] },
-      {
-        $regexMatch: {
-          input: {
-            $cond: [
-              { $eq: [{ $type: '$aff_sub1' }, 'string'] },
-              '$aff_sub1',
-              '',
-            ],
-          },
-          regex: '^user_id:[0-9a-f]{24}(?![\\s\\S])',
-        },
-      },
-    ],
-  };
-}
-
-/**
- * What one order pays its member, as the wallet's totals read `payoutNew`
- * (`payout > 0 ? payout : 0`, withdraw.service.ts), in whole satang or
- * cents: a number above 0 is cut to 2 decimals; anything else adds 0, and
- * so does an order no member's wallet holds, whose whole commission is
- * GoGoCash's.
- */
-function walletCashbackMinor() {
-  return {
-    $cond: [
-      {
-        $and: [
-          heldByAWallet(),
-          { $isNumber: '$payoutNew' },
-          { $gt: ['$payoutNew', 0] },
-        ],
-      },
-      cutMoneyToMinorExpression('$payoutNew'),
-      0,
-    ],
-  };
-}
-
-/**
- * The share read. The orders whose commission counts (approved, pending,
- * paid and yet to consume, the `nativeFinanciallyEligibleAmount` statuses) in this window and
- * the one before, in the commission's own scope (the main read's first
- * stage), each priced by the wallet's own offer join and `payoutNew` stages
- * (#2848) on the commission as the commission sum reads it. One row per
- * window and stored currency key, with the commission and the member
- * cashback in whole satang or cents, so neither sum carries binary dust.
- * One flat pass: each order is joined once, never per window.
- */
-function currencySharePipeline(
-  window: DashboardRangeWindow,
-  countrySet: AdminCountrySet,
-  fee: WalletFee,
-): PipelineStage[] {
-  return [
-    dashboardCommercialConversionScope(
-      {
-        from: window.prior?.from ?? window.current.from,
-        to: window.current.to,
-      },
-      countrySet,
-    ),
-    // Only the orders the commission counts reach the offer join below. The
-    // scope runs from the window before's start to now, but the window before
-    // ends at this window's minute one period earlier (#5540): an order
-    // between the two is in neither window, so it is not priced.
-    {
-      $match: {
-        $expr: {
-          $in: [
-            normalizedMongoString('$conversion_status', 'lower'),
-            FINANCIAL_INCLUDED_STATUSES,
-          ],
-        },
-        ...(window.prior
-          ? {
-              $or: [
-                { datetime_conversion: { $gte: window.current.from } },
-                { datetime_conversion: { $lte: window.prior.to } },
-              ],
-            }
-          : {}),
-      },
-    },
-    { $project: SHARE_CONVERSION_FIELDS },
-    // The commission sum reads `payout` as a number (`numericMongoField`).
-    // The wallet's stages below do arithmetic on it, which MongoDB refuses
-    // for text and would fail the read, so they price that same number.
-    { $addFields: { payout: numericMongoField('$payout') } },
-    {
-      // The wallet's join (listCheckWithdrawNew): offer_id is unique only
-      // within a source, so the offer is matched on both, and `$limit: 1`
-      // keeps one row per order. Only the cap fields come along. Served by
-      // `offer_lookup_offer_id_v1` ({ offer_id: 1 }): the `$ifNull` around
-      // `source` keeps the { source, offer_id } index out of it.
-      $lookup: {
-        from: 'offers',
-        let: buildConversionOfferLookupVariables(),
-        pipeline: [
-          {
-            $match: {
-              $expr: {
-                $and: [
-                  { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                  { $eq: ['$offer_id', '$$oid'] },
-                ],
-              },
-            },
-          },
-          { $limit: 1 },
-          { $project: OFFER_CAP_FIELDS },
-        ],
-        as: 'offer',
-      },
-    },
-    { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-    ...buildConversionPayoutStages({
-      feeSystemPercent: fee.system,
-      feeMaxCap: fee.max_cap,
-      maxCapEnforceFrom: resolveMaxCapEnforceFrom(
-        process.env.MAX_CAP_ENFORCE_FROM,
-      ),
-    }),
-    {
-      $group: {
-        _id: {
-          // Only the two windows' orders reach here, and the window before
-          // ends before this one starts.
-          period: window.prior
-            ? {
-                $cond: [
-                  { $gte: ['$datetime_conversion', window.current.from] },
-                  'current',
-                  'prior',
-                ],
-              }
-            : 'current',
-          currency: conversionCurrencyKey(),
-        },
-        commission: {
-          $sum: cutMoneyToMinorExpression(numericMongoField('$payout')),
-        },
-        memberCashback: { $sum: walletCashbackMinor() },
-      },
-    },
-  ];
 }
 
 /** The share rows of each window, keyed as the money lines: `_id` is the stored currency key. */
@@ -905,14 +406,6 @@ function readFailure(error: unknown): string {
 }
 
 /**
- * #4965: how long the read of the money waiting on member bank details may
- * run on the database. It is a read of its own beside the others, as the
- * share read is: past the bound MongoDB stops it, and the answer carries
- * `awaitingPayoutDetailsByCurrency: null` while every other block answers.
- */
-const AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS = 3_000;
-
-/**
  * #4965: one currency's requests waiting on member bank details and their
  * money (`AdminV2AwaitingPayoutDetailsMoney` in `@gogocash/contracts`).
  */
@@ -921,108 +414,6 @@ type AwaitingPayoutDetailsMoney = {
   count: number;
   total: number;
 };
-
-/**
- * #4965: the requests waiting on member bank details and their money, one
- * line per currency, in the admin's countries (`mergeMarketScope`, so TH
- * also counts the requests stored without a market).
- *
- * - Every currency, not only the THB status buckets: amounts in different
- *   currencies are never added together (D22, #4416).
- * - A request is its own row (`parent_withdraw_id` null or missing, as the
- *   admin list reads it), so the count is requests, never rows (#5130
- *   review M1). Its money adds each live MyCashback half (a row whose
- *   `parent_withdraw_id` is the request and whose void is not set), whatever
- *   the half's market, as the admin list folds it in
- *   (`liveCompanionMongoFilter` in `AdminService.getWithdrawAll`), while the
- *   half's money is still to be sent: its status, trimmed and lower case,
- *   is one of `ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES`, the ledger's
- *   reserved-but-unsent pair (`isUnsentReservedWithdrawStatus`); a half
- *   stored with a padded status never moved with its request. A half
- *   rejected or returned is back in the member's balance, one approved,
- *   paid or completed on its own has already left GoGoCash, and one with a
- *   status outside the vocabulary (a legacy `cancelled`) is in neither:
- *   none of them adds anything. Since #4809 the list's amount cell folds in
- *   a waiting request's half by the same rule (`foldedCompanionByRequest`),
- *   so this figure differs from the list's rows only by each request's fee,
- *   plus any second half (a row folds in one half per request; this adds
- *   every one). A half whose request is not waiting adds nothing. The half
- *   is in the request's currency.
- * - A request whose own MyCashback void is set (#4809) no longer settles, so
- *   it holds no money and is no request (`notSelfVoidedMongoFilter`).
- * - The money is `amount_total` before the withdrawal fee, as the page added
- *   it before #4965; the admin list's rows show the transfer amount, which
- *   is less by each request's fee. Each row is cut to whole satang or cents
- *   before the sum (#3106); the total is divided by 100 once, in
- *   `awaitingPayoutDetailsLines`.
- *
- * Served by `status_1_createdAt_-1`, or `market_1_status_1_createdAt_-1` for a
- * country admin, and the halves by `parent_withdraw_id_1_status_1`
- * (`withdraw.schema.ts`): one indexed look-up per waiting request.
- */
-function awaitingPayoutDetailsPipeline(
-  countrySet: AdminCountrySet,
-): PipelineStage[] {
-  return [
-    {
-      $match: mergeMarketScope(
-        {
-          status: AWAITING_PAYOUT_DETAILS,
-          parent_withdraw_id: null,
-          ...notSelfVoidedMongoFilter(),
-        },
-        countrySet,
-      ),
-    },
-    {
-      $lookup: {
-        from: 'withdraws',
-        localField: '_id',
-        foreignField: 'parent_withdraw_id',
-        pipeline: [
-          {
-            $match: {
-              ...notSelfVoidedMongoFilter(),
-              $expr: {
-                $in: [
-                  normalizedMongoString('$status', 'lower'),
-                  [...ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES],
-                ],
-              },
-            },
-          },
-          { $project: { _id: 0, amount_total: 1 } },
-        ],
-        as: 'halves',
-      },
-    },
-    {
-      $group: {
-        _id: normalizedMongoString('$currency', 'upper'),
-        count: { $sum: 1 },
-        minor: {
-          $sum: {
-            $add: [
-              cutMoneyToMinorExpression(numericMongoField('$amount_total')),
-              {
-                $sum: {
-                  $map: {
-                    input: '$halves',
-                    as: 'half',
-                    in: cutMoneyToMinorExpression(
-                      numericMongoField('$$half.amount_total'),
-                    ),
-                  },
-                },
-              },
-            ],
-          },
-        },
-      },
-    },
-    { $sort: { count: -1, _id: 1 } },
-  ];
-}
 
 /**
  * #4965: the lines of the bank-details read, most requests first, then by
@@ -1149,67 +540,6 @@ function normalizeBreakdownLabel(value: unknown, fallback: string): string {
   return text || fallback;
 }
 
-function totalsGroup() {
-  return {
-    $group: {
-      _id: null,
-      // Counts cover every commercial conversion currency and status. Money is
-      // fail-closed to eligible THB rows in financiallyEligibleAmount().
-      count: { $sum: 1 },
-      totalPayout: { $sum: financiallyEligibleAmount('$payout') },
-      totalSaleAmount: {
-        $sum: financiallyEligibleAmount('$sale_amount'),
-      },
-    },
-  };
-}
-
-/**
- * #3677: the brand logo for a Top brands row. Joined after the top eight are
- * picked, so it costs eight indexed offer reads, not one per conversion.
- *
- * The join follows `buildConversionOfferLookupVariables`: a manual activation
- * carries the catalogue identity that owns the brand's display, so it wins over
- * the provider identity the row is grouped by. Only the fields
- * `resolvePublicOfferLogo` reads leave the offers collection.
- */
-function topOfferLogoLookup() {
-  return {
-    $lookup: {
-      from: 'offers',
-      let: {
-        oid: { $ifNull: ['$latest.catalogOfferId', '$_id.offerId'] },
-        src: { $ifNull: ['$latest.catalogOfferSource', '$_id.networkId'] },
-      },
-      pipeline: [
-        {
-          $match: {
-            $expr: {
-              $and: [
-                { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                { $eq: ['$offer_id', '$$oid'] },
-              ],
-            },
-          },
-        },
-        { $limit: 1 },
-        {
-          $project: {
-            _id: 0,
-            logo_desktop: 1,
-            logo_mobile: 1,
-            logo_circle: 1,
-            logo: 1,
-            banner: 1,
-            banner_mobile: 1,
-          },
-        },
-      ],
-      as: 'offer',
-    },
-  };
-}
-
 /** The joined offer's public logo, or null when it has none or is missing. */
 function topOfferLogoUrl(joined: unknown): string | null {
   const offer = Array.isArray(joined) ? joined[0] : undefined;
@@ -1284,34 +614,7 @@ type QuestScheduleCounts = {
   overlappingSelectedRange: number;
 };
 
-/**
- * Build the aggregation that counts quest campaigns by lifecycle. Live/
- * scheduled/ended mirror the admin's `deriveQuestStatus`, which keys purely
- * off the start/end window (start <= now <= end === live). "overlapping"
- * counts campaigns whose window intersects the selected KPI range.
- */
-export function buildQuestCountsPipeline(now: Date, from: Date, to: Date) {
-  const bucket = (match: Record<string, unknown>) => [
-    { $match: match },
-    { $count: 'n' },
-  ];
-  return [
-    {
-      $facet: {
-        total: [{ $count: 'n' }],
-        live: bucket({ start_date: { $lte: now }, end_date: { $gte: now } }),
-        scheduled: bucket({ start_date: { $gt: now } }),
-        ended: bucket({ end_date: { $lt: now } }),
-        overlapping: bucket({
-          start_date: { $lte: to },
-          end_date: { $gte: from },
-        }),
-      },
-    },
-  ];
-}
-
-/** Reduce a {@link buildQuestCountsPipeline} result into flat counts. */
+/** Reduce a `DashboardEngagementPort.questCounts` answer into flat counts. */
 export function questCountsFromFacet(
   facet: QuestCountFacet[] | undefined,
 ): QuestScheduleCounts {
@@ -1467,32 +770,21 @@ function statisticsFromTimeSeries(
 @Injectable()
 export class DashboardService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private readonly myCashbackModel: Model<UserMyCashback>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<Quest>,
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-    @InjectModel(FavoriteOffer.name)
-    private readonly favoriteOfferModel: Model<FavoriteOffer>,
-    @InjectModel(Point.name)
-    private readonly pointModel: Model<Point>,
+    // #6402 Part 10: the member counts, the member mix and the growth block's
+    // reads (User, UserMyCashback, and the activity of four other models).
+    private readonly members: DashboardMembersPort,
+    // #6402 Part 11: the money reads (Conversion, Withdraw and the Fee
+    // Structure): the totals, the conversion facets, the withdrawals, the
+    // bank-details money and GoGoCash's share.
+    private readonly money: DashboardMoneyPort,
+    // #6402 Part 11b: the catalogue and engagement reads (Quest, Deeplink,
+    // Offer, FavoriteOffer and Point): the quest counts, the clicks, the
+    // catalogue's health, the favourites and the points.
+    private readonly engagement: DashboardEngagementPort,
     // AdminModule already registers CacheModule (in-process store), so this
     // resolves without module changes. Used to hold the growth_truth block for
     // 10 minutes so the dashboard poll cannot stampede the distinct queries.
     @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
-    // BE-27 (#4366): the Fee Structure the wallet prices member cashback
-    // with. AdminModule registers FeeRate; a spec may leave it out, and then
-    // GoGoCash's share is left out of the answer.
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   private readonly logger = new Logger(DashboardService.name);
@@ -1503,16 +795,18 @@ export class DashboardService {
    * dashboard still answers.
    */
   private async readWalletFee(): Promise<WalletFee | null> {
-    if (!this.feeRateModel) return null;
-    let raw: unknown;
+    let raw: StoredWalletFee | null | undefined;
     try {
-      raw = await this.feeRateModel.findOne().lean().exec();
+      raw = await this.money.walletFee();
     } catch (error) {
       this.logger.warn(
         `GoGoCash's share left out: the Fee Structure read failed (${readFailure(error)})`,
       );
       return null;
     }
+    // #6402 Part 11: an adapter built without the Fee Structure's store
+    // (only a spec builds one) reads nothing, and the share is left out.
+    if (raw === undefined) return null;
     const fee = walletFeeOf(raw);
     if (!fee) {
       // The reason only: the Fee Structure's values stay out of the log.
@@ -1549,10 +843,7 @@ export class DashboardService {
   ): Promise<CurrencyShareRows | null> {
     let rows: unknown;
     try {
-      rows = await this.conversionModel.aggregate(
-        currencySharePipeline(window, countrySet, fee),
-        { maxTimeMS: SHARE_READ_MAX_TIME_MS },
-      );
+      rows = await this.money.currencyShare(window, countrySet, fee);
     } catch (error) {
       this.logger.warn(
         `GoGoCash's share left out: the share read failed (${readFailure(error)})`,
@@ -1579,10 +870,7 @@ export class DashboardService {
   ): Promise<AwaitingPayoutDetailsMoney[] | null> {
     let rows: unknown;
     try {
-      rows = await this.withdrawModel.aggregate(
-        awaitingPayoutDetailsPipeline(countrySet),
-        { maxTimeMS: AWAITING_PAYOUT_DETAILS_READ_MAX_TIME_MS },
-      );
+      rows = await this.money.awaitingPayoutDetails(countrySet);
     } catch (error) {
       this.logger.warn(
         `Bank-details money left out: its read failed (${readFailure(error)})`,
@@ -1600,10 +888,9 @@ export class DashboardService {
 
   async getStats(access: AdminGeoAccess = HQ_ACCESS) {
     refuseEmptyCountryAssignment(access);
-    const userFilter = marketScopeFilter(access.countrySet) ?? {};
     const [gogocashUsers, mycashbackUsers] = await Promise.all([
-      this.userModel.countDocuments(userFilter),
-      this.myCashbackModel.countDocuments(),
+      this.members.countMembers(access.countrySet),
+      this.members.countMyCashbackAccounts(),
     ]);
     return { gogocashUsers, mycashbackUsers };
   }
@@ -1612,11 +899,10 @@ export class DashboardService {
     refuseEmptyCountryAssignment(access);
     const now = new Date();
     const [conversionRows, withdrawRows] = await Promise.all([
-      this.conversionModel.aggregate([
-        dashboardCommercialConversionScope(undefined, access.countrySet),
-        totalsGroup(),
-      ]),
-      this.aggregateWithdraws(now, access.countrySet),
+      // #6402 Part 11: both reads keep their places, and are sent when the
+      // list is awaited, as the model's own aggregates were.
+      this.money.conversionTotals(access.countrySet),
+      this.money.withdrawalsByStatus(now, access.countrySet),
     ]);
     const conversions = conversionTotals(conversionRows[0]);
     const withdrawals = aggregateWithdrawBuckets(withdrawRows);
@@ -1650,54 +936,6 @@ export class DashboardService {
     // failure downgrades to an absent block, not a dead dashboard.
     const growthTruthPromise = this.resolveGrowthTruth(now);
     const window = dashboardRange(rawRange, now);
-    const earliestConversionBoundary =
-      window.prior?.from ?? window.current.from;
-    const userMarket = marketScopeFilter(countrySet);
-    const priorUserFilter = window.prior
-      ? mergeMarketScope({ createdAt: { $lte: window.prior.to } }, countrySet)
-      : null;
-    const periodUserFilter = mergeMarketScope(
-      {
-        createdAt: { $gte: window.current.from, $lte: window.current.to },
-      },
-      countrySet,
-    );
-    // #3680: members who joined in the period before, for the New members
-    // Up/Down line. Same length and market scope as `periodUserFilter`.
-    const priorPeriodUserFilter = window.prior
-      ? mergeMarketScope(
-          {
-            createdAt: { $gte: window.prior.from, $lte: window.prior.to },
-          },
-          countrySet,
-        )
-      : null;
-    const missingCreatedAtFilter = mergeMarketScope(
-      {
-        $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
-      },
-      countrySet,
-    );
-    const priorTotals = window.prior
-      ? [conversionMatch(window.prior), totalsGroup()]
-      : [{ $match: { $expr: { $eq: [1, 0] } } }, totalsGroup()];
-    // #3679 (D22): the money lines behind `currencyBreakdown` for the
-    // period before, for the per-currency Up/Down lines. Matches nothing
-    // for the All range, which has no period before.
-    const priorCurrencyBreakdownStages: PipelineStage.FacetPipelineStage[] =
-      window.prior
-        ? [
-            conversionMatch(window.prior),
-            {
-              $group: {
-                _id: conversionCurrencyKey(),
-                ...currencyMoneyAccumulators(),
-              },
-            },
-            { $sort: { conversions: -1, _id: 1 } },
-          ]
-        : [{ $match: { $expr: { $eq: [1, 0] } } }];
-
     const [
       gogocashUsers,
       mycashbackUsers,
@@ -1719,684 +957,39 @@ export class DashboardService {
       shareRows,
       awaitingPayoutDetailsByCurrency,
     ] = await Promise.all([
-      this.userModel.countDocuments(mergeMarketScope({}, countrySet)),
-      this.myCashbackModel.countDocuments({}),
-      priorUserFilter
-        ? this.userModel.countDocuments(priorUserFilter)
+      // #6402 Part 10: each member read keeps its place in this list, and is
+      // sent when the list is awaited, as the model's own query was.
+      this.members.countMembersForInsights(countrySet),
+      this.members.countMyCashbackAccountsForInsights(),
+      window.prior
+        ? this.members.countMembersJoinedBy(window.prior.to, countrySet)
         : Promise.resolve<number | null>(null),
       window.prior
-        ? this.myCashbackModel.countDocuments({
-            createdAt: { $lte: window.prior.to },
-          })
+        ? this.members.countMyCashbackAccountsJoinedBy(window.prior.to)
         : Promise.resolve<number | null>(null),
-      this.userModel.countDocuments(periodUserFilter),
-      this.myCashbackModel.countDocuments({
-        createdAt: { $gte: window.current.from, $lte: window.current.to },
-      }),
-      this.userModel.countDocuments(missingCreatedAtFilter),
-      this.userModel.countDocuments(
-        mergeMarketScope({ createdAt: { $gt: now } }, countrySet),
-      ),
-      this.userModel.aggregate([
-        ...(userMarket ? [{ $match: userMarket }] : []),
-        {
-          $project: {
-            createdAt: 1,
-            provider: 1,
-            country: 1,
-          },
-        },
-        {
-          $facet: {
-            timeSeries: [
-              {
-                $match: {
-                  createdAt: {
-                    $gte: window.current.from,
-                    $lte: window.current.to,
-                  },
-                },
-              },
-              {
-                $group: {
-                  _id: {
-                    $dateToString: {
-                      format: '%Y-%m-%d',
-                      date: '$createdAt',
-                      timezone: BANGKOK_TIMEZONE,
-                    },
-                  },
-                  users: { $sum: 1 },
-                },
-              },
-              { $sort: { _id: 1 } },
-            ],
-            providers: [
-              {
-                $group: {
-                  _id: {
-                    $toLower: {
-                      $convert: {
-                        input: '$provider',
-                        to: 'string',
-                        onError: '',
-                        onNull: '',
-                      },
-                    },
-                  },
-                  users: { $sum: 1 },
-                },
-              },
-              { $sort: { users: -1, _id: 1 } },
-              { $limit: 8 },
-            ],
-            countries: [
-              {
-                $group: {
-                  _id: {
-                    $convert: {
-                      input: '$country',
-                      to: 'string',
-                      onError: '',
-                      onNull: '',
-                    },
-                  },
-                  users: { $sum: 1 },
-                },
-              },
-              { $sort: { users: -1, _id: 1 } },
-              { $limit: 8 },
-            ],
-          },
-        },
-      ]),
-      this.conversionModel.aggregate([
-        dashboardCommercialConversionScope(
-          {
-            from: earliestConversionBoundary,
-            to: window.current.to,
-          },
-          countrySet,
-        ),
-        {
-          // Keep the all-history facet bounded to fields its reduced outputs
-          // actually need. In particular, raw provider payloads never enter it.
-          $project: {
-            _id: 1,
-            datetime_conversion: 1,
-            conversion_status: 1,
-            currency: 1,
-            payout: 1,
-            sale_amount: 1,
-            offer_id: 1,
-            offer_name: 1,
-            merchant_id: 1,
-            source: 1,
-            provider_account: 1,
-            network_account: 1,
-            user_id: 1,
-            catalog_offer_id: 1,
-            catalog_offer_source: 1,
-          },
-        },
-        {
-          $facet: {
-            currentTotals: [conversionMatch(window.current), totalsGroup()],
-            priorTotals,
-            byStatus: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: canonicalConversionStatusExpr(),
-                  count: { $sum: 1 },
-                },
-              },
-            ],
-            currencyBreakdown: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: conversionCurrencyKey(),
-                  ...currencyMoneyAccumulators(),
-                },
-              },
-              { $sort: { conversions: -1, _id: 1 } },
-            ],
-            priorCurrencyBreakdown: priorCurrencyBreakdownStages,
-            // #3679 (D22): per-currency money for each Top brands and By
-            // partner row, joined to those rows by their identity.
-            topOfferCurrencies: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: {
-                    ...topOfferGroupId(),
-                    currency: conversionCurrencyKey(),
-                  },
-                  ...currencyMoneyAccumulators(),
-                },
-              },
-            ],
-            networkCurrencies: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: {
-                    networkId: networkGroupId(),
-                    currency: conversionCurrencyKey(),
-                  },
-                  ...currencyMoneyAccumulators(),
-                },
-              },
-            ],
-            dataQuality: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: null,
-                  latestConversionAt: { $max: '$datetime_conversion' },
-                  attributedCount: {
-                    $sum: {
-                      $cond: [
-                        { $eq: [{ $type: '$user_id' }, 'objectId'] },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                },
-              },
-            ],
-            topOffers: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: topOfferGroupId(),
-                  latest: {
-                    $top: {
-                      sortBy: { datetime_conversion: -1, _id: -1 },
-                      output: {
-                        offerName: '$offer_name',
-                        merchantId: '$merchant_id',
-                        catalogOfferId: '$catalog_offer_id',
-                        catalogOfferSource: '$catalog_offer_source',
-                      },
-                    },
-                  },
-                  conversions: { $sum: 1 },
-                  gmv: {
-                    $sum: financiallyEligibleAmount('$sale_amount'),
-                  },
-                  payout: { $sum: financiallyEligibleAmount('$payout') },
-                },
-              },
-              {
-                $sort: {
-                  conversions: -1,
-                  '_id.networkId': 1,
-                  '_id.providerAccount': 1,
-                  '_id.offerId': 1,
-                },
-              },
-              { $limit: 8 },
-              topOfferLogoLookup(),
-            ],
-            networkBreakdown: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: networkGroupId(),
-                  offerIds: {
-                    $addToSet: {
-                      offerId: '$offer_id',
-                      providerAccount: {
-                        $ifNull: [
-                          '$provider_account',
-                          { $ifNull: ['$network_account', 'default'] },
-                        ],
-                      },
-                    },
-                  },
-                  conversions: { $sum: 1 },
-                  gmv: {
-                    $sum: financiallyEligibleAmount('$sale_amount'),
-                  },
-                  payout: { $sum: financiallyEligibleAmount('$payout') },
-                },
-              },
-              { $sort: { conversions: -1, _id: 1 } },
-            ],
-            timeSeries: [
-              conversionMatch(window.current),
-              {
-                $group: {
-                  _id: {
-                    $dateToString: {
-                      format: '%Y-%m-%d',
-                      date: '$datetime_conversion',
-                      timezone: BANGKOK_TIMEZONE,
-                    },
-                  },
-                  count: { $sum: 1 },
-                  totalPayout: {
-                    $sum: financiallyEligibleAmount('$payout'),
-                  },
-                  totalSaleAmount: {
-                    $sum: financiallyEligibleAmount('$sale_amount'),
-                  },
-                },
-              },
-              { $sort: { _id: 1 } },
-            ],
-          },
-        },
-      ]),
-      this.aggregateWithdraws(now, countrySet),
-      this.questModel.aggregate(
-        buildQuestCountsPipeline(now, window.current.from, window.current.to),
-      ),
-      // First-party clicks: one click_date entry per affiliate deeplink
-      // click-through. Narrow to deeplinks with an in-window click BEFORE the
-      // $unwind so we never explode every historical click of every link, then
-      // bucket by Asia/Bangkok calendar day to align with the conversion series.
-      this.deeplinkModel.aggregate([
-        {
-          $match: {
-            click_date: {
-              $elemMatch: {
-                $gte: window.current.from,
-                $lte: window.current.to,
-              },
-            },
-          },
-        },
-        {
-          $project: {
-            click_date: 1,
-            offer_id: 1,
-            merchant_id: 1,
-            source: 1,
-            user_id: 1,
-          },
-        },
-        { $unwind: '$click_date' },
-        {
-          $match: {
-            click_date: { $gte: window.current.from, $lte: window.current.to },
-          },
-        },
-        {
-          $facet: {
-            timeSeries: [
-              {
-                $group: {
-                  _id: {
-                    $dateToString: {
-                      format: '%Y-%m-%d',
-                      date: '$click_date',
-                      timezone: BANGKOK_TIMEZONE,
-                    },
-                  },
-                  clicks: { $sum: 1 },
-                },
-              },
-              { $sort: { _id: 1 } },
-            ],
-            summary: [
-              {
-                $group: {
-                  _id: null,
-                  clicks: { $sum: 1 },
-                  uniqueUsers: { $addToSet: '$user_id' },
-                  latestClickAt: { $max: '$click_date' },
-                },
-              },
-              {
-                $project: {
-                  _id: 0,
-                  clicks: 1,
-                  uniqueUsers: { $size: '$uniqueUsers' },
-                  latestClickAt: 1,
-                },
-              },
-            ],
-            topOffers: [
-              {
-                $group: {
-                  _id: {
-                    source: {
-                      $toLower: { $ifNull: ['$source', 'involve'] },
-                    },
-                    offerId: '$offer_id',
-                    merchantId: '$merchant_id',
-                  },
-                  clicks: { $sum: 1 },
-                },
-              },
-              { $sort: { clicks: -1, '_id.offerId': 1 } },
-              { $limit: 8 },
-              {
-                $lookup: {
-                  from: 'offers',
-                  let: {
-                    source: '$_id.source',
-                    offerId: '$_id.offerId',
-                  },
-                  pipeline: [
-                    {
-                      $match: {
-                        $expr: {
-                          $and: [
-                            {
-                              $eq: [
-                                {
-                                  $toLower: {
-                                    $ifNull: ['$source', 'involve'],
-                                  },
-                                },
-                                '$$source',
-                              ],
-                            },
-                            { $eq: ['$offer_id', '$$offerId'] },
-                          ],
-                        },
-                      },
-                    },
-                    {
-                      $project: {
-                        _id: 0,
-                        offerName: {
-                          $ifNull: ['$offer_name_display', '$offer_name'],
-                        },
-                      },
-                    },
-                    { $limit: 1 },
-                  ],
-                  as: 'offer',
-                },
-              },
-              {
-                $project: {
-                  _id: 1,
-                  clicks: 1,
-                  offerName: {
-                    $ifNull: [
-                      { $arrayElemAt: ['$offer.offerName', 0] },
-                      'Unknown offer',
-                    ],
-                  },
-                },
-              },
-            ],
-          },
-        },
-      ]),
-      this.offerModel.aggregate([
-        {
-          $facet: {
-            health: [
-              {
-                $group: {
-                  _id: null,
-                  total: { $sum: 1 },
-                  live: {
-                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
-                  disabled: {
-                    $sum: { $cond: [{ $eq: ['$disabled', true] }, 1, 0] },
-                  },
-                  missingBanner: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            { $ne: ['$disabled', true] },
-                            {
-                              $eq: [
-                                { $strLenCP: { $ifNull: ['$banner', ''] } },
-                                0,
-                              ],
-                            },
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                  missingTrackingLink: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            { $ne: ['$disabled', true] },
-                            {
-                              $eq: [
-                                {
-                                  $strLenCP: {
-                                    $ifNull: ['$tracking_link', ''],
-                                  },
-                                },
-                                0,
-                              ],
-                            },
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                  missingCommission: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            { $ne: ['$disabled', true] },
-                            {
-                              $not: [
-                                {
-                                  $in: [
-                                    { $type: '$commission_store' },
-                                    ['double', 'int', 'long', 'decimal'],
-                                  ],
-                                },
-                              ],
-                            },
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                  // #1835 numerator and denominator, deliberately adjacent and
-                  // deliberately sharing one predicate. Reported as a pair so
-                  // the surface can print "187 of 187" from two measured
-                  // numbers rather than one number beside a hardcoded total —
-                  // which is how the same tile would keep claiming 187 after
-                  // the catalogue grew.
-                  mintableOffers: {
-                    $sum: { $cond: [ACTIVE_OFFER_MATCH_EXPR, 1, 0] },
-                  },
-                  missingMerchantDomains: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            ACTIVE_OFFER_MATCH_EXPR,
-                            UNREVIEWED_MERCHANT_DOMAINS_EXPR,
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                },
-              },
-            ],
-            sources: [
-              {
-                $group: {
-                  _id: { $toLower: { $ifNull: ['$source', 'involve'] } },
-                  total: { $sum: 1 },
-                  live: {
-                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
-                },
-              },
-              { $sort: { live: -1, _id: 1 } },
-            ],
-            categories: [
-              {
-                $group: {
-                  _id: { $ifNull: ['$categories', 'Uncategorized'] },
-                  total: { $sum: 1 },
-                  live: {
-                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
-                },
-              },
-              { $sort: { live: -1, _id: 1 } },
-              { $limit: 8 },
-            ],
-            media: [
-              { $match: { disabled: { $ne: true } } },
-              {
-                $project: {
-                  _id: 0,
-                  logo_desktop: 1,
-                  logo_mobile: 1,
-                  logo_circle: 1,
-                  logo: 1,
-                  banner: 1,
-                  banner_mobile: 1,
-                },
-              },
-            ],
-          },
-        },
-      ]),
-      this.favoriteOfferModel.aggregate([
-        {
-          $match: {
-            createdAt: { $gte: window.current.from, $lte: window.current.to },
-          },
-        },
-        { $group: { _id: '$offer_id', favorites: { $sum: 1 } } },
-        { $sort: { favorites: -1, _id: 1 } },
-        { $limit: 8 },
-        {
-          $lookup: {
-            from: 'offers',
-            localField: '_id',
-            foreignField: '_id',
-            as: 'offer',
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            offerId: '$_id',
-            favorites: 1,
-            offerName: {
-              $ifNull: [
-                { $arrayElemAt: ['$offer.offer_name_display', 0] },
-                {
-                  $ifNull: [
-                    { $arrayElemAt: ['$offer.offer_name', 0] },
-                    'Unknown offer',
-                  ],
-                },
-              ],
-            },
-          },
-        },
-      ]),
-      this.pointModel.aggregate([
-        {
-          $match: {
-            createdAt: { $gte: window.current.from, $lte: window.current.to },
-          },
-        },
-        {
-          $project: {
-            createdAt: 1,
-            action: 1,
-            point: 1,
-            type: 1,
-            user_id: 1,
-            category: {
-              $switch: {
-                branches: [
-                  {
-                    // #3100 slice 3: a balance-only purchase credit is still a purchase.
-                    case: { $in: ['$action', [...PURCHASE_CREDIT_ACTIONS]] },
-                    then: 'purchase',
-                  },
-                  {
-                    case: {
-                      $regexMatch: {
-                        input: { $ifNull: ['$action', ''] },
-                        regex: '^reward_quest_social:',
-                      },
-                    },
-                    then: 'social',
-                  },
-                ],
-                default: 'other',
-              },
-            },
-          },
-        },
-        {
-          $facet: {
-            summary: [
-              { $match: { type: 'add' } },
-              {
-                $group: {
-                  _id: null,
-                  events: { $sum: 1 },
-                  pointsIssued: { $sum: numericMongoField('$point') },
-                  uniqueEarners: { $addToSet: '$user_id' },
-                },
-              },
-              {
-                $project: {
-                  _id: 0,
-                  events: 1,
-                  pointsIssued: 1,
-                  uniqueEarners: { $size: '$uniqueEarners' },
-                },
-              },
-            ],
-            byCategory: [
-              { $match: { type: 'add' } },
-              {
-                $group: {
-                  _id: '$category',
-                  events: { $sum: 1 },
-                  pointsIssued: { $sum: numericMongoField('$point') },
-                },
-              },
-              { $sort: { events: -1, _id: 1 } },
-            ],
-            revoked: [
-              { $match: { type: 'remove' } },
-              {
-                $group: {
-                  _id: null,
-                  events: { $sum: 1 },
-                  points: { $sum: numericMongoField('$point') },
-                },
-              },
-            ],
-          },
-        },
-      ]),
-      priorPeriodUserFilter
-        ? this.userModel.countDocuments(priorPeriodUserFilter)
+      this.members.countMembersJoinedIn(window.current, countrySet),
+      this.members.countMyCashbackAccountsJoinedIn(window.current),
+      this.members.countMembersWithNoJoinDate(countrySet),
+      this.members.countMembersJoinedAfter(now, countrySet),
+      this.members.memberMix(window.current, countrySet),
+      // #6402 Part 11: the conversion facets and the withdrawals keep
+      // their places, sent when the list is awaited.
+      this.money.conversionInsights(window, countrySet),
+      this.money.withdrawalsByStatus(now, countrySet),
+      // #6402 Part 11b: the catalogue and engagement reads keep their
+      // places, sent when the list is awaited.
+      this.engagement.questCounts(now, window.current),
+      this.engagement.clickInsights(window.current),
+      this.engagement.catalogueHealth(),
+      this.engagement.topFavourites(window.current),
+      this.engagement.rewardInsights(window.current),
+      // #3680: members who joined in the period before, for the New members
+      // Up/Down line.
+      window.prior
+        ? this.members.countMembersJoinedInPeriodBefore(
+            window.prior,
+            countrySet,
+          )
         : Promise.resolve<number | null>(null),
       // BE-27 (#4366): GoGoCash's share, only when asked for: the Fee
       // Structure read, then the share's own bounded read, both beside the
@@ -2983,204 +1576,17 @@ export class DashboardService {
 
   private async computeGrowthTruth(now: Date): Promise<GrowthTruthBlock> {
     const windows = growthTruthWindows(now);
-    const [
-      registeredUsers,
-      cohortUserIds,
-      activeGroups30d,
-      shopperGroups30d,
-      activeGroups7d,
-    ] = await Promise.all([
-      // registered_users: the schema's only disable/delete flag is `disabled`.
-      this.userModel.countDocuments({ disabled: { $ne: true } }),
-      // D30 cohort: users created 30-37 days ago (7-day cohort), by _id.
-      this.userModel.distinct('_id', {
-        createdAt: { $gte: windows.d30Cohort.from, $lt: windows.d30Cohort.to },
-      }),
-      this.distinctActiveUserIdGroups(windows.trailing30d),
-      this.distinctMonthlyShopperIdGroups(windows.trailing30d),
-      this.distinctActiveUserIdGroups(windows.last7d),
-    ]);
+    // #6402 Part 10: the growth block's reads go through the port as one
+    // read; a failure, a read that cannot be built included, rejects here.
+    const activity = await this.members.growthActivity(windows);
     return buildGrowthTruthBlock({
       now,
       windows,
-      registeredUsers,
-      cohortUserIds: cohortUserIds.map(String),
-      activeUserIds30d: distinctIdSet(activeGroups30d),
-      monthlyShopperIds30d: distinctIdSet(shopperGroups30d),
-      activeUserIds7d: distinctIdSet(activeGroups7d),
+      registeredUsers: activity.registeredMembers,
+      cohortUserIds: activity.cohortMemberIds,
+      activeUserIds30d: distinctIdSet(activity.activeMemberIds30d),
+      monthlyShopperIds30d: distinctIdSet(activity.shopperMemberIds30d),
+      activeUserIds7d: distinctIdSet(activity.activeMemberIds7d),
     });
-  }
-
-  /**
-   * MAU / retention activity basis: one distinct-user list per consulted
-   * collection (deeplinks, conversions, points, withdraws — exactly the
-   * `activity_basis.collections` the block reports). Conversions filter on
-   * the indexed `datetime_conversion_1`; the other collections are small and
-   * already scanned wholesale by the existing insights aggregations.
-   */
-  private distinctActiveUserIdGroups(window: {
-    from: Date;
-    to: Date;
-  }): Promise<unknown[][]> {
-    const createdInWindow = {
-      createdAt: { $gte: window.from, $lte: window.to },
-    };
-    return Promise.all([
-      // Proposed text said `createdAt` only; a click on a previously minted
-      // link also counts so MAU is a structural superset of monthly_shoppers.
-      // Flagged for founder sign-off in ./growth-truth.ts.
-      this.deeplinkModel.distinct('user_id', {
-        $or: [
-          createdInWindow,
-          {
-            click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
-          },
-        ],
-      }),
-      // Any attributed conversion is activity — quest payouts included.
-      this.conversionModel.distinct('user_id', {
-        datetime_conversion: { $gte: window.from, $lte: window.to },
-        user_id: { $type: 'objectId' },
-      }),
-      this.pointModel.distinct('user_id', createdInWindow),
-      this.withdrawModel.distinct('user_id', createdInWindow),
-    ]);
-  }
-
-  /**
-   * monthly_shoppers basis: a deeplink click OR an attributed conversion in
-   * the window (the growth plan's own definition). Conversions use the
-   * dashboard's commercial scope — a quest synthetic reward is activity for
-   * MAU but is not shopping.
-   */
-  private distinctMonthlyShopperIdGroups(window: {
-    from: Date;
-    to: Date;
-  }): Promise<unknown[][]> {
-    return Promise.all([
-      this.deeplinkModel.distinct('user_id', {
-        click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
-      }),
-      this.conversionModel.distinct('user_id', {
-        datetime_conversion: { $gte: window.from, $lte: window.to },
-        user_id: { $type: 'objectId' },
-        quest_synthetic_reward: { $ne: true },
-        offer_name: { $ne: 'reward_conversion_quest' },
-      }),
-    ]);
-  }
-
-  private aggregateWithdraws(
-    now = new Date(),
-    countrySet: AdminCountrySet = 'all',
-  ) {
-    const oneDayAgo = new Date(now.getTime() - MS_DAY);
-    const twoDaysAgo = new Date(now.getTime() - 2 * MS_DAY);
-    return this.withdrawModel.aggregate([
-      {
-        $match: mergeMarketScope({ currency: DASHBOARD_CURRENCY }, countrySet),
-      },
-      {
-        $group: {
-          _id: { $toLower: { $ifNull: ['$status', 'unknown'] } },
-          count: { $sum: 1 },
-          // #3106: each withdrawal is cut to 2 decimals before it is added; the
-          // fee line is the cut total less the cut net, in whole satang.
-          totalAmount: { $sum: moneyLine('$amount_total') },
-          netAmount: { $sum: moneyLine('$amount_net') },
-          feeAmount: {
-            $sum: {
-              $let: {
-                vars: {
-                  feeSatang: {
-                    $subtract: [
-                      cutMoneyToMinorExpression(
-                        numericMongoField('$amount_total'),
-                      ),
-                      cutMoneyToMinorExpression(
-                        numericMongoField('$amount_net'),
-                      ),
-                    ],
-                  },
-                },
-                in: {
-                  $cond: [
-                    { $gt: ['$$feeSatang', 0] },
-                    { $divide: ['$$feeSatang', 100] },
-                    0,
-                  ],
-                },
-              },
-            },
-          },
-          oldestAt: { $min: '$createdAt' },
-          newestAt: { $max: '$createdAt' },
-          pendingUnder24h: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    {
-                      $eq: [
-                        {
-                          $toLower: { $ifNull: ['$status', 'unknown'] },
-                        },
-                        'pending',
-                      ],
-                    },
-                    { $gte: ['$createdAt', oneDayAgo] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-          pending24To48h: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    {
-                      $eq: [
-                        {
-                          $toLower: { $ifNull: ['$status', 'unknown'] },
-                        },
-                        'pending',
-                      ],
-                    },
-                    { $gte: ['$createdAt', twoDaysAgo] },
-                    { $lt: ['$createdAt', oneDayAgo] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-          pendingOver48h: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    {
-                      $eq: [
-                        {
-                          $toLower: { $ifNull: ['$status', 'unknown'] },
-                        },
-                        'pending',
-                      ],
-                    },
-                    { $lt: ['$createdAt', twoDaysAgo] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-        },
-      },
-    ]);
   }
 }

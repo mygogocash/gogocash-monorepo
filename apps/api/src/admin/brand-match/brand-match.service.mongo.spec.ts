@@ -8,7 +8,11 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { brandNameKey } from './brand-match.rule';
-import { BrandMatchService, brandMatchReads } from './brand-match.service';
+import {
+  MongoBrandMatchAdapter,
+  brandMatchReads,
+} from './brand-match.mongo.adapter';
+import { BrandMatchService } from './brand-match.service';
 
 /**
  * #5486 slice B on a REAL MongoDB: the brand read's anchored,
@@ -175,7 +179,9 @@ describeLocalMongo(
           }),
         ),
       ]);
-      service = new BrandMatchService(offerModel as never, brandModel as never);
+      service = new BrandMatchService(
+        new MongoBrandMatchAdapter(offerModel as never, brandModel as never),
+      );
     });
 
     afterAll(async () => {

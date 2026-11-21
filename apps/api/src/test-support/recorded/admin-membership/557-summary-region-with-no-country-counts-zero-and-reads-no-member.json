@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "121",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79-qvapiO4ao8Wa4sIty1Lda15c7ig\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "left_this_month": 0,
+          "paid_this_month": 0
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T14:17:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "gogopass_billing_events",
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

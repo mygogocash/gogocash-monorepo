@@ -49,6 +49,7 @@ import {
   type Setup,
 } from '../member-summary/testing/recorded-reads';
 import { AdminLookupController } from './admin-lookup.controller';
+import { ADMIN_LOOKUP_PORT_PROVIDER } from './admin-lookup.mongo.adapter';
 import { AdminLookupService } from './admin-lookup.service';
 
 /**
@@ -494,7 +495,13 @@ type Step = {
     ]),
   ],
   controllers: [AdminLookupController],
-  providers: [AdminLookupService, AdminActivityService, RolesGuard],
+  providers: [
+    AdminLookupService,
+    // #6402 Part 6: the record reads go through their port.
+    ADMIN_LOOKUP_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class AdminLookupRecordedModule {}
 

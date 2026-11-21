@@ -1,0 +1,242 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 0,
+          "max_score": 300,
+          "color": "#606060"
+        },
+        {
+          "name": "Mid",
+          "min_score": 301,
+          "max_score": 700,
+          "color": "#606060"
+        },
+        {
+          "name": "High",
+          "min_score": 701,
+          "max_score": 1000,
+          "color": "#606060"
+        }
+      ],
+      "weights": {
+        "conversion_count": 0.4,
+        "total_spend": 0.3,
+        "referral_count": 0.2,
+        "account_age_days": 0.1
+      },
+      "max_score": 1000
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "416",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1a0-RoRydJqxDQ1SrnyDw5OfCEyLBYw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 0,
+          "max_score": 300,
+          "color": "#606060",
+          "benefits": [],
+          "benefit_keys": []
+        },
+        {
+          "name": "Mid",
+          "min_score": 301,
+          "max_score": 700,
+          "color": "#606060",
+          "benefits": [],
+          "benefit_keys": []
+        },
+        {
+          "name": "High",
+          "min_score": 701,
+          "max_score": 1000,
+          "color": "#606060",
+          "benefits": [],
+          "benefit_keys": []
+        }
+      ],
+      "weights": {
+        "conversion_count": 0.4,
+        "total_spend": 0.3,
+        "referral_count": 0.2,
+        "account_age_days": 0.1
+      },
+      "max_score": 1000
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T11:42:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.config_updated",
+        "entity_type": "credit_score_config",
+        "summary": "Updated credit score configuration",
+        "metadata": {
+          "changed_fields": [
+            "tiers",
+            "weights",
+            "max_score"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T11:42:00.000Z"
+            },
+            "__v": 0
+          },
+          "$set": {
+            "tiers": [
+              {
+                "name": "Low",
+                "min_score": 0,
+                "max_score": 300,
+                "color": "#606060",
+                "benefits": [],
+                "benefit_keys": []
+              },
+              {
+                "name": "Mid",
+                "min_score": 301,
+                "max_score": 700,
+                "color": "#606060",
+                "benefits": [],
+                "benefit_keys": []
+              },
+              {
+                "name": "High",
+                "min_score": 701,
+                "max_score": 1000,
+                "color": "#606060",
+                "benefits": [],
+                "benefit_keys": []
+              }
+            ],
+            "weights": {
+              "conversion_count": 0.4,
+              "total_spend": 0.3,
+              "referral_count": 0.2,
+              "account_age_days": 0.1
+            },
+            "max_score": 1000,
+            "updatedAt": {
+              "$date": "2026-11-15T11:42:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:42:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.config_updated",
+          "entity_type": "credit_score_config",
+          "summary": "Updated credit score configuration",
+          "metadata": {
+            "changed_fields": [
+              "tiers",
+              "weights",
+              "max_score"
+            ]
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "creditscoreconfigs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200700000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "max_score": 1000,
+            "tiers": [
+              {
+                "benefit_keys": [],
+                "benefits": [],
+                "color": "#606060",
+                "max_score": 300,
+                "min_score": 0,
+                "name": "Low"
+              },
+              {
+                "benefit_keys": [],
+                "benefits": [],
+                "color": "#606060",
+                "max_score": 700,
+                "min_score": 301,
+                "name": "Mid"
+              },
+              {
+                "benefit_keys": [],
+                "benefits": [],
+                "color": "#606060",
+                "max_score": 1000,
+                "min_score": 701,
+                "name": "High"
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T11:42:00.000Z"
+            },
+            "weights": {
+              "account_age_days": 0.1,
+              "conversion_count": 0.4,
+              "referral_count": 0.2,
+              "total_spend": 0.3
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

@@ -1,0 +1,201 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/subscription/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "83",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"53-iVE92pJtZnq1Jh345pcrXzS7jlo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "by_status": {
+        "active": 4,
+        "cancelled": 1,
+        "expired": 1,
+        "paused": 1
+      },
+      "total_revenue": 588
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$group": {
+              "_id": "$user_id"
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {
+              "status": "active",
+              "user_id": {
+                "$in": [
+                  "200100000000000000000001",
+                  "200100000000000000000002",
+                  "200100000000000000000003",
+                  "200100000000000000000005",
+                  "200100000000000000000006",
+                  "200100000000000000000007",
+                  {
+                    "$oid": "200100000000000000000001"
+                  },
+                  {
+                    "$oid": "200100000000000000000002"
+                  },
+                  {
+                    "$oid": "200100000000000000000003"
+                  },
+                  {
+                    "$oid": "200100000000000000000005"
+                  },
+                  {
+                    "$oid": "200100000000000000000006"
+                  },
+                  {
+                    "$oid": "200100000000000000000007"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$lookup": {
+              "from": "subscriptionplans",
+              "localField": "plan_id",
+              "foreignField": "_id",
+              "as": "plan"
+            }
+          },
+          {
+            "$unwind": {
+              "path": "$plan",
+              "preserveNullAndEmptyArrays": true
+            }
+          },
+          {
+            "$group": {
+              "_id": null,
+              "total_revenue": {
+                "$sum": "$plan.price"
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "subscriptions",
+        "pipeline": [
+          {
+            "$match": {
+              "user_id": {
+                "$in": [
+                  "200100000000000000000001",
+                  "200100000000000000000002",
+                  "200100000000000000000003",
+                  "200100000000000000000005",
+                  "200100000000000000000006",
+                  "200100000000000000000007",
+                  {
+                    "$oid": "200100000000000000000001"
+                  },
+                  {
+                    "$oid": "200100000000000000000002"
+                  },
+                  {
+                    "$oid": "200100000000000000000003"
+                  },
+                  {
+                    "$oid": "200100000000000000000005"
+                  },
+                  {
+                    "$oid": "200100000000000000000006"
+                  },
+                  {
+                    "$oid": "200100000000000000000007"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$status",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "200100000000000000000001"
+              },
+              {
+                "$oid": "200100000000000000000002"
+              },
+              {
+                "$oid": "200100000000000000000003"
+              },
+              {
+                "$oid": "200100000000000000000004"
+              },
+              {
+                "$oid": "200100000000000000000005"
+              },
+              {
+                "$oid": "200100000000000000000006"
+              },
+              {
+                "$oid": "200100000000000000000007"
+              },
+              {
+                "$oid": "200100000000000000000046"
+              }
+            ]
+          },
+          "market": {
+            "$in": [
+              "LA",
+              "PH",
+              "TH",
+              "VN",
+              null
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

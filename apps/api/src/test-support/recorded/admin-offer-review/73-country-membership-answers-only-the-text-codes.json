@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/36010000000000000000000d/country-membership",
+    "body": {
+      "market": "SG",
+      "op": "add"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "29",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1d-3rOaQoOzxd0ILrkOsuCFTaH/qok\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "countries_iso": [
+        "TH",
+        "SG"
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "36010000000000000000000d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "36010000000000000000000d"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:13:00.000Z"
+            }
+          },
+          "$addToSet": {
+            "countries_iso": "SG"
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "36010000000000000000000d"
+            },
+            "countries_iso": [
+              "TH",
+              42,
+              null,
+              "SG"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "merchant_id": 7013,
+            "offer_id": 7013,
+            "offer_name": "Synthetic Programme 13",
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2026-11-15T06:13:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": []
+  }
+}

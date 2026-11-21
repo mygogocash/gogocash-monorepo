@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/subscriptions/200600000000000000000005/pause",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "183",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b7-TpTCgAF/pNdXu7QjXhOUDfwtEw4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Only active subscriptions can be paused",
+      "timestamp": "2026-11-15T16:47:00.000Z",
+      "path": "/admin/subscription/subscriptions/200600000000000000000005/pause"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptions",
+        "filter": {
+          "_id": {
+            "$oid": "200600000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/subscriptions/200600000000000000000005/pause -> 400: Only active subscriptions can be paused",
+          "BadRequestException: Only active subscriptions can be paused"
+        ]
+      }
+    ]
+  }
+}

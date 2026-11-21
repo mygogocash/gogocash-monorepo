@@ -1135,11 +1135,11 @@
       "via": "inTransaction",
       "ordinal": 1,
       "models": [
-        "subscriptionPlanModel"
+        "plans"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "this.appendPlanActivity"
       ],
       "unresolved": false
     },
@@ -1150,11 +1150,12 @@
       "via": "inTransaction",
       "ordinal": 1,
       "models": [
-        "subscriptionPlanModel"
+        "plans"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "this.appendPlanActivity",
+        "this.plans.update"
       ],
       "unresolved": false
     },
@@ -1165,11 +1166,12 @@
       "via": "inTransaction",
       "ordinal": 1,
       "models": [
-        "subscriptionPlanModel"
+        "plans"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "this.appendPlanActivity",
+        "this.plans.deleteById"
       ],
       "unresolved": false
     },
@@ -1177,12 +1179,12 @@
       "kind": "wrapper",
       "file": "admin/subscriptions/subscriptions.service.ts",
       "enclosing": "SubscriptionsService.inTransaction",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "work"
+        "work (work passed in)"
       ],
       "unresolved": true
     },

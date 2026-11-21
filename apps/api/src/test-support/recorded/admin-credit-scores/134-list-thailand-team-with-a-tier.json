@@ -1,0 +1,167 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores?tier=none"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "415",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19f-GxRLdCwPAB0U7ZX6h0tVHnB9XEg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "200100000000000000000007",
+          "email": "member.7@example.invalid",
+          "username": "synthetic_seven",
+          "credit_score": 50,
+          "credit_tier": "none",
+          "createdAt": "2026-08-15T05:00:00.000Z"
+        },
+        {
+          "_id": "200100000000000000000006",
+          "email": "member.6@example.invalid",
+          "username": "synthetic_six",
+          "credit_score": 0,
+          "credit_tier": "none",
+          "createdAt": "2026-08-15T05:00:00.000Z"
+        }
+      ],
+      "meta": {
+        "total": 2,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T07:14:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.list_viewed",
+        "entity_type": "credit_score",
+        "summary": "Viewed credit score list",
+        "metadata": {
+          "result_count": 2,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "200100000000000000000007",
+            "200100000000000000000006"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T07:14:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "credit_tier": {
+                "$in": [
+                  "none",
+                  null
+                ]
+              },
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "credit_tier": {
+            "$in": [
+              "none",
+              null
+            ]
+          },
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "credit_score",
+            -1
+          ]
+        ],
+        "projection": {
+          "email": 1,
+          "username": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T07:14:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.list_viewed",
+          "entity_type": "credit_score",
+          "summary": "Viewed credit score list",
+          "metadata": {
+            "result_count": 2,
+            "page": 1,
+            "limit": 20,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": [
+              "200100000000000000000007",
+              "200100000000000000000006"
+            ]
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T07:14:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

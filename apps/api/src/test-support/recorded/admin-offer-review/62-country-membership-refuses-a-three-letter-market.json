@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/country-membership",
+    "body": {
+      "market": "THA",
+      "op": "add"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "188",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bc-VeyOLC0u51FaXeqhfgbNvXdkN04\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must match /^[A-Za-z]{2}$/ regular expression",
+      "timestamp": "2026-11-15T06:02:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/country-membership"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/country-membership -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

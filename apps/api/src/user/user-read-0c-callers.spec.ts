@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { MongoAdminLookupAdapter } from 'src/admin/lookup/admin-lookup.mongo.adapter';
 import { AdminLookupService } from 'src/admin/lookup/admin-lookup.service';
 import { MemberLookupService } from 'src/admin/member-lookup/member-lookup.service';
 import { MembershipSummaryService } from 'src/admin/membership/membership-summary.service';
@@ -51,9 +52,8 @@ describe('admin member searches call the User port', () => {
     const read = called('findAdminLookupMembers');
     const service = new AdminLookupService(
       { [read.name]: read.fn } as never,
-      {} as never,
-      {} as never,
-      {} as never,
+      // #6402 Part 6: the record models sit behind the lookup's port adapter.
+      new MongoAdminLookupAdapter({} as never, {} as never, {} as never),
     ) as unknown as {
       findMembers(q: string, access: AdminGeoAccess): Promise<unknown>;
     };
@@ -112,6 +112,7 @@ describe('admin member searches call the User port', () => {
     const read = called('filterMemberIdsInScope');
     const service = new SubscriptionsService(
       { [read.name]: read.fn } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

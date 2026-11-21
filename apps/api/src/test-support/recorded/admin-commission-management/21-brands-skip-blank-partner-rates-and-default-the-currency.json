@@ -1,0 +1,84 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/commission-management/brands?networkId=involve_asia"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "766",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2fe-NTHdp0PiJwZO5MuQHhsLFYuWSmg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "36010000000000000000001e",
+          "name": "Synthetic Blank Rates",
+          "merchantId": 8030,
+          "currency": "",
+          "partnerRates": [
+            "6%",
+            "7%"
+          ],
+          "adminCommission": null,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/36010000000000000000001e?currency=THB&affNetwork=involve_asia",
+          "affiliateNetworkId": "involve_asia",
+          "affiliateNetworkName": "Involve Asia"
+        },
+        {
+          "id": "36010000000000000000001f",
+          "name": "Synthetic No Currency",
+          "merchantId": 8031,
+          "currency": "THB",
+          "partnerRates": [],
+          "adminCommission": null,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/36010000000000000000001f?currency=THB&affNetwork=involve_asia",
+          "affiliateNetworkId": "involve_asia",
+          "affiliateNetworkName": "Involve Asia"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$ne": "rejected"
+          },
+          "source": "involve"
+        },
+        "limit": 200,
+        "sort": [
+          [
+            "offer_name_display",
+            1
+          ],
+          [
+            "offer_name",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}

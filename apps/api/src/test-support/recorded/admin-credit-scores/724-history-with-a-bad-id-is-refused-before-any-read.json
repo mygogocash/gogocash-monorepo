@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/not-an-id/history"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-Dv/ecpePwS/qdb2QFT17cf60I0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The user id you provided is not valid.",
+      "timestamp": "2026-11-15T17:04:00.000Z",
+      "path": "/admin/credit-scores/not-an-id/history"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/not-an-id/history -> 400: The user id you provided is not valid.",
+          "BadRequestException: The user id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

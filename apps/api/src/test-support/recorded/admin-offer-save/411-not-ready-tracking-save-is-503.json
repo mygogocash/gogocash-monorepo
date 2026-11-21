@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/tracking",
+    "body": {
+      "tracking_link": "https://involve.example.invalid/x"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "210",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d2-5EpQ+hmwkn2BNUxQgijY6LQyRgY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "timestamp": "2026-11-15T11:51:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/tracking"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/tracking -> 503: Policy category mutations are unavailable until the integrity migration is complete.",
+          "ServiceUnavailableException: Policy category mutations are unavailable until the integrity migration is complete."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

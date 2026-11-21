@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "121",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79-WE93Ez/yEhaDRqQ/tszk4GbChJ4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "Bronze": 4,
+          "Gold": 1,
+          "Silver": 1,
+          "none": 2
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T08:29:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T08:29:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "credit_score.summary_viewed",
+        "entity_type": "credit_score",
+        "summary": "Viewed credit score counts",
+        "metadata": {
+          "result_count": 8,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2027-11-15T08:29:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": {
+                "$in": [
+                  "TH",
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$credit_tier",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:29:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "credit_score.summary_viewed",
+          "entity_type": "credit_score",
+          "summary": "Viewed credit score counts",
+          "metadata": {
+            "result_count": 8,
+            "query_kind": "empty",
+            "query_len": 0,
+            "subject_ids": []
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T08:29:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/commission-management/networks"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "549",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"225-T9sZ7Jjb5NkKMu6cUQzsxeoOGyA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "involve_asia",
+          "name": "Involve Asia",
+          "shortDescription": "Offers & tracking via Involve Asia marketplace.",
+          "connected": true
+        },
+        {
+          "id": "optimise",
+          "name": "Optimise",
+          "shortDescription": "Partner offers through Optimise (MY / SG / regional).",
+          "connected": true
+        },
+        {
+          "id": "accesstrade",
+          "name": "Accesstrade",
+          "shortDescription": "Accesstrade affiliate catalogue and reporting.",
+          "connected": true
+        },
+        {
+          "id": "impact",
+          "name": "Impact",
+          "shortDescription": "Impact.com catalogue (skeleton — mint/postback gated until ≥1 Active contract).",
+          "connected": true
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}

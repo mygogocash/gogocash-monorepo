@@ -31,6 +31,7 @@ import {
 } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { WithdrawalDetailController } from './withdrawal-detail.controller';
+import { WITHDRAWAL_DETAIL_PORT_PROVIDER } from './withdrawal-detail.mongo.adapter';
 import { WithdrawalDetailService } from './withdrawal-detail.service';
 
 /**
@@ -251,6 +252,8 @@ async function makeApp() {
       WebMcpBudgetGuard,
       RateLimitGuard,
       WithdrawalDetailService,
+      // #6402 Part 6: the real adapter, over the stand-in model below.
+      WITHDRAWAL_DETAIL_PORT_PROVIDER,
       AdminActivityService,
       { provide: AdminScopeService, useValue: scope },
       {

@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/membership/tiers",
+    "body": {
+      "name": "Synthetic Tier Created"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "124",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7c-c7cOYh3GY+PkEzndV8o49WbDi1c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:45:00.000Z",
+      "path": "/admin/membership/tiers"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "membershiptiers",
+        "document": {
+          "name": "Synthetic Tier Created",
+          "price": 0,
+          "currency": "THB",
+          "benefits": [],
+          "cashback_bonus_percent": 0,
+          "is_active": true,
+          "sort_order": 0,
+          "createdAt": {
+            "$date": "2026-11-15T08:45:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:45:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/membership/tiers -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

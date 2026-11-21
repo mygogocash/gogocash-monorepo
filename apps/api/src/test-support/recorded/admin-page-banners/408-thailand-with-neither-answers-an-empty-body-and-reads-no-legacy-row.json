@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-specific-page/all-shops"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "0",
+      "x-powered-by": "Express"
+    },
+    "body": ""
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

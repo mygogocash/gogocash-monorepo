@@ -1,0 +1,273 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails",
+    "body": {
+      "rails": [
+        {
+          "railId": "fresh",
+          "title": "Sent fresh",
+          "link": "/sent/fresh",
+          "position": 0,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "362",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16a-g9sQiuhTlNx6DHr9RQg3Alcv7j8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "rails": [
+        {
+          "railId": "fresh",
+          "title": "Sent fresh",
+          "emoji": "",
+          "link": "/sent/fresh",
+          "cardVariant": "brandLogoBadge",
+          "position": 0,
+          "enabled": true,
+          "brands": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "railId": {
+            "$nin": [
+              "fresh"
+            ]
+          }
+        },
+        "limit": 0,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "railId": "fresh"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T10:42:00.000Z"
+            },
+            "market": "TH"
+          },
+          "$set": {
+            "railId": "fresh",
+            "title": "Sent fresh",
+            "emoji": "",
+            "link": "/sent/fresh",
+            "cardVariant": "brandLogoBadge",
+            "position": 0,
+            "enabled": true,
+            "brands": [
+              {
+                "offerId": "24b001000000000000000001",
+                "cashback": ""
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "offerId": "24b001000000000000000001",
+                "cashback": ""
+              }
+            ],
+            "brandsMobile": [
+              {
+                "offerId": "24b001000000000000000003",
+                "cashback": ""
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T10:42:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete landingrailconfigs {\"delete\":\"landingrailconfigs\",\"deletes\":[{\"q\":{\"railId\":{\"$nin\":[\"fresh\"]}},\"limit\":0}],\"ordered\":true}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}",
+      "update landingrailconfigs {\"update\":\"landingrailconfigs\",\"updates\":[{\"q\":{\"railId\":\"fresh\"},\"u\":{\"$setOnInsert\":{\"__v\":0,\"createdAt\":{\"$date\":\"2026-11-15T10:42:00.000Z\"},\"market\":\"TH\"},\"$set\":{\"railId\":\"fresh\",\"title\":\"Sent fresh\",\"emoji\":\"\",\"link\":\"/sent/fresh\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"brands\":[{\"offerId\":\"24b001000000000000000001\",\"cashback\":\"\"}],\"brandsDesktop\":[{\"offerId\":\"24b001000000000000000001\",\"cashback\":\"\"}],\"brandsMobile\":[{\"offerId\":\"24b001000000000000000003\",\"cashback\":\"\"}],\"updatedAt\":{\"$date\":\"2026-11-15T10:42:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "landingrailconfigs": [
+        {
+          "op": "inserted",
+          "row": {
+            "brands": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000001"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000001"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000003"
+              }
+            ],
+            "cardVariant": "brandLogoBadge",
+            "createdAt": {
+              "$date": "2026-11-15T10:42:00.000Z"
+            },
+            "emoji": "",
+            "enabled": true,
+            "link": "/sent/fresh",
+            "market": "TH",
+            "position": 0,
+            "railId": "fresh",
+            "title": "Sent fresh",
+            "updatedAt": {
+              "$date": "2026-11-15T10:42:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "24b00400000000000000000e"
+            },
+            "brands": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "cardVariant": "brandLogoBadge",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "emoji": "",
+            "enabled": true,
+            "link": "/synthetic/4",
+            "market": "VN",
+            "position": 0,
+            "railId": "trending",
+            "title": "Synthetic Rail 4",
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af98c780305060402000001"
+            },
+            "action": "landing_rails.saved",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_type": "landing_rails",
+            "metadata": {
+              "scope_kind": "hq"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:42:00.000Z"
+            },
+            "summary": "Saved landing rails"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

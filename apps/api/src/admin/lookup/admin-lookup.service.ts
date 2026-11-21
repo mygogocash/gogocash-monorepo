@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   ADMIN_V2_LOOKUP_INVALID_MESSAGE,
@@ -15,39 +14,26 @@ import {
 } from '@gogocash/contracts';
 
 import { canonicalConversionStatus } from 'src/common/conversion-status';
-import { mongoFilter, mongoNumberOrTextIn } from 'src/common/mongo-query';
 import {
   UserReadPort,
   type AdminLookupMemberQuery,
 } from 'src/user/user-read.port';
-import {
-  TRACKED_ORDER_PROJECTION,
-  normalizeClaimOrderNumber,
-} from 'src/offer/missing-order-tracked-order';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { normalizeClaimOrderNumber } from 'src/offer/missing-order-tracked-order';
 import { resolveMerchantOrderIdentity } from 'src/quest-task-engine/merchant-order-claim';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
 import {
-  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
-  CONVERSION_ORDER_NUMBER_KEYS_INDEX,
-  Conversion,
-} from 'src/withdraw/schemas/conversion.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import {
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
   maskSearchEmail,
   maskSearchUsername,
 } from '../universal-search/universal-search.service';
+import { AdminLookupPort } from './admin-lookup.port';
 
 /** One more than a page, so a full page knows whether there were more. */
 const READ_LIMIT = ADMIN_V2_LOOKUP_PAGE_SIZE + 1;
-/** A slow plan fails instead of holding the pool, as in the universal search. */
-const READ_MAX_TIME_MS = 3_000;
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 /** A partner record ID: digits with no leading zero, so "081" is never record 81. */
 const RECORD_ID_DIGITS = /^[1-9]\d{0,15}$/;
@@ -56,27 +42,6 @@ const PHONE_SHAPE = /^\+?[\d\s\-()]+$/;
 const PHONE_PUNCTUATION = /[\s\-()]/g;
 /** Fewer digits than this reads as a name or an ID, not a phone number. */
 const PHONE_MIN_DIGITS = 3;
-
-/** What the order-number reader needs, plus scope and the member. */
-const CONVERSION_PROJECTION = `${TRACKED_ORDER_PROJECTION} user_id market`;
-
-const PAYOUT_PROJECTION = {
-  _id: 1,
-  user_id: 1,
-  status: 1,
-  market: 1,
-  createdAt: 1,
-} as const;
-
-const CLAIM_PROJECTION = {
-  _id: 1,
-  user_id: 1,
-  order_id: 1,
-  orderId: 1,
-  status: 1,
-  createdAt: 1,
-  'offer_snapshot.name': 1,
-} as const;
 
 type Row = Record<string, unknown>;
 
@@ -138,6 +103,9 @@ const NOTHING: AdminV2LookupResponse = {
  * `mergeMemberMarketScope` and never folds null. A claim carries none, so
  * a country admin sees it only when that member is in their markets under
  * the same member rule. An assignment with no country reads nothing.
+ *
+ * #6402 Part 6: the partner records, payouts and claims are read through
+ * `AdminLookupPort`; members and claim owners through `UserReadPort`.
  */
 @Injectable()
 export class AdminLookupService {
@@ -145,12 +113,7 @@ export class AdminLookupService {
 
   constructor(
     private readonly users: UserReadPort,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(MissionOrder.name)
-    private readonly claimModel: Model<MissionOrder>,
+    private readonly records: AdminLookupPort,
   ) {}
 
   async lookup(
@@ -209,29 +172,17 @@ export class AdminLookupService {
     access: AdminGeoAccess,
   ): Promise<FoundRecord[]> {
     if (RECORD_ID_DIGITS.test(q) && Number.isSafeInteger(Number(q))) {
-      const rows = await this.readConversions(
-        { conversion_id: mongoNumberOrTextIn(q) },
-        access,
+      const rows = await this.records.findConversionsById(
+        q,
+        access.countrySet,
+        READ_LIMIT,
       );
       return rows.map((row) => toPartnerRecord(row, 'record_id'));
     }
     if (!OBJECT_ID_HEX.test(q)) return [];
-    const id = new Types.ObjectId(q);
     const [payouts, claims] = await Promise.all([
-      this.withdrawModel
-        .find(mergeMarketScope(mongoFilter({ _id: id }), access.countrySet))
-        .select(PAYOUT_PROJECTION)
-        .limit(1)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .lean()
-        .exec() as unknown as Promise<Row[]>,
-      this.claimModel
-        .find(mongoFilter({ _id: id }))
-        .select(CLAIM_PROJECTION)
-        .limit(1)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .lean()
-        .exec() as unknown as Promise<Row[]>,
+      this.records.findPayoutById(q, access.countrySet),
+      this.records.findClaimById(q),
     ]);
     const scopedClaims = await this.claimsInScope(claims, access);
     return [...payouts.map((row) => toPayout(row)), ...scopedClaims];
@@ -288,20 +239,11 @@ export class AdminLookupService {
     const key = normalizeClaimOrderNumber(q);
     if (!key) return [];
     try {
-      const rows = (await this.conversionModel
-        .find(
-          mergeMarketScope(
-            mongoFilter({ [CONVERSION_ORDER_NUMBER_KEYS_FIELD]: key }),
-            access.countrySet,
-          ),
-        )
-        .select(CONVERSION_PROJECTION)
-        .sort({ datetime_conversion: -1 })
-        .limit(READ_LIMIT)
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .hint(CONVERSION_ORDER_NUMBER_KEYS_INDEX)
-        .lean()
-        .exec()) as unknown as Row[];
+      const rows = await this.records.findConversionsByOrderKey(
+        key,
+        access.countrySet,
+        READ_LIMIT,
+      );
       return rows.map((row) => toPartnerRecord(row, 'order_number'));
     } catch (error) {
       this.logger.warn(
@@ -311,20 +253,6 @@ export class AdminLookupService {
       );
       return null;
     }
-  }
-
-  private async readConversions(
-    filter: Row,
-    access: AdminGeoAccess,
-  ): Promise<Row[]> {
-    return (await this.conversionModel
-      .find(mergeMarketScope(mongoFilter(filter), access.countrySet))
-      .select(CONVERSION_PROJECTION)
-      .sort({ datetime_conversion: -1 })
-      .limit(READ_LIMIT)
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .lean()
-      .exec()) as unknown as Row[];
   }
 }
 

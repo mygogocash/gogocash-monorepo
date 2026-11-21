@@ -1,0 +1,253 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000009/partner-currency",
+    "body": {
+      "currency": "VND",
+      "max_cap": 5,
+      "upsize_max_cap": 2
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "706",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2c2-j1vZ8NPLrO3FUzdt9ZAFjbfgbH0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "360100000000000000000009",
+      "offer_id": 7009,
+      "merchant_id": 7009,
+      "source": "involve",
+      "offer_name": "Synthetic Programme 9",
+      "countries_iso": [
+        "TH"
+      ],
+      "currency": "VND",
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-15T13:36:00.000Z",
+      "status": "approved",
+      "disabled": false,
+      "cashback_allowed": true,
+      "brand_id": "360200000000000000000001",
+      "commission_store": 3,
+      "commissions": [
+        {
+          "Commission": "5%"
+        }
+      ],
+      "max_cap": 5,
+      "fee_mode": "auto",
+      "extra_store": false,
+      "is_platform": false,
+      "lookup_value": "synthetic-one",
+      "tracking_link": "https://involve.example.invalid/one",
+      "preview_url": "https://one.example.invalid/",
+      "merchant_domains": [
+        "one.example.invalid"
+      ],
+      "offer_display_tags": [],
+      "upsize_max_cap": 2,
+      "cap_currency": "USD"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T13:36:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "offer.partner_currency.accepted",
+        "entity_type": "offer",
+        "entity_id": "360100000000000000000009",
+        "summary": "Accepted VND for Synthetic Programme 9: the caps were typed again in USD (they were in THB)",
+        "metadata": {
+          "market": "TH",
+          "scope_kind": "country",
+          "currency_kept": "THB",
+          "partner_currency": "VND",
+          "cap_currency_before": "THB",
+          "cap_currency_after": "USD",
+          "max_cap_before": 100,
+          "max_cap_after": 5,
+          "upsize_max_cap_before": 20,
+          "upsize_max_cap_after": 2,
+          "brand_id": "360200000000000000000001",
+          "subject_ids": [
+            "360200000000000000000001"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000009"
+          },
+          "currency": "THB",
+          "max_cap": 100,
+          "upsize_max_cap": 20,
+          "partner_currency_held.currency": "VND",
+          "partner_currency_held.kept": "THB"
+        },
+        "update": {
+          "$unset": {
+            "partner_currency_held": 1
+          },
+          "$set": {
+            "currency": "VND",
+            "cap_currency": "USD",
+            "max_cap": 5,
+            "upsize_max_cap": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T13:36:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_terms_versions",
+        "document": {
+          "scope": "offer",
+          "effective_from": {
+            "$date": "2026-11-15T13:36:00.000Z"
+          },
+          "before": {
+            "max_cap": 100,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 5,
+            "member_rate": 3,
+            "cap_currency": "USD"
+          },
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "actor_role": "superadmin",
+          "offer_ref": {
+            "$oid": "360100000000000000000009"
+          },
+          "offer_source": "involve",
+          "offer_id": 7009,
+          "recorded_at": {
+            "$date": "2026-11-15T13:36:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "360100000000000000000009"
+            },
+            "brand_id": {
+              "$oid": "360200000000000000000001"
+            },
+            "cap_currency": "USD",
+            "cashback_allowed": true,
+            "commission_store": 3,
+            "commissions": [
+              {
+                "Commission": "5%"
+              }
+            ],
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "VND",
+            "disabled": false,
+            "extra_store": false,
+            "fee_mode": "auto",
+            "is_platform": false,
+            "lookup_value": "synthetic-one",
+            "max_cap": 5,
+            "merchant_domains": [
+              "one.example.invalid"
+            ],
+            "merchant_id": 7009,
+            "offer_display_tags": [],
+            "offer_id": 7009,
+            "offer_name": "Synthetic Programme 9",
+            "preview_url": "https://one.example.invalid/",
+            "source": "involve",
+            "status": "approved",
+            "tracking_link": "https://involve.example.invalid/one",
+            "updatedAt": {
+              "$date": "2026-11-15T13:36:00.000Z"
+            },
+            "upsize_max_cap": 2
+          }
+        }
+      ],
+      "brand_terms_versions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af9b5400305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_role": "superadmin",
+            "after": {
+              "cap_currency": "USD",
+              "max_cap": 5,
+              "member_rate": 3
+            },
+            "before": {
+              "cap_currency": "THB",
+              "max_cap": 100,
+              "member_rate": 3
+            },
+            "effective_from": {
+              "$date": "2026-11-15T13:36:00.000Z"
+            },
+            "offer_id": 7009,
+            "offer_ref": {
+              "$oid": "360100000000000000000009"
+            },
+            "offer_source": "involve",
+            "recorded_at": {
+              "$date": "2026-11-15T13:36:00.000Z"
+            },
+            "scope": "offer"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": []
+  }
+}

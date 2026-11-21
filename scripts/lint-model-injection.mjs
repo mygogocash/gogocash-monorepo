@@ -224,6 +224,48 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6402 Part 8: one file. The closed-beta invite sender reads a member by
   // email only through ClosedBetaInvitePort; the rest of admin/ has not moved.
   'admin/closed-beta-invite.service.ts',
+  // #6402 Part 6: the admin member summary, the palette lookup and the
+  // withdrawal detail. Conversion, Withdraw and MissionOrder are owned by
+  // other modules and injected only inside the three adapters; members are
+  // read through UserReadPort (#6402 question 2, option A).
+  'admin/member-summary',
+  'admin/lookup',
+  'admin/withdrawal-detail',
+  // #6402 Part 41: the brand match, Find a campaign, the catalogue coverage
+  // and commission management. Offer, Brand and FeeRate are owned by other
+  // modules and injected only inside the four adapters (#6402 question 2,
+  // option A).
+  'admin/brand-match',
+  'admin/find-campaign',
+  'admin/affiliate-catalog',
+  'admin/commission-management',
+  // #6404 Part 1b: four files. The billing service, the GoGoPass index
+  // readiness check, the ledger writer and the ledger's member reader read
+  // and write only through their ports. User is owned by another module and
+  // injected only inside the adapters (#6402 question 2, option A). The rest
+  // of customer-billing has not moved (#6404 Steps 5 and 6).
+  'customer-billing/customer-billing.service.ts',
+  'customer-billing/gogopass-index-readiness.service.ts',
+  'customer-billing/gogopass-billing-ledger.service.ts',
+  'customer-billing/gogopass-billing-member-data.service.ts',
+  // #6402 Part 25b: the admin search folder. The featured terms and the
+  // blacklist are behind SearchTermsPort (Part 25a), the rules behind
+  // SearchRulesPort. Offer is owned by the offer module and injected only
+  // inside the rules adapter (#6402 question 2, option A).
+  'admin/search',
+  // #6402 Part 22b: the admin subscriptions and their plans. SubscriptionPlan
+  // and Subscription are injected only inside the two adapters; members are
+  // read through UserReadPort. The plan saves' activity event is the one
+  // named exception below.
+  'admin/subscriptions',
+  // #6402 Part 11b: the admin dashboard. Its member, money, and catalogue
+  // and engagement reads are behind three ports (Parts 10, 11 and 11b);
+  // User, UserMyCashback, Conversion, Withdraw, FeeRate, Quest, Deeplink,
+  // Offer, FavoriteOffer and Point are owned by other modules and injected
+  // only inside the three adapters (#6402 question 2, option A).
+  // `dashboard-index.migration.ts` takes a raw collection and injects
+  // nothing; #6407 decides on it.
+  'admin/dashboard',
 ]);
 
 /**
@@ -442,6 +484,13 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service only hands the brand-terms history to stampPurchaseTermsSnapshot, for which the Plan names no Part.',
+  },
+  // #6402 Part 22b
+  {
+    file: 'admin/subscriptions/subscriptions.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 

@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/360100000000000000000002/approve",
+    "body": {
+      "synthetic": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-5hyD52UkVGBrxRN3Enmv3NthVeo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property synthetic should not exist",
+      "timestamp": "2026-11-15T05:07:00.000Z",
+      "path": "/admin/offer/360100000000000000000002/approve"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/360100000000000000000002/approve -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

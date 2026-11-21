@@ -1,0 +1,128 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/offer/360100000000000000000001/terms-history"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "880",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"370-L2lzKdsMLZp5VAKBQxaNKvsPBVI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "360600000000000000000003",
+          "effective_from": "2026-11-04T00:00:00.000Z",
+          "actor": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid",
+            "role": "superadmin"
+          },
+          "before": {
+            "max_cap": 120,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 120,
+            "member_rate": 3.5,
+            "cap_currency": "THB"
+          }
+        },
+        {
+          "id": "360600000000000000000002",
+          "effective_from": "2026-11-04T00:00:00.000Z",
+          "actor": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid",
+            "role": "superadmin"
+          },
+          "before": {
+            "max_cap": 120,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 150,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          }
+        },
+        {
+          "id": "360600000000000000000001",
+          "effective_from": "2026-11-02T00:00:00.000Z",
+          "actor": {
+            "id": "seed-admin",
+            "label": "seed-admin@example.invalid",
+            "role": "superadmin"
+          },
+          "before": {
+            "max_cap": 100,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          },
+          "after": {
+            "max_cap": 120,
+            "member_rate": 3,
+            "cap_currency": "THB"
+          }
+        }
+      ],
+      "total": 3
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "countries": 1,
+          "countries_iso": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brand_terms_versions",
+        "filter": {
+          "scope": "offer",
+          "offer_source": "involve",
+          "offer_id": 7001,
+          "offer_ref": {
+            "$oid": "360100000000000000000001"
+          }
+        },
+        "limit": null,
+        "sort": [
+          [
+            "effective_from",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "media": []
+  }
+}

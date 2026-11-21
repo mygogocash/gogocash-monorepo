@@ -33,6 +33,7 @@ import {
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { MemberSummaryController } from './member-summary.controller';
+import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary.mongo.adapter';
 import { MemberSummaryService } from './member-summary.service';
 import {
   afterCommands,
@@ -290,7 +291,13 @@ type Step = {
     ]),
   ],
   controllers: [MemberSummaryController],
-  providers: [MemberSummaryService, AdminActivityService, RolesGuard],
+  providers: [
+    MemberSummaryService,
+    // #6402 Part 6: the summary's money reads go through their port.
+    MEMBER_SUMMARY_PORT_PROVIDER,
+    AdminActivityService,
+    RolesGuard,
+  ],
 })
 class MemberSummaryRecordedModule {}
 

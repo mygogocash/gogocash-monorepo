@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/country-membership",
+    "body": {
+      "market": "SG",
+      "op": "add"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "219",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"db-acPkGdcrdVa6QhPMNGRBxBKuT/g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T06:01:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/country-membership"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/country-membership -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "media": []
+  }
+}

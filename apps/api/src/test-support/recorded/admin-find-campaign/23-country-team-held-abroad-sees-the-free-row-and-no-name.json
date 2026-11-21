@@ -1,0 +1,116 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/find-campaign",
+    "body": {
+      "partner": "involve",
+      "link": "https://abroad.example.invalid/c/zeta"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "256",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"100-a18m4z54+n+K9D4bX4AZf/j+TP0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "found",
+      "name": "Synthetic Free Twin",
+      "campaign_id": "5008",
+      "rate": "4%",
+      "countries": [
+        "Thailand"
+      ],
+      "approved": true,
+      "tracking_days": 30,
+      "confirm_days": 60,
+      "cashback_rule": null,
+      "cashback_rule_note": null,
+      "currency": "THB",
+      "owner": {
+        "in_your_markets": false
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "tracking_link": {
+            "$type": "string",
+            "$ne": ""
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "offer_name": 1,
+          "partner_display_name": 1,
+          "commissions": 1,
+          "countries": 1,
+          "tracking_days": 1,
+          "confirm_days": 1,
+          "validation_terms": 1,
+          "payment_terms": 1,
+          "partner_description": 1,
+          "description": 1,
+          "source": 1,
+          "tracking_link": 1,
+          "commission_tracking": 1,
+          "max_cap": 1,
+          "currency": 1,
+          "categories": 1,
+          "brand_id": 1,
+          "offer_name_display": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "manual",
+          "brand_id": {
+            "$ne": null
+          },
+          "tracking_link": {
+            "$type": "string",
+            "$regex": {
+              "$regex": "^\\s*https?:[/\\\\]*(?:[^/?#@\\s\\\\]*@)?(?:www\\.)?(?:abroad\\.example\\.invalid)(?=[:/?#\\\\]|\\s*$)",
+              "$options": "i"
+            }
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "brand_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "tracking_link": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "optimise": []
+  }
+}

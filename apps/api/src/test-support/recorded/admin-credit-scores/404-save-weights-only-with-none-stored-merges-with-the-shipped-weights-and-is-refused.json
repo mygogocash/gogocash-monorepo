@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "weights": {
+        "conversion_count": 0.4,
+        "total_spend": 0.2
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-UxO/SG3wZq6RDSv8lRDnHwLFCYM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "weights must sum to 1 so max_score is the real ceiling, got 1.1",
+      "timestamp": "2026-11-15T11:44:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: weights must sum to 1 so max_score is the real ceiling, got 1.1",
+          "BadRequestException: weights must sum to 1 so max_score is the real ceiling, got 1.1"
+        ]
+      }
+    ]
+  }
+}

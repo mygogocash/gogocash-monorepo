@@ -1,0 +1,200 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/admin/subscription/plans/200500000000000000000004"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "16",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10-sVfJQj54VHOAwj+hmq8RTMGcte8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "deleted": true
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2026-11-15T11:47:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "subscription_plan.deleted",
+        "entity_type": "subscription_plan",
+        "entity_id": "200500000000000000000004",
+        "summary": "name Synthetic Plan Unused → (none); description Synthetic description 4 → (none); price 5 → (none); currency THB → (none); billing_cycle monthly → (none); features [Synthetic feature 4] → (none); trial_days 4 → (none); is_active false → (none)",
+        "metadata": {
+          "changes": [
+            {
+              "field": "name",
+              "from": "Synthetic Plan Unused",
+              "to": null
+            },
+            {
+              "field": "description",
+              "from": "Synthetic description 4",
+              "to": null
+            },
+            {
+              "field": "price",
+              "from": 5,
+              "to": null
+            },
+            {
+              "field": "currency",
+              "from": "THB",
+              "to": null
+            },
+            {
+              "field": "billing_cycle",
+              "from": "monthly",
+              "to": null
+            },
+            {
+              "field": "features",
+              "from": [
+                "Synthetic feature 4"
+              ],
+              "to": null
+            },
+            {
+              "field": "trial_days",
+              "from": 4,
+              "to": null
+            },
+            {
+              "field": "is_active",
+              "from": false,
+              "to": null
+            }
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "200500000000000000000004"
+          }
+        },
+        "limit": 1,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T11:47:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "subscription_plan.deleted",
+          "entity_type": "subscription_plan",
+          "entity_id": "200500000000000000000004",
+          "summary": "name Synthetic Plan Unused <U+2192> (none); description Synthetic description 4 <U+2192> (none); price 5 <U+2192> (none); currency THB <U+2192> (none); billing_cycle monthly <U+2192> (none); features [Synthetic feature 4] <U+2192> (none); trial_days 4 <U+2192> (none); is_active false <U+2192> (none)",
+          "metadata": {
+            "changes": [
+              {
+                "field": "name",
+                "from": "Synthetic Plan Unused",
+                "to": null
+              },
+              {
+                "field": "description",
+                "from": "Synthetic description 4",
+                "to": null
+              },
+              {
+                "field": "price",
+                "from": 5,
+                "to": null
+              },
+              {
+                "field": "currency",
+                "from": "THB",
+                "to": null
+              },
+              {
+                "field": "billing_cycle",
+                "from": "monthly",
+                "to": null
+              },
+              {
+                "field": "features",
+                "from": [
+                  "Synthetic feature 4"
+                ],
+                "to": null
+              },
+              {
+                "field": "trial_days",
+                "from": 4,
+                "to": null
+              },
+              {
+                "field": "is_active",
+                "from": false,
+                "to": null
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "subscriptionplans": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "200500000000000000000004"
+            },
+            "billing_cycle": "monthly",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "description": "Synthetic description 4",
+            "features": [
+              "Synthetic feature 4"
+            ],
+            "is_active": false,
+            "name": "Synthetic Plan Unused",
+            "price": 5,
+            "trial_days": 4,
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

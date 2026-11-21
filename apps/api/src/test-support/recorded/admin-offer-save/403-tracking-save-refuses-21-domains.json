@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/offer/360100000000000000000001/tracking",
+    "body": {
+      "merchant_domains": [
+        "d0.example.invalid",
+        "d1.example.invalid",
+        "d2.example.invalid",
+        "d3.example.invalid",
+        "d4.example.invalid",
+        "d5.example.invalid",
+        "d6.example.invalid",
+        "d7.example.invalid",
+        "d8.example.invalid",
+        "d9.example.invalid",
+        "d10.example.invalid",
+        "d11.example.invalid",
+        "d12.example.invalid",
+        "d13.example.invalid",
+        "d14.example.invalid",
+        "d15.example.invalid",
+        "d16.example.invalid",
+        "d17.example.invalid",
+        "d18.example.invalid",
+        "d19.example.invalid",
+        "d20.example.invalid"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-AVijwvd+lD47Mfiu8UXHJ5ktFFw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "merchant_domains must contain no more than 20 elements",
+      "timestamp": "2026-11-15T11:43:00.000Z",
+      "path": "/admin/offer/360100000000000000000001/tracking"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/offer/360100000000000000000001/tracking -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

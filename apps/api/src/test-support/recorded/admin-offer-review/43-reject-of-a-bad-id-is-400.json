@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/offer/not-an-id/reject",
+    "body": {
+      "reason": "Synthetic reason"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-LpeQxp/3ax38GzeQSBiNBv1K3zw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid offer id",
+      "timestamp": "2026-11-15T05:43:00.000Z",
+      "path": "/admin/offer/not-an-id/reject"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/offer/not-an-id/reject -> 400: Invalid offer id",
+          "HttpException: Invalid offer id"
+        ]
+      }
+    ],
+    "media": []
+  }
+}

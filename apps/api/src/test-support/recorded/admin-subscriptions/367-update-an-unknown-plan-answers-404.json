@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/subscription/plans/20050000000000000000003c",
+    "body": {
+      "name": "Synthetic Renamed"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-NS+rrRnpWD+lMjOJ2D5K9a/PqnQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Plan 20050000000000000000003c not found",
+      "timestamp": "2026-11-15T11:07:00.000Z",
+      "path": "/admin/subscription/plans/20050000000000000000003c"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "subscriptionplans",
+        "filter": {
+          "_id": {
+            "$oid": "20050000000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/subscription/plans/20050000000000000000003c -> 404: Plan 20050000000000000000003c not found",
+          "NotFoundException: Plan 20050000000000000000003c not found"
+        ]
+      }
+    ]
+  }
+}

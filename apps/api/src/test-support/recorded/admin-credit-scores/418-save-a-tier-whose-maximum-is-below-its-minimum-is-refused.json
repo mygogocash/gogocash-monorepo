@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/credit-scores/config",
+    "body": {
+      "tiers": [
+        {
+          "name": "Low",
+          "min_score": 0,
+          "max_score": 300,
+          "color": "#606060"
+        },
+        {
+          "name": "Odd",
+          "min_score": 500,
+          "max_score": 400,
+          "color": "#606060"
+        },
+        {
+          "name": "High",
+          "min_score": 301,
+          "max_score": 1000,
+          "color": "#606060"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "149",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"95-wm8FkPBc0w7djt0wMypn9hmi6aI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "tier \"Odd\" has max_score below min_score",
+      "timestamp": "2026-11-15T11:58:00.000Z",
+      "path": "/admin/credit-scores/config"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "creditscoreconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/config -> 400: tier \"Odd\" has max_score below min_score",
+          "BadRequestException: tier \"Odd\" has max_score below min_score"
+        ]
+      }
+    ]
+  }
+}

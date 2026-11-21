@@ -1,0 +1,334 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails?market=VN",
+    "body": {
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Sent trending",
+          "link": "/sent/trending",
+          "position": 0,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": []
+        },
+        {
+          "railId": "travel",
+          "title": "Sent travel",
+          "link": "/sent/travel",
+          "position": 1,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": []
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "606",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"25e-rjqZZtqpi6majjRcUadu9yHk4HA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Sent trending",
+          "emoji": "",
+          "link": "/sent/trending",
+          "cardVariant": "brandLogoBadge",
+          "position": 0,
+          "enabled": true,
+          "brands": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": []
+        },
+        {
+          "railId": "travel",
+          "title": "Sent travel",
+          "emoji": "",
+          "link": "/sent/travel",
+          "cardVariant": "brandLogoBadge",
+          "position": 1,
+          "enabled": true,
+          "brands": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": ""
+            }
+          ],
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000002",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": []
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "market": "VN",
+          "railId": {
+            "$nin": [
+              "trending",
+              "travel"
+            ]
+          }
+        },
+        "limit": 0,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "railId": "trending",
+          "market": "VN"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T10:45:00.000Z"
+            }
+          },
+          "$set": {
+            "railId": "trending",
+            "title": "Sent trending",
+            "emoji": "",
+            "link": "/sent/trending",
+            "cardVariant": "brandLogoBadge",
+            "position": 0,
+            "enabled": true,
+            "brands": [
+              {
+                "offerId": "24b001000000000000000002",
+                "cashback": ""
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "offerId": "24b001000000000000000002",
+                "cashback": ""
+              }
+            ],
+            "brandsMobile": [],
+            "market": "VN",
+            "updatedAt": {
+              "$date": "2026-11-15T10:45:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "railId": "travel",
+          "market": "VN"
+        },
+        "update": {
+          "$setOnInsert": {
+            "__v": 0,
+            "createdAt": {
+              "$date": "2026-11-15T10:45:00.000Z"
+            }
+          },
+          "$set": {
+            "railId": "travel",
+            "title": "Sent travel",
+            "emoji": "",
+            "link": "/sent/travel",
+            "cardVariant": "brandLogoBadge",
+            "position": 1,
+            "enabled": true,
+            "brands": [
+              {
+                "offerId": "24b001000000000000000002",
+                "cashback": ""
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "offerId": "24b001000000000000000002",
+                "cashback": ""
+              }
+            ],
+            "brandsMobile": [],
+            "market": "VN",
+            "updatedAt": {
+              "$date": "2026-11-15T10:45:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete landingrailconfigs {\"delete\":\"landingrailconfigs\",\"deletes\":[{\"q\":{\"market\":\"VN\",\"railId\":{\"$nin\":[\"trending\",\"travel\"]}},\"limit\":0}],\"ordered\":true}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000002\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}",
+      "update landingrailconfigs {\"update\":\"landingrailconfigs\",\"updates\":[{\"q\":{\"railId\":\"travel\",\"market\":\"VN\"},\"u\":{\"$setOnInsert\":{\"__v\":0,\"createdAt\":{\"$date\":\"2026-11-15T10:45:00.000Z\"}},\"$set\":{\"railId\":\"travel\",\"title\":\"Sent travel\",\"emoji\":\"\",\"link\":\"/sent/travel\",\"cardVariant\":\"brandLogoBadge\",\"position\":1,\"enabled\":true,\"brands\":[{\"offerId\":\"24b001000000000000000002\",\"cashback\":\"\"}],\"brandsDesktop\":[{\"offerId\":\"24b001000000000000000002\",\"cashback\":\"\"}],\"brandsMobile\":[],\"market\":\"VN\",\"updatedAt\":{\"$date\":\"2026-11-15T10:45:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}",
+      "update landingrailconfigs {\"update\":\"landingrailconfigs\",\"updates\":[{\"q\":{\"railId\":\"trending\",\"market\":\"VN\"},\"u\":{\"$setOnInsert\":{\"__v\":0,\"createdAt\":{\"$date\":\"2026-11-15T10:45:00.000Z\"}},\"$set\":{\"railId\":\"trending\",\"title\":\"Sent trending\",\"emoji\":\"\",\"link\":\"/sent/trending\",\"cardVariant\":\"brandLogoBadge\",\"position\":0,\"enabled\":true,\"brands\":[{\"offerId\":\"24b001000000000000000002\",\"cashback\":\"\"}],\"brandsDesktop\":[{\"offerId\":\"24b001000000000000000002\",\"cashback\":\"\"}],\"brandsMobile\":[],\"market\":\"VN\",\"updatedAt\":{\"$date\":\"2026-11-15T10:45:00.000Z\"}}},\"upsert\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "landingrailconfigs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b00400000000000000000e"
+            },
+            "brands": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsMobile": [],
+            "cardVariant": "brandLogoBadge",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "emoji": "",
+            "enabled": true,
+            "link": "/sent/trending",
+            "market": "VN",
+            "position": 0,
+            "railId": "trending",
+            "title": "Sent trending",
+            "updatedAt": {
+              "$date": "2026-11-15T10:45:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b00400000000000000000f"
+            },
+            "brands": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsMobile": [],
+            "cardVariant": "brandLogoBadge",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "emoji": "",
+            "enabled": true,
+            "link": "/sent/travel",
+            "market": "VN",
+            "position": 1,
+            "railId": "travel",
+            "title": "Sent travel",
+            "updatedAt": {
+              "$date": "2026-11-15T10:45:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af98d2c0305060402000001"
+            },
+            "action": "landing_rails.saved",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_type": "landing_rails",
+            "metadata": {
+              "market": "VN",
+              "scope_kind": "hq"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:45:00.000Z"
+            },
+            "summary": "Saved landing rails"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

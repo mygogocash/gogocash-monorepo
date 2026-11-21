@@ -1,0 +1,5 @@
+# A text pin in another app keeps a populate selection in the service as a joins builder
+
+- Lesson: When a test outside `apps/api` reads a service's source for its `.populate(path, 'fields')` selections (the admin app's mock parity tests do), keep the selections as real data in the service: a small builder whose method is named `populate` (`SubscriptionJoins.none().populate('user_id', 'email username')`), which the port takes and the adapter applies with `query.populate(join.path, join.fields)` in order. A comment holding the text would pass the pin while the real selection drifts. The mongo feature inventory then counts the builder's calls as `populate` uses in the service and contract rows; say so in the PR.
+- Why: On #6402 Part 22b, `apps/admin/src/app/api/mock/subscription.contract-parity.test.ts` reads the list's and the detail's selections from `subscriptions.service.ts` by method span, and the brief kept that test unedited. With the builder it passed unchanged (20 tests), and the list and detail commands matched main's on MongoDB.
+- Source: #6402 Part 22b

@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/top-brands"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-5wQrO0GjrnIzdeK3eJsM6YiVzt8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:57:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find topbrandconfigs {\"find\":\"topbrandconfigs\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/top-brands -> 500: Cast to ObjectId failed for value \"legacy-offer\" (type string) at path \"_id\" for model \"Offer\"",
+          "CastError: Cast to ObjectId failed for value \"legacy-offer\" (type string) at path \"_id\" for model \"Offer\""
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

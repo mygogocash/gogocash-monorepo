@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/credit-scores/20010000000000000000003c/history"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-Anq7mesXoYlbTEER1bn+FgytXnA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 20010000000000000000003c not found",
+      "timestamp": "2026-11-15T17:03:00.000Z",
+      "path": "/admin/credit-scores/20010000000000000000003c/history"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "20010000000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "createdAt": 1,
+          "credit_score": 1,
+          "credit_tier": 1,
+          "market": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/credit-scores/20010000000000000000003c/history -> 404: User 20010000000000000000003c not found",
+          "NotFoundException: User 20010000000000000000003c not found"
+        ]
+      }
+    ]
+  }
+}

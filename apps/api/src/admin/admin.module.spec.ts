@@ -26,7 +26,10 @@ import { User } from 'src/user/schemas/user.schema';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { AdminLookupController } from './lookup/admin-lookup.controller';
+import { ADMIN_LOOKUP_PORT_PROVIDER } from './lookup/admin-lookup.mongo.adapter';
 import { AdminLookupService } from './lookup/admin-lookup.service';
+import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary/member-summary.mongo.adapter';
+import { WITHDRAWAL_DETAIL_PORT_PROVIDER } from './withdrawal-detail/withdrawal-detail.mongo.adapter';
 import { MembershipSummaryService } from './membership/membership-summary.service';
 import { Membership } from './membership/schemas/membership.schema';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
@@ -196,6 +199,23 @@ describe('AdminModule palette lookup wiring', () => {
     ]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }
+  });
+});
+
+/*
+ * #6402 Part 6: the member summary, the palette lookup and the withdrawal
+ * detail read through their ports. A missing port provider stops the boot;
+ * this names the cause.
+ */
+describe('AdminModule member read ports (#6402 Part 6)', () => {
+  it('provides the member summary, palette lookup and withdrawal detail ports', () => {
+    expect(providersOf(AdminModule)).toEqual(
+      expect.arrayContaining([
+        MEMBER_SUMMARY_PORT_PROVIDER,
+        ADMIN_LOOKUP_PORT_PROVIDER,
+        WITHDRAWAL_DETAIL_PORT_PROVIDER,
+      ]),
+    );
   });
 });
 

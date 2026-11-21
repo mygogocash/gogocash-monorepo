@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/stats"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "43",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2b-JCSSMMuK2VWwxBmfrb9U+YJmyZo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "active_memberships": 0,
+      "new_this_month": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": []
+  }
+}

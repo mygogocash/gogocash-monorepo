@@ -1,0 +1,169 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/membership/users/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "121",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79-YXSg6wef9hkSEB+lXNLKgwi7Hpc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "left_this_month": 2,
+          "paid_this_month": 1
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T13:54:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "listIndexes",
+        "collection": "gogopass_billing_events",
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "gogopass_billing_events",
+        "pipeline": [
+          {
+            "$match": {
+              "event_type": {
+                "$in": [
+                  "initial",
+                  "renewal"
+                ]
+              },
+              "price_minor": {
+                "$gt": 0
+              },
+              "environment": "production",
+              "$or": [
+                {
+                  "purchased_at": {
+                    "$gte": {
+                      "$date": "2026-10-31T17:00:00.000Z"
+                    },
+                    "$lt": {
+                      "$date": "2026-11-30T17:00:00.000Z"
+                    }
+                  }
+                },
+                {
+                  "purchased_at": null,
+                  "observed_at": {
+                    "$gte": {
+                      "$date": "2026-10-31T17:00:00.000Z"
+                    },
+                    "$lt": {
+                      "$date": "2026-11-30T17:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": "$user_id"
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {},
+                {
+                  "$or": [
+                    {
+                      "status": "expired",
+                      "end_date": {
+                        "$gte": {
+                          "$date": "2026-10-31T17:00:00.000Z"
+                        },
+                        "$lt": {
+                          "$date": "2026-11-30T17:00:00.000Z"
+                        }
+                      }
+                    },
+                    {
+                      "status": "cancelled",
+                      "cancelled_at": {
+                        "$gte": {
+                          "$date": "2026-10-31T17:00:00.000Z"
+                        },
+                        "$lt": {
+                          "$date": "2026-11-30T17:00:00.000Z"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "memberships",
+        "pipeline": [
+          {
+            "$match": {
+              "$and": [
+                {},
+                {
+                  "user_id": {
+                    "$in": [
+                      {
+                        "$oid": "200100000000000000000001"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

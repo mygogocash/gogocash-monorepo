@@ -1,0 +1,151 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails?market=VN",
+    "body": {
+      "rails": []
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "27",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1b-PV96JqpQt3dVG7ANgJOPdXGdHYg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "rails": []
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "delete",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "market": "VN",
+          "railId": {
+            "$nin": []
+          }
+        },
+        "limit": 0,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete landingrailconfigs {\"delete\":\"landingrailconfigs\",\"deletes\":[{\"q\":{\"market\":\"VN\",\"railId\":{\"$nin\":[]}},\"limit\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "landingrailconfigs": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "24b00400000000000000000e"
+            },
+            "brands": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "cardVariant": "brandLogoBadge",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "emoji": "",
+            "enabled": true,
+            "link": "/synthetic/4",
+            "market": "VN",
+            "position": 0,
+            "railId": "trending",
+            "title": "Synthetic Rail 4",
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "24b00400000000000000000f"
+            },
+            "brands": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000002"
+              }
+            ],
+            "cardVariant": "brandLogoBadge",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "emoji": "",
+            "enabled": true,
+            "link": "/synthetic/5",
+            "market": "VN",
+            "position": 1,
+            "railId": "travel",
+            "title": "Synthetic Rail 5",
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af98d680305060402000001"
+            },
+            "action": "landing_rails.saved",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_type": "landing_rails",
+            "metadata": {
+              "market": "VN",
+              "scope_kind": "hq"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            },
+            "summary": "Saved landing rails"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

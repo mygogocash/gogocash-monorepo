@@ -6,6 +6,7 @@ import {
 import { mapAccesstradeCampaignToOffer } from 'src/accesstrade/accesstrade.mappers';
 import { AccesstradeAffiliateProvider } from 'src/accesstrade/accesstrade.provider';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoCommissionManagementAdapter } from './commission-management.mongo.adapter';
 import { CommissionManagementService } from './commission-management.service';
 
 /** A Vietnam country team (#5465). */
@@ -36,7 +37,7 @@ describe('CommissionManagementService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service = new CommissionManagementService(
-      offerModel as any,
+      new MongoCommissionManagementAdapter(offerModel as any),
       registry as any,
     );
   });
@@ -476,7 +477,7 @@ describe('CommissionManagementService', () => {
 
     beforeEach(() => {
       seamService = new CommissionManagementService(
-        offerModel as any,
+        new MongoCommissionManagementAdapter(offerModel as any),
         registry as any,
       );
     });

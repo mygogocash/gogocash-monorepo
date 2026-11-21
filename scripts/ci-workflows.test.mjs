@@ -731,6 +731,32 @@ test('app-web nginx runtime pins a libxslt floor past CVE-2026-87636/9947', () =
   }
 });
 
+test('app-web nginx runtime pins a libxml2 floor past CVE-2026-86144', () => {
+  // The app-web candidate scan on preview 87d266477e (2026-11-21) failed closed
+  // on HIGH CVE-2026-86144 in libxml2 2.13.9-r2, a package nginx:alpine ships
+  // itself. Alpine v3.24 main carries the fix (2.13.9-r3) on x86_64 and
+  // aarch64. Same quoted floor as libxslt, for the same cache and redirect
+  // reasons.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"libxml2>=2\.13\.9-r3"/,
+      `${file} runtime must upgrade libxml2 to >=2.13.9-r3, quoted (CVE-2026-86144)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]libxml2>=/,
+      `${file} must quote the libxml2 floor so the shell does not redirect`,
+    );
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then

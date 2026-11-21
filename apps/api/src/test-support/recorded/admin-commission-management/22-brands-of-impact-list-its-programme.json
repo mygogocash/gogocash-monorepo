@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/commission-management/brands?networkId=impact"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "362",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"16a-juaL1O5rQhqIG6YWRKCQ49UtWkA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "id": "360100000000000000000020",
+          "name": "Synthetic Impact",
+          "merchantId": 8032,
+          "currency": "THB",
+          "partnerRates": [],
+          "adminCommission": null,
+          "maxCap": null,
+          "partnerMaxCap": null,
+          "trackingLink": "",
+          "appDeeplink": "https://app.gogocash.co/shop/360100000000000000000020?currency=THB&affNetwork=impact",
+          "affiliateNetworkId": "impact",
+          "affiliateNetworkName": "Impact"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$ne": "rejected"
+          },
+          "source": "impact"
+        },
+        "limit": 200,
+        "sort": [
+          [
+            "offer_name_display",
+            1
+          ],
+          [
+            "offer_name",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "logs": [],
+    "partner": []
+  }
+}

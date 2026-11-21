@@ -1,0 +1,128 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/membership/users/200100000000000000000003/cancel",
+    "body": {
+      "reason": "Synthetic reason three"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "430",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ae-6Ki5djqhmqDqQqB9xI86AjzWTac\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "200300000000000000000003",
+      "user_id": "200100000000000000000003",
+      "tier_id": "200200000000000000000001",
+      "tier_assignment_started_at": "2026-10-15T05:00:00.000Z",
+      "status": "cancelled",
+      "start_date": "2026-10-15T05:00:00.000Z",
+      "end_date": "2026-12-15T05:00:00.000Z",
+      "cancelled_at": "2026-11-15T16:50:00.000Z",
+      "cancellation_reason": "Synthetic reason three",
+      "createdAt": "2026-11-06T05:00:00.000Z",
+      "updatedAt": "2026-11-15T16:50:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000003"
+          },
+          "market": {
+            "$in": [
+              "TH",
+              null
+            ]
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "memberships",
+        "filter": {
+          "user_id": {
+            "$oid": "200100000000000000000003"
+          },
+          "source": {
+            "$in": [
+              "admin",
+              null
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "status": "cancelled",
+            "cancelled_at": {
+              "$date": "2026-11-15T16:50:00.000Z"
+            },
+            "cancellation_reason": "Synthetic reason three",
+            "updatedAt": {
+              "$date": "2026-11-15T16:50:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "sort": null,
+        "fields": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {
+      "memberships": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "200300000000000000000003"
+            },
+            "cancellation_reason": "Synthetic reason three",
+            "cancelled_at": {
+              "$date": "2026-11-15T16:50:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-06T05:00:00.000Z"
+            },
+            "end_date": {
+              "$date": "2026-12-15T05:00:00.000Z"
+            },
+            "start_date": {
+              "$date": "2026-10-15T05:00:00.000Z"
+            },
+            "status": "cancelled",
+            "tier_assignment_started_at": {
+              "$date": "2026-10-15T05:00:00.000Z"
+            },
+            "tier_id": {
+              "$oid": "200200000000000000000001"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T16:50:00.000Z"
+            },
+            "user_id": {
+              "$oid": "200100000000000000000003"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}
