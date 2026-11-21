@@ -1,0 +1,5 @@
+# A fake model under admin/ reads its schema paths from the schema, or the media writer scan counts it
+
+- Lesson: `policy/policy-media-writer-inventory.spec.ts` reads every non-spec `.ts` file under `apps/api/src/` `admin`, `offer`, `brand`, `involve` and `policy`, `testing/` folders included, and takes a file that names a media field (`image_asset`, `banner_asset`, `logo_asset` and the like) beside a write call (`create(`, `updateOne(`, `bulkWrite(` and the like) for a production media writer its inventory must classify. A fake model that lists its schema's paths by hand trips it. Read them from the schema instead (`new Set(Object.keys(CategorySchema.paths))`), which also keeps the list from drifting, and run the full API suite once before the push: a targeted run skips this spec.
+- Why: On #6402 Part 26 the Category model's stand-in listed `image_asset` and `banner_asset` for its `strict` copy and answered `bulkWrite`, and the full suite failed "classifies every discovered production aggregate media mutator" with that file as the one extra writer.
+- Source: #6402 Part 26 (`apps/api/src/admin/category-order/testing/fake-category-store.ts`)

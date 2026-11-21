@@ -266,6 +266,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // `dashboard-index.migration.ts` takes a raw collection and injects
   // nothing; #6407 decides on it.
   'admin/dashboard',
+  // #6402 Part 26: the admin category order. Category is owned by the offer
+  // module and injected only inside the adapter (#6402 question 2, option
+  // A). The Plan's Part 26 also named `admin/discover`, listed since #6557.
+  'admin/category-order',
   // #6402 Part 23b: the admin credit scores and the member's own rating.
   // Their reads (Part 23a) and writes are behind CreditScoresPort.
   // CreditScoreConfig, CreditScoreAudit and Membership are admin's own; User

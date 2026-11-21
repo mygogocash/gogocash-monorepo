@@ -26,7 +26,7 @@
 
 {"file":"apps/api/src/admin/brand-pages/program-takeover.ts","countedUses":[{"kind":"array-match","enclosing":"ProgramTakeoverService.check","count":1}]}
 
-{"file":"apps/api/src/admin/category-order/category-order.service.ts","countedUses":[{"kind":"bulk-write","enclosing":"CategoryOrderService.saveCategoryOrder","count":1}]}
+{"file":"apps/api/src/admin/category-order/category-order.mongo.adapter.ts","countedUses":[{"kind":"bulk-write","enclosing":"MongoCategoryOrderAdapter.setPositions","count":1}]}
 
 {"file":"apps/api/src/admin/credit-scores/credit-scores.mongo.adapter.ts","aggregations":[{"enclosing":"MongoCreditScoresAdapter.countMembersPerTier","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoCreditScoresAdapter.sumConversionSpend","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoCreditScoresAdapter.sumConversionSpendSince","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoCreditScoresAdapter.saveConfig","count":1},{"kind":"upsert","enclosing":"MongoCreditScoresAdapter.saveConfig","count":1}]}
 
@@ -64,7 +64,11 @@
 
 {"file":"apps/api/src/admin/membership/membership-summary.service.ts","aggregations":[{"enclosing":"MembershipSummaryService.paidThisMonth","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"MembershipSummaryService.ledgerRecording","ordinal":1,"via":"indexes","target":""}]}
 
-{"file":"apps/api/src/admin/membership/membership.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"MembershipService.cancelMembership","count":1},{"kind":"find-and-update","enclosing":"MembershipService.changeTier","count":1},{"kind":"find-and-update","enclosing":"MembershipService.updateTier","count":1},{"kind":"increment","enclosing":"MembershipService.changeTier","count":1},{"kind":"populate","enclosing":"MembershipService.changeTier","count":1},{"kind":"populate","enclosing":"MembershipService.getMembers","count":2}]}
+{"file":"apps/api/src/admin/membership/membership.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoMembershipAdapter.assignTier","count":1},{"kind":"find-and-update","enclosing":"MongoMembershipAdapter.cancel","count":1},{"kind":"find-and-update","enclosing":"MongoMembershipAdapter.findByIdAndUpdate","count":1},{"kind":"increment","enclosing":"MongoMembershipAdapter.bumpAssignmentFence","count":1},{"kind":"populate","enclosing":"MongoMembershipAdapter.assignTier","count":1},{"kind":"populate","enclosing":"MongoMembershipAdapter.listNewestFirst","count":2}]}
+
+{"file":"apps/api/src/admin/membership/membership.port.contract.ts","countedUses":[{"kind":"find-and-update","enclosing":"describeMembershipPortContract","count":9}]}
+
+{"file":"apps/api/src/admin/membership/membership.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"MembershipService.updateTier","count":1}]}
 
 {"file":"apps/api/src/admin/missing-orders/missing-order-partner-tracer.service.ts","countedUses":[{"kind":"array-match","enclosing":"MissingOrderPartnerTracer.traceTaps","count":1}]}
 

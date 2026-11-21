@@ -90,10 +90,10 @@ this list stale. `#` tells apart sites in the same function.
 | wrapper-caller | `admin/brand-grouping/brand-join.service.ts` | `BrandJoinService.undo` | `runInOneUnit` | 1 | `joinModel`, `offerModel`, `routeModel` |  | `this.activity.appendRequired` |
 | wrapper-caller | `admin/brand-pages/brand-pages.service.ts` | `BrandPagesService.writeInfo > enforced` | `withIntegrityMutation` | 1 | `offerModel` |  |  |
 | opening | `admin/member-merge/member-merge-write.ts` | `mergeInTransaction` | `withTransaction` | 1 | `memberMergeModel`, `membershipModel`, `userModel`, `withdrawModel` |  | `claim`, `deps.adminActivity.appendRequired`, `lockBoth`, `mover.move`, `pointClosedAtKept`, `recheckBlocks` |
-| opening | `admin/membership/membership.service.ts` | `MembershipService.createTier` | `withTransaction` | 1 | `membershipTierModel` |  | `this.adminActivity.appendRequired` |
-| opening | `admin/membership/membership.service.ts` | `MembershipService.updateTier` | `withTransaction` | 1 | `membershipTierModel` |  | `this.adminActivity.appendRequired` |
-| opening | `admin/membership/membership.service.ts` | `MembershipService.deleteTier` | `withTransaction` | 1 | `membershipModel`, `membershipTierModel` |  | `this.adminActivity.appendRequired` |
-| opening | `admin/membership/membership.service.ts` | `MembershipService.changeTier` | `withTransaction` | 1 | `membershipModel`, `membershipTierModel` |  |  |
+| opening | `admin/membership/membership.service.ts` | `MembershipService.createTier` | `TransactionPort.run` | 1 | `tierModel` |  | `MembershipPort.createTier`, `this.appendTierActivity` |
+| opening | `admin/membership/membership.service.ts` | `MembershipService.updateTier` | `TransactionPort.run` | 1 | `membership`, `tierModel` |  | `MembershipPort.findByIdAndUpdate`, `MembershipPort.findTierById`, `this.appendTierActivity` |
+| opening | `admin/membership/membership.service.ts` | `MembershipService.deleteTier` | `TransactionPort.run` | 1 | `membership`, `membershipModel`, `tierModel` |  | `MembershipPort.countDocuments`, `MembershipPort.deleteTierById`, `MembershipPort.findTierById`, `this.appendTierActivity` |
+| opening | `admin/membership/membership.service.ts` | `MembershipService.changeTier` | `TransactionPort.run` | 1 | `membershipModel`, `tierModel` |  | `MembershipPort.assignTier`, `MembershipPort.bumpAssignmentFence` |
 | wrapper (unresolved) | `admin/missing-orders/missing-orders.service.ts` | `MissingOrdersService.writeWithActivity` | `withTransaction` | 1 |  |  | `recorder.appendRequired`, `write` |
 | wrapper-caller | `admin/missing-orders/missing-orders.service.ts` | `MissingOrdersService.submit` | `writeWithActivity` | 1 | `missingOrderModel` |  |  |
 | wrapper-caller | `admin/missing-orders/missing-orders.service.ts` | `MissingOrdersService.addNote` | `writeWithActivity` | 1 | `missingOrderModel` |  |  |

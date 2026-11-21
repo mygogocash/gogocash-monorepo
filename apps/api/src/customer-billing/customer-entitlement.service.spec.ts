@@ -4,7 +4,9 @@ import {
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_CODE,
   ADMIN_V2_MEMBERSHIP_TIER_REVENUECAT_OFF_MESSAGE,
 } from '@gogocash/contracts';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from '../admin/membership/membership.service';
+import { MongoMembershipAdapter } from 'src/admin/membership/membership.mongo.adapter';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import type {
   RevenueCatEntitlementProvider,
@@ -1362,11 +1364,10 @@ describe('the tier RevenueCat maps after a refused Off (#5535)', () => {
     const tier = sharedTier(true);
     const { options, service } = makeService({ tierModel: tier.model });
     const admin = new MembershipService(
-      {} as never,
-      tier.model as never,
-      {} as never,
+      new MongoMembershipAdapter({} as never, tier.model as never, {} as never),
       { append: jest.fn(), appendRequired: jest.fn() } as never,
       options,
+      new MongoTransactionAdapter(tier.model.db as never),
     );
 
     const refused = await admin

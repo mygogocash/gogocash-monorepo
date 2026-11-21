@@ -25,6 +25,9 @@ const mongoQueryHelperSources = [
   // Part 9b moved it from the service to its adapter.
   'src/admin/gogopass/admin-gogopass.mongo.adapter.ts',
   'src/admin/membership/membership.service.ts',
+  // #4209 and #5633: the membership list's member search (an email or a
+  // username); #6402 Part 21 moved it from the service to its adapter.
+  'src/admin/membership/membership.mongo.adapter.ts',
   'src/admin/missing-orders/missing-orders.service.ts',
   'src/admin/referrals/referrals.service.ts',
   'src/admin/search/search.service.ts',

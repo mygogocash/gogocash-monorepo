@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE } from '@gogocash/contracts';
+import { MongoCategoryOrderAdapter } from './category-order.mongo.adapter';
 import { CategoryOrderService } from './category-order.service';
 
 const ID_A = '507f1f77bcf86cd799439011';
@@ -29,7 +30,7 @@ function makeService(
   };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const service = new CategoryOrderService(
-    categoryModel as never,
+    new MongoCategoryOrderAdapter(categoryModel as never),
     adminActivity as never,
   );
   return { service, categoryModel, adminActivity };

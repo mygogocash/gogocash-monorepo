@@ -1,11 +1,8 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import {
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
   type AdminV2CategoryOrderResponse,
 } from '@gogocash/contracts';
-import { Category } from 'src/offer/schemas/category.schema';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
@@ -18,20 +15,12 @@ import {
   auditActivityValue,
   summarizeActivityChanges,
 } from '../activity/admin-activity-changes';
-
-/** Same active filter as `OfferService.activeCategoryFilter('')`. */
-const ACTIVE_CATEGORY_FILTER: Record<string, unknown> = {
-  $or: [
-    { lifecycle_status: 'active' },
-    { lifecycle_status: { $exists: false } },
-  ],
-};
+import { CategoryOrderPort } from './category-order.port';
 
 @Injectable()
 export class CategoryOrderService {
   constructor(
-    @InjectModel(Category.name)
-    private readonly categoryModel: Model<Category>,
+    private readonly categoryOrderPort: CategoryOrderPort,
     private readonly adminActivity: AdminActivityService,
   ) {}
 
@@ -47,11 +36,7 @@ export class CategoryOrderService {
   ): Promise<AdminV2CategoryOrderResponse> {
     assertCanMutateGlobal(access);
 
-    const active = await this.categoryModel
-      .find(ACTIVE_CATEGORY_FILTER)
-      .select('_id sort_order')
-      .lean()
-      .exec();
+    const active = await this.categoryOrderPort.activeCategories();
     const shown = active.map((row) => String(row._id));
     const ids = order.map(String);
     const once = new Set(ids).size === ids.length;
@@ -73,13 +58,7 @@ export class CategoryOrderService {
       })
       .map((row) => String(row._id));
 
-    const ops = ids.map((id, i) => ({
-      updateOne: {
-        filter: { _id: id },
-        update: { $set: { sort_order: i } },
-      },
-    }));
-    await this.categoryModel.bulkWrite(ops);
+    await this.categoryOrderPort.setPositions(ids);
 
     if (actor?.id) {
       const changes = [

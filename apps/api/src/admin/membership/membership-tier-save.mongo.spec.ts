@@ -12,7 +12,9 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../activity/schemas/admin-activity-event.schema';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from './membership.service';
+import { MongoMembershipAdapter } from './membership.mongo.adapter';
 import {
   MembershipTier,
   MembershipTierSchema,
@@ -75,11 +77,14 @@ suite('Tier create and edit on a real replica set (#3960)', () => {
     await tierModel.createCollection();
     await activityModel.createCollection();
     service = new MembershipService(
-      connection.model<User>(User.name, UserSchema),
-      tierModel,
-      connection.model<Membership>(Membership.name, MembershipSchema),
+      new MongoMembershipAdapter(
+        connection.model<User>(User.name, UserSchema),
+        tierModel,
+        connection.model<Membership>(Membership.name, MembershipSchema),
+      ),
       new AdminActivityService(activityModel),
       createRevenueCatOptions({}),
+      new MongoTransactionAdapter(connection),
     );
   });
 
