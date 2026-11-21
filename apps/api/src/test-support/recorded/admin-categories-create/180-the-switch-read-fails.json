@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "data": {
+        "name": "Synthetic Failing"
+      }
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-Q/Jh7WOC2y9G7D3gpMf/852ywbQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:00:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      [
+        {
+          "model": "PolicyIntegrityState",
+          "method": "findOne",
+          "nth": 1,
+          "filter": {
+            "key": "category-integrity"
+          }
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/not-an-objectid",
+    "body": {
+      "name": "Synthetic Books"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-2ktbgMUpvm6DYn/31JfwU/+aBiU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:55:00.000Z",
+      "path": "/admin/update-category/not-an-objectid"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/not-an-objectid -> 500: Cast to ObjectId failed for value \"not-an-objectid\" (type string) at path \"_id\" for model \"Category\"",
+          "CastError: Cast to ObjectId failed for value \"not-an-objectid\" (type string) at path \"_id\" for model \"Category\""
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

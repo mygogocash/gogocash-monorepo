@@ -1,0 +1,105 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "body": {
+      "name": "Synthetic Category 3"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-89lYN2E6NwQooPxm9hOfbRUFGT8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A category named \"Synthetic Category 3\" already exists.",
+      "timestamp": "2026-11-15T06:46:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T06:46:00.000Z"
+            },
+            "banner": "https://media.example.invalid/categories/seed-2-banner.png",
+            "image": "https://media.example.invalid/categories/seed-2.png",
+            "name": "Synthetic Category 3"
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify categories {\"findAndModify\":\"categories\",\"query\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T06:46:00.000Z\"},\"banner\":\"https://media.example.invalid/categories/seed-2-banner.png\",\"image\":\"https://media.example.invalid/categories/seed-2.png\",\"name\":\"Synthetic Category 3\"}}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 400: A category named \"Synthetic Category 3\" already exists.",
+          "BadRequestException: A category named \"Synthetic Category 3\" already exists."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

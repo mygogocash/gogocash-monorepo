@@ -1,0 +1,260 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24c"
+    },
+    "body": "--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"image\"; filename=\"fresh.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of fresh.png\r\n--SyntheticBoundary24c--\r\n"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "204",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cc-+d7vUa1la76NhnR90X2WS7ixiNc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The media URL is already registered with another identity or lifecycle state.",
+      "timestamp": "2026-11-15T12:24:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T12:24:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_media_write_commands",
+        "document": {
+          "request_key": "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001",
+          "payload_hash": "823e3fae46b2d3f0bb6e2d3462f8f94dafb2b76bd5c99349e5e3cd80d65f08fe",
+          "owner_type": "category",
+          "owner_id": {
+            "$oid": "24c001000000000000000002"
+          },
+          "operation": "category-update",
+          "status": "uploading",
+          "attempt_token": "00000000-0000-4000-8000-000000000003",
+          "lease_expires_at": {
+            "$date": "2026-11-15T12:26:00.000Z"
+          },
+          "attempts": 1,
+          "planned_assets": [
+            {
+              "role": "image",
+              "folder": "categories",
+              "asset": {
+                "provider": "r2",
+                "ownership": "command-owned",
+                "owner_key": "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001:image",
+                "owner_attempt_token": "00000000-0000-4000-8000-000000000003",
+                "url": "https://media.example.invalid/categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png",
+                "bucket": "synthetic-bucket",
+                "object_key": "categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png",
+                "sha256": "290fdedc079764a6a4b701b21e7080c2202bc9516d264d2bb8d6cbe452cc3196",
+                "original_name": "fresh.png",
+                "content_type": "image/png",
+                "uploaded_at": {
+                  "$date": "2026-11-15T12:24:00.000Z"
+                },
+                "size_bytes": 34
+              },
+              "upload_state": "planned"
+            }
+          ],
+          "createdAt": {
+            "$date": "2026-11-15T12:24:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T12:24:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_asset_registry",
+        "filter": {
+          "url_hash": "34e5aa283a2a50b16e237f35435cd61f08b7c6ebc95521aca23e12113b0eb32c",
+          "url": "https://media.example.invalid/categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png",
+          "provider": "r2",
+          "ownership": "command-owned",
+          "owner_key": "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001:image",
+          "owner_attempt_token": "00000000-0000-4000-8000-000000000003",
+          "bucket": "synthetic-bucket",
+          "object_key": "categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png",
+          "content_sha256": "290fdedc079764a6a4b701b21e7080c2202bc9516d264d2bb8d6cbe452cc3196",
+          "original_name": "fresh.png",
+          "content_type": "image/png",
+          "state": "active"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T12:24:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          },
+          "$setOnInsert": {
+            "url_hash": "34e5aa283a2a50b16e237f35435cd61f08b7c6ebc95521aca23e12113b0eb32c",
+            "url": "https://media.example.invalid/categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png",
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001:image",
+            "owner_attempt_token": "00000000-0000-4000-8000-000000000003",
+            "bucket": "synthetic-bucket",
+            "object_key": "categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png",
+            "content_sha256": "290fdedc079764a6a4b701b21e7080c2202bc9516d264d2bb8d6cbe452cc3196",
+            "original_name": "fresh.png",
+            "content_type": "image/png",
+            "state": "active",
+            "createdAt": {
+              "$date": "2026-11-15T12:24:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "wire": [
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\",\"status\":\"ready\",\"migration_version\":2},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "find policy_media_write_commands {\"find\":\"policy_media_write_commands\",\"filter\":{\"request_key\":\"category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify policy_integrity_states {\"findAndModify\":\"policy_integrity_states\",\"query\":{\"key\":\"category-integrity\",\"status\":\"ready\",\"migration_version\":2},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T12:24:00.000Z\"}},\"$inc\":{\"write_epoch\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "findAndModify policy_media_asset_registry {\"findAndModify\":\"policy_media_asset_registry\",\"query\":{\"url_hash\":\"34e5aa283a2a50b16e237f35435cd61f08b7c6ebc95521aca23e12113b0eb32c\",\"url\":\"https://media.example.invalid/categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png\",\"provider\":\"r2\",\"ownership\":\"command-owned\",\"owner_key\":\"category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001:image\",\"owner_attempt_token\":\"00000000-0000-4000-8000-000000000003\",\"bucket\":\"synthetic-bucket\",\"object_key\":\"categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png\",\"content_sha256\":\"290fdedc079764a6a4b701b21e7080c2202bc9516d264d2bb8d6cbe452cc3196\",\"original_name\":\"fresh.png\",\"content_type\":\"image/png\",\"state\":\"active\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T12:24:00.000Z\"}},\"$inc\":{\"revision\":1},\"$setOnInsert\":{\"url_hash\":\"34e5aa283a2a50b16e237f35435cd61f08b7c6ebc95521aca23e12113b0eb32c\",\"url\":\"https://media.example.invalid/categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png\",\"provider\":\"r2\",\"ownership\":\"command-owned\",\"owner_key\":\"category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001:image\",\"owner_attempt_token\":\"00000000-0000-4000-8000-000000000003\",\"bucket\":\"synthetic-bucket\",\"object_key\":\"categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png\",\"content_sha256\":\"290fdedc079764a6a4b701b21e7080c2202bc9516d264d2bb8d6cbe452cc3196\",\"original_name\":\"fresh.png\",\"content_type\":\"image/png\",\"state\":\"active\",\"createdAt\":{\"$date\":\"2026-11-15T12:24:00.000Z\"},\"__v\":0}},\"autocommit\":false}",
+      "insert policy_media_write_commands {\"insert\":\"policy_media_write_commands\",\"documents\":[{\"request_key\":\"category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001\",\"payload_hash\":\"823e3fae46b2d3f0bb6e2d3462f8f94dafb2b76bd5c99349e5e3cd80d65f08fe\",\"owner_type\":\"category\",\"owner_id\":{\"$oid\":\"24c001000000000000000002\"},\"operation\":\"category-update\",\"status\":\"uploading\",\"attempt_token\":\"00000000-0000-4000-8000-000000000003\",\"lease_expires_at\":{\"$date\":\"2026-11-15T12:26:00.000Z\"},\"attempts\":1,\"planned_assets\":[{\"role\":\"image\",\"folder\":\"categories\",\"asset\":{\"provider\":\"r2\",\"ownership\":\"command-owned\",\"owner_key\":\"category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001:image\",\"owner_attempt_token\":\"00000000-0000-4000-8000-000000000003\",\"url\":\"https://media.example.invalid/categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png\",\"bucket\":\"synthetic-bucket\",\"object_key\":\"categories/category-media/24c001000000000000000002/00000000-0000-4000-8000-000000000001/image/00000000-0000-4000-8000-000000000003/fresh.png\",\"sha256\":\"290fdedc079764a6a4b701b21e7080c2202bc9516d264d2bb8d6cbe452cc3196\",\"original_name\":\"fresh.png\",\"content_type\":\"image/png\",\"uploaded_at\":{\"$date\":\"2026-11-15T12:24:00.000Z\"},\"size_bytes\":34},\"upload_state\":\"planned\"}],\"_id\":{\"$oid\":\"6af9a4600305060402000001\"},\"createdAt\":{\"$date\":\"2026-11-15T12:24:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T12:24:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "listIndexes categories {\"listIndexes\":\"categories\",\"cursor\":{}}",
+      "listIndexes offers {\"listIndexes\":\"offers\",\"cursor\":{}}",
+      "listIndexes policies {\"listIndexes\":\"policies\",\"cursor\":{}}",
+      "listIndexes policy_category_sources {\"listIndexes\":\"policy_category_sources\",\"cursor\":{}}",
+      "listIndexes policy_integrity_states {\"listIndexes\":\"policy_integrity_states\",\"cursor\":{}}",
+      "listIndexes policy_lifecycle_commands {\"listIndexes\":\"policy_lifecycle_commands\",\"cursor\":{}}",
+      "listIndexes policy_media_asset_registry {\"listIndexes\":\"policy_media_asset_registry\",\"cursor\":{}}",
+      "listIndexes policy_media_cleanup {\"listIndexes\":\"policy_media_cleanup\",\"cursor\":{}}",
+      "listIndexes policy_media_write_commands {\"listIndexes\":\"policy_media_write_commands\",\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 409: The media URL is already registered with another identity or lifecycle state.",
+          "ConflictException: The media URL is already registered with another identity or lifecycle state."
+        ]
+      }
+    ],
+    "media": [
+      [
+        "prepareCommandOwned",
+        {
+          "field": "image",
+          "name": "fresh.png",
+          "type": "image/png",
+          "size": 34
+        },
+        "categories",
+        "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001:image",
+        "00000000-0000-4000-8000-000000000003",
+        null,
+        "ok"
+      ]
+    ],
+    "failures": []
+  }
+}
