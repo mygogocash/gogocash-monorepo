@@ -158,16 +158,31 @@ function pinUuids(): () => void {
 
 /**
  * A token as an admin client would present it, signed at the step's clock
- * with `secret`. `expiresInSeconds` null signs one with no `exp` claim.
+ * with `secret`, or else with `JWT_ADMIN_SECRET` as the file pinned it
+ * (`BASE_ENV`: the recorded secret, the one the app under record checks
+ * with). It signs only with a secret the marker recognises (`KNOWN_SECRETS`)
+ * and throws otherwise, so a call that relies on the variable before the
+ * file pins it, or while it holds any other value, fails here instead of
+ * signing with whatever the shell holds. `expiresInSeconds` null signs one
+ * with no `exp` claim.
  */
 export function signedToken(
   claims: Row,
   options: { secret?: string; expiresInSeconds?: number | null } = {},
 ): string {
   const expires = options.expiresInSeconds;
+  const secret = options.secret ?? process.env.JWT_ADMIN_SECRET;
+  if (
+    secret === undefined ||
+    !KNOWN_SECRETS.some(([, known]) => known === secret)
+  ) {
+    throw new Error(
+      'signedToken signs only with a known synthetic secret: call it inside a step, after the file pins JWT_ADMIN_SECRET',
+    );
+  }
   return jwt.sign(
     claims,
-    options.secret ?? RECORDED_ADMIN_SECRET,
+    secret,
     expires === null ? {} : { expiresIn: expires ?? 15 * 60 },
   );
 }
