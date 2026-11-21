@@ -1,0 +1,93 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "body": {
+      "name": "Synthetic Books"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-QhaiXx4A2HymliFwQ7GNM6DLZSs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:03:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      [
+        {
+          "model": "Category",
+          "method": "findOneAndUpdate",
+          "nth": 1,
+          "filter": {
+            "_id": "24c001000000000000000002"
+          }
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "name": "Synthetic Failing"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-8+8yHW+zmcYo7J5at+tVwI6W1zI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T09:40:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\",\"status\":\"ready\",\"migration_version\":2},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "listIndexes categories {\"listIndexes\":\"categories\",\"cursor\":{}}",
+      "listIndexes offers {\"listIndexes\":\"offers\",\"cursor\":{}}",
+      "listIndexes policies {\"listIndexes\":\"policies\",\"cursor\":{}}",
+      "listIndexes policy_category_sources {\"listIndexes\":\"policy_category_sources\",\"cursor\":{}}",
+      "listIndexes policy_integrity_states {\"listIndexes\":\"policy_integrity_states\",\"cursor\":{}}",
+      "listIndexes policy_lifecycle_commands {\"listIndexes\":\"policy_lifecycle_commands\",\"cursor\":{}}",
+      "listIndexes policy_media_asset_registry {\"listIndexes\":\"policy_media_asset_registry\",\"cursor\":{}}",
+      "listIndexes policy_media_cleanup {\"listIndexes\":\"policy_media_cleanup\",\"cursor\":{}}",
+      "listIndexes policy_media_write_commands {\"listIndexes\":\"policy_media_write_commands\",\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      [
+        {
+          "model": "PolicyIntegrityState",
+          "method": "findOneAndUpdate",
+          "nth": 1,
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          }
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "body": {
+      "name": "Synthetic Books"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "172",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ac-PBO4HYja+DW990ymm+5QQXZ+b8k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T07:16:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

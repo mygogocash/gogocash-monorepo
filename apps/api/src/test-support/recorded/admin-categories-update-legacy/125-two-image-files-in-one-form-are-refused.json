@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24c"
+    },
+    "body": "--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"image\"; filename=\"fresh.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of fresh.png\r\n--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"image\"; filename=\"second.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of second.png\r\n--SyntheticBoundary24c--\r\n"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-Hn8XWQKmZM5fuReMrJykMll3x2s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unexpected file field - image",
+      "timestamp": "2026-11-15T07:05:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 400: Unexpected file field - image",
+          "BadRequestException: Unexpected file field - image"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

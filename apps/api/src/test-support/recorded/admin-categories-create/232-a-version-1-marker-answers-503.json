@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "name": "Synthetic Fenced"
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-GEYoLQI1+NyLvnWQsLdDEc8F4MU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Policy category mutations are unavailable until the integrity migration is complete.",
+      "timestamp": "2026-11-15T08:52:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 503: Policy category mutations are unavailable until the integrity migration is complete.",
+          "ServiceUnavailableException: Policy category mutations are unavailable until the integrity migration is complete."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}
