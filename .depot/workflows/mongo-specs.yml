@@ -20,9 +20,22 @@ name: Real-MongoDB specs in shards
 #             *.mongo.spec.ts and *.mongo.integration.spec.ts files under
 #             apps/api/src and the *.e2e-spec.ts files under apps/api/test
 #             that read MONGO_TEST_URI, QA_LOCAL_MONGO_URI or MONGO_URI.
-#   affected  of those, the ones the checkout can change. A changed file is
-#             one that differs between the working tree and its merge base
-#             with origin/main, or is untracked. Under apps/api it selects:
+#   affected  of those, the ones the checkout can change. It never leaves out
+#             a spec that a change can affect: a change it cannot trace to
+#             particular specs takes the full list, and the plan prints each
+#             such file and why. A changed file is one that differs between
+#             the working tree and its merge base with origin/main, or is
+#             untracked.
+#             The full list, when a changed file is under apps/api outside src
+#             and test (package.json, .swcrc, tsconfig*.json and the rest); is
+#             loaded by a jest config without an import (each existing file
+#             named in apps/api/package.json's jest block or in
+#             apps/api/test/jest-e2e.json, such as
+#             src/test-support/neutralize-dotenv.ts, or a file it imports); is
+#             the runner, the planner, this workflow or a local action it
+#             uses; is the root package.json, package-lock.json or .npmrc; or
+#             is in a workspace package that apps/api depends on.
+#             Otherwise a changed file under apps/api selects:
 #               - every spec in its module folder: the nearest folder above
 #                 it, below src, with a *.module.ts file (with none, its first
 #                 folder under src; all of test is one folder). A nested folder
@@ -30,11 +43,18 @@ name: Real-MongoDB specs in shards
 #               - every spec that imports it, directly or through other files
 #                 (relative and src/ imports, require, jest.mock; `import type`
 #                 does not count, swc erases it);
-#               - every spec that reaches the recordings folder it is in
-#                 (src/test-support/recorded/<name>) through a file that names
-#                 that folder.
-#             A change outside apps/api selects nothing, even one to the
-#             runner, the lockfile or the jest config: dispatch `full` then.
+#               - for a file in src/test-support/recorded/<name>/, every spec
+#                 that names that recordings folder, directly or through a
+#                 file it imports: by the path test-support/recorded/<name>,
+#                 by the path.join segments 'recorded', '<name>', or by '<name>'
+#                 as the first argument of useRecordedApp or of a helper that
+#                 passes its first parameter on to one (useAdminSlice and the
+#                 rest; the planner's header lists them). A name that is not a
+#                 string literal names every folder. When no spec names the
+#                 folder, every spec that calls a recording helper, and the
+#                 plan says so.
+#             Any other change outside apps/api (another app, docs, a package
+#             apps/api does not depend on) selects nothing.
 # It splits them into `shards` jobs (default 4, at most 8) by size, heaviest
 # first onto the lightest shard. A spec's size is its own bytes plus the
 # recordings folders it or a file it imports names. No timing table exists.
@@ -43,9 +63,12 @@ name: Real-MongoDB specs in shards
 # skipped tests, then its time), read from the jest reports the runner keeps
 # in MONGO_TEST_REPORT_DIR, and a short job summary. The summary job joins the
 # shards: the total wall time, the shard minutes (runner minutes, as measured
-# inside each shard job; Depot's own timings are in `depot ci metrics`), the
-# slowest shard, and every failed suite. It fails when a shard, a suite or a
-# report does.
+# inside each shard job), the plan minutes, the slowest shard, and every
+# failed suite. It fails when a shard, a suite or a report does. The plan
+# minutes are an estimate: each job's time from its first step to its report,
+# times its runner's multiplier (1x for depot-ubuntu-24.04, 4x for
+# depot-ubuntu-24.04-8). Depot also counts the machine start and the post
+# steps, so `depot ci metrics` stays the billing source.
 #
 # Caches: setup-node-monorepo restores node_modules and the turbo cache and
 # never saves them here (cache-write keeps its "false" default). Each shard
@@ -92,6 +115,7 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       shards: ${{ steps.plan.outputs.shards }}
       started_at: ${{ steps.start.outputs.at }}
+      finished_at: ${{ steps.plan.outputs.finished_at }}
     steps:
       - name: Note the start time
         id: start
@@ -175,6 +199,8 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Note the start time
+        run: echo "SUMMARY_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -192,10 +218,12 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           SHARDS: ${{ needs.plan.outputs.shards }}
           STARTED_AT: ${{ needs.plan.outputs.started_at }}
+          PLAN_FINISHED_AT: ${{ needs.plan.outputs.finished_at }}
         run: |
           set -euo pipefail
           node scripts/ci/mongo-specs.mjs summary --dir "$RUNNER_TEMP/mongo-specs-shards" \
             --shards "$SHARDS" --started-at "$STARTED_AT" --plan-result "$PLAN_RESULT" \
+            --plan-finished-at "$PLAN_FINISHED_AT" --summary-started-at "$SUMMARY_STARTED_AT" \
             --out "$RUNNER_TEMP/mongo-specs-summary.json"
       - name: Upload the summary
         if: always()
