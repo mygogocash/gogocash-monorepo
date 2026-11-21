@@ -5,6 +5,7 @@ import type {
   DashboardGrowthActivity,
   DashboardMembersPort,
 } from './dashboard-members.port';
+import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
 import { dashboardRange } from './dashboard-range';
 import { DashboardService } from './dashboard.service';
 import { growthTruthWindows } from './growth-truth';
@@ -82,8 +83,10 @@ function serviceOn(port: ReturnType<typeof stubPort>, cached?: unknown) {
   };
   const service = new DashboardService(
     port as unknown as DashboardMembersPort,
-    models.conversion as never,
-    models.withdraw as never,
+    new MongoDashboardMoneyAdapter(
+      models.conversion as never,
+      models.withdraw as never,
+    ),
     models.quest as never,
     models.deeplink as never,
     models.offer as never,

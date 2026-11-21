@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-home"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "608",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"260-XXsn06kX7COA0Z1cl9LXy6WKXdA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "link_3": "",
+      "link_4": "",
+      "link_5": "",
+      "link_kind_3": "external",
+      "link_kind_4": "external",
+      "link_kind_5": "external",
+      "_id": "24b003000000000000000006",
+      "image_1": "https://media.example.invalid/banner-home/seed-6-1.png",
+      "image_2": "https://media.example.invalid/banner-home/seed-6-2.png",
+      "link_1": "https://shop.example.invalid/home-6/1",
+      "link_2": "wallet",
+      "link_kind_1": "external",
+      "link_kind_2": "app",
+      "enabled_1": true,
+      "enabled_2": false,
+      "start_date_1": "2026-10-01",
+      "end_date_1": "2026-10-31",
+      "start_date": "2026-09-01",
+      "end_date": "2026-10-31",
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-01T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find banners {\"find\":\"banners\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "find banners {\"find\":\"banners\",\"filter\":{\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

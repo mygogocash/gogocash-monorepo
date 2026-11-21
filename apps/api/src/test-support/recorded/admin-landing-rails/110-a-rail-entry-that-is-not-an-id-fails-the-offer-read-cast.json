@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/landing-rails?market=TH"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-KFdazJwuJ9fhxGtLulZGTW2eMy4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T06:50:00.000Z",
+      "path": "/admin/landing-rails?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find landingrailconfigs {\"find\":\"landingrailconfigs\",\"filter\":{\"market\":\"TH\"}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/landing-rails?market=[redacted] -> 500: Cast to ObjectId failed for value \"legacy-offer\" (type string) at path \"_id\" for model \"Offer\"",
+          "CastError: Cast to ObjectId failed for value \"legacy-offer\" (type string) at path \"_id\" for model \"Offer\""
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

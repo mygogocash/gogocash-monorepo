@@ -10,6 +10,8 @@ import {
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { SubscriptionsController } from './subscriptions.controller';
 import { SubscriptionsService } from './subscriptions.service';
+import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
+import { MongoSubscriptionsAdapter } from './subscriptions.mongo.adapter';
 
 /*
  * #5286: the plan list's `subscriber_count` and the stats frames follow the
@@ -261,9 +263,10 @@ function build() {
   };
   const service = new SubscriptionsService(
     new MongoUserReadAdapter(userModel as never),
-    subscriptionPlanModel as never,
-    subscriptionModel as never,
+    new MongoSubscriptionPlansAdapter(subscriptionPlanModel as never),
+    new MongoSubscriptionsAdapter(subscriptionModel as never),
     { append: jest.fn() } as never,
+    {} as never,
   );
   return { service, userModel, subscriptionModel };
 }

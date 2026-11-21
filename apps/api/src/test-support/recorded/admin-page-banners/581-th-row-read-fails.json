@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-all-brand-page",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "129",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"81-Oz4pWW9sEe6faliYlptLeQwDqrU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T14:41:00.000Z",
+      "path": "/admin/banner-all-brand-page"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-all-brand-page -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "SpecificPageBanner",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "target": "all-brands",
+            "market": "TH"
+          }
+        ]
+      }
+    ]
+  }
+}

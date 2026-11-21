@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/all-shops",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-IQrCP89dwJCho13aslJ/0ywzaLo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:21:00.000Z",
+      "path": "/admin/banner-specific-page/all-shops"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-specific-page/all-shops -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "SpecificPageBanner",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "target": "all-shops",
+            "market": "TH"
+          }
+        ]
+      }
+    ]
+  }
+}

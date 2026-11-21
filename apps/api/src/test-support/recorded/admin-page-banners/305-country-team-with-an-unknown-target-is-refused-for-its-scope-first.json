@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/all-deals",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-wnZP8cxOqId0dQcaXm4uURF1FSU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Country teams cannot change worldwide brand settings.",
+      "timestamp": "2026-11-15T10:05:00.000Z",
+      "path": "/admin/banner-specific-page/all-deals"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-specific-page/all-deals -> 403: Country teams cannot change worldwide brand settings.",
+          "ForbiddenException: Country teams cannot change worldwide brand settings."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

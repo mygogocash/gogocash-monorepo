@@ -45,6 +45,7 @@ import {
 } from './schemas/admin-invite-state.schema';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard/dashboard-members.mongo.adapter';
+import { DASHBOARD_MONEY_PORT_PROVIDER } from './dashboard/dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
 import { MemberSummaryController } from './member-summary/member-summary.controller';
 import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary/member-summary.mongo.adapter';
@@ -103,12 +104,15 @@ import { FeatureStatusService } from './feature-status/feature-status.service';
 // Phase 5: Subscriptions
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
 import { SubscriptionsService } from './subscriptions/subscriptions.service';
+import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscriptions/subscription-plans.mongo.adapter';
+import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions/subscriptions.mongo.adapter';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
 import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
+import { SEARCH_RULES_PORT_PROVIDER } from './search/search-rules.mongo.adapter';
 import { SEARCH_TERMS_PORT_PROVIDER } from './search/search-terms.mongo.adapter';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
@@ -124,6 +128,8 @@ import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
 import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
@@ -412,6 +418,9 @@ import {
     // WithdrawService is re-provided.
     MarketAvailabilityModule,
     CountriesModule,
+    // #6402 Part 22: the pool the transaction port reads when the store is
+    // Postgres, as every module that provides the port imports it.
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminRefreshChain.name, schema: AdminRefreshChainSchema },
@@ -650,6 +659,9 @@ import {
     // reads' port (User, UserMyCashback, Deeplink, Conversion, Point and
     // Withdraw models).
     DASHBOARD_MEMBERS_PORT_PROVIDER,
+    // #6402 Part 11: the dashboard's money reads' port (Conversion,
+    // Withdraw and FeeRate models).
+    DASHBOARD_MONEY_PORT_PROVIDER,
     WithdrawalDetailService,
     MemberSummaryService,
     // #6402 Part 6: the withdrawal detail's and the member summary's reads'
@@ -680,10 +692,19 @@ import {
     TrackingLinksService,
     FeatureStatusService,
     SubscriptionsService,
+    // #6402 Part 22: the subscription plans' port (SubscriptionPlan model), and
+    // the transaction port each plan save and its activity event run in.
+    SUBSCRIPTION_PLANS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
+    // #6402 Part 22b: the subscriptions' port (Subscription model).
+    SUBSCRIPTIONS_PORT_PROVIDER,
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
     SEARCH_TERMS_PORT_PROVIDER,
+    // #6402 Part 25b: the search rules, the boost rules and their shop reads
+    // (SearchBoostRule and Offer models).
+    SEARCH_RULES_PORT_PROVIDER,
     CommissionManagementService,
     // #6402 Part 41: the commission brand list, Get best rate and Save link
     // port (Offer and FeeRate models).

@@ -10,7 +10,8 @@
  *
  * Rows: a row is the stored record with every field it holds, as stored. A
  * field it lacks is absent, and one stored as null stays null. The record's
- * id crosses as text (24 hex characters), never as a store type.
+ * id crosses as text, never as a store type: the 24 hex characters of an
+ * ObjectId, and `String(_id)` of any other id (#6852 review, N1).
  *
  * Ids: every id a method takes is 24 hex characters; the service checks the
  * id an admin sent (`requireObjectIdHex`) before it calls the port.

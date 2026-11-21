@@ -6,6 +6,7 @@ import {
   GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES,
   GOGOPASS_BILLING_MONEY_EVENT_TYPES,
 } from './gogopass-billing-ledger.contract';
+import { MongoGoGoPassBillingLedgerAdapter } from './gogopass-billing-ledger.mongo.adapter';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassBillingEventSchema } from './schemas/gogopass-billing-ledger.schema';
 
@@ -158,8 +159,12 @@ function setup(users: Row[] = []) {
   const find = jest.fn((filter: Row) => usersQuery(users, filter));
   const ledgerModel = { create, collection: { indexes } };
   const service = new GoGoPassBillingLedgerService(
-    ledgerModel as never,
-    { find } as never,
+    new MongoGoGoPassBillingLedgerAdapter(
+      ledgerModel as never,
+      {
+        find,
+      } as never,
+    ),
   );
   return { service, indexes, create, find, stored };
 }

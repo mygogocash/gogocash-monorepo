@@ -12,9 +12,11 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { CustomerEntitlementService } from './customer-entitlement.service';
+import { CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER } from './customer-billing-account.mongo.adapter';
 import { CustomerBillingController } from './customer-billing.controller';
 import { createCustomerBillingOptions } from './customer-billing.options';
 import { CustomerBillingService } from './customer-billing.service';
+import { GOGOPASS_BILLING_LEDGER_PORT_PROVIDER } from './gogopass-billing-ledger.mongo.adapter';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import {
   CUSTOMER_BILLING_OPTIONS,
@@ -68,9 +70,13 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
   controllers: [CustomerBillingController, RevenueCatWebhookController],
   providers: [
     CustomerBillingService,
+    // #6404 Part 1b: the billing service's member read and the ledger
+    // writer's three calls, on MongoDB.
+    CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER,
     CustomerEntitlementService,
     RevenueCatWebhookService,
     GoGoPassBillingLedgerService,
+    GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
     RevenueCatEntitlementRefreshService,
     RateLimitGuard,
     JwtService,

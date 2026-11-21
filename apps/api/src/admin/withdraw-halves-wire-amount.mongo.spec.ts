@@ -11,6 +11,7 @@ import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { AdminService } from './admin.service';
 import { MongoDashboardMembersAdapter } from './dashboard/dashboard-members.mongo.adapter';
+import { MongoDashboardMoneyAdapter } from './dashboard/dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 
@@ -134,8 +135,7 @@ describeLocalMongo(
           empty as never,
           withdrawReads as never,
         ),
-        empty as never,
-        withdrawReads as never,
+        new MongoDashboardMoneyAdapter(empty as never, withdrawReads as never),
         empty as never,
         empty as never,
         empty as never,

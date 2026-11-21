@@ -11,6 +11,7 @@ import {
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { everyLogEffect } from 'src/offer/testing/every-log-effect';
 import { useAdminSlice } from 'src/test-support/admin-slice';
 import {
@@ -50,6 +51,8 @@ import {
 } from './schemas/subscription.schema';
 import { SubscriptionsController } from './subscriptions.controller';
 import { SubscriptionsService } from './subscriptions.service';
+import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscription-plans.mongo.adapter';
+import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions.mongo.adapter';
 
 /**
  * #6402 Part 20: what the eight `admin/subscription` routes answer, recorded
@@ -99,6 +102,9 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
   controllers: [SubscriptionsController],
   providers: [
     SubscriptionsService,
+    SUBSCRIPTION_PLANS_PORT_PROVIDER,
+    SUBSCRIPTIONS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
     { provide: APP_INTERCEPTOR, useClass: RecordedAnswerInterceptor },

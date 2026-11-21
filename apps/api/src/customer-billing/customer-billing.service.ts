@@ -9,9 +9,10 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { User } from 'src/user/schemas/user.schema';
+import {
+  CustomerBillingAccountPort,
+  type CustomerBillingAccountRow,
+} from './customer-billing-account.port';
 import type { CreateBillingPortalDto } from './dto/create-billing-portal.dto';
 import type { CreateCheckoutSessionDto } from './dto/create-checkout-session.dto';
 import {
@@ -29,12 +30,16 @@ type BillingUser = {
   email: string;
 };
 
+/**
+ * Stripe billing for one member. It reads the member only through
+ * CustomerBillingAccountPort (#6404 Part 1b).
+ */
 @Injectable()
 export class CustomerBillingService {
   private readonly logger = new Logger(CustomerBillingService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly accounts: CustomerBillingAccountPort,
     @Inject(CUSTOMER_BILLING_PROVIDER)
     private readonly provider: CustomerBillingProvider,
     @Inject(CUSTOMER_BILLING_OPTIONS)
@@ -107,9 +112,9 @@ export class CustomerBillingService {
       };
     }
 
-    let user: (User & { _id?: unknown }) | null;
+    let user: CustomerBillingAccountRow | null;
     try {
-      user = await this.userModel.findById(userId).lean();
+      user = await this.accounts.findAccount(userId);
     } catch {
       throw new UnauthorizedException('User not found');
     }
@@ -160,10 +165,10 @@ export class CustomerBillingService {
   }
 
   private async getBillingUser(userId: string): Promise<BillingUser> {
-    let user: (User & { _id?: unknown }) | null;
+    let user: CustomerBillingAccountRow | null;
 
     try {
-      user = await this.userModel.findById(userId).lean();
+      user = await this.accounts.findAccount(userId);
     } catch {
       throw new UnauthorizedException('User not found');
     }

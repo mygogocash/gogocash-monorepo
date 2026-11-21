@@ -1,14 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
-import { User } from 'src/user/schemas/user.schema';
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from './gogopass-billing-ledger.contract';
 import { parseRevenueCatBillingEvent } from './gogopass-billing-ledger.event';
-import {
-  gogopassIndexMatches,
-  type GoGoPassIndexInfo,
-} from './gogopass-index.contract';
-import { GoGoPassBillingEvent } from './schemas/gogopass-billing-ledger.schema';
+import { GoGoPassBillingLedgerPort } from './gogopass-billing-ledger.port';
+import { gogopassIndexMatches } from './gogopass-index.contract';
 
 export type GoGoPassBillingLedgerWriteOutcome =
   'disabled' | 'duplicate' | 'failed' | 'ignored' | 'not_ready' | 'recorded';
@@ -28,13 +22,6 @@ function errorName(error: unknown): string {
   return name.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || 'UnknownError';
 }
 
-function namespaceMissing(error: unknown): boolean {
-  const mongoError = error as { code?: unknown; codeName?: unknown };
-  return (
-    mongoError?.code === 26 || mongoError?.codeName === 'NamespaceNotFound'
-  );
-}
-
 /**
  * Writer for the GoGoPass billing ledger (#4069, D21).
  *
@@ -43,19 +30,15 @@ function namespaceMissing(error: unknown): boolean {
  * unique event id index (and a second unique fence on store transaction and
  * event type), so it refuses to write while those indexes are not in place.
  * Logs carry the event type and an error class name only: never the payload,
- * app user id, transaction id or error message.
+ * app user id, transaction id or error message. It reads and writes the store
+ * only through GoGoPassBillingLedgerPort (#6404 Part 1b).
  */
 @Injectable()
 export class GoGoPassBillingLedgerService {
   private readonly logger = new Logger(GoGoPassBillingLedgerService.name);
   private readyUntil = 0;
 
-  constructor(
-    @InjectModel(GoGoPassBillingEvent.name)
-    private readonly ledgerModel: Model<GoGoPassBillingEvent>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
-  ) {}
+  constructor(private readonly ledger: GoGoPassBillingLedgerPort) {}
 
   async recordWebhookEvent(
     payload: unknown,
@@ -74,17 +57,12 @@ export class GoGoPassBillingLedgerService {
         return 'not_ready';
       }
       const member = await this.resolveMember(parsed.appUserIds);
-      try {
-        await this.ledgerModel.create({
-          ...parsed.row,
-          ...(member ? { app_user_id: member.appUserId } : {}),
-          ...(member?.userId ? { user_id: member.userId } : {}),
-        });
-        return 'recorded';
-      } catch (error) {
-        if ((error as { code?: unknown })?.code !== 11000) throw error;
-        return 'duplicate';
-      }
+      const inserted = await this.ledger.insertEvent({
+        ...parsed.row,
+        ...(member ? { app_user_id: member.appUserId } : {}),
+        ...(member?.userId ? { user_id: member.userId } : {}),
+      });
+      return inserted === 'duplicate' ? 'duplicate' : 'recorded';
     } catch (error) {
       this.logger.warn(
         `GoGoPass billing ledger write failed for ${eventType}: ${errorName(error)}`,
@@ -95,14 +73,8 @@ export class GoGoPassBillingLedgerService {
 
   private async indexesReady(now: Date): Promise<boolean> {
     if (this.readyUntil > now.getTime()) return true;
-    let indexes: GoGoPassIndexInfo[];
-    try {
-      indexes =
-        (await this.ledgerModel.collection.indexes()) as GoGoPassIndexInfo[];
-    } catch (error) {
-      if (namespaceMissing(error)) return false;
-      throw error;
-    }
+    const indexes = await this.ledger.listLedgerIndexes();
+    if (indexes === 'missing') return false;
     const ready = GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES.every((required) =>
       indexes.some((index) => gogopassIndexMatches(index, required)),
     );
@@ -121,25 +93,15 @@ export class GoGoPassBillingLedgerService {
    */
   private async resolveMember(
     appUserIds: readonly string[],
-  ): Promise<{ appUserId: string; userId: Types.ObjectId | null } | null> {
+  ): Promise<{ appUserId: string; userId: string | null } | null> {
     if (appUserIds.length === 0) return null;
     // Exactly one account must hold one of the event's ids, deletion or not.
-    const users = (await this.userModel
-      .find({ revenuecat_app_user_id: { $in: [...appUserIds] } })
-      .select('_id revenuecat_app_user_id deletion_requested_at anonymized_at')
-      .limit(2)
-      .lean()
-      .exec()) as Array<{
-      _id?: unknown;
-      anonymized_at?: unknown;
-      deletion_requested_at?: unknown;
-      revenuecat_app_user_id?: unknown;
-    }>;
+    const users = await this.ledger.findMembersByAppUserIds(appUserIds);
     if (users.length !== 1) return null;
     const [user] = users;
     if (user.anonymized_at) return null;
     if (
-      !isValidObjectId(user._id) ||
+      user._id === null ||
       typeof user.revenuecat_app_user_id !== 'string' ||
       !user.revenuecat_app_user_id
     ) {
@@ -147,9 +109,7 @@ export class GoGoPassBillingLedgerService {
     }
     return {
       appUserId: user.revenuecat_app_user_id,
-      userId: user.deletion_requested_at
-        ? null
-        : new Types.ObjectId(String(user._id)),
+      userId: user.deletion_requested_at ? null : user._id,
     };
   }
 }

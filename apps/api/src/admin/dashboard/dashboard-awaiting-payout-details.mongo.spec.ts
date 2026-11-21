@@ -8,6 +8,7 @@ import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
+import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard.service';
 
 /*
@@ -137,8 +138,7 @@ describeLocalMongo(
           empty as never,
           recorded as never,
         ),
-        empty as never,
-        recorded as never,
+        new MongoDashboardMoneyAdapter(empty as never, recorded as never),
         empty as never,
         empty as never,
         empty as never,

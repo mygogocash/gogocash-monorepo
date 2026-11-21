@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/landing-rails"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "52",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"34-4P7hRaarc90YakTPB+3+kqJyB3c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rails": [],
+      "items": [],
+      "maxRails": 12,
+      "maxBrands": 30
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find landingrailconfigs {\"find\":\"landingrailconfigs\",\"filter\":{}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

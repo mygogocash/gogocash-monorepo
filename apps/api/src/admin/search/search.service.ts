@@ -1,6 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, type Model } from 'mongoose';
+import { isValidObjectId } from 'mongoose';
 import type {
   AdminV2SearchRuleClash,
   AdminV2SearchRuleClashCheckResponse,
@@ -8,9 +7,8 @@ import type {
   AdminV2SearchRuleClashPeer,
   AdminV2SearchRuleTreatment,
 } from '@gogocash/contracts';
-import { requireObjectId, requireObjectIdHex } from 'src/common/mongo-query';
-import { SearchBoostRule } from './schemas/boost-rule.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { requireObjectIdHex } from 'src/common/mongo-query';
+import { SearchRulesPort, type SearchRuleFields } from './search-rules.port';
 import {
   SearchTermsPort,
   type BlacklistEntryFields,
@@ -114,10 +112,8 @@ export class SearchService {
   constructor(
     /** The featured terms and the blacklist (#6402 Part 25a). */
     private readonly terms: SearchTermsPort,
-    @InjectModel(SearchBoostRule.name)
-    private readonly boostModel: Model<SearchBoostRule>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
+    /** The search rules, the boost rules and their shops (#6402 Part 25b). */
+    private readonly rules: SearchRulesPort,
     private readonly adminActivity: AdminActivityService,
   ) {}
 
@@ -129,10 +125,7 @@ export class SearchService {
     if (!offerId || !isValidObjectId(offerId)) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    const offer = await this.offerModel
-      .findById(offerId)
-      .select('countries_iso countries')
-      .lean();
+    const offer = await this.rules.offerMarkets(offerId);
     if (!offer) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
@@ -148,31 +141,21 @@ export class SearchService {
     const offerId =
       nextOfferId ??
       String(
-        (
-          await this.boostModel
-            .findById(requireObjectId(id, 'search rule id'))
-            .select('offer_id')
-            .lean()
-        )?.offer_id ?? '',
+        (await this.rules.ruleOfferId(requireObjectIdHex(id, 'search rule id')))
+          ?.offer_id ?? '',
       );
     await this.assertOfferAccess(offerId, access);
   }
 
   // ── Persistent, offer-targeted rules ──
   async getRules(access: AdminGeoAccess = HQ_ACCESS) {
-    const rows = await this.boostModel
-      .find()
-      .sort({ updatedAt: -1, createdAt: -1 })
-      .lean();
+    const rows = await this.rules.listRules();
     const offerIds = [
       ...new Set(rows.map((row) => String(row.offer_id)).filter(Boolean)),
     ];
     const objectIdOfferIds = offerIds.filter((id) => isValidObjectId(id));
     const offers = objectIdOfferIds.length
-      ? await this.offerModel
-          .find({ _id: { $in: objectIdOfferIds } })
-          .select('offer_name offer_name_display countries_iso countries')
-          .lean()
+      ? await this.rules.offersWithNamesAndMarkets(objectIdOfferIds)
       : [];
     const visibleOfferIds = isHqCountrySet(access.countrySet)
       ? null
@@ -225,7 +208,7 @@ export class SearchService {
   ) {
     await this.assertOfferAccess(data.offer_id, access);
     const keywords = normalizeSearchRuleKeywords(data.keywords);
-    const created = await this.boostModel.create({
+    const created = await this.rules.addRule({
       offer_id: data.offer_id,
       treatment: data.treatment,
       keywords,
@@ -234,9 +217,7 @@ export class SearchService {
       is_active: data.is_active ?? true,
     });
     if (actor?.id) {
-      const after = searchRuleAuditRow(
-        created.toObject() as unknown as Record<string, unknown>,
-      );
+      const after = searchRuleAuditRow(created);
       const changes = diffActivityFields(
         Object.fromEntries(
           SEARCH_RULE_AUDIT_FIELDS.map((field) => [field, null]),
@@ -267,12 +248,7 @@ export class SearchService {
         access,
       )
     ).clashes;
-    const plain =
-      typeof (created as { toObject?: () => Record<string, unknown> })
-        .toObject === 'function'
-        ? (created as { toObject: () => Record<string, unknown> }).toObject()
-        : { ...(created as object) };
-    return { ...plain, clashes };
+    return { ...created, clashes };
   }
 
   async updateRule(
@@ -282,9 +258,9 @@ export class SearchService {
     actor?: AdminActor,
   ) {
     await this.assertExistingRuleOffer(id, access, data.offer_id);
-    const ruleId = requireObjectId(id, 'search rule id');
-    const before = await this.boostModel.findById(ruleId).lean().exec();
-    const patch: Partial<SearchBoostRule> = {};
+    const ruleId = requireObjectIdHex(id, 'search rule id');
+    const before = await this.rules.rule(ruleId);
+    const patch: SearchRuleFields = {};
     if (data.offer_id !== undefined) patch.offer_id = data.offer_id;
     if (data.treatment !== undefined) patch.treatment = data.treatment;
     if (data.keywords !== undefined) {
@@ -295,17 +271,11 @@ export class SearchService {
       patch.boost_weight = data.weight;
     }
     if (data.is_active !== undefined) patch.is_active = data.is_active;
-    const updated = await this.boostModel.findByIdAndUpdate(
-      ruleId,
-      { $set: patch },
-      { returnDocument: 'after' },
-    );
+    const updated = await this.rules.updateRule(ruleId, patch);
     if (actor?.id && before && updated) {
       const changes = diffActivityFields(
-        searchRuleAuditRow(before as unknown as Record<string, unknown>),
-        searchRuleAuditRow(
-          updated.toObject() as unknown as Record<string, unknown>,
-        ),
+        searchRuleAuditRow(before),
+        searchRuleAuditRow(updated),
         Object.keys(patch),
       );
       if (changes.length > 0) {
@@ -322,7 +292,7 @@ export class SearchService {
       }
     }
     if (!updated) return updated;
-    const row = updated.toObject() as unknown as Record<string, unknown>;
+    const row: Record<string, unknown> = updated;
     const treatment = (row.treatment ?? 'boost') as SearchRuleTreatment;
     const clashes = (
       await this.checkRuleClash(
@@ -359,9 +329,7 @@ export class SearchService {
     if (keywords.length === 0) return { clashes: [] };
 
     const excludeId = data.rule_id?.trim() ?? '';
-    const rows = await this.boostModel
-      .find({ is_active: { $ne: false } })
-      .lean();
+    const rows = await this.rules.activeRules();
     const peers = rows.filter(
       (row) => row.is_active !== false && String(row._id) !== excludeId,
     );
@@ -375,10 +343,7 @@ export class SearchService {
     ];
     const objectIdOfferIds = offerIds.filter((id) => isValidObjectId(id));
     const offers = objectIdOfferIds.length
-      ? await this.offerModel
-          .find({ _id: { $in: objectIdOfferIds } })
-          .select('offer_name offer_name_display')
-          .lean()
+      ? await this.rules.offerNames(objectIdOfferIds)
       : [];
     const offerNames = new Map(
       offers.map((offer) => [
@@ -459,12 +424,12 @@ export class SearchService {
     actor?: AdminActor,
   ) {
     await this.assertExistingRuleOffer(id, access);
-    const ruleId = requireObjectId(id, 'search rule id');
-    const before = await this.boostModel.findById(ruleId).lean().exec();
-    await this.boostModel.findByIdAndDelete(ruleId);
+    const ruleId = requireObjectIdHex(id, 'search rule id');
+    const before = await this.rules.rule(ruleId);
+    await this.rules.deleteRule(ruleId);
     if (actor?.id && before) {
       const changes = diffActivityFields(
-        searchRuleAuditRow(before as unknown as Record<string, unknown>),
+        searchRuleAuditRow(before),
         Object.fromEntries(
           SEARCH_RULE_AUDIT_FIELDS.map((field) => [field, null]),
         ),
@@ -615,12 +580,7 @@ export class SearchService {
 
   // ── Boost Rules ──
   async getBoostRules(access: AdminGeoAccess = HQ_ACCESS) {
-    const rows = await this.boostModel
-      .find({
-        $or: [{ treatment: 'boost' }, { treatment: { $exists: false } }],
-      })
-      .sort({ boost_weight: -1 })
-      .lean();
+    const rows = await this.rules.listBoostRules();
     if (isHqCountrySet(access.countrySet)) {
       return { data: rows };
     }
@@ -628,10 +588,7 @@ export class SearchService {
       ...new Set(rows.map((row) => String(row.offer_id)).filter(Boolean)),
     ].filter((id) => isValidObjectId(id));
     const offers = offerIds.length
-      ? await this.offerModel
-          .find({ _id: { $in: offerIds } })
-          .select('countries_iso countries')
-          .lean()
+      ? await this.rules.offerMarketsOf(offerIds)
       : [];
     const visibleOfferIds = new Set(
       offers
@@ -646,14 +603,14 @@ export class SearchService {
   }
 
   async createBoostRule(
-    data: Partial<SearchBoostRule>,
+    data: SearchRuleFields,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     await this.assertOfferAccess(
       data.offer_id ? String(data.offer_id) : undefined,
       access,
     );
-    return this.boostModel.create({
+    return this.rules.addRule({
       ...data,
       treatment: 'boost',
       weight: data.boost_weight,
@@ -662,7 +619,7 @@ export class SearchService {
 
   async updateBoostRule(
     id: string,
-    data: Partial<SearchBoostRule>,
+    data: SearchRuleFields,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     await this.assertExistingRuleOffer(
@@ -670,24 +627,21 @@ export class SearchService {
       access,
       data.offer_id ? String(data.offer_id) : undefined,
     );
-    const patch: Partial<SearchBoostRule> = {};
+    const patch: SearchRuleFields = {};
     if (data.offer_id !== undefined) patch.offer_id = data.offer_id;
     if (data.boost_weight !== undefined) patch.boost_weight = data.boost_weight;
     if (data.boost_weight !== undefined) patch.weight = data.boost_weight;
     if (data.reason !== undefined) patch.reason = data.reason;
     if (data.is_active !== undefined) patch.is_active = data.is_active;
-    return this.boostModel.findByIdAndUpdate(
-      requireObjectId(id, 'boost rule id'),
-      { $set: patch },
-      { returnDocument: 'after' },
+    return this.rules.updateRule(
+      requireObjectIdHex(id, 'boost rule id'),
+      patch,
     );
   }
 
   async deleteBoostRule(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     await this.assertExistingRuleOffer(id, access);
-    await this.boostModel.findByIdAndDelete(
-      requireObjectId(id, 'boost rule id'),
-    );
+    await this.rules.deleteRule(requireObjectIdHex(id, 'boost rule id'));
     return { success: true };
   }
 

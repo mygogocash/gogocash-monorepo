@@ -58,13 +58,13 @@
 
 {"module":"admin/scope","calls":3,"inTransaction":0}
 
-{"module":"admin/search","calls":27,"inTransaction":0}
+{"module":"admin/search","calls":23,"inTransaction":0}
 
 {"module":"admin/session","calls":6,"inTransaction":0}
 
 {"module":"admin/shop-links","calls":14,"inTransaction":1}
 
-{"module":"admin/subscriptions","calls":14,"inTransaction":5}
+{"module":"admin/subscriptions","calls":13,"inTransaction":4}
 
 {"module":"admin/tracking-links","calls":3,"inTransaction":0}
 
@@ -106,7 +106,7 @@
 
 {"module":"countries","calls":5,"inTransaction":0}
 
-{"module":"customer-billing","calls":47,"inTransaction":0}
+{"module":"customer-billing","calls":46,"inTransaction":0}
 
 {"module":"daily-checkin","calls":8,"inTransaction":4}
 
