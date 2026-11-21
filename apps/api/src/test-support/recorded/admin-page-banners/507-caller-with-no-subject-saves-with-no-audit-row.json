@@ -1,0 +1,142 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-all-brand-page",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "60",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3c-+k33vxh2Za9StuHkriWFxMzd+Ms\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Update all-brands specific page banner success"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "_id": {
+            "$oid": "24b00300000000000000006c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "all_brand_banners",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "specific_page_banners",
+        "filter": {
+          "_id": {
+            "$oid": "24b00300000000000000006c"
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T13:27:00.000Z"
+            },
+            "__v": 0,
+            "link_4": "",
+            "link_5": "",
+            "link_kind_4": "external",
+            "link_kind_5": "external"
+          },
+          "$set": {
+            "target": "all-brands",
+            "image_1": "https://media.example.invalid/banner-specific-page/seed-8-1.png",
+            "image_2": "https://media.example.invalid/banner-specific-page/seed-8-2.png",
+            "link_1": "https://shop.example.invalid/new",
+            "link_kind_1": "external",
+            "link_2": "wallet",
+            "link_kind_2": "app",
+            "link_3": "",
+            "link_kind_3": "external",
+            "enabled_1": true,
+            "enabled_2": false,
+            "start_date_1": "2026-10-01",
+            "end_date_1": "2026-10-31",
+            "updatedAt": {
+              "$date": "2026-11-15T13:27:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find all_brand_banners {\"find\":\"all_brand_banners\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"_id\":{\"$oid\":\"24b00300000000000000006c\"}},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify specific_page_banners {\"findAndModify\":\"specific_page_banners\",\"query\":{\"_id\":{\"$oid\":\"24b00300000000000000006c\"}},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T13:27:00.000Z\"},\"__v\":0,\"link_4\":\"\",\"link_5\":\"\",\"link_kind_4\":\"external\",\"link_kind_5\":\"external\"},\"$set\":{\"target\":\"all-brands\",\"image_1\":\"https://media.example.invalid/banner-specific-page/seed-8-1.png\",\"image_2\":\"https://media.example.invalid/banner-specific-page/seed-8-2.png\",\"link_1\":\"https://shop.example.invalid/new\",\"link_kind_1\":\"external\",\"link_2\":\"wallet\",\"link_kind_2\":\"app\",\"link_3\":\"\",\"link_kind_3\":\"external\",\"enabled_1\":true,\"enabled_2\":false,\"start_date_1\":\"2026-10-01\",\"end_date_1\":\"2026-10-31\",\"updatedAt\":{\"$date\":\"2026-11-15T13:27:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "specific_page_banners": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b00300000000000000006c"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "enabled_1": true,
+            "enabled_2": false,
+            "end_date_1": "2026-10-31",
+            "image_1": "https://media.example.invalid/banner-specific-page/seed-8-1.png",
+            "image_2": "https://media.example.invalid/banner-specific-page/seed-8-2.png",
+            "link_1": "https://shop.example.invalid/new",
+            "link_2": "wallet",
+            "link_3": "",
+            "link_kind_1": "external",
+            "link_kind_2": "app",
+            "link_kind_3": "external",
+            "market": "TH",
+            "start_date_1": "2026-10-01",
+            "target": "all-brands",
+            "updatedAt": {
+              "$date": "2026-11-15T13:27:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

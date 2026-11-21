@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/landing-rails"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "121",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"79-i6KFCDN+dR4lssdkI7cXXB/cVGQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:01:00.000Z",
+      "path": "/admin/landing-rails"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "landingrailconfigs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find landingrailconfigs {\"find\":\"landingrailconfigs\",\"filter\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/landing-rails -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "Offer",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "_id": {
+              "$in": [
+                "24b001000000000000000001",
+                "24b001000000000000000003",
+                "24b001000000000000000002"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home",
+    "body": {
+      "clear_image_1": true
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-67o0jDLwoIyoSFw9/wpKkzObJ4Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:07:00.000Z",
+      "path": "/admin/banner-home"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "banners",
+        "filter": {
+          "_id": {
+            "$oid": "24b003000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find banners {\"find\":\"banners\",\"filter\":{\"_id\":{\"$oid\":\"24b003000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find banners {\"find\":\"banners\",\"filter\":{\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-home -> 500: image store down",
+          "Error: image store down"
+        ]
+      }
+    ],
+    "media": [
+      [
+        "deleteStored",
+        "https://media.example.invalid/banner-home/seed-2-1.png",
+        "fails"
+      ]
+    ],
+    "failures": []
+  }
+}

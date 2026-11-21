@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/top-brands",
+    "body": {
+      "brandsDesktop": [
+        {
+          "offerId": "24b00100000000000000000c",
+          "cashback": ""
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b00100000000000000000c",
+          "cashback": ""
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-qsEPlz7MXV9SLg6QivH8J1eekc0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:01:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b00100000000000000000c"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b00100000000000000000c"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b00100000000000000000c"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_name": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b00100000000000000000c\"}]}},\"projection\":{\"_id\":1,\"brand_id\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b00100000000000000000c\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b00100000000000000000c\"}]}},\"projection\":{\"_id\":1,\"offer_name\":1,\"brand_id\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/top-brands -> 500: Cast to ObjectId failed for value \"legacy-brand\" (type string) at path \"_id\" for model \"Brand\"",
+          "CastError: Cast to ObjectId failed for value \"legacy-brand\" (type string) at path \"_id\" for model \"Brand\""
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-specific-page/all-shops?market=XX"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-s1CQF6YsO4a8FETJ97D4A0EHk9Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be TH or a registered country",
+      "timestamp": "2026-11-15T11:43:00.000Z",
+      "path": "/admin/banner-specific-page/all-shops?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/banner-specific-page/all-shops?market=[redacted] -> 400: market must be TH or a registered country",
+          "BadRequestException: market must be TH or a registered country"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

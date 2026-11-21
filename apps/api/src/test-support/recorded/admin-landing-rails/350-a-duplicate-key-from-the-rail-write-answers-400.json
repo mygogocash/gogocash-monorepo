@@ -1,0 +1,215 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails?market=TH",
+    "body": {
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Sent trending",
+          "link": "/sent/trending",
+          "position": 0,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        },
+        {
+          "railId": "travel",
+          "title": "Sent travel",
+          "link": "/sent/travel",
+          "position": 1,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "176",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b0-BdJo0fkNn0nEMIjsG+e4pkmZHXQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A landing rail with this id already exists in this market.",
+      "timestamp": "2026-11-15T10:50:00.000Z",
+      "path": "/admin/landing-rails?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "landingrailconfigs",
+        "filter": {
+          "market": "TH",
+          "railId": {
+            "$nin": [
+              "trending",
+              "travel"
+            ]
+          }
+        },
+        "limit": 0,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "delete landingrailconfigs {\"delete\":\"landingrailconfigs\",\"deletes\":[{\"q\":{\"market\":\"TH\",\"railId\":{\"$nin\":[\"trending\",\"travel\"]}},\"limit\":0}],\"ordered\":true}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}"
+    ],
+    "rows": {
+      "landingrailconfigs": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "24b00400000000000000000d"
+            },
+            "brands": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000001"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000001"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "9%",
+                "offerId": "24b001000000000000000003"
+              }
+            ],
+            "cardVariant": "brandLogoBadge",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "emoji": "",
+            "enabled": true,
+            "link": "/synthetic/3",
+            "market": "TH",
+            "position": 2,
+            "railId": "makeup",
+            "title": "Synthetic Rail 3",
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/landing-rails?market=[redacted] -> 400: A landing rail with this id already exists in this market.",
+          "BadRequestException: A landing rail with this id already exists in this market."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "LandingRailConfig",
+        "method": "updateOne",
+        "nth": 1,
+        "call": [
+          {
+            "railId": "trending",
+            "market": "TH"
+          },
+          {
+            "$set": {
+              "railId": "trending",
+              "title": "Sent trending",
+              "emoji": "",
+              "link": "/sent/trending",
+              "cardVariant": "brandLogoBadge",
+              "position": 0,
+              "enabled": true,
+              "brands": [
+                {
+                  "offerId": "24b001000000000000000001",
+                  "cashback": ""
+                }
+              ],
+              "brandsDesktop": [
+                {
+                  "offerId": "24b001000000000000000001",
+                  "cashback": ""
+                }
+              ],
+              "brandsMobile": [
+                {
+                  "offerId": "24b001000000000000000003",
+                  "cashback": ""
+                }
+              ],
+              "market": "TH"
+            },
+            "$setOnInsert": {
+              "__v": 0
+            }
+          },
+          {
+            "upsert": true
+          }
+        ]
+      }
+    ]
+  }
+}
