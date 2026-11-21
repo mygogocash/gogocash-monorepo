@@ -1,0 +1,134 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/activity/export"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-gFS7snvlWhi0FcobtXAYbDYhJ9s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:44:00.000Z",
+      "path": "/admin/activity/export"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 10001,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": {
+          "occurred_at": 1,
+          "actor_type": 1,
+          "actor_id": 1,
+          "actor_label": 1,
+          "action": 1,
+          "entity_type": 1,
+          "entity_id": 1,
+          "summary": 1,
+          "metadata": 1,
+          "access_kind": 1,
+          "via": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T08:44:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "activity.exported",
+          "entity_type": "admin_activity",
+          "summary": "Exported Platform activity",
+          "metadata": {
+            "result_count": 36,
+            "query_kind": "empty",
+            "query_len": 0
+          },
+          "access_kind": "read",
+          "expire_at": {
+            "$date": "2027-11-15T08:44:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate admin_activity_events {\"aggregate\":\"admin_activity_events\",\"pipeline\":[{\"$match\":{\"access_kind\":{\"$ne\":\"read\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_activity_events {\"find\":\"admin_activity_events\",\"filter\":{\"access_kind\":{\"$ne\":\"read\"}},\"sort\":{\"occurred_at\":-1},\"projection\":{\"occurred_at\":1,\"actor_type\":1,\"actor_id\":1,\"actor_label\":1,\"action\":1,\"entity_type\":1,\"entity_id\":1,\"summary\":1,\"metadata\":1,\"access_kind\":1,\"via\":1},\"limit\":10001}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T08:44:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"activity.exported\",\"entity_type\":\"admin_activity\",\"summary\":\"Exported Platform activity\",\"metadata\":{\"result_count\":36,\"query_kind\":\"empty\",\"query_len\":0},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T08:44:00.000Z\"},\"_id\":{\"$oid\":\"6af970d06402000202000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/activity/export -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

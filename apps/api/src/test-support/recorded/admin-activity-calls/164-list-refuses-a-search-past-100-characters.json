@@ -1,0 +1,22 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "list",
+    "input": {
+      "search": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "message": "search cannot exceed 100 characters"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}

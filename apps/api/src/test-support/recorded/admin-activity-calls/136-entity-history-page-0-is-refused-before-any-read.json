@@ -1,0 +1,28 @@
+{
+  "call": {
+    "service": "AdminActivityService",
+    "method": "listEntityHistory",
+    "input": {
+      "entity_type": "user",
+      "entity_id": "6402020e0000000000000002",
+      "actions": [
+        "wallet.frozen",
+        "wallet.unfrozen"
+      ],
+      "page": 0
+    }
+  },
+  "output": {
+    "threw": "BadRequestException",
+    "status": 400,
+    "message": "page must be an integer between 1 and 100000"
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "heard": [],
+    "logs": [],
+    "failures": []
+  }
+}
