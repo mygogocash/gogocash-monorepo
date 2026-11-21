@@ -5,6 +5,7 @@ import type {
   DashboardGrowthActivity,
   DashboardMembersPort,
 } from './dashboard-members.port';
+import { MongoDashboardEngagementAdapter } from './dashboard-engagement.mongo.adapter';
 import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
 import { dashboardRange } from './dashboard-range';
 import { DashboardService } from './dashboard.service';
@@ -87,11 +88,13 @@ function serviceOn(port: ReturnType<typeof stubPort>, cached?: unknown) {
       models.conversion as never,
       models.withdraw as never,
     ),
-    models.quest as never,
-    models.deeplink as never,
-    models.offer as never,
-    models.favoriteOffer as never,
-    models.point as never,
+    new MongoDashboardEngagementAdapter(
+      models.quest as never,
+      models.deeplink as never,
+      models.offer as never,
+      models.favoriteOffer as never,
+      models.point as never,
+    ),
     cache as never,
   );
   return { service, models, cache };

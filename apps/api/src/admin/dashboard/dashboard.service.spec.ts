@@ -15,13 +15,13 @@ import {
   isUnsentReservedWithdrawStatus,
 } from '../../withdraw/withdraw-status';
 import { HQ_ACCESS as HQ } from '../scope/admin-geo-scope';
+import {
+  MongoDashboardEngagementAdapter,
+  buildQuestCountsPipeline,
+} from './dashboard-engagement.mongo.adapter';
 import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
 import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
-import {
-  DashboardService,
-  buildQuestCountsPipeline,
-  questCountsFromFacet,
-} from './dashboard.service';
+import { DashboardService, questCountsFromFacet } from './dashboard.service';
 
 describe('DashboardService response contract', () => {
   const userModel = {
@@ -102,11 +102,13 @@ describe('DashboardService response contract', () => {
         conversionModel as never,
         withdrawModel as never,
       ),
-      questModel as never,
-      deeplinkModel as never,
-      offerModel as never,
-      favoriteOfferModel as never,
-      pointModel as never,
+      new MongoDashboardEngagementAdapter(
+        questModel as never,
+        deeplinkModel as never,
+        offerModel as never,
+        favoriteOfferModel as never,
+        pointModel as never,
+      ),
       cacheManager as never,
     );
   });
@@ -1844,11 +1846,13 @@ describe('DashboardService response contract', () => {
           withdrawModel as never,
           model as never,
         ),
-        questModel as never,
-        deeplinkModel as never,
-        offerModel as never,
-        favoriteOfferModel as never,
-        pointModel as never,
+        new MongoDashboardEngagementAdapter(
+          questModel as never,
+          deeplinkModel as never,
+          offerModel as never,
+          favoriteOfferModel as never,
+          pointModel as never,
+        ),
         cacheManager as never,
       );
     }

@@ -14,6 +14,7 @@ import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
+import { MongoDashboardEngagementAdapter } from './dashboard-engagement.mongo.adapter';
 import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard.service';
 
@@ -175,11 +176,13 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
         withdrawModel as never,
         connection.model('FeeRate', FeeRateSchema) as never,
       ),
-      empty as never,
-      empty as never,
-      empty as never,
-      { aggregate: async () => [] } as never,
-      empty as never,
+      new MongoDashboardEngagementAdapter(
+        empty as never,
+        empty as never,
+        empty as never,
+        { aggregate: async () => [] } as never,
+        empty as never,
+      ),
       { get: async () => undefined, set: async () => undefined } as never,
     );
   });

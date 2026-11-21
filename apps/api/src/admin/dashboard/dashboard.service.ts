@@ -1,25 +1,16 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import {
   cutMoney2,
   cutMoneyToMinor,
   sumMoneyLines,
 } from 'src/withdraw/cut-money';
-import { Quest } from 'src/point/schemas/quest.schema';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   resolvePublicOfferLogo,
   type OfferLogoFields,
 } from 'src/offer/offer-logo.util';
-import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
-import { Point } from 'src/point/schemas/point.schema';
-import { PURCHASE_CREDIT_ACTIONS } from 'src/point/purchase-balance-only';
 import {
-  BANGKOK_TIMEZONE,
   MS_DAY,
   dashboardRange,
   type DashboardRangeWindow,
@@ -32,8 +23,8 @@ import {
   distinctIdSet,
   growthTruthWindows,
 } from './growth-truth';
+import { DashboardEngagementPort } from './dashboard-engagement.port';
 import { DashboardMembersPort } from './dashboard-members.port';
-import { numericMongoField } from './dashboard-money.mongo.adapter';
 import {
   DASHBOARD_CURRENCY,
   DashboardMoneyPort,
@@ -134,88 +125,6 @@ const DASHBOARD_AVAILABILITY = {
     reason: 'Quest engagement and attribution analytics are not connected.',
   },
 } as const;
-
-/**
- * `ACTIVE_OFFER_FILTER` as an aggregation expression (#1835).
- *
- * The sibling accumulators in the offer `health` group gate on `disabled` alone
- * — a looser population than the one that can actually mint. That is fine for
- * media gaps, which are a presentation concern, but the merchant-authority
- * count below is compared against the mint's own behaviour, so it has to be
- * measured over exactly the offers the mint will accept. Keep this in step with
- * `src/offer/active-offer-filter.ts`; the two are the same rule in two dialects
- * and nothing but this comment forces them to agree.
- *
- * Absent fields resolve the same way the query form does: a missing `status`
- * yields `null`, which is not in the excluded list, so a legacy row with no
- * status stays active.
- */
-const ACTIVE_OFFER_MATCH_EXPR = {
-  $and: [
-    { $ne: ['$disabled', true] },
-    { $not: [{ $in: ['$status', ['pending_review', 'rejected']] }] },
-    { $ne: ['$partner_availability', 'unavailable'] },
-    // #2874 `CASHBACK_ALLOWED_CLAUSE`: a missing field is not `false`, so
-    // only an explicit `false` drops out.
-    { $ne: ['$cashback_allowed', false] },
-  ],
-};
-
-/**
- * True when an offer has no usable reviewed merchant domain (#1835).
- *
- * "Usable" here is the MINT's rule, not the backfill tool's. `merchant_domains`
- * has two validators in this repo and they answer different questions:
- *
- *   - `reviewedMerchantAuthorities` (affiliate-tracking.service.ts) decides
- *     whether the mint has an authority to route against. Loose: any non-blank
- *     string survives the container check.
- *   - `normalizedHostname` (merchant-domain-authority-backfill.ts) decides what
- *     is safe to WRITE. Stricter — it also rejects IPs and anything `tldts`
- *     cannot resolve to a registrable domain.
- *
- * This count answers the first question, because an operator reading it wants
- * to know how many offers the mint currently treats as unconfigured. An entry
- * that is present but malformed is therefore NOT counted here; it already
- * raises the `discarded` warn on the mint path, which is a different signal
- * with a different fix.
- *
- * `$and` in the aggregation language is not specified to short-circuit, so the
- * length check re-guards the type rather than relying on the clause before it.
- */
-const UNREVIEWED_MERCHANT_DOMAINS_EXPR = {
-  $eq: [
-    {
-      $size: {
-        $filter: {
-          input: {
-            $cond: [{ $isArray: '$merchant_domains' }, '$merchant_domains', []],
-          },
-          as: 'domain',
-          cond: {
-            $gt: [
-              {
-                $strLenCP: {
-                  $trim: {
-                    input: {
-                      $cond: [
-                        { $eq: [{ $type: '$$domain' }, 'string'] },
-                        '$$domain',
-                        '',
-                      ],
-                    },
-                  },
-                },
-              },
-              0,
-            ],
-          },
-        },
-      },
-    },
-    0,
-  ],
-};
 
 function finiteNumber(value: unknown): number {
   const number = Number(value);
@@ -705,34 +614,7 @@ type QuestScheduleCounts = {
   overlappingSelectedRange: number;
 };
 
-/**
- * Build the aggregation that counts quest campaigns by lifecycle. Live/
- * scheduled/ended mirror the admin's `deriveQuestStatus`, which keys purely
- * off the start/end window (start <= now <= end === live). "overlapping"
- * counts campaigns whose window intersects the selected KPI range.
- */
-export function buildQuestCountsPipeline(now: Date, from: Date, to: Date) {
-  const bucket = (match: Record<string, unknown>) => [
-    { $match: match },
-    { $count: 'n' },
-  ];
-  return [
-    {
-      $facet: {
-        total: [{ $count: 'n' }],
-        live: bucket({ start_date: { $lte: now }, end_date: { $gte: now } }),
-        scheduled: bucket({ start_date: { $gt: now } }),
-        ended: bucket({ end_date: { $lt: now } }),
-        overlapping: bucket({
-          start_date: { $lte: to },
-          end_date: { $gte: from },
-        }),
-      },
-    },
-  ];
-}
-
-/** Reduce a {@link buildQuestCountsPipeline} result into flat counts. */
+/** Reduce a `DashboardEngagementPort.questCounts` answer into flat counts. */
 export function questCountsFromFacet(
   facet: QuestCountFacet[] | undefined,
 ): QuestScheduleCounts {
@@ -895,16 +777,10 @@ export class DashboardService {
     // Structure): the totals, the conversion facets, the withdrawals, the
     // bank-details money and GoGoCash's share.
     private readonly money: DashboardMoneyPort,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<Quest>,
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-    @InjectModel(FavoriteOffer.name)
-    private readonly favoriteOfferModel: Model<FavoriteOffer>,
-    @InjectModel(Point.name)
-    private readonly pointModel: Model<Point>,
+    // #6402 Part 11b: the catalogue and engagement reads (Quest, Deeplink,
+    // Offer, FavoriteOffer and Point): the quest counts, the clicks, the
+    // catalogue's health, the favourites and the points.
+    private readonly engagement: DashboardEngagementPort,
     // AdminModule already registers CacheModule (in-process store), so this
     // resolves without module changes. Used to hold the growth_truth block for
     // 10 minutes so the dashboard poll cannot stampede the distinct queries.
@@ -1100,409 +976,13 @@ export class DashboardService {
       // their places, sent when the list is awaited.
       this.money.conversionInsights(window, countrySet),
       this.money.withdrawalsByStatus(now, countrySet),
-      this.questModel.aggregate(
-        buildQuestCountsPipeline(now, window.current.from, window.current.to),
-      ),
-      // First-party clicks: one click_date entry per affiliate deeplink
-      // click-through. Narrow to deeplinks with an in-window click BEFORE the
-      // $unwind so we never explode every historical click of every link, then
-      // bucket by Asia/Bangkok calendar day to align with the conversion series.
-      this.deeplinkModel.aggregate([
-        {
-          $match: {
-            click_date: {
-              $elemMatch: {
-                $gte: window.current.from,
-                $lte: window.current.to,
-              },
-            },
-          },
-        },
-        {
-          $project: {
-            click_date: 1,
-            offer_id: 1,
-            merchant_id: 1,
-            source: 1,
-            user_id: 1,
-          },
-        },
-        { $unwind: '$click_date' },
-        {
-          $match: {
-            click_date: { $gte: window.current.from, $lte: window.current.to },
-          },
-        },
-        {
-          $facet: {
-            timeSeries: [
-              {
-                $group: {
-                  _id: {
-                    $dateToString: {
-                      format: '%Y-%m-%d',
-                      date: '$click_date',
-                      timezone: BANGKOK_TIMEZONE,
-                    },
-                  },
-                  clicks: { $sum: 1 },
-                },
-              },
-              { $sort: { _id: 1 } },
-            ],
-            summary: [
-              {
-                $group: {
-                  _id: null,
-                  clicks: { $sum: 1 },
-                  uniqueUsers: { $addToSet: '$user_id' },
-                  latestClickAt: { $max: '$click_date' },
-                },
-              },
-              {
-                $project: {
-                  _id: 0,
-                  clicks: 1,
-                  uniqueUsers: { $size: '$uniqueUsers' },
-                  latestClickAt: 1,
-                },
-              },
-            ],
-            topOffers: [
-              {
-                $group: {
-                  _id: {
-                    source: {
-                      $toLower: { $ifNull: ['$source', 'involve'] },
-                    },
-                    offerId: '$offer_id',
-                    merchantId: '$merchant_id',
-                  },
-                  clicks: { $sum: 1 },
-                },
-              },
-              { $sort: { clicks: -1, '_id.offerId': 1 } },
-              { $limit: 8 },
-              {
-                $lookup: {
-                  from: 'offers',
-                  let: {
-                    source: '$_id.source',
-                    offerId: '$_id.offerId',
-                  },
-                  pipeline: [
-                    {
-                      $match: {
-                        $expr: {
-                          $and: [
-                            {
-                              $eq: [
-                                {
-                                  $toLower: {
-                                    $ifNull: ['$source', 'involve'],
-                                  },
-                                },
-                                '$$source',
-                              ],
-                            },
-                            { $eq: ['$offer_id', '$$offerId'] },
-                          ],
-                        },
-                      },
-                    },
-                    {
-                      $project: {
-                        _id: 0,
-                        offerName: {
-                          $ifNull: ['$offer_name_display', '$offer_name'],
-                        },
-                      },
-                    },
-                    { $limit: 1 },
-                  ],
-                  as: 'offer',
-                },
-              },
-              {
-                $project: {
-                  _id: 1,
-                  clicks: 1,
-                  offerName: {
-                    $ifNull: [
-                      { $arrayElemAt: ['$offer.offerName', 0] },
-                      'Unknown offer',
-                    ],
-                  },
-                },
-              },
-            ],
-          },
-        },
-      ]),
-      this.offerModel.aggregate([
-        {
-          $facet: {
-            health: [
-              {
-                $group: {
-                  _id: null,
-                  total: { $sum: 1 },
-                  live: {
-                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
-                  disabled: {
-                    $sum: { $cond: [{ $eq: ['$disabled', true] }, 1, 0] },
-                  },
-                  missingBanner: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            { $ne: ['$disabled', true] },
-                            {
-                              $eq: [
-                                { $strLenCP: { $ifNull: ['$banner', ''] } },
-                                0,
-                              ],
-                            },
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                  missingTrackingLink: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            { $ne: ['$disabled', true] },
-                            {
-                              $eq: [
-                                {
-                                  $strLenCP: {
-                                    $ifNull: ['$tracking_link', ''],
-                                  },
-                                },
-                                0,
-                              ],
-                            },
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                  missingCommission: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            { $ne: ['$disabled', true] },
-                            {
-                              $not: [
-                                {
-                                  $in: [
-                                    { $type: '$commission_store' },
-                                    ['double', 'int', 'long', 'decimal'],
-                                  ],
-                                },
-                              ],
-                            },
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                  // #1835 numerator and denominator, deliberately adjacent and
-                  // deliberately sharing one predicate. Reported as a pair so
-                  // the surface can print "187 of 187" from two measured
-                  // numbers rather than one number beside a hardcoded total —
-                  // which is how the same tile would keep claiming 187 after
-                  // the catalogue grew.
-                  mintableOffers: {
-                    $sum: { $cond: [ACTIVE_OFFER_MATCH_EXPR, 1, 0] },
-                  },
-                  missingMerchantDomains: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            ACTIVE_OFFER_MATCH_EXPR,
-                            UNREVIEWED_MERCHANT_DOMAINS_EXPR,
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
-                },
-              },
-            ],
-            sources: [
-              {
-                $group: {
-                  _id: { $toLower: { $ifNull: ['$source', 'involve'] } },
-                  total: { $sum: 1 },
-                  live: {
-                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
-                },
-              },
-              { $sort: { live: -1, _id: 1 } },
-            ],
-            categories: [
-              {
-                $group: {
-                  _id: { $ifNull: ['$categories', 'Uncategorized'] },
-                  total: { $sum: 1 },
-                  live: {
-                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
-                  },
-                },
-              },
-              { $sort: { live: -1, _id: 1 } },
-              { $limit: 8 },
-            ],
-            media: [
-              { $match: { disabled: { $ne: true } } },
-              {
-                $project: {
-                  _id: 0,
-                  logo_desktop: 1,
-                  logo_mobile: 1,
-                  logo_circle: 1,
-                  logo: 1,
-                  banner: 1,
-                  banner_mobile: 1,
-                },
-              },
-            ],
-          },
-        },
-      ]),
-      this.favoriteOfferModel.aggregate([
-        {
-          $match: {
-            createdAt: { $gte: window.current.from, $lte: window.current.to },
-          },
-        },
-        { $group: { _id: '$offer_id', favorites: { $sum: 1 } } },
-        { $sort: { favorites: -1, _id: 1 } },
-        { $limit: 8 },
-        {
-          $lookup: {
-            from: 'offers',
-            localField: '_id',
-            foreignField: '_id',
-            as: 'offer',
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            offerId: '$_id',
-            favorites: 1,
-            offerName: {
-              $ifNull: [
-                { $arrayElemAt: ['$offer.offer_name_display', 0] },
-                {
-                  $ifNull: [
-                    { $arrayElemAt: ['$offer.offer_name', 0] },
-                    'Unknown offer',
-                  ],
-                },
-              ],
-            },
-          },
-        },
-      ]),
-      this.pointModel.aggregate([
-        {
-          $match: {
-            createdAt: { $gte: window.current.from, $lte: window.current.to },
-          },
-        },
-        {
-          $project: {
-            createdAt: 1,
-            action: 1,
-            point: 1,
-            type: 1,
-            user_id: 1,
-            category: {
-              $switch: {
-                branches: [
-                  {
-                    // #3100 slice 3: a balance-only purchase credit is still a purchase.
-                    case: { $in: ['$action', [...PURCHASE_CREDIT_ACTIONS]] },
-                    then: 'purchase',
-                  },
-                  {
-                    case: {
-                      $regexMatch: {
-                        input: { $ifNull: ['$action', ''] },
-                        regex: '^reward_quest_social:',
-                      },
-                    },
-                    then: 'social',
-                  },
-                ],
-                default: 'other',
-              },
-            },
-          },
-        },
-        {
-          $facet: {
-            summary: [
-              { $match: { type: 'add' } },
-              {
-                $group: {
-                  _id: null,
-                  events: { $sum: 1 },
-                  pointsIssued: { $sum: numericMongoField('$point') },
-                  uniqueEarners: { $addToSet: '$user_id' },
-                },
-              },
-              {
-                $project: {
-                  _id: 0,
-                  events: 1,
-                  pointsIssued: 1,
-                  uniqueEarners: { $size: '$uniqueEarners' },
-                },
-              },
-            ],
-            byCategory: [
-              { $match: { type: 'add' } },
-              {
-                $group: {
-                  _id: '$category',
-                  events: { $sum: 1 },
-                  pointsIssued: { $sum: numericMongoField('$point') },
-                },
-              },
-              { $sort: { events: -1, _id: 1 } },
-            ],
-            revoked: [
-              { $match: { type: 'remove' } },
-              {
-                $group: {
-                  _id: null,
-                  events: { $sum: 1 },
-                  points: { $sum: numericMongoField('$point') },
-                },
-              },
-            ],
-          },
-        },
-      ]),
+      // #6402 Part 11b: the catalogue and engagement reads keep their
+      // places, sent when the list is awaited.
+      this.engagement.questCounts(now, window.current),
+      this.engagement.clickInsights(window.current),
+      this.engagement.catalogueHealth(),
+      this.engagement.topFavourites(window.current),
+      this.engagement.rewardInsights(window.current),
       // #3680: members who joined in the period before, for the New members
       // Up/Down line.
       window.prior
