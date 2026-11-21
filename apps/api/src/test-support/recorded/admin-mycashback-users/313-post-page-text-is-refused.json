@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/list-mycashback-users",
+    "body": {
+      "page": "abc"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "205",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cd-WATuOp9yAMYUi3OGgwBmbbhQLMY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must not be greater than 10000, page must not be less than 1, page must be an integer number",
+      "timestamp": "2026-11-15T10:13:00.000Z",
+      "path": "/admin/list-mycashback-users"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "commands": [],
+    "rows": {},
+    "activity": [],
+    "userService": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/list-mycashback-users -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

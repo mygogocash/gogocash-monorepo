@@ -1,0 +1,5 @@
+# A 12-character text is no ObjectId for bson 7, so a step that sends one records a refusal
+
+- Lesson: With bson 7.3.3 (mongoose 9.11.4, mongodb 7.8.0) `Types.ObjectId.isValid('abcdefghijkl')` is false and `new Types.ObjectId('abcdefghijkl')` throws; a 12-byte id is made from a Buffer. So a recorded step that sends 12 characters to a route that runs `requireObjectId` records the 400 "not valid", not a lookup, a search guard written as `Types.ObjectId.isValid(search)` is the same test as `/^[0-9a-f]{24}$/i`, and a decoy row stored under the id of those 12 bytes cannot kill that mutant. Probe the rule with a one-line node script before naming a step after what a code comment says, and name the guard mutant result-equivalent in the mutant table.
+- Why: In #6865 step 1 the plan named a 12-character id that should reach `findById` (a 404) and a decoy `_id` made by `new Types.ObjectId('abcdefghijkl')`; the first run of the spec died at load with "input must be a 24 character hex string, 12 byte Uint8Array, or an integer", and the update-user step with that id answers 400.
+- Source: #6865
