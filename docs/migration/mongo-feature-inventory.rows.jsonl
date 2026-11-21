@@ -64,7 +64,7 @@
 
 {"file":"apps/api/src/admin/member-summary/member-summary.mongo.adapter.ts","aggregations":[{"enclosing":"MongoMemberSummaryAdapter.conversionTotals","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoMemberSummaryAdapter.withdrawalTotals","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}]}
 
-{"file":"apps/api/src/admin/membership/membership-summary.service.ts","aggregations":[{"enclosing":"MembershipSummaryService.paidThisMonth","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"MembershipSummaryService.ledgerRecording","ordinal":1,"via":"indexes","target":""}]}
+{"file":"apps/api/src/admin/membership/membership-summary.mongo.adapter.ts","aggregations":[{"enclosing":"MongoMembershipSummaryAdapter.listChargedMemberIds","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"}],"rawDriverCalls":[{"enclosing":"MongoMembershipSummaryAdapter.listLedgerIndexes","ordinal":1,"via":"indexes","target":""}]}
 
 {"file":"apps/api/src/admin/membership/membership.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoMembershipAdapter.assignTier","count":1},{"kind":"find-and-update","enclosing":"MongoMembershipAdapter.cancel","count":1},{"kind":"find-and-update","enclosing":"MongoMembershipAdapter.findByIdAndUpdate","count":1},{"kind":"increment","enclosing":"MongoMembershipAdapter.bumpAssignmentFence","count":1},{"kind":"populate","enclosing":"MongoMembershipAdapter.assignTier","count":1},{"kind":"populate","enclosing":"MongoMembershipAdapter.listNewestFirst","count":2}]}
 

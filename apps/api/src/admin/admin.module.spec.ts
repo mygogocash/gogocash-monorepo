@@ -30,6 +30,7 @@ import { ADMIN_LOOKUP_PORT_PROVIDER } from './lookup/admin-lookup.mongo.adapter'
 import { AdminLookupService } from './lookup/admin-lookup.service';
 import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary/member-summary.mongo.adapter';
 import { WITHDRAWAL_DETAIL_PORT_PROVIDER } from './withdrawal-detail/withdrawal-detail.mongo.adapter';
+import { MEMBERSHIP_SUMMARY_PORT_PROVIDER } from './membership/membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership/membership-summary.service';
 import { Membership } from './membership/schemas/membership.schema';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
@@ -220,14 +221,18 @@ describe('AdminModule member read ports (#6402 Part 6)', () => {
 });
 
 /*
- * #4361 (BE-02, page 26): the membership summary. Its service injects the
- * Membership, User and GoGoPass billing ledger models. AdminModule must
+ * #4361 (BE-02, page 26): the membership summary. It reads the Membership and
+ * GoGoPass billing ledger models through its port's adapter (#6402 Part 21b)
+ * and the User model through UserReadPort. AdminModule must
  * register the ledger model itself: GoGoPassBillingLedgerDataModule keeps its
  * own registration to itself. A missing one stops the boot; this names it.
  */
 describe('AdminModule membership summary wiring', () => {
   it('provides the summary service and registers every model it reads', () => {
     expect(providersOf(AdminModule)).toContain(MembershipSummaryService);
+    expect(providersOf(AdminModule)).toContain(
+      MEMBERSHIP_SUMMARY_PORT_PROVIDER,
+    );
     for (const name of [
       Membership.name,
       User.name,

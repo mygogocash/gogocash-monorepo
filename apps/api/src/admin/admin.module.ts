@@ -97,6 +97,7 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 // Phase 4B: Membership
 import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
+import { MEMBERSHIP_SUMMARY_PORT_PROVIDER } from './membership/membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership/membership-summary.service';
 import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
@@ -701,6 +702,9 @@ import {
     ReferralAttributionRepairService,
     MembershipService,
     MembershipSummaryService,
+    // #6402 Part 21b: the membership summary's port (Membership and
+    // GoGoPassBillingEvent models).
+    MEMBERSHIP_SUMMARY_PORT_PROVIDER,
     // #6402 Part 21: the membership tiers' and memberships' port (User,
     // MembershipTier and Membership models). Each tier save, delete and
     // change runs in TRANSACTION_PORT_PROVIDER, listed below.

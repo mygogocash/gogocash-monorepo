@@ -485,7 +485,6 @@ describeLocalMongo('Admin User list reads, recorded (#6399 Part 0c)', () => {
     return new MembershipSummaryService(
       {} as never,
       port(users),
-      {} as never,
     ) as unknown as {
       scopedMemberIds(
         search: string | undefined,
