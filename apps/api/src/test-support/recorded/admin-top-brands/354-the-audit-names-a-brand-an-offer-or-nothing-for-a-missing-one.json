@@ -1,0 +1,517 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/top-brands",
+    "body": {
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000001",
+          "cashback": ""
+        },
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": ""
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": ""
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "401",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"191-kExp8ICMmqgWDElZ1neHEbJyYXg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "brands": [
+        {
+          "offerId": "24b001000000000000000001",
+          "brandId": "24b002000000000000000001",
+          "cashback": ""
+        },
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": ""
+        }
+      ],
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000001",
+          "brandId": "24b002000000000000000001",
+          "cashback": ""
+        },
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": ""
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b001000000000000000003",
+          "cashback": ""
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_name": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b002000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "topbrandconfigs",
+        "filter": {},
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            },
+            "__v": 0,
+            "market": "TH"
+          },
+          "$set": {
+            "brands": [
+              {
+                "offerId": "24b001000000000000000001",
+                "brandId": "24b002000000000000000001",
+                "cashback": ""
+              },
+              {
+                "offerId": "24b001000000000000000003",
+                "cashback": ""
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "offerId": "24b001000000000000000001",
+                "brandId": "24b002000000000000000001",
+                "cashback": ""
+              },
+              {
+                "offerId": "24b001000000000000000003",
+                "cashback": ""
+              }
+            ],
+            "brandsMobile": [
+              {
+                "offerId": "24b001000000000000000003",
+                "cashback": ""
+              }
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": false,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "extra_store": true,
+            "updatedAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "extra_store": true,
+          "_id": {
+            "$nin": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              }
+            ]
+          }
+        },
+        "update": {
+          "$set": {
+            "extra_store": false,
+            "updatedAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000003"
+              },
+              {
+                "$oid": "24b001000000000000000002"
+              },
+              {
+                "$oid": "24b001000000000000000062"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "offer_name": 1,
+          "brand_id": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b002000000000000000001"
+              },
+              {
+                "$oid": "24b002000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_name": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find brands {\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b002000000000000000001\"},{\"$oid\":\"24b002000000000000000002\"}]}},\"projection\":{\"_id\":1,\"brand_name\":1}}",
+      "find brands {\"find\":\"brands\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b002000000000000000001\"}]}},\"projection\":{\"_id\":1,\"brand_name\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"},{\"$oid\":\"24b001000000000000000002\"},{\"$oid\":\"24b001000000000000000062\"}]}},\"projection\":{\"_id\":1,\"offer_name\":1,\"brand_id\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"brand_id\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"projection\":{\"_id\":1,\"offer_name\":1,\"brand_id\":1}}",
+      "findAndModify topbrandconfigs {\"findAndModify\":\"topbrandconfigs\",\"query\":{},\"remove\":false,\"new\":false,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T10:54:00.000Z\"},\"__v\":0,\"market\":\"TH\"},\"$set\":{\"brands\":[{\"offerId\":\"24b001000000000000000001\",\"brandId\":\"24b002000000000000000001\",\"cashback\":\"\"},{\"offerId\":\"24b001000000000000000003\",\"cashback\":\"\"}],\"brandsDesktop\":[{\"offerId\":\"24b001000000000000000001\",\"brandId\":\"24b002000000000000000001\",\"cashback\":\"\"},{\"offerId\":\"24b001000000000000000003\",\"cashback\":\"\"}],\"brandsMobile\":[{\"offerId\":\"24b001000000000000000003\",\"cashback\":\"\"}],\"updatedAt\":{\"$date\":\"2026-11-15T10:54:00.000Z\"}}}}",
+      "update offers {\"update\":\"offers\",\"updates\":[{\"q\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"u\":{\"$set\":{\"extra_store\":true,\"updatedAt\":{\"$date\":\"2026-11-15T10:54:00.000Z\"}}},\"multi\":true}],\"ordered\":true}",
+      "update offers {\"update\":\"offers\",\"updates\":[{\"q\":{\"extra_store\":true,\"_id\":{\"$nin\":[{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000003\"}]}},\"u\":{\"$set\":{\"extra_store\":false,\"updatedAt\":{\"$date\":\"2026-11-15T10:54:00.000Z\"}}},\"multi\":true}],\"ordered\":true}"
+    ],
+    "rows": {
+      "topbrandconfigs": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b004000000000000000001"
+            },
+            "brands": [
+              {
+                "brandId": "24b002000000000000000001",
+                "cashback": "",
+                "offerId": "24b001000000000000000001"
+              },
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000003"
+              }
+            ],
+            "brandsDesktop": [
+              {
+                "brandId": "24b002000000000000000001",
+                "cashback": "",
+                "offerId": "24b001000000000000000001"
+              },
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000003"
+              }
+            ],
+            "brandsMobile": [
+              {
+                "cashback": "",
+                "offerId": "24b001000000000000000003"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            }
+          }
+        }
+      ],
+      "offers": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b001000000000000000001"
+            },
+            "brand_id": {
+              "$oid": "24b002000000000000000001"
+            },
+            "commission_store": 4,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": true,
+            "merchant_id": 2401,
+            "offer_id": 2401,
+            "offer_name": "Synthetic Programme 1",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b001000000000000000003"
+            },
+            "commission_store": 2,
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": true,
+            "merchant_id": 2403,
+            "offer_id": 2403,
+            "offer_name": "Synthetic Programme 3",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24b001000000000000000008"
+            },
+            "countries_iso": [
+              "TH"
+            ],
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "extra_store": false,
+            "merchant_id": 2408,
+            "offer_id": 2408,
+            "offer_name": "Synthetic Programme 8",
+            "source": "involve",
+            "status": "approved",
+            "updatedAt": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af98f480305060402000001"
+            },
+            "action": "top_brands.saved",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_type": "top_brands",
+            "metadata": {
+              "brands_desktop": [
+                {
+                  "brand_id": "24b002000000000000000001",
+                  "name": "Synthetic Brand 1",
+                  "offer_id": "24b001000000000000000001"
+                },
+                {
+                  "name": "Synthetic Programme 3",
+                  "offer_id": "24b001000000000000000003"
+                }
+              ],
+              "brands_mobile": [
+                {
+                  "name": "Synthetic Programme 3",
+                  "offer_id": "24b001000000000000000003"
+                }
+              ],
+              "previous_brands_desktop": [
+                {
+                  "brand_id": "24b002000000000000000002",
+                  "name": "Synthetic Brand 2",
+                  "offer_id": "24b001000000000000000002"
+                },
+                {
+                  "name": "",
+                  "offer_id": "24b001000000000000000062"
+                }
+              ],
+              "previous_brands_mobile": [
+                {
+                  "name": "Synthetic Programme 3",
+                  "offer_id": "24b001000000000000000003"
+                }
+              ],
+              "scope_kind": "hq"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:54:00.000Z"
+            },
+            "summary": "Saved top brands"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

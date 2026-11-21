@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home",
+    "body": {
+      "link_1": "https://shop.example.invalid/new"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-djYacqN5UWWrCk+A3AQDOel5ZYI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:02:00.000Z",
+      "path": "/admin/banner-home"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-home -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "Banner",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "market": "TH"
+          }
+        ]
+      }
+    ]
+  }
+}

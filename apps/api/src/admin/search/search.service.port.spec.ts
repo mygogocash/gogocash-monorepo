@@ -36,13 +36,12 @@ function setUp() {
     deleteBlacklistEntry: jest.fn(),
     importBlacklist: jest.fn(),
   } satisfies Record<PortMethod, jest.Mock>;
-  const boostModel = {};
-  const offerModel = {};
+  // The rules half is not called here (#6402 Part 25b's spec covers it).
+  const rules = {};
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
   const service = new SearchService(
     port as never,
-    boostModel as never,
-    offerModel as never,
+    rules as never,
     adminActivity as never,
   );
   /** Every port call and audit append, in the order made. */

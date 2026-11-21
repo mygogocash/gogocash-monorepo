@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-specific-page/all-brands"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "598",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"256-R5ObOg3H7gT53//Nchfn2kVart4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "link_3": "",
+      "link_4": "",
+      "link_5": "",
+      "link_kind_3": "external",
+      "link_kind_4": "external",
+      "link_kind_5": "external",
+      "_id": "24b00300000000000000006d",
+      "target": "all-brands",
+      "image_1": "https://media.example.invalid/banner-specific-page/seed-9-1.png",
+      "image_2": "https://media.example.invalid/banner-specific-page/seed-9-2.png",
+      "link_1": "https://shop.example.invalid/page-9/1",
+      "link_2": "wallet",
+      "link_kind_1": "external",
+      "link_kind_2": "app",
+      "enabled_1": true,
+      "enabled_2": false,
+      "start_date_1": "2026-10-01",
+      "end_date_1": "2026-10-31",
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-01T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-brands",
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-brands\",\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/top-brands",
+    "body": {
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000001"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-KKTjUfvQf+IwbyPQphtRQQgMt7o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "brandsDesktop.0.cashback must be a string",
+      "timestamp": "2026-11-15T10:23:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/top-brands -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

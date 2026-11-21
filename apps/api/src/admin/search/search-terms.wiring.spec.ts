@@ -2,13 +2,11 @@ import { SELF_DECLARED_DEPS_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
-import { Offer } from 'src/offer/schemas/offer.schema';
-
 import { AdminModule } from '../admin.module';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { SearchBlacklist } from './schemas/blacklist.schema';
-import { SearchBoostRule } from './schemas/boost-rule.schema';
 import { FeaturedSearchTerm } from './schemas/featured-term.schema';
+import { SearchRulesPort } from './search-rules.port';
 import {
   MongoSearchTermsAdapter,
   SEARCH_TERMS_PORT_PROVIDER,
@@ -60,23 +58,17 @@ describe("the search terms port's wiring (#6402 Part 25a)", () => {
       'design:paramtypes',
       SearchService,
     ) as unknown[];
+    // #6402 Part 25b put the rules port second, in place of its two models.
     expect(params).toEqual([
       SearchTermsPort,
-      expect.any(Function),
-      expect.any(Function),
+      SearchRulesPort,
       AdminActivityService,
     ]);
-    const declared = (
-      (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, SearchService) ??
-        []) as Array<{ index: number; param: unknown }>
-    )
-      .sort((a, b) => a.index - b.index)
-      .map((entry) => entry.param);
-    // The two models Part 25b moves.
-    expect(declared).toEqual([
-      getModelToken(SearchBoostRule.name),
-      getModelToken(Offer.name),
-    ]);
+    const declared = (Reflect.getMetadata(
+      SELF_DECLARED_DEPS_METADATA,
+      SearchService,
+    ) ?? []) as unknown[];
+    expect(declared).toEqual([]);
   });
 
   it('provides the port by its MongoDB adapter', async () => {

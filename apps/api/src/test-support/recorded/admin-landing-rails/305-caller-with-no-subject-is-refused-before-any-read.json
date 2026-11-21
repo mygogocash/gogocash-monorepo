@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails",
+    "body": {
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Sent trending",
+          "link": "/sent/trending",
+          "position": 0,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000001",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-pGYDPJVjcnN3wNMSa/eIY9kYUPc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-11-15T10:05:00.000Z",
+      "path": "/admin/landing-rails"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/landing-rails -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

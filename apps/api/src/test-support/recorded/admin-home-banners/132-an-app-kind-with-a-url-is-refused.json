@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-home",
+    "body": {
+      "link_3": "https://shop.example.invalid/x",
+      "link_kind_3": "app"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-h0Ivz3C+dTXPhMnsGQyfdkaKqhA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "link_3 must be a known in-app destination when link_kind_3 is \"app\"",
+      "timestamp": "2026-11-15T07:12:00.000Z",
+      "path": "/admin/banner-home"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-home -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

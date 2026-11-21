@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/banner-home?market=VN"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-+OT+KxbQgyfPeZpgfKwDA1DCM+A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T09:41:00.000Z",
+      "path": "/admin/banner-home?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/banner-home?market=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": [
+      {
+        "model": "Banner",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "market": "VN"
+          }
+        ]
+      }
+    ]
+  }
+}

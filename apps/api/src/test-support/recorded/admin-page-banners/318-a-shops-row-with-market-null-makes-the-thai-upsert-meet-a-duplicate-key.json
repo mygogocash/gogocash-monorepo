@@ -1,0 +1,142 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/all-shops",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24b"
+    },
+    "body": "--SyntheticBoundary24b\r\nContent-Disposition: form-data; name=\"image_1\"; filename=\"synthetic-staged-1.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of synthetic-staged-1.png\r\n--SyntheticBoundary24b--\r\n"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-80uohnyeNPZ/TnbIFPseaD6xDhY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:18:00.000Z",
+      "path": "/admin/banner-specific-page/all-shops"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": "TH"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": {
+            "$exists": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "specific_page_banners",
+        "filter": {
+          "target": "all-shops",
+          "market": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$setOnInsert": {
+            "createdAt": {
+              "$date": "2026-11-15T10:18:00.000Z"
+            },
+            "__v": 0,
+            "link_4": "",
+            "link_5": "",
+            "link_kind_4": "external",
+            "link_kind_5": "external"
+          },
+          "$set": {
+            "target": "all-shops",
+            "image_1": "https://media.example.invalid/banner-specific-page/synthetic-staged-1.png",
+            "link_1": "",
+            "link_kind_1": "external",
+            "link_2": "",
+            "link_kind_2": "external",
+            "link_3": "",
+            "link_kind_3": "external",
+            "updatedAt": {
+              "$date": "2026-11-15T10:18:00.000Z"
+            }
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":\"TH\"},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}",
+      "find specific_page_banners {\"find\":\"specific_page_banners\",\"filter\":{\"target\":\"all-shops\",\"market\":{\"$exists\":false}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify specific_page_banners {\"findAndModify\":\"specific_page_banners\",\"query\":{\"target\":\"all-shops\",\"market\":{\"$exists\":false}},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T10:18:00.000Z\"},\"__v\":0,\"link_4\":\"\",\"link_5\":\"\",\"link_kind_4\":\"external\",\"link_kind_5\":\"external\"},\"$set\":{\"target\":\"all-shops\",\"image_1\":\"https://media.example.invalid/banner-specific-page/synthetic-staged-1.png\",\"link_1\":\"\",\"link_kind_1\":\"external\",\"link_2\":\"\",\"link_kind_2\":\"external\",\"link_3\":\"\",\"link_kind_3\":\"external\",\"updatedAt\":{\"$date\":\"2026-11-15T10:18:00.000Z\"}}}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-specific-page/all-shops -> 500: Plan executor error during findAndModify :: caused by :: E11000 duplicate key error collection: recorded_<database>.specific_page_banners index: uniq_specific_page_banner_target_market dup key: { target: \"all-shops\", market: null }",
+          "MongoServerError: Plan executor error during findAndModify :: caused by :: E11000 duplicate key error collection: recorded_<database>.specific_page_banners index: uniq_specific_page_banner_target_market dup key: { target: \"all-shops\", market: null }"
+        ]
+      }
+    ],
+    "media": [
+      [
+        "upload",
+        {
+          "field": "image_1",
+          "name": "synthetic-staged-1.png",
+          "type": "image/png",
+          "size": 47
+        },
+        "banner-specific-page",
+        "ok"
+      ],
+      [
+        "deleteStored",
+        "https://media.example.invalid/banner-specific-page/synthetic-staged-1.png",
+        "ok"
+      ]
+    ],
+    "failures": []
+  }
+}

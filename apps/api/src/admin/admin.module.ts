@@ -106,12 +106,14 @@ import { FeatureStatusService } from './feature-status/feature-status.service';
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
 import { SubscriptionsService } from './subscriptions/subscriptions.service';
 import { SUBSCRIPTION_PLANS_PORT_PROVIDER } from './subscriptions/subscription-plans.mongo.adapter';
+import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions/subscriptions.mongo.adapter';
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
 import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
+import { SEARCH_RULES_PORT_PROVIDER } from './search/search-rules.mongo.adapter';
 import { SEARCH_TERMS_PORT_PROVIDER } from './search/search-terms.mongo.adapter';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
@@ -698,10 +700,15 @@ import {
     // the transaction port each plan save and its activity event run in.
     SUBSCRIPTION_PLANS_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
+    // #6402 Part 22b: the subscriptions' port (Subscription model).
+    SUBSCRIPTIONS_PORT_PROVIDER,
     DiscoverService,
     DISCOVER_SECTION_PORT_PROVIDER,
     SearchService,
     SEARCH_TERMS_PORT_PROVIDER,
+    // #6402 Part 25b: the search rules, the boost rules and their shop reads
+    // (SearchBoostRule and Offer models).
+    SEARCH_RULES_PORT_PROVIDER,
     CommissionManagementService,
     // #6402 Part 41: the commission brand list, Get best rate and Save link
     // port (Offer and FeeRate models).

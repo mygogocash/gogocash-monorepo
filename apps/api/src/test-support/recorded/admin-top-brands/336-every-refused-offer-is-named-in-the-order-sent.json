@@ -1,0 +1,101 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/top-brands",
+    "body": {
+      "brandsDesktop": [
+        {
+          "offerId": "24b001000000000000000006",
+          "cashback": ""
+        },
+        {
+          "offerId": "24b001000000000000000001",
+          "cashback": ""
+        },
+        {
+          "offerId": "24b001000000000000000004",
+          "cashback": ""
+        }
+      ],
+      "brandsMobile": [
+        {
+          "offerId": "24b001000000000000000005",
+          "cashback": ""
+        },
+        {
+          "offerId": "24b001000000000000000063",
+          "cashback": ""
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "248",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f8-wPPLsVumYHgyz1xzix6qFUUH2/0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Disabled or missing offers cannot be top brands: 24b001000000000000000006, 24b001000000000000000004, 24b001000000000000000005, 24b001000000000000000063",
+      "timestamp": "2026-11-15T10:36:00.000Z",
+      "path": "/admin/top-brands"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "24b001000000000000000006"
+              },
+              {
+                "$oid": "24b001000000000000000001"
+              },
+              {
+                "$oid": "24b001000000000000000004"
+              },
+              {
+                "$oid": "24b001000000000000000005"
+              },
+              {
+                "$oid": "24b001000000000000000063"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "status": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find offers {\"find\":\"offers\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"24b001000000000000000006\"},{\"$oid\":\"24b001000000000000000001\"},{\"$oid\":\"24b001000000000000000004\"},{\"$oid\":\"24b001000000000000000005\"},{\"$oid\":\"24b001000000000000000063\"}]}},\"projection\":{\"_id\":1,\"disabled\":1,\"status\":1,\"countries_iso\":1,\"countries\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/top-brands -> 400: Disabled or missing offers cannot be top brands: 24b001000000000000000006, 24b001000000000000000004, 24b001000000000000000005, 24b001000000000000000063",
+          "BadRequestException: Disabled or missing offers cannot be top brands: 24b001000000000000000006, 24b001000000000000000004, 24b001000000000000000005, 24b001000000000000000063"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

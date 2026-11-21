@@ -1,0 +1,180 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/landing-rails",
+    "body": {
+      "rails": [
+        {
+          "railId": "trending",
+          "title": "Sent trending",
+          "link": "/sent/trending",
+          "position": 0,
+          "enabled": true,
+          "brandsDesktop": [
+            {
+              "offerId": "24b001000000000000000064",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000065",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000066",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000067",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000068",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000069",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000006a",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000006b",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000006c",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000006d",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000006e",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000006f",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000070",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000071",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000072",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000073",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000074",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000075",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000076",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000077",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000078",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000079",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000007a",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000007b",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000007c",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000007d",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000007e",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b00100000000000000007f",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000080",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000081",
+              "cashback": ""
+            },
+            {
+              "offerId": "24b001000000000000000082",
+              "cashback": ""
+            }
+          ],
+          "brandsMobile": [
+            {
+              "offerId": "24b001000000000000000003",
+              "cashback": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-nKsQzJm12xrFkl1zPGLlBxdCru0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "rails.0.brandsDesktop must contain no more than 30 elements",
+      "timestamp": "2026-11-15T10:28:00.000Z",
+      "path": "/admin/landing-rails"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/landing-rails -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

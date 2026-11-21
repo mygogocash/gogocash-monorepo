@@ -15,6 +15,11 @@ import type { SearchTermsPort } from './search-terms.port';
  * - Every read by id and every write has a decoy row stored BEFORE the row it
  *   targets, so a call that loses its id reaches the decoy, and each test
  *   checks the decoy is untouched.
+ * - The id no row has sorts below every stored term and entry, and each
+ *   unknown-id test stores a row above it, so a read or a write whose id
+ *   clause is widened upward (`_id: { $gte: id }`) reaches that row and
+ *   fails. The decoy stored before each target catches an id clause that is
+ *   dropped or widened downward (`$lte`).
  * - The import's one filter, the term, has decoys that differ from the
  *   imported word in case alone, each next to a row that matches it.
  * - Each list pins its sort with rows stored against it, values of every
@@ -47,8 +52,12 @@ const hexOf = (prefix: string, n: number) =>
 const termId = (n: number) => hexOf('6425a1', n);
 /** A blacklist entry's id, as the port takes and answers it. */
 const entryId = (n: number) => hexOf('6425b2', n);
-/** An id no stored row has. */
-const NO_SUCH_ID = hexOf('6425ff', 1);
+/**
+ * An id no stored row has. It sorts below every stored term (`6425a1...`)
+ * and entry (`6425b2...`), so an adapter that widens an id clause upward
+ * (`_id: { $gte: id }`) finds a stored row for it (#6858 review L1).
+ */
+const NO_SUCH_ID = hexOf('6425a0', 1);
 
 /** A stored featured term with every field the schema has. */
 function term(n: number, overrides: Row = {}): Row {
@@ -253,9 +262,10 @@ export function describeSearchTermsPortContract(
     });
 
     describe('featuredTerm', () => {
-      it('answers the term with this id with every stored field, and not the term stored before it', async () => {
+      it('answers the term with this id with every stored field, an inactive one too, and not the term stored before it', async () => {
+        // Inactive, so a read that adds `is_active: { $ne: false }` fails (#6852 L1).
         const legacy = without(
-          term(2),
+          term(2, { is_active: false }),
           'sort_order',
           'createdAt',
           'updatedAt',
@@ -270,6 +280,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('answers null for an id no term has', async () => {
+        // Term 1 sorts above this id, so a read widened to `$gte` finds it.
         await harness.store('featured', term(1));
         await harness.store(
           'blacklist',
@@ -287,23 +298,25 @@ export function describeSearchTermsPortContract(
     });
 
     describe('updateFeaturedTerm', () => {
-      it('sets exactly the given fields and the update time on the term with this id, and answers it after the write', async () => {
-        await harness.store('featured', term(1), term(2));
+      it('sets exactly the given fields and the update time on the term with this id, an inactive one too, and answers it after the write', async () => {
+        // Inactive, so a write that adds `is_active: { $ne: false }` fails (#6852 L1).
+        const target = term(2, { is_active: false });
+        await harness.store('featured', term(1), target);
 
         const { value: updated, window } = await timed(() =>
           port.updateFeaturedTerm(termId(2), {
             sort_order: 7,
-            is_active: false,
+            is_active: true,
           }),
         );
 
         expect(updated).toEqual({
-          ...answered(term(2)),
+          ...answered(target),
           sort_order: 7,
-          is_active: false,
+          is_active: true,
           updatedAt: expect.any(Date),
         });
-        expectExactPortRow(updated, Object.keys(term(2)));
+        expectExactPortRow(updated, Object.keys(target));
         expectWrittenWithin(updated!.updatedAt, window);
         expect(await harness.stored('featured')).toEqual([
           answered(term(1)),
@@ -312,7 +325,12 @@ export function describeSearchTermsPortContract(
       });
 
       it('moves only the update time when no field is given, or a stored value is given again', async () => {
-        await harness.store('featured', term(1), term(2), term(3));
+        await harness.store(
+          'featured',
+          term(1),
+          term(2, { is_active: false }),
+          term(3),
+        );
 
         const { value: none, window } = await timed(() =>
           port.updateFeaturedTerm(termId(2), {}),
@@ -323,7 +341,7 @@ export function describeSearchTermsPortContract(
         });
 
         expect(none).toEqual({
-          ...answered(term(2)),
+          ...answered(term(2, { is_active: false })),
           updatedAt: expect.any(Date),
         });
         expectWrittenWithin(none!.updatedAt, window);
@@ -351,6 +369,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('answers null for an id no term has, and writes and creates nothing', async () => {
+        // Term 1 sorts above this id, so a write widened to `$gte` changes it.
         await harness.store('featured', term(1));
 
         await expect(
@@ -376,8 +395,14 @@ export function describeSearchTermsPortContract(
     });
 
     describe('deleteFeaturedTerm', () => {
-      it('deletes the term with this id and not the term stored before it', async () => {
-        await harness.store('featured', term(1), term(2), term(3));
+      it('deletes the term with this id, an inactive one too, and not the term stored before it', async () => {
+        // Inactive, so a delete that adds `is_active: { $ne: false }` fails (#6852 L1).
+        await harness.store(
+          'featured',
+          term(1),
+          term(2, { is_active: false }),
+          term(3),
+        );
 
         await port.deleteFeaturedTerm(termId(2));
 
@@ -387,6 +412,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('changes nothing for an id no term has, and does not fail', async () => {
+        // Term 1 sorts above this id, so a delete widened to `$gte` removes it.
         await harness.store('featured', term(1));
 
         await expect(
@@ -403,9 +429,14 @@ export function describeSearchTermsPortContract(
     });
 
     describe('reorderFeaturedTerms', () => {
-      it('gives each listed term its position and the update time, and leaves the others', async () => {
+      it('gives each listed term its position and the update time, inactive ones too, and leaves the others', async () => {
+        // Terms 1, 3 and 4 are inactive, so a reorder whose filter adds
+        // `is_active: { $ne: false }` fails (#6852 L1).
         const rows = [1, 2, 3, 4, 5, 6].map((n) =>
-          term(n, { sort_order: 10 + n }),
+          term(n, {
+            sort_order: 10 + n,
+            ...([1, 3, 4].includes(n) ? { is_active: false } : {}),
+          }),
         );
         await harness.store('featured', ...rows);
 
@@ -438,6 +469,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('changes and creates nothing for an id no term has, and still places the others', async () => {
+        // Term 1 sorts above this id, so a filter widened to `$gte` moves it.
         await harness.store('featured', term(1), term(2));
 
         await port.reorderFeaturedTerms([NO_SUCH_ID, termId(2)]);
@@ -613,6 +645,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('answers null for an id no entry has', async () => {
+        // Entry 1 sorts above this id, so a read widened to `$gte` finds it.
         await harness.store('blacklist', entry(1));
         await harness.store(
           'featured',
@@ -641,6 +674,7 @@ export function describeSearchTermsPortContract(
       });
 
       it('changes nothing for an id no entry has, and does not fail', async () => {
+        // Entry 1 sorts above this id, so a delete widened to `$gte` removes it.
         await harness.store('blacklist', entry(1));
 
         await expect(
@@ -713,26 +747,34 @@ export function describeSearchTermsPortContract(
         expect(kept).toEqual(seeded.map(answered));
       });
 
-      it('moves only the update time of a listed word, keeps its reason, and counts it as touched', async () => {
+      it('moves only the update time of a listed word, with a reason or none, keeps it, and counts it as touched', async () => {
         const seeded = [
           entry(1, { term: 'Synthetic Spam' }),
           entry(2, { term: 'synthetic spam', reason: 'synthetic abuse' }),
           entry(3, { term: 'synthetic spam ' }),
+          // Stored with no reason, so a filter that adds
+          // `reason: { $exists: true }` adds a twin instead (#6852 L1).
+          without(entry(4, { term: 'synthetic bare' }), 'reason'),
         ];
         await harness.store('blacklist', ...seeded);
 
         const { value: result, window } = await timed(() =>
-          port.importBlacklist(['synthetic spam'], 'bulk import'),
+          port.importBlacklist(
+            ['synthetic spam', 'synthetic bare'],
+            'bulk import',
+          ),
         );
 
-        expect(result).toStrictEqual({ inserted: 0, touched: 1 });
+        expect(result).toStrictEqual({ inserted: 0, touched: 2 });
         const stored = await harness.stored('blacklist');
         expect(stored).toEqual([
           answered(seeded[0]),
           { ...answered(seeded[1]), updatedAt: expect.any(Date) },
           answered(seeded[2]),
+          { ...answered(seeded[3]), updatedAt: expect.any(Date) },
         ]);
         expectWrittenWithin(stored[1].updatedAt, window);
+        expectWrittenWithin(stored[3].updatedAt, window);
       });
 
       it('adds the new words and touches the listed ones in one import, and counts each', async () => {
