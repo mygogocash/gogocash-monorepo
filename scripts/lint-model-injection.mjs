@@ -239,6 +239,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'admin/find-campaign',
   'admin/affiliate-catalog',
   'admin/commission-management',
+  // #6404 Part 1b: four files. The billing service, the GoGoPass index
+  // readiness check, the ledger writer and the ledger's member reader read
+  // and write only through their ports. User is owned by another module and
+  // injected only inside the adapters (#6402 question 2, option A). The rest
+  // of customer-billing has not moved (#6404 Steps 5 and 6).
+  'customer-billing/customer-billing.service.ts',
+  'customer-billing/gogopass-index-readiness.service.ts',
+  'customer-billing/gogopass-billing-ledger.service.ts',
+  'customer-billing/gogopass-billing-member-data.service.ts',
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
