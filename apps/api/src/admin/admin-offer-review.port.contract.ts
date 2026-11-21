@@ -893,13 +893,17 @@ export function describeAdminOfferReviewPortContract(
       };
 
       it("answers the programme's versions, newest first and by id within one instant, past a decoy for each clause stored first", async () => {
-        // Two share an instant and are stored lower id first, so only the
-        // `_id` tie-break (not the order stored) puts 5 before 4.
+        // Two pairs share an instant each: 4 and 5 are stored lower id first,
+        // 7 and 6 higher id first. A store answers ties in the order stored
+        // (the fake) or the reverse (MongoDB's index scan), so only the `_id`
+        // tie-break puts the higher id first in both pairs on every store.
         const wanted = [
           version(4, at('04T00:00:00.000')),
           version(1, at('02T00:00:00.000')),
           version(5, at('04T00:00:00.000')),
           version(3, at('03T00:00:00.000')),
+          version(7, at('01T12:00:00.000')),
+          version(6, at('01T12:00:00.000')),
         ];
         await h.store(
           'terms',
@@ -917,7 +921,14 @@ export function describeAdminOfferReviewPortContract(
           ...wanted,
         );
         await expect(port.offerTermsVersions(KEY)).resolves.toStrictEqual(
-          [wanted[2], wanted[0], wanted[3], wanted[1]].map(asRow),
+          [
+            wanted[2],
+            wanted[0],
+            wanted[3],
+            wanted[1],
+            wanted[4],
+            wanted[5],
+          ].map(asRow),
         );
       });
 

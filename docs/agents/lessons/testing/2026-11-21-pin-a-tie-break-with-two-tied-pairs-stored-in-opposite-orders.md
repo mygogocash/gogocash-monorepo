@@ -1,0 +1,5 @@
+# Pin a sort's tie-break with two tied pairs stored in opposite orders
+
+- Lesson: To make a dropped tie-break (`.sort({ effective_from: -1, _id: -1 })` losing `_id`) fail a contract on every store, store two pairs that tie on the first key: one pair lower id first, the other higher id first. One pair is not enough: an in-memory fake's stable sort answers ties in the order stored, while MongoDB, serving the sort from an index scan in reverse, answers them in reverse insertion order, so whichever way the single pair is stored, one store passes the mutant.
+- Why: #6402 Part 42's terms-history contract first stored the tied pair higher id first, and mutant `TV-sort-tie-drop` passed the fake; stored lower id first, it passed MongoDB (the stamp index `{ scope, offer_source, offer_id, effective_from }` serves the sort). With both pairs it fails `answers the programme's versions, newest first and by id within one instant` on both stores.
+- Source: #6402 (Part 42, `apps/api/src/admin/admin-offer-review.port.contract.ts`)
