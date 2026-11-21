@@ -7,9 +7,9 @@
   },
   "counts": {
     "opening": 58,
-    "wrapper": 45,
+    "wrapper": 46,
     "wrapper-caller": 92,
-    "unresolved": 61
+    "unresolved": 64
   },
   "wrappers": [
     {
@@ -24,6 +24,11 @@
     },
     {
       "name": "runInOneUnit",
+      "file": "admin/brand-grouping/brand-grouping.unit.ts",
+      "reach": "function"
+    },
+    {
+      "name": "runInOneUnitWithTx",
       "file": "admin/brand-grouping/brand-grouping.unit.ts",
       "reach": "function"
     },
@@ -477,19 +482,21 @@
       "enclosing": "BrandGroupingService.apply",
       "via": "inOneUnit",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "groupingModel",
-        "offerModel",
-        "routeModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "holdInvolveDuplicates",
         "this.activity.appendRequired",
-        "this.mediaRegistry.touchAttachInSession"
+        "this.mediaRegistry.touchAttachInSession",
+        "this.port.countRoutesToLink",
+        "this.port.createBrand",
+        "this.port.createGrouping",
+        "this.port.holdDuplicates",
+        "this.port.moveLink",
+        "this.port.setBrandMedia",
+        "this.port.touchLiveBrand",
+        "this.sessionOf"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -497,25 +504,33 @@
       "enclosing": "BrandGroupingService.undo",
       "via": "inOneUnit",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "groupingModel",
-        "offerModel",
-        "routeModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "duplicateHeldElsewhere",
-        "holdInvolveDuplicates",
-        "this.activity.appendRequired"
+        "this.activity.appendRequired",
+        "this.port.copyBrand",
+        "this.port.countGroupingsMovingOut",
+        "this.port.countLinks",
+        "this.port.countRoutes",
+        "this.port.deleteBrand",
+        "this.port.duplicateHeldElsewhere",
+        "this.port.holdDuplicates",
+        "this.port.involveFieldsOf",
+        "this.port.markUndone",
+        "this.port.moveLink",
+        "this.port.reinsertBrand",
+        "this.port.restoreBrandMedia",
+        "this.port.revertLink",
+        "this.port.touchLiveBrand",
+        "this.sessionOf"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper",
       "file": "admin/brand-grouping/brand-grouping.service.ts",
       "enclosing": "BrandGroupingService.inOneUnit",
-      "via": "runInOneUnit",
+      "via": "runInOneUnitWithTx",
       "ordinal": 1,
       "models": [],
       "collections": [],
@@ -529,6 +544,19 @@
       "file": "admin/brand-grouping/brand-grouping.unit.ts",
       "enclosing": "runInOneUnit > enforced",
       "via": "withIntegrityMutation",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/brand-grouping/brand-grouping.unit.ts",
+      "enclosing": "runInOneUnitWithTx > enforced",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
       "models": [],
       "collections": [],

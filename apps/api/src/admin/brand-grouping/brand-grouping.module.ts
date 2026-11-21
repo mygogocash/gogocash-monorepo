@@ -16,6 +16,7 @@ import { AdminRoleModule } from '../roles/admin-role.module';
 import { RolesGuard } from '../roles.guard';
 import { AdminScopeModule } from '../scope/admin-scope.module';
 import { BrandGroupingController } from './brand-grouping.controller';
+import { BRAND_GROUPING_PORT_PROVIDER } from './brand-grouping.mongo.adapter';
 import { BrandGrouping, BrandGroupingSchema } from './brand-grouping.schema';
 import { BrandGroupingService } from './brand-grouping.service';
 import { BrandJoinController } from './brand-join.controller';
@@ -27,7 +28,9 @@ import { BrandJoinService } from './brand-join.service';
  * and Create brand's one join of a partner link with Undo (#5486 slice C),
  * which shares grouping's write unit. Self-contained: its own controllers,
  * services and guards. Re-declaring Offer / Brand / BrandRoute here yields
- * the same connection-bound models the owning modules use.
+ * the same connection-bound models the owning modules use. The grouping
+ * service reads and writes them through `BrandGroupingPort` (#6402 Part 37);
+ * the brand join (Part 38) still injects the models itself.
  */
 @Module({
   imports: [
@@ -46,6 +49,7 @@ import { BrandJoinService } from './brand-join.service';
   ],
   controllers: [BrandGroupingController, BrandJoinController],
   providers: [
+    BRAND_GROUPING_PORT_PROVIDER,
     BrandGroupingService,
     BrandJoinService,
     AuthAdminGuard,

@@ -6,7 +6,7 @@
 
 {"module":"admin/affiliate-catalog","calls":1,"inTransaction":0}
 
-{"module":"admin/brand-grouping","calls":64,"inTransaction":12}
+{"module":"admin/brand-grouping","calls":54,"inTransaction":5}
 
 {"module":"admin/brand-match","calls":3,"inTransaction":0}
 
