@@ -67,6 +67,12 @@ const INDEX_ON_EXISTING_TABLE =
   "CREATE INDEX members_email_idx ON members (email);\n";
 // U+0085 (NEL): Rust's trim removes it, JavaScript's trim() does not.
 const NEL = String.fromCodePoint(0x85);
+// What the script says of a named ignore that holds one of Squawk's aliases.
+const ALIAS_REFUSED =
+  "names require-timeout-settings, which is not the name of what Squawk ignores for it: " +
+  "name require-lock-timeout and require-statement-timeout";
+const SPELLING_REFUSED =
+  "names prefer-timestamptz, which is not the name of what Squawk ignores for it: name prefer-timestamp-tz";
 
 // The fixtures: what takes a table lock is refused, a safe file passes
 
@@ -278,6 +284,85 @@ test("lists a named ignore only on one -- line, where the listing is every rule 
   assert.deepEqual(refusedForm("SELECT 'squawk-ignore' || '-file';\n"), ["1 squawk-ignore' || '-file';"], "a word inside a string");
 });
 
+test("refuses an alias, a name that is not what Squawk ignores for it, however the list spells it (#6845 re-check 2, F5)", async () => {
+  const { scanDirectives } = await loadLinter();
+  const listed = (text) =>
+    scanDirectives(text)
+      .filter((found) => !found.refused)
+      .map((found) => `${found.line} ${found.directive}`);
+  const refusedAlias = (text) =>
+    scanDirectives(text)
+      .filter((found) => found.refused === ALIAS_REFUSED)
+      .map((found) => `${found.line} ${found.directive}`);
+  // Squawk splits the rule list on commas, trims each name with Rust's
+  // whitespace set and matches it exactly (find_ignores, Rule::try_from). Then
+  // it adds what Rule::expands_to gives for the name.
+  assert.deepEqual(refusedAlias("-- squawk-ignore require-timeout-settings\n"), ["1 squawk-ignore require-timeout-settings"]);
+  assert.deepEqual(refusedAlias("-- squawk-ignore-file require-timeout-settings -- why\n"), ["1 squawk-ignore-file require-timeout-settings"]);
+  assert.deepEqual(
+    refusedAlias("-- squawk-ignore-filerequire-timeout-settings\n"),
+    ["1 squawk-ignore-filerequire-timeout-settings"],
+    "no space after the word",
+  );
+  assert.deepEqual(
+    refusedAlias("-- squawk-ignore ban-drop-table,require-timeout-settings\n"),
+    ["1 squawk-ignore ban-drop-table,require-timeout-settings"],
+    "not the first name",
+  );
+  assert.deepEqual(
+    refusedAlias("-- squawk-ignore ban-drop-table ,\trequire-timeout-settings\t, renaming-column\n"),
+    ["1 squawk-ignore ban-drop-table ,\\u{9}require-timeout-settings\\u{9}, renaming-column"],
+    "tabs around the name",
+  );
+  assert.deepEqual(
+    refusedAlias(`-- squawk-ignore ban-drop-table,${NEL}require-timeout-settings${String.fromCodePoint(0xa0)}\n`),
+    ["1 squawk-ignore ban-drop-table,\\u{85}require-timeout-settings"],
+    "Rust's whitespace around the name",
+  );
+  assert.deepEqual(refusedAlias("-- squawk-ignore ,require-timeout-settings,\n"), ["1 squawk-ignore ,require-timeout-settings,"], "empty names");
+  assert.deepEqual(
+    refusedAlias("SELECT '--'; -- squawk-ignore require-timeout-settings\n"),
+    ["1 squawk-ignore require-timeout-settings"],
+    "after SQL on the line",
+  );
+  // The second spelling of a rule name is an alias too: Squawk prints the rule
+  // as prefer-timestamp-tz, never as prefer-timestamptz.
+  assert.deepEqual(
+    scanDirectives("-- squawk-ignore ban-drop-table, prefer-timestamptz\n").map((found) => `${found.directive} ${found.refused}`),
+    [`squawk-ignore ban-drop-table, prefer-timestamptz ${SPELLING_REFUSED}`],
+  );
+  // The first alias in the list is the one named.
+  assert.deepEqual(
+    scanDirectives("-- squawk-ignore prefer-timestamptz, require-timeout-settings\n").map((found) => found.refused),
+    [SPELLING_REFUSED],
+  );
+  // The printed names are listed: that is what each refusal asks for.
+  assert.deepEqual(
+    listed("-- squawk-ignore-file require-lock-timeout, require-statement-timeout, prefer-timestamp-tz\n"),
+    ["1 squawk-ignore-file require-lock-timeout, require-statement-timeout, prefer-timestamp-tz"],
+  );
+  // A name that is not the alias to Squawk is listed as before: Squawk reports
+  // it as an unknown name (unused-ignore) and ignores nothing for it.
+  for (const [text, directive, why] of [
+    ["-- squawk-ignore require-timeout-settings-too\n", "squawk-ignore require-timeout-settings-too", "a longer name"],
+    ["-- squawk-ignore Require-Timeout-Settings\n", "squawk-ignore Require-Timeout-Settings", "Squawk matches the case"],
+    ["-- squawk-ignore require-timeout-settings ban-drop-table\n", "squawk-ignore require-timeout-settings ban-drop-table", "two words are one unknown name"],
+    [
+      `-- squawk-ignore require-timeout-settings${String.fromCodePoint(0x200b)}\n`,
+      "squawk-ignore require-timeout-settings\\u{200b}",
+      "U+200B is not whitespace to Rust",
+    ],
+  ]) {
+    assert.deepEqual(listed(text), [`1 ${directive}`], why);
+    assert.deepEqual(refusedAlias(text), [], why);
+  }
+  // In any other form the ignore is refused for its form, as before.
+  assert.deepEqual(
+    scanDirectives("/* squawk-ignore-file require-timeout-settings */\n").map((found) => found.refused),
+    ["may ignore more rules than the script can list: write the ignore on one `--` line"],
+  );
+});
+
 // The probes of #6845's re-check (F4). In a block comment Squawk reads the rule
 // list on past the line end and ignores require-concurrent-index-creation, while
 // the script listed only the first line, printed "clean" and exited 0.
@@ -316,6 +401,75 @@ for (const [probe, what, text, read] of [
     );
   });
 }
+
+// The probes of #6845's re-check 2 (F5). Squawk 2.72.0 reads the alias
+// require-timeout-settings as require-lock-timeout and require-statement-timeout
+// and ignores both, while the script listed the alias as written, printed
+// "clean" and exited 0. Each test first shows that Squawk does so: it reports
+// nothing for the probe, and the rules named here for a control copy whose
+// directive word is neutralised (`squawk-` to `squawk_`, the same length). The
+// last probe is the second spelling of prefer-timestamp-tz, found the same way.
+const NO_TIMEOUTS = "ALTER TABLE members ADD COLUMN nickname text;\n";
+for (const [title, probe, text, read, ignored, refused = ALIAS_REFUSED] of [
+  [
+    "refuses Squawk's alias require-timeout-settings in a file ignore (#6845 re-check probe g1)",
+    "g1",
+    `-- squawk-ignore-file require-timeout-settings\n${NO_TIMEOUTS}`,
+    "squawk-ignore-file require-timeout-settings",
+    ["require-lock-timeout@2", "require-statement-timeout@2"],
+  ],
+  [
+    "refuses Squawk's alias require-timeout-settings in a line ignore (#6845 re-check probe g1b)",
+    "g1b",
+    `-- squawk-ignore require-timeout-settings\n${NO_TIMEOUTS}`,
+    "squawk-ignore require-timeout-settings",
+    ["require-lock-timeout@2", "require-statement-timeout@2"],
+  ],
+  [
+    "refuses Squawk's alias require-timeout-settings next to another rule (#6845 re-check probe g1c)",
+    "g1c",
+    `-- squawk-ignore-file require-timeout-settings, require-concurrent-index-creation\n${INDEX_ON_EXISTING_TABLE}`,
+    "squawk-ignore-file require-timeout-settings, require-concurrent-index-creation",
+    ["require-concurrent-index-creation@2", "require-lock-timeout@2", "require-statement-timeout@2"],
+  ],
+  [
+    "refuses prefer-timestamptz, the second spelling of prefer-timestamp-tz (#6845 fix round 3, probe d7)",
+    "d7",
+    `-- squawk-ignore-file prefer-timestamptz\n${TIMEOUTS}CREATE TABLE notes (id bigint PRIMARY KEY, written_at timestamp);\n`,
+    "squawk-ignore-file prefer-timestamptz",
+    ["prefer-timestamp-tz@4"],
+    SPELLING_REFUSED,
+  ],
+]) {
+  test(title, async () => {
+    const { lintMigrations } = await loadLinter();
+    const file = scratchFile(`probe-${probe}.sql`, text);
+    const control = scratchFile(`probe-${probe}-control.sql`, text.replaceAll("squawk-", "squawk_"));
+    const squawkReports = (target) =>
+      lintMigrations({ files: [target] })
+        .findings.map((finding) => `${finding.rule}@${finding.line}`)
+        .sort();
+    assert.deepEqual(squawkReports(file), [], "Squawk obeys the alias");
+    assert.deepEqual(squawkReports(control), ignored, "and these are the rules it ignores for it");
+    const { status, out } = lint([file]);
+    assert.equal(status, 1, out);
+    assert.ok(out.includes(`probe-${probe}.sql:1 ${read} ${refused}\n`), out);
+    assert.doesNotMatch(out, /ignore in use/);
+  });
+}
+
+test("lists an ignore that names the two timeout rules, as the alias refusal asks", () => {
+  const file = scratchFile(
+    "named-timeout-rules.sql",
+    `-- squawk-ignore-file require-lock-timeout, require-statement-timeout -- the runner sets both\n${NO_TIMEOUTS}`,
+  );
+  const { status, out } = lint([file]);
+  assert.equal(status, 0, out);
+  assert.match(
+    out,
+    /ignore in use: \S*named-timeout-rules\.sql:1 squawk-ignore-file require-lock-timeout, require-statement-timeout\n/,
+  );
+});
 
 // The probes of #6845's review (F1). Raw Squawk reports nothing for any of
 // these files, because it obeys the directive, while a regex reading of the
@@ -598,4 +752,18 @@ test("fails closed when Squawk is not installed, or reports another version", as
 
   const installed = ensureSquawk({ toolDir });
   assert.equal(installed.version, "2.72.0");
+});
+
+test("stops on a Squawk pin the alias table was not read at (#6845 re-check 2, F5)", async () => {
+  const { ensureSquawk } = await loadLinter();
+  // A bumped tool folder whose binary reports the new pin: all that is stale is
+  // the script's table of Squawk's aliases, read from Squawk's source at 2.72.0.
+  const bumped = join(scratch, "bumped-pin");
+  mkdirSync(join(bumped, "node_modules/squawk-cli/js/bin"), { recursive: true });
+  writeFileSync(join(bumped, "package.json"), JSON.stringify({ devDependencies: { "squawk-cli": "2.73.0" } }));
+  writeFileSync(join(bumped, "node_modules/squawk-cli/js/bin/squawk"), 'console.log("squawk 2.73.0");\n');
+  assert.throws(
+    () => ensureSquawk({ toolDir: bumped, install: false }),
+    /pins squawk-cli 2\.73\.0, but the script read Squawk's aliases at 2\.72\.0: read them again/,
+  );
 });

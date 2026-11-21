@@ -50,8 +50,9 @@
 //                                     prisma CLI's @prisma/config copy)
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, matchesGlob, posix, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, matchesGlob, posix, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
@@ -1872,43 +1873,145 @@ function rootContextDockerfiles() {
   return [...files].sort();
 }
 
-// The build-context sources of one COPY or ADD line, in the shell form or the
-// exec (JSON) form. A --from= copy reads another stage or image, not the context.
+// THE COPY CHECK reads a Dockerfile as BuildKit's parser does, checked against
+// moby/buildkit at tag dockerfile/1.29.0 (frontend/dockerfile/parser and
+// instructions). Of a copy from the build context it reads only the plain
+// forms and refuses the rest, so it errs toward a false alarm. It reads no
+// further than a --from=<name> flag: that copy takes nothing from the context
+// (#6845 re-check 2, N4: the first version joined only a backslash followed by
+// \n).
+
+// Go's unicode.IsSpace, the set BuildKit trims from the start of a line. Code
+// points, not escapes, so no editor turns them into raw characters.
+const GO_SPACE = new Set([
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003,
+  0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+]);
+
+function trimStartGo(text) {
+  let start = 0;
+  while (start < text.length && GO_SPACE.has(text.charCodeAt(start))) start += 1;
+  return text.slice(start);
+}
+
+// A Dockerfile's lines as the parser takes them: split at \n, a byte-order
+// mark dropped from the first, and every \r dropped from the end of each.
+function dockerfileLines(dockerfile) {
+  const text = dockerfile.startsWith(String.fromCodePoint(0xfeff)) ? dockerfile.slice(1) : dockerfile;
+  return text.split("\n").map((line) => line.replace(/\r+$/, ""));
+}
+
+// The lines that set the `escape` parser directive (`# escape=<character>`),
+// wherever they stand: Docker obeys one only above the first instruction. With
+// it another character continues a line, and the joins below would not be
+// Docker's.
+function escapeDirectives(dockerfile) {
+  return dockerfileLines(dockerfile).filter((line) => {
+    const comment = trimStartGo(line);
+    return comment.startsWith("#") && /^escape\s*=/i.test(trimStartGo(comment.slice(1)));
+  });
+}
+
+// A line that continues on the next, with the default escape character: it
+// ends in a backslash, spaces and tabs after it allowed, and no other backslash
+// right before it.
+const CONTINUED = /(?:^|[^\\])\\[ \t]*$/;
+
+// The instruction that would start at each line, joined as the parser joins
+// one: the first line loses its leading whitespace, a continued line loses its
+// backslash and takes the next line as it is, with nothing between them, and
+// the comment lines and blank lines inside a continuation are skipped. Starting
+// at every line reads more than Docker does (the inside of a RUN, a heredoc's
+// body), never less: where an instruction starts cannot hide it.
+function instructionsAt(dockerfile) {
+  const lines = dockerfileLines(dockerfile);
+  const skipped = (line) => ["", "#"].includes(trimStartGo(line).slice(0, 1));
+  return lines.map((first, start) => {
+    let line = trimStartGo(first);
+    let text = "";
+    let next = start;
+    while (CONTINUED.test(line)) {
+      text += line.replace(/\\[ \t]*$/, "");
+      next += 1;
+      while (next < lines.length && skipped(lines[next])) next += 1;
+      if (next === lines.length) return text;
+      line = lines[next];
+    }
+    return text + line;
+  });
+}
+
+// The COPY and ADD instructions of a Dockerfile.
+function copyLines(dockerfile) {
+  return instructionsAt(dockerfile).filter((line) => /^(COPY|ADD)\s/i.test(line));
+}
+
+// A COPY or ADD the test can read: tabs, spaces and printable ASCII only. The
+// parser splits an instruction at ASCII whitespace and reads its flags byte by
+// byte, and Go's whitespace is not JavaScript's, so any other character could
+// move a word between the flags and the sources: after a no-break space the
+// parser reads no flag, and `--from=*` is then a source.
+const PLAIN_TEXT = /^[\t -~]*$/;
+
+// A flag the test can read: no quote and no backslash. The parser removes both
+// from a flag, so `--from=""` is an empty --from.
+const READABLE_FLAG = /^--[!#-&(-[\]-~]*$/;
+
+// The arguments of a COPY or ADD after its flags: the exec (JSON) form when
+// they are a JSON list of strings, the shell form otherwise, as the parser
+// falls back.
+function copyArguments(rest) {
+  if (rest.startsWith("[")) {
+    try {
+      const list = JSON.parse(rest);
+      if (Array.isArray(list) && list.every((item) => typeof item === "string")) return list;
+    } catch {
+      // not JSON: the shell form
+    }
+  }
+  return rest.split(/\s+/);
+}
+
+// The build-context sources of one COPY or ADD instruction. A --from=<name>
+// copy reads another stage or image, not the context; an empty --from= reads
+// the context. A flag the test cannot read is returned as a source, which
+// toolsCopies refuses.
 function contextSources(line) {
   let rest = line.trim().replace(/^(COPY|ADD)\s+/i, "");
   while (rest.startsWith("--")) {
     const [flag] = rest.split(/\s/, 1);
-    if (/^--from=/i.test(flag)) return [];
     rest = rest.slice(flag.length).trimStart();
+    if (flag === "--") break;
+    if (!READABLE_FLAG.test(flag)) return [flag];
+    if (/^--from=./.test(flag)) return [];
   }
-  const args = rest.startsWith("[") ? JSON.parse(rest) : rest.split(/\s+/);
-  return args.slice(0, -1);
+  return copyArguments(rest).slice(0, -1);
 }
 
+// A source the test can read: a path, or a `*` or `?` pattern, which
+// reachesTools matches against the folder. Docker expands variables in a
+// source and removes quotes and backslashes from it (`"."` and `\.` are `.`),
+// so any other character could spell the whole context or tools.
+const READABLE_SOURCE = /^[\w./*?-]+$/;
+
 // A source that is the whole context (`.`, `./`, `/`), or whose top folder is
-// a pattern that matches tools (`*`, `t*`, `[t]ools`), copies tools/ in.
+// a pattern that matches tools (`*`, `t*`, `t?ols`), copies tools/ in.
 function reachesTools(source) {
   const top = posix.normalize(source).replace(/^\/+|\/+$/g, "").split("/")[0];
   return top === "" || top === "." || top === ".." || matchesGlob("tools", top);
 }
 
-// The COPY and ADD lines of a Dockerfile, continued lines joined.
-function copyLines(dockerfile) {
-  return dockerfile
-    .replace(/\\\n/g, " ")
-    .split("\n")
-    .filter((line) => /^\s*(COPY|ADD)\s/i.test(line));
-}
-
-// The COPY and ADD lines that could put tools/ into an image: one that names
-// tools, or whose source is the whole context, a pattern that matches tools/,
-// or a variable (`ARG SRC=.` then `COPY ${SRC} ./`), which this test cannot
-// resolve (#6845 re-check, N3).
+// The COPY and ADD instructions that could put tools/ into an image: one that
+// names tools, or with a source that is the whole context, a pattern that
+// matches tools/, or text this test cannot read: a character outside plain
+// ASCII, a variable (`ARG SRC=.` then `COPY ${SRC} ./`), a quote, a backslash
+// (#6845 re-checks N3, N4).
 function toolsCopies(dockerfile) {
   return copyLines(dockerfile).filter(
     (line) =>
+      !PLAIN_TEXT.test(line) ||
       /\btools\b/.test(line) ||
-      contextSources(line).some((source) => source.includes("$") || reachesTools(source)),
+      contextSources(line).some((source) => !READABLE_SOURCE.test(source) || reachesTools(source)),
   );
 }
 
@@ -1958,6 +2061,18 @@ function dockerignoreProblems(dockerignore) {
   return problems;
 }
 
+// The ignore files Docker can read for a build of one Dockerfile from `root`:
+// the root .dockerignore, and `<Dockerfile>.dockerignore` next to the
+// Dockerfile, which BuildKit reads instead of the root file when it exists
+// (frontend/dockerui/config.go at dockerfile/1.29.0). Both are checked, so
+// neither may let node_modules in (#6845 re-check 2, N4).
+function ignoreFileProblems(root, dockerfilePath) {
+  const own = `${dockerfilePath}.dockerignore`;
+  return [".dockerignore", ...(existsSync(resolve(root, own)) ? [own] : [])].flatMap((file) =>
+    dockerignoreProblems(readFileSync(resolve(root, file), "utf8")).map((problem) => `${file}: ${problem}`),
+  );
+}
+
 test("Dockerfile > no image built from the repository root copies tools/, and the root lockfile carries no Squawk package (#6408 Part 4)", () => {
   assert.ok(
     manifest.workspaces.every((pattern) => !matchesGlob("tools/squawk", pattern)),
@@ -1983,20 +2098,25 @@ test("Dockerfile > no image built from the repository root copies tools/, and th
   }
   for (const path of dockerfiles) {
     const dockerfile = readFileSync(resolve(repoRoot, path), "utf8");
+    assert.deepEqual(
+      escapeDirectives(dockerfile),
+      [],
+      `${path} sets the escape parser directive, so this test cannot tell which of its lines continue`,
+    );
     assert.ok(copyLines(dockerfile).length > 0, `${path} has COPY lines to check`);
     assert.deepEqual(
       toolsCopies(dockerfile),
       [],
-      `${path} copies tools/, the whole build context, a pattern that matches tools/, or a source from a variable`,
+      `${path} copies tools/, the whole build context, a pattern that matches tools/, or a source or flag this test cannot read`,
+    );
+    // What keeps the installed binary out of every root build context, whatever
+    // a Dockerfile copies: tools/squawk/node_modules never enters the context.
+    assert.deepEqual(
+      ignoreFileProblems(repoRoot, path),
+      [],
+      `the root .dockerignore, and a ${path}.dockerignore if there is one, must keep **/node_modules, and no line may put it back`,
     );
   }
-  // What keeps the installed binary out of every root build context, whatever a
-  // Dockerfile copies: tools/squawk/node_modules never enters the context.
-  assert.deepEqual(
-    dockerignoreProblems(readFileSync(resolve(repoRoot, ".dockerignore"), "utf8")),
-    [],
-    "the root .dockerignore must keep **/node_modules, and no line may put it back",
-  );
 });
 
 test("Dockerfile > the image guard refuses each planted way in: a copy of tools/, a source from a variable, node_modules put back (#6845 re-checks N1, N3)", () => {
@@ -2032,5 +2152,97 @@ test("Dockerfile > the image guard refuses each planted way in: a copy of tools/
     ["I6, after U+0085", `${kept}${String.fromCodePoint(0x85)}!tools/squawk\n`],
   ]) {
     assert.notDeepEqual(dockerignoreProblems(dockerignore), [], `${id} passed: ${JSON.stringify(dockerignore)}`);
+  }
+});
+
+test("Dockerfile > the image guard joins lines as Docker does and refuses what it cannot read: the escape directive, a quoted source, a Dockerfile's own ignore file (#6845 re-check 2, N4)", () => {
+  const NEL = String.fromCodePoint(0x85);
+  // X1: with `# escape=` and a backtick, a backtick continues a line, so the
+  // COPY below is `COPY . ./` to Docker and has no source for a reader that
+  // joins at backslashes. The directive is refused however it is spelt.
+  for (const [id, dockerfile] of [
+    ["X1", "# escape=`\nFROM scratch\nCOPY `\n  . ./\n"],
+    ["X1, no space", "#escape=`\n"],
+    ["X1, spaces and capitals", "  #  ESCAPE  =  `\n"],
+    ["X1, after a byte-order mark", `${String.fromCodePoint(0xfeff)}# escape=\`\n`],
+    ["X1, after U+0085", `${NEL}#${NEL}escape=\`\n`],
+    ["X1, with CRLF line ends", "# syntax=docker/dockerfile:1\r\n# escape=`\r\n"],
+    ["X1, below the first instruction, where Docker reads it as a comment", "FROM scratch\n# escape=`\n"],
+  ]) {
+    assert.notDeepEqual(escapeDirectives(dockerfile), [], `${id} passed: ${JSON.stringify(dockerfile)}`);
+  }
+  for (const dockerfile of ["# syntax=docker/dockerfile:1\n", "# escape hatch: see the README\n", "RUN echo '# escape=x'\n"]) {
+    assert.deepEqual(escapeDirectives(dockerfile), [], JSON.stringify(dockerfile));
+  }
+
+  // Each of these is `COPY . ./`, or a copy of tools/, to Docker.
+  for (const [id, dockerfile] of [
+    ["a space after the backslash", "COPY \\ \n  . ./\n"],
+    ["a tab after the backslash", "COPY \\\t\n  . ./\n"],
+    ["CRLF line ends", "COPY \\\r\n  . ./\r\n"],
+    ["a blank line inside the continuation", "COPY \\\n\n  . ./\n"],
+    ["a comment inside the continuation", "COPY \\\n  # why\n  . ./\n"],
+    ["a comment after U+0085 inside it, which Go trims", `COPY \\\n${NEL}# why\n  . ./\n`],
+    ["the instruction split over two lines", "CO\\\nPY . ./\n"],
+    ["the folder name split over two lines", "COPY to\\\nols ./x\n"],
+    ["whitespace before the instruction", "\t COPY . ./\n"],
+    ["a double-quoted source", 'COPY "." ./\n'],
+    ["a single-quoted source", "COPY '.' ./\n"],
+    ["an escaped source", "COPY \\. ./\n"],
+    ["a quoted folder name", 'COPY t"oo"ls ./x\n'],
+    ["a bracket pattern", "COPY [t]ools ./x\n"],
+    ["an empty --from", "COPY --from= . ./\n"],
+    ["an empty --from in quotes", 'COPY --from="" . ./\n'],
+    ["a source after --", "COPY -- --/.. ./x\n"],
+    // After a space that is not ASCII the parser reads no flag, so --from=* is
+    // a source, a pattern that may match nothing, and `.` is the whole context.
+    ["a no-break space before --from", `COPY ${String.fromCodePoint(0xa0)}--from=* . /app\n`],
+    ["a no-break space after a flag", `COPY --link ${String.fromCodePoint(0xa0)}--from=* . /app\n`],
+    ["U+FEFF before --from", `COPY ${String.fromCodePoint(0xfeff)}--from=* . /app\n`],
+    ["U+3000 before --from", `COPY ${String.fromCodePoint(0x3000)}--from=* . /app\n`],
+    // A false alarm, on the safe side: Docker reads this as one RUN, but every
+    // line is read as a possible start, so that no heredoc can hide one.
+    ["a line inside a continued RUN", "RUN echo \\\nCOPY . ./\n"],
+  ]) {
+    assert.notDeepEqual(toolsCopies(dockerfile), [], `${id} passed: ${JSON.stringify(dockerfile)}`);
+  }
+  // And these copy nothing of tools/ from the context.
+  for (const [id, dockerfile] of [
+    ["a continued copy of other files", "COPY package.json \\\n  package-lock.json ./\n"],
+    ["the same with CRLF line ends", "COPY package.json \\\r\n  package-lock.json ./\r\n"],
+    ["with a comment and a blank line inside", "COPY package.json \\\n  # the lockfile too\n\n  package-lock.json ./\n"],
+    ["with a comment after U+0085 inside", `COPY package.json \\\n${NEL}# the lockfile too\n  package-lock.json ./\n`],
+    ["a destination that ends in two backslashes, which continue nothing", "COPY apps/api ./apps/api\\\\\nRUN true\n"],
+    ["flags, then a copy from another stage", "COPY --link --from=build --chown=${UID}:${GID} /app/. ./\n"],
+    ["a pattern that cannot match tools", "COPY package*.json ./\n"],
+    ["the exec form", 'COPY ["apps/api", "./apps/api"]\n'],
+  ]) {
+    assert.deepEqual(toolsCopies(dockerfile), [], `${id} was refused: ${JSON.stringify(dockerfile)}`);
+  }
+
+  // X2: `<Dockerfile>.dockerignore` next to a Dockerfile, which BuildKit reads
+  // instead of the root .dockerignore for that build.
+  const kept = "**/node_modules\n!**/.env.example\n";
+  const root = mkdtempSync(join(tmpdir(), "image-guard-"));
+  try {
+    const own = "apps/api/Dockerfile.dockerignore";
+    mkdirSync(join(root, "apps/api"), { recursive: true });
+    writeFileSync(join(root, ".dockerignore"), kept);
+    writeFileSync(join(root, "apps/api/Dockerfile"), "FROM scratch\n");
+    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [], "only the root file");
+    writeFileSync(join(root, own), ".git\n");
+    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [`${own}: no **/node_modules line`], "X2");
+    writeFileSync(join(root, own), `${kept}!tools\n`);
+    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [`${own}: "!tools" puts node_modules back`]);
+    writeFileSync(join(root, own), kept);
+    assert.deepEqual(ignoreFileProblems(root, "apps/api/Dockerfile"), [], "one that keeps node_modules out is allowed");
+    writeFileSync(join(root, ".dockerignore"), ".git\n");
+    assert.deepEqual(
+      ignoreFileProblems(root, "apps/api/Dockerfile"),
+      [".dockerignore: no **/node_modules line"],
+      "the root file is still read",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -22,11 +22,20 @@
  * transaction, which is never true here. Both are refused, and so is a bare
  * `squawk-ignore`: Squawk 2.72.0 ignores nothing with it, but it reads as
  * "ignore everything". An ignore that names its rules is allowed only on one
- * `--` line (`-- squawk-ignore <rule>, <rule> -- why`), and is then listed with
- * every rule Squawk reads in it, so a review sees them all. Any other named
- * ignore is refused: in a block comment Squawk reads the rule list on past the
- * line end, so a listing of the first line could hide a rule (#6845 re-check,
- * F4).
+ * `--` line (`-- squawk-ignore <rule>, <rule> -- why`), and is then listed as
+ * written: its whole rule list, as Squawk reads it. Any other named ignore is
+ * refused: in a block comment Squawk reads the rule list on past the line end,
+ * so a listing of the first line could hide a rule (#6845 re-check, F4).
+ *
+ * A listed name must also be the name of the rule Squawk ignores for it, as
+ * Squawk prints that rule in a finding, so an alias is refused. Squawk 2.72.0
+ * has two. For `require-timeout-settings` it ignores `require-lock-timeout` and
+ * `require-statement-timeout`, and a listing of the alias would show neither
+ * (#6845 re-check 2, F5). `prefer-timestamptz` is a second spelling of
+ * `prefer-timestamp-tz`. The refusal says which names to write. With no alias,
+ * each listed name is either the printed name of the one rule Squawk ignores
+ * for it, or a name Squawk does not know: that one ignores nothing, and Squawk
+ * reports it (`unused-ignore`).
  *
  * The script does not parse comments: a regex that tried missed directives
  * that Squawk's lexer reads (#6845 review, F1). It reads every occurrence of
@@ -115,6 +124,29 @@ function rustTrim(text) {
   return text.slice(start, end);
 }
 
+// Squawk's aliases: each name it accepts in an ignore that is not the name it
+// prints for what it then ignores, with those printed names. There are two
+// kinds, both in crates/squawk_linter/src/lib.rs: an arm of Rule::expands_to (a
+// name that stands for other rules), and a name in TryFrom<&str> that Display
+// prints differently (a second spelling). Read at the Squawk version below;
+// ensureSquawk stops on any other pin, so a bump cannot skip reading them again
+// (tools/squawk/README.md, "Bump the version").
+const ALIASES_READ_AT = "2.72.0";
+const RULE_ALIASES = new Map([
+  ["require-timeout-settings", ["require-lock-timeout", "require-statement-timeout"]],
+  ["prefer-timestamptz", ["prefer-timestamp-tz"]],
+]);
+
+// The first alias in a rule list, read as Squawk's find_ignores reads the list
+// (crates/squawk_linter/src/ignore.rs): split on commas, each name trimmed with
+// Rust's whitespace set and matched exactly, case included.
+function aliasIn(rules) {
+  return rules
+    .split(",")
+    .map(rustTrim)
+    .find((name) => RULE_ALIASES.has(name));
+}
+
 // The one form whose rule list the script can show in full: `--` and then only
 // spaces or tabs before the word (so on the word's line), and no `*/` where its
 // list ends. If Squawk reads a directive there, it reads a `--` comment, which
@@ -157,15 +189,26 @@ export function scanDirectives(text) {
       continue;
     }
     const directive = visible(rustTrim(`${word}${rules}`));
-    if (onOneDashDashLine(text, match.index, RULE_LIST.lastIndex)) {
-      directives.push({ line, directive });
+    if (!onOneDashDashLine(text, match.index, RULE_LIST.lastIndex)) {
+      directives.push({
+        line,
+        directive,
+        refused: "may ignore more rules than the script can list: write the ignore on one `--` line",
+      });
       continue;
     }
-    directives.push({
-      line,
-      directive,
-      refused: "may ignore more rules than the script can list: write the ignore on one `--` line",
-    });
+    // On one `--` line the list is Squawk's list, so its names are Squawk's
+    // names. A listed alias would stand for a rule the line does not show.
+    const alias = aliasIn(rules);
+    if (alias) {
+      directives.push({
+        line,
+        directive,
+        refused: `names ${alias}, which is not the name of what Squawk ignores for it: name ${RULE_ALIASES.get(alias).join(" and ")}`,
+      });
+      continue;
+    }
+    directives.push({ line, directive });
   }
   return directives;
 }
@@ -203,6 +246,12 @@ export function ensureSquawk({ toolDir = TOOL_DIR, install = true } = {}) {
   const pin = JSON.parse(readFileSync(manifestPath, "utf8")).devDependencies?.["squawk-cli"];
   if (!/^\d+\.\d+\.\d+$/.test(pin ?? "")) {
     throw new ToolError(`${display(manifestPath)} must pin squawk-cli to an exact version, got ${JSON.stringify(pin)}`);
+  }
+  if (pin !== ALIASES_READ_AT) {
+    throw new ToolError(
+      `${display(manifestPath)} pins squawk-cli ${pin}, but the script read Squawk's aliases at ${ALIASES_READ_AT}: ` +
+        "read them again (tools/squawk/README.md, Bump the version)",
+    );
   }
   const shim = path.join(toolDir, SHIM);
   let reported = reportedVersion(shim);
