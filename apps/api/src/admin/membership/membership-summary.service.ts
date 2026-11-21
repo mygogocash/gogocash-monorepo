@@ -1,23 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import type {
   AdminV2MembershipSummary,
   AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 
-import {
-  mongoFilter,
-  requireObjectId,
-  requireOneOf,
-} from 'src/common/mongo-query';
+import { requireObjectId, requireOneOf } from 'src/common/mongo-query';
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from 'src/customer-billing/gogopass-billing-ledger.contract';
 import { isGoGoPassBillingLedgerEnabled } from 'src/customer-billing/gogopass-billing-ledger.service';
-import {
-  gogopassIndexMatches,
-  type GoGoPassIndexInfo,
-} from 'src/customer-billing/gogopass-index.contract';
-import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import { gogopassIndexMatches } from 'src/customer-billing/gogopass-index.contract';
 import { UserReadPort, type MemberTextSearch } from 'src/user/user-read.port';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
 import {
@@ -26,11 +17,15 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import {
-  ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
   noSummaryPart,
 } from '../summary/admin-v2-summary';
-import { Membership } from './schemas/membership.schema';
+import {
+  type MembershipSummaryMembers,
+  type MembershipSummaryMonth,
+  type MembershipSummaryPaidMembers,
+  MembershipSummaryPort,
+} from './membership-summary.port';
 
 /** The list's own query (`MembershipQueryDto`); `page` and `limit` are ignored. */
 export type MembershipSummaryQuery = {
@@ -40,9 +35,6 @@ export type MembershipSummaryQuery = {
   autoRenew?: 'true' | 'false';
 };
 
-type Filter = Record<string, any>;
-type MonthBounds = { monthStart: Date; nextMonthStart: Date };
-
 /**
  * The list's filters (`MembershipService.getMembers`), checked in its order:
  * `status` (refused unless active, cancelled or expired), `autoRenew` (an
@@ -51,10 +43,10 @@ type MonthBounds = { monthStart: Date; nextMonthStart: Date };
  * own.
  */
 function membershipListFilters(query: MembershipSummaryQuery): {
-  status: Filter;
-  rest: Filter;
+  status: { status?: string };
+  rest: { renews?: boolean; tierId?: string };
 } {
-  const status: Filter = {};
+  const status: { status?: string } = {};
   if (query.status) {
     status.status = requireOneOf(
       query.status,
@@ -62,73 +54,16 @@ function membershipListFilters(query: MembershipSummaryQuery): {
       'status',
     );
   }
-  const rest: Filter = {};
+  const rest: { renews?: boolean; tierId?: string } = {};
   if (query.autoRenew === 'true') {
-    rest.will_renew = true;
+    rest.renews = true;
   } else if (query.autoRenew === 'false') {
-    rest.will_renew = { $ne: true };
+    rest.renews = false;
   }
   if (query.tierId) {
-    rest.tier_id = requireObjectId(query.tierId, 'tier id');
+    rest.tierId = requireObjectId(query.tierId, 'tier id').toHexString();
   }
   return { status, rest };
-}
-
-/**
- * #4361 slice 8, owner question Q4 (option A, decided on 1 Nov 2026): the
- * memberships that ended in the month and have not come back. A member has
- * one row (unique `user_id`) and a return rewrites it to `active`, so a
- * stored `expired` or `cancelled` status means the member is still gone.
- * - `expired`, dated by `end_date`: the GoGoPass sync's expiry (the time ran
- *   out, a free trial that was not continued included) and an account
- *   deletion, which caps `end_date` at the deletion time
- *   (`GoGoPassAccountLifecycleService`). `benefits_terminated_at` and
- *   `provider_status` are not read: a member who left last month and then
- *   deleted the account left last month.
- * - `cancelled`, dated by `cancelled_at`: an admin cancel, which leaves
- *   `end_date` as it was.
- * Option B or C (auto-renew turned off; paying members only) reads the
- * billing record instead and replaces this filter.
- */
-function membershipLeftFilter({
-  monthStart,
-  nextMonthStart,
-}: MonthBounds): Filter {
-  return {
-    $or: [
-      {
-        status: 'expired',
-        end_date: { $gte: monthStart, $lt: nextMonthStart },
-      },
-      {
-        status: 'cancelled',
-        cancelled_at: { $gte: monthStart, $lt: nextMonthStart },
-      },
-    ],
-  };
-}
-
-/**
- * The billing ledger rows (#4069) that are a charge in the month: a first
- * payment or a renewal, above 0 (a free-trial start is an `initial` row at
- * 0), in production, dated by `purchased_at`, else `observed_at`.
- */
-function membershipChargeMatch({
-  monthStart,
-  nextMonthStart,
-}: MonthBounds): Filter {
-  return {
-    event_type: { $in: ['initial', 'renewal'] },
-    price_minor: { $gt: 0 },
-    environment: 'production',
-    $or: [
-      { purchased_at: { $gte: monthStart, $lt: nextMonthStart } },
-      {
-        purchased_at: null,
-        observed_at: { $gte: monthStart, $lt: nextMonthStart },
-      },
-    ],
-  };
 }
 
 function membershipSummaryBlock(
@@ -146,14 +81,16 @@ function membershipSummaryBlock(
   );
 }
 
+/**
+ * The Membership page's two frames (#4361). Since #6402 Part 21b it reads the
+ * memberships and the billing ledger only through `MembershipSummaryPort`, and
+ * the members through `UserReadPort`; it injects no model.
+ */
 @Injectable()
 export class MembershipSummaryService {
   constructor(
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
+    private readonly store: MembershipSummaryPort,
     private readonly users: UserReadPort,
-    @InjectModel(GoGoPassBillingEvent.name)
-    private readonly ledgerModel: Model<GoGoPassBillingEvent>,
   ) {}
 
   /**
@@ -175,14 +112,17 @@ export class MembershipSummaryService {
     now: Date,
     env: NodeJS.ProcessEnv = process.env,
   ): Promise<AdminV2SummaryResponse<AdminV2MembershipSummary>> {
-    const month = bangkokRewardPeriods(now);
+    const { monthStart, nextMonthStart } = bangkokRewardPeriods(now);
+    const month: MembershipSummaryMonth = { monthStart, nextMonthStart };
     const recording = await this.ledgerRecording(env);
     if (isEmptyCountryAssignment(access.countrySet)) {
       return membershipSummaryBlock(0, recording ? 0 : null, now);
     }
     const { status, rest } = membershipListFilters(query);
     const memberIds = await this.scopedMemberIds(query.search, access);
-    const scoped = memberIds ? { ...rest, user_id: { $in: memberIds } } : rest;
+    const scoped: MembershipSummaryMembers = memberIds
+      ? { ...rest, memberIds: memberIds.map((id) => id.toHexString()) }
+      : rest;
     const [left, paid] = await Promise.all([
       this.leftThisMonth(scoped, month),
       recording ? this.paidThisMonth({ ...status, ...scoped }, month) : null,
@@ -196,24 +136,13 @@ export class MembershipSummaryService {
    * `recording`), and every index its writer needs is built, as the writer
    * checks before each write (it records nothing until
    * `migrate:gogopass-billing-ledger` has run). A missing collection reads as
-   * not built; any other failure fails the call.
+   * not built (the port answers `'missing'`); any other failure fails the
+   * call.
    */
   private async ledgerRecording(env: NodeJS.ProcessEnv): Promise<boolean> {
     if (!isGoGoPassBillingLedgerEnabled(env)) return false;
-    let indexes: GoGoPassIndexInfo[];
-    try {
-      indexes =
-        (await this.ledgerModel.collection.indexes()) as GoGoPassIndexInfo[];
-    } catch (error) {
-      const mongoError = error as { code?: unknown; codeName?: unknown };
-      if (
-        mongoError?.code === 26 ||
-        mongoError?.codeName === 'NamespaceNotFound'
-      ) {
-        return false;
-      }
-      throw error;
-    }
+    const indexes = await this.store.listLedgerIndexes();
+    if (indexes === 'missing') return false;
     return GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES.every((required) =>
       indexes.some((index) => gogopassIndexMatches(index, required)),
     );
@@ -241,20 +170,20 @@ export class MembershipSummaryService {
     return ids.map((id) => new Types.ObjectId(String(id)));
   }
 
-  /** The left frame: `membershipLeftFilter` among the list's members. */
-  private leftThisMonth(members: Filter, month: MonthBounds): Promise<number> {
-    const leftMembers: Filter = {
-      $and: [members, membershipLeftFilter(month)],
-    };
-    return this.membershipModel
-      .countDocuments(mongoFilter(leftMembers))
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .exec();
+  /**
+   * The left frame: the list's members whose membership ended in the month
+   * and has not come back (`MembershipSummaryPort.countLeftInMonth`).
+   */
+  private leftThisMonth(
+    members: MembershipSummaryMembers,
+    month: MembershipSummaryMonth,
+  ): Promise<number> {
+    return this.store.countLeftInMonth(members, month);
   }
 
   /**
    * #4361 slice 8, owner question Q3 (option A, decided on 1 Nov 2026): the
-   * GoGoPass members charged in the month (`membershipChargeMatch`), among
+   * GoGoPass members charged in the month (`listChargedMemberIds`), among
    * the list's members (its `status` included). Each member counts once: the
    * count is of member rows. A charge with no member link (unlinked by an
    * erasure, or written while the account was pending deletion), or whose
@@ -265,28 +194,12 @@ export class MembershipSummaryService {
    * `paid_this_month`.
    */
   private async paidThisMonth(
-    members: Filter,
-    month: MonthBounds,
+    members: MembershipSummaryPaidMembers,
+    month: MembershipSummaryMonth,
   ): Promise<number> {
-    const charged = await this.ledgerModel
-      .aggregate<{ _id?: unknown }>(
-        [
-          { $match: membershipChargeMatch(month) },
-          { $group: { _id: '$user_id' } },
-        ],
-        { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
-      )
-      .exec();
-    const chargedIds = charged.flatMap((group) =>
-      group._id == null ? [] : [group._id],
-    );
+    const charged = await this.store.listChargedMemberIds(month);
+    const chargedIds = charged.flatMap((id) => (id == null ? [] : [id]));
     if (chargedIds.length === 0) return 0;
-    const chargedMembers: Filter = {
-      $and: [members, { user_id: { $in: chargedIds } }],
-    };
-    return this.membershipModel
-      .countDocuments(mongoFilter(chargedMembers))
-      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-      .exec();
+    return this.store.countChargedMembers(members, chargedIds);
   }
 }

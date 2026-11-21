@@ -276,6 +276,16 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // and Conversion are owned by other modules. All five are injected only
   // inside the adapter (#6402 question 2, option A).
   'admin/credit-scores',
+  // #6402 Part 21b: the admin membership tiers and memberships (Part 21,
+  // MembershipPort) and the membership summary (Part 21b,
+  // MembershipSummaryPort). Membership and MembershipTier are admin's own;
+  // User and GoGoPassBillingEvent are owned by other modules. All four are
+  // injected only inside the two adapters (#6402 question 2, option A). The
+  // tier writes' activity event is the one named exception below.
+  // `membership-tier-assignment-migration.ts` is a one-off backfill CLI that
+  // builds its own models with `mongoose.model` and injects nothing (Plan
+  // line 256).
+  'admin/membership',
 ]);
 
 /**
@@ -501,6 +511,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6402 Part 21b
+  {
+    file: 'admin/membership/membership.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 

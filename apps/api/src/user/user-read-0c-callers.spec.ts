@@ -97,7 +97,6 @@ describe('admin member searches call the User port', () => {
     const service = new MembershipSummaryService(
       {} as never,
       { [read.name]: read.fn } as never,
-      {} as never,
     ) as unknown as {
       scopedMemberIds(
         search: string | undefined,
