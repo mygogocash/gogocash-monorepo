@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "data": {
+        "name": "Synthetic Failing"
+      }
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "123",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7b-CwHmUnTvmdYhKxBR29kf8XWNR8A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T08:02:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "categories",
+        "document": {
+          "name": "Synthetic Failing",
+          "lifecycle_status": "active",
+          "revision": 1,
+          "createdAt": {
+            "$date": "2026-11-15T08:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T08:02:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "insert categories {\"insert\":\"categories\",\"documents\":[{\"name\":\"Synthetic Failing\",\"lifecycle_status\":\"active\",\"revision\":1,\"_id\":{\"$oid\":\"6af966f80305060402000001\"},\"createdAt\":{\"$date\":\"2026-11-15T08:02:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T08:02:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "categories": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af966f80305060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T08:02:00.000Z"
+            },
+            "lifecycle_status": "active",
+            "name": "Synthetic Failing",
+            "revision": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T08:02:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

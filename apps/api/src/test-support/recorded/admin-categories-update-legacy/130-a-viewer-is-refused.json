@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "body": {
+      "name": "Synthetic Books"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "210",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d2-EMeJtz4W7YKCx4sChBU2tQMyLIM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-11-15T07:10:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

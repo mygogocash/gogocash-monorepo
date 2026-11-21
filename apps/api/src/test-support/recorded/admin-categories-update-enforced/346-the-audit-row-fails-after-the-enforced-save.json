@@ -1,0 +1,364 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "body": {
+      "name": "Synthetic Books"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-p5dZXL9syOqcKGmjIbm3bUAqBkA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T10:46:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          },
+          "lifecycle_status": "active"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$ne": {
+              "$oid": "24c001000000000000000002"
+            }
+          },
+          "name_normalized": "synthetic books"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "synthetic books",
+          "tombstoned": true
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "synthetic books",
+          "active": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source_key": "synthetic books",
+          "category_id": {
+            "$ne": {
+              "$oid": "24c001000000000000000002"
+            }
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          },
+          "lifecycle_status": "active",
+          "revision": 1
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "name": "Synthetic Books",
+            "name_normalized": "synthetic books",
+            "updatedAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_category_sources",
+        "filter": {
+          "source": "legacy",
+          "source_key": "synthetic books"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "category_id": {
+              "$oid": "24c001000000000000000002"
+            },
+            "source": "legacy",
+            "source_key": "synthetic books",
+            "request_key": "legacy-category-rename:00000000-0000-4000-8000-000000000001",
+            "active": true,
+            "tombstoned": false,
+            "revision": 1,
+            "createdAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "legacy-category-media:24c001000000000000000002:v1"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$ne\":{\"$oid\":\"24c001000000000000000002\"}},\"name_normalized\":\"synthetic books\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"},\"lifecycle_status\":\"active\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find policy_category_sources {\"find\":\"policy_category_sources\",\"filter\":{\"source_key\":\"synthetic books\",\"active\":false},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find policy_category_sources {\"find\":\"policy_category_sources\",\"filter\":{\"source_key\":\"synthetic books\",\"category_id\":{\"$ne\":{\"$oid\":\"24c001000000000000000002\"}}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find policy_category_sources {\"find\":\"policy_category_sources\",\"filter\":{\"source_key\":\"synthetic books\",\"tombstoned\":true},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\",\"status\":\"ready\",\"migration_version\":2},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "find policy_media_cleanup {\"find\":\"policy_media_cleanup\",\"filter\":{\"request_key\":{\"$eq\":\"legacy-category-media:24c001000000000000000002:v1\"},\"status\":\"pending\",\"reconciliation_required\":{\"$ne\":true},\"reason\":{\"$in\":[\"precommit-failure\",\"replaced-after-commit\",\"retired-purge\",\"content-delete\",\"category-purge\",\"legacy-category-replaced\",\"offer-replaced\"]}}}",
+      "findAndModify categories {\"findAndModify\":\"categories\",\"query\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"},\"lifecycle_status\":\"active\",\"revision\":1},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$inc\":{\"revision\":1},\"$set\":{\"name\":\"Synthetic Books\",\"name_normalized\":\"synthetic books\",\"updatedAt\":{\"$date\":\"2026-11-15T10:46:00.000Z\"}}},\"autocommit\":false}",
+      "findAndModify policy_category_sources {\"findAndModify\":\"policy_category_sources\",\"query\":{\"source\":\"legacy\",\"source_key\":\"synthetic books\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T10:46:00.000Z\"}},\"$setOnInsert\":{\"category_id\":{\"$oid\":\"24c001000000000000000002\"},\"source\":\"legacy\",\"source_key\":\"synthetic books\",\"request_key\":\"legacy-category-rename:00000000-0000-4000-8000-000000000001\",\"active\":true,\"tombstoned\":false,\"revision\":1,\"createdAt\":{\"$date\":\"2026-11-15T10:46:00.000Z\"},\"__v\":0}},\"autocommit\":false}",
+      "findAndModify policy_integrity_states {\"findAndModify\":\"policy_integrity_states\",\"query\":{\"key\":\"category-integrity\",\"status\":\"ready\",\"migration_version\":2},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T10:46:00.000Z\"}},\"$inc\":{\"write_epoch\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "listIndexes categories {\"listIndexes\":\"categories\",\"cursor\":{}}",
+      "listIndexes offers {\"listIndexes\":\"offers\",\"cursor\":{}}",
+      "listIndexes policies {\"listIndexes\":\"policies\",\"cursor\":{}}",
+      "listIndexes policy_category_sources {\"listIndexes\":\"policy_category_sources\",\"cursor\":{}}",
+      "listIndexes policy_integrity_states {\"listIndexes\":\"policy_integrity_states\",\"cursor\":{}}",
+      "listIndexes policy_lifecycle_commands {\"listIndexes\":\"policy_lifecycle_commands\",\"cursor\":{}}",
+      "listIndexes policy_media_asset_registry {\"listIndexes\":\"policy_media_asset_registry\",\"cursor\":{}}",
+      "listIndexes policy_media_cleanup {\"listIndexes\":\"policy_media_cleanup\",\"cursor\":{}}",
+      "listIndexes policy_media_write_commands {\"listIndexes\":\"policy_media_write_commands\",\"cursor\":{}}"
+    ],
+    "rows": {
+      "categories": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24c001000000000000000002"
+            },
+            "banner": "https://media.example.invalid/categories/seed-2-banner.png",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "image": "https://media.example.invalid/categories/seed-2.png",
+            "lifecycle_status": "active",
+            "name": "Synthetic Books",
+            "name_normalized": "synthetic books",
+            "revision": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            }
+          }
+        }
+      ],
+      "policy_category_sources": [
+        {
+          "op": "inserted",
+          "row": {
+            "active": true,
+            "category_id": {
+              "$oid": "24c001000000000000000002"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            },
+            "request_key": "legacy-category-rename:00000000-0000-4000-8000-000000000001",
+            "revision": 1,
+            "source": "legacy",
+            "source_key": "synthetic books",
+            "tombstoned": false,
+            "updatedAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            }
+          }
+        }
+      ],
+      "policy_integrity_states": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "24c006000000000000000001"
+            },
+            "applied_at": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "key": "category-integrity",
+            "migration_version": 2,
+            "status": "ready",
+            "updatedAt": {
+              "$date": "2026-11-15T10:46:00.000Z"
+            },
+            "write_epoch": 1
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

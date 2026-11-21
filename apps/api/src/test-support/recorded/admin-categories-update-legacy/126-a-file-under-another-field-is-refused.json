@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24c"
+    },
+    "body": "--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"icon\"; filename=\"icon.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of icon.png\r\n--SyntheticBoundary24c--\r\n"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-JmooogccpvAFaJnIXnUCw65PJkI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Unexpected file field - icon",
+      "timestamp": "2026-11-15T07:06:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 400: Unexpected file field - icon",
+          "BadRequestException: Unexpected file field - icon"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

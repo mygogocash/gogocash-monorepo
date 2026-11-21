@@ -1,0 +1,112 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "data": {
+        "name": "Synthetic Gated"
+      }
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-c3KgVvBnT9CaSUq6iffPjlbXo0I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "name": "Synthetic Gated",
+      "lifecycle_status": "active",
+      "revision": 1,
+      "_id": "6af958e80305060402000001",
+      "createdAt": "2026-11-15T07:02:00.000Z",
+      "updatedAt": "2026-11-15T07:02:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "categories",
+        "document": {
+          "name": "Synthetic Gated",
+          "lifecycle_status": "active",
+          "revision": 1,
+          "createdAt": {
+            "$date": "2026-11-15T07:02:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T07:02:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "insert categories {\"insert\":\"categories\",\"documents\":[{\"name\":\"Synthetic Gated\",\"lifecycle_status\":\"active\",\"revision\":1,\"_id\":{\"$oid\":\"6af958e80305060402000001\"},\"createdAt\":{\"$date\":\"2026-11-15T07:02:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T07:02:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "categories": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af958e80305060402000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T07:02:00.000Z"
+            },
+            "lifecycle_status": "active",
+            "name": "Synthetic Gated",
+            "revision": 1,
+            "updatedAt": {
+              "$date": "2026-11-15T07:02:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af958e80305060402000002"
+            },
+            "action": "category.created",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6af958e80305060402000001",
+            "entity_type": "category",
+            "metadata": {
+              "scope_kind": "hq"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T07:02:00.000Z"
+            },
+            "summary": "Created category"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

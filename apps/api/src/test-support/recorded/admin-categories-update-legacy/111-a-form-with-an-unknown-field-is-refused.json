@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24c"
+    },
+    "body": "--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"icon_key\"\r\n\r\ntravel\r\n--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"image\"; filename=\"fresh.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of fresh.png\r\n--SyntheticBoundary24c--\r\n"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "161",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a1-7y1hiFbA/k/rsOW/3Qp5cP/t0Oc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property icon_key should not exist",
+      "timestamp": "2026-11-15T06:51:00.000Z",
+      "path": "/admin/update-category/24c001000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/24c001000000000000000002 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

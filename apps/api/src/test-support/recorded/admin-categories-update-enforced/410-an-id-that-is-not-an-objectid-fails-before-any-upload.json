@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/not-an-objectid",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24c"
+    },
+    "body": "--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"image\"; filename=\"fresh.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of fresh.png\r\n--SyntheticBoundary24c--\r\n"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-dgxviwlrabczwin2vaU3LGfK3/c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T11:50:00.000Z",
+      "path": "/admin/update-category/not-an-objectid"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-category/not-an-objectid -> 500: Cast to ObjectId failed for value \"not-an-objectid\" (type string) at path \"_id\" for model \"Category\"",
+          "CastError: Cast to ObjectId failed for value \"not-an-objectid\" (type string) at path \"_id\" for model \"Category\""
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}
