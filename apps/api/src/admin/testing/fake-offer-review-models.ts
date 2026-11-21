@@ -40,10 +40,13 @@ import type { OfferReviewStore } from '../admin-offer-review.port.contract';
  *   hydrated through the real schema (its defaults and casts), whose fields
  *   are not their own properties, as Mongoose's are.
  * - A filter is cast as the schema casts it on the paths these calls filter
- *   (`_id`, `offerId` and `offer_ref` are ObjectIds, 24 hex characters in
- *   either case; `offer_id` a number); a value that does not cast fails the
- *   call when it runs. Every other value is compared as MongoDB compares it,
- *   ranges included (within one type: numbers, text, ObjectIds, dates).
+ *   (`_id` and `offerId` are ObjectIds, 24 hex characters in either case;
+ *   `offer_id` a number); a value that does not cast fails the call when it
+ *   runs. `offer_ref` is declared `type: Types.ObjectId`, which Mongoose reads
+ *   as a Mixed path and does not cast, so it is compared as given: a text id
+ *   finds no stored ObjectId, as on MongoDB. Every other value is compared as
+ *   MongoDB compares it, ranges included (within one type: numbers, text,
+ *   ObjectIds, dates).
  * - A read or write by one row takes the first match in the order rows were
  *   stored, or, for a range on `_id`, in `_id` order (the `_id` index). A
  *   sort is BSON's order of types, then values, and stable.
@@ -408,7 +411,7 @@ const SPECS: Record<OfferReviewStore, ModelSpec> = {
   terms: {
     name: BrandTermsVersion.name,
     kind: 'terms',
-    casts: { _id: castObjectId, offer_ref: castObjectId, offer_id: castNumber },
+    casts: { _id: castObjectId, offer_id: castNumber },
   },
 };
 

@@ -893,10 +893,12 @@ export function describeAdminOfferReviewPortContract(
       };
 
       it("answers the programme's versions, newest first and by id within one instant, past a decoy for each clause stored first", async () => {
+        // Two share an instant and are stored lower id first, so only the
+        // `_id` tie-break (not the order stored) puts 5 before 4.
         const wanted = [
-          version(5, at('04T00:00:00.000')),
-          version(1, at('02T00:00:00.000')),
           version(4, at('04T00:00:00.000')),
+          version(1, at('02T00:00:00.000')),
+          version(5, at('04T00:00:00.000')),
           version(3, at('03T00:00:00.000')),
         ];
         await h.store(
@@ -915,7 +917,7 @@ export function describeAdminOfferReviewPortContract(
           ...wanted,
         );
         await expect(port.offerTermsVersions(KEY)).resolves.toStrictEqual(
-          [wanted[0], wanted[2], wanted[3], wanted[1]].map(asRow),
+          [wanted[2], wanted[0], wanted[3], wanted[1]].map(asRow),
         );
       });
 
