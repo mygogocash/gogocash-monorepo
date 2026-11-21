@@ -1,7 +1,6 @@
 import type { ClientSession } from 'mongoose';
 
 import type {
-  CategoryNamesRow,
   CategoryRow,
   CategorySourceRow,
   LegacyAliasReservation,
@@ -14,35 +13,15 @@ import type {
  * service did before the move, and lets a store error, a duplicate included,
  * leave as the store threw it.
  *
- * - The retire and purge handlers read the reference counts inside the
- *   lifecycle transaction they open themselves (#6462 Part 10 moves them).
- *   A call with no session reads through the port.
  * - `reserveLegacyCategoryRenameInSession` and
  *   `policyCategoryAssignmentInSession` run their reads and writes in the
  *   transaction of the caller that hands them its session (admin's and
  *   offer's media writes), until those callers take a token (#6402, #6463).
+ *
+ * #6462 Part 10 removed the four reference-count twins: the retire and the
+ * purge now read the counts through the port, with their run's token.
  */
 export abstract class CategoryIntegrityCallerSession {
-  abstract categoryNamesInSession(
-    categoryId: unknown,
-    session: ClientSession,
-  ): Promise<CategoryNamesRow | null>;
-
-  abstract aliasKeysInSession(
-    categoryId: unknown,
-    session: ClientSession,
-  ): Promise<unknown[]>;
-
-  abstract offerIdsByPolicyCategoryInSession(
-    categoryIdText: string,
-    session: ClientSession,
-  ): Promise<unknown[]>;
-
-  abstract offerIdsByNormalizedCategoryInSession(
-    keys: string[],
-    session: ClientSession,
-  ): Promise<unknown[]>;
-
   // #6462 Part 9: the rename reservation and the assignment.
 
   abstract otherCategoryByNormalizedNameInSession(

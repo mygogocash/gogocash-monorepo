@@ -1,0 +1,139 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "purge",
+    "args": [
+      "646210000000000000000013",
+      {
+        "request_key": "pg-duplicate",
+        "expected_revision": 4
+      }
+    ],
+    "interleaved": "the winner's command lands, then the command insert meets the store's duplicate"
+  },
+  "output": {
+    "ok": false,
+    "name": "ConflictException",
+    "status": 409,
+    "response": {
+      "message": "request_key collided with another policy command",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "seeded-attempt-60",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646210000000000000000013"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "operation": "purge",
+          "payload_hash": "a9565f52929841db7de14466588a15ffc7a87d34c729dc1d50cb71dfdac8524d",
+          "request_key": "pg-duplicate",
+          "status": "processing",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-duplicate"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-duplicate"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000013"
+            }
+          },
+          "lifecycle_status": "retired",
+          "revision": {
+            "$eq": 4
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-duplicate"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ]
+  }
+}

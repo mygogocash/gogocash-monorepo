@@ -367,6 +367,8 @@ function makeHarness(
     offerModel,
     sourceModel,
     stateModel,
+    policyModel,
+    commandModel,
   );
   // The token and session methods are separate stand-ins, so a test sees
   // which one the service called.
@@ -375,11 +377,6 @@ function makeHarness(
     touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
   };
   const service = new CategoryIntegrityService(
-    connection,
-    categoryModel,
-    policyModel,
-    sourceModel,
-    commandModel,
     mediaCleanup as never,
     mediaRegistry as never,
     integrityFence,

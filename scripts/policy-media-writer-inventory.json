@@ -34,7 +34,22 @@
       "path": "apps/api/src/policy/category-integrity.service.ts",
       "domains": ["Category"],
       "classification": "registry-transaction-fenced",
-      "evidence": ["withIntegrityMutation", "touchAttach("]
+      "evidence": [
+        "withIntegrityMutation",
+        "touchAttach(",
+        "journalCommandOwnedAssets("
+      ]
+    },
+    {
+      "id": "category-direct-media-write",
+      "path": "apps/api/src/policy/category-integrity.mongo.adapter.ts",
+      "domains": ["Category"],
+      "classification": "registry-transaction-fenced",
+      "evidence": [
+        "banner_asset: 1",
+        "updateCategoryMetadata(",
+        "clearCategoryContent("
+      ]
     },
     {
       "id": "category-aggregate-media",

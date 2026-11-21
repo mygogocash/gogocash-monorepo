@@ -1,0 +1,123 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "deleteContent",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "dc-refused",
+        "expected_revision": 3
+      }
+    ],
+    "refused": "policy_lifecycle_commands {\"status\":{\"$ne\":\"processing\"}}"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 121
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-refused"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-refused"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "dc-refused",
+          "payload_hash": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b",
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "operation": "delete-content",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

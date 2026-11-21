@@ -367,13 +367,10 @@ describeLocalMongo(
           offers,
           sources as never,
           states as never,
+          policies as never,
+          commands as never,
         );
         const integrity = new CategoryIntegrityService(
-          connection,
-          categories,
-          policies as never,
-          sources as never,
-          commands as never,
           {} as never,
           {} as never,
           fence,

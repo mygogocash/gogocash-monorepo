@@ -89,7 +89,10 @@ function productionAggregateCandidates(): string[] {
         /\bdeleteCommandOwnedStrict\s*\(/.test(value) ||
         // So does the durable media write (#6462 Part 7): its command-owned
         // Put of a media object is what marks it.
-        /\bputCommandOwned\s*\(/.test(value)
+        /\bputCommandOwned\s*\(/.test(value) ||
+        // And category integrity (#6462 Part 10), whose field writes moved
+        // into its adapter: its journal of command-owned media marks it.
+        /\bjournalCommandOwnedAssets\s*\(/.test(value)
       );
     })
     .map(relative)

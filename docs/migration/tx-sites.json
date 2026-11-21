@@ -9,7 +9,7 @@
     "opening": 58,
     "wrapper": 45,
     "wrapper-caller": 92,
-    "unresolved": 61
+    "unresolved": 64
   },
   "wrappers": [
     {
@@ -2457,15 +2457,14 @@
       "enclosing": "CategoryIntegrityService.deleteContent",
       "via": "executeLifecycle",
       "ordinal": 1,
-      "models": [
-        "categoryModel",
-        "policyModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "this.categories.clearCategoryContent",
+        "this.categories.deleteCategoryPolicy",
         "this.journalAssets"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -2473,15 +2472,14 @@
       "enclosing": "CategoryIntegrityService.retire",
       "via": "executeLifecycle",
       "ordinal": 1,
-      "models": [
-        "categoryModel",
-        "sourceModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "this.categories.retireCategory",
+        "this.categories.retireCategoryAliases",
         "this.referenceCounts"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -2489,23 +2487,22 @@
       "enclosing": "CategoryIntegrityService.purge",
       "via": "executeLifecycle",
       "ordinal": 1,
-      "models": [
-        "categoryModel",
-        "policyModel",
-        "sourceModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "this.categories.deleteCategoryPolicies",
+        "this.categories.purgeCategoryAliases",
+        "this.categories.purgeRetiredCategory",
         "this.journalAssets",
         "this.referenceCounts"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper",
       "file": "policy/category-integrity.service.ts",
       "enclosing": "CategoryIntegrityService.executeLifecycle",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "categoryModel",
@@ -2513,8 +2510,13 @@
       ],
       "collections": [],
       "sessionPassedTo": [
+        "CategoryIntegrityPort.categoryAtRevision",
+        "CategoryIntegrityPort.categoryById",
+        "CategoryIntegrityPort.commitLifecycleCommand",
+        "CategoryIntegrityPort.insertLifecycleCommand",
+        "CategoryIntegrityPort.lifecycleCommand",
         "handler",
-        "this.fenceReady"
+        "this.integrityFence.fenceReady"
       ],
       "unresolved": false
     },

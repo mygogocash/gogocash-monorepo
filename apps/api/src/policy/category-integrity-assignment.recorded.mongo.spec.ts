@@ -686,13 +686,10 @@ describeLocalMongo(
         offers,
         sources,
         states,
+        policies,
+        lifecycles,
       );
       return new CategoryIntegrityService(
-        connection,
-        categories,
-        policies as never,
-        sources as never,
-        lifecycles as never,
         cleanup,
         registry,
         fence,

@@ -8,6 +8,8 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type {
   CategoryIntegrityPort,
   CategoryMetadataChange,
+  LifecycleCommandInsert,
+  LifecycleCommandOwner,
 } from './category-integrity.port';
 
 /**
@@ -24,6 +26,11 @@ import type {
  * unique key that refuses a write ends the run with `DuplicateKeyError`, and
  * every method inside a run, refused by a broken store, rejects the run in
  * one attempt, so a swallowed failure fails at once on MongoDB too.
+ *
+ * #6462 Part 10 adds the lifecycle command's reads, insert and commit, and
+ * the content delete's, the retire's and the purge's writes. A lifecycle
+ * command's `request_key` and a policy's `category_id` are unique keys, so a
+ * decoy that shares one with the wanted row is stored alone.
  */
 export interface CategoryIntegrityContractHarness {
   port(): CategoryIntegrityPort;
@@ -42,12 +49,16 @@ export interface CategoryIntegrityContractHarness {
   storeCategories(rows: Row[]): Promise<void>;
   storeAliases(rows: Row[]): Promise<void>;
   storeOffers(rows: Row[]): Promise<void>;
+  storePolicies(rows: Row[]): Promise<void>;
+  storeCommands(rows: Row[]): Promise<void>;
   /**
    * Every row as stored, read outside the port, in id order, without the
    * store's own bookkeeping (creation and update times, version).
    */
   categoryRows(): Promise<Row[]>;
   aliasRows(): Promise<Row[]>;
+  policyRows(): Promise<Row[]>;
+  commandRows(): Promise<Row[]>;
   /** A row a write answered, without the store's own bookkeeping. */
   withoutBookkeeping(row: Row): Row;
 }
@@ -1480,6 +1491,761 @@ export function describeCategoryIntegrityPortContract(
       it('a broken store rejects the run in one attempt', async () => {
         await expectRefusedInOneAttempt((tx) =>
           reserve(harness.brokenPort(), tx),
+        );
+      });
+    });
+    // ---- #6462 Part 10: the lifecycle command and the lifecycle writes ----
+
+    const HASH = 'b'.repeat(64);
+
+    function command(id: unknown, requestKey: string, fields: Row = {}): Row {
+      return {
+        _id: id,
+        request_key: requestKey,
+        payload_hash: HASH,
+        category_id: categoryId,
+        operation: 'retire',
+        status: 'processing',
+        attempt_token: 'contract-attempt',
+        attempts: 1,
+        ...fields,
+      };
+    }
+
+    function policyOf(id: unknown, categoryOf: unknown): Row {
+      return { _id: id, category_id: categoryOf, locale: 'th' };
+    }
+
+    /** The row without one field, so the store keeps no key for it. */
+    const withoutField = (row: Row, field: string) =>
+      Object.fromEntries(Object.entries(row).filter(([key]) => key !== field));
+    const withoutId = (row: Row) => withoutField(row, '_id');
+
+    describe('lifecycleCommand', () => {
+      const response = {
+        request_key: 'contract-key',
+        operation: 'retire',
+        category: {
+          _id: 'the category',
+          retired_at: new Date('2026-11-21T05:00:00.000Z'),
+        },
+      };
+
+      it('answers the command that holds the key as stored, as a plain row, outside a run and inside one', async () => {
+        const stored = command(harness.newId(), 'contract-key', {
+          status: 'committed',
+          response,
+        });
+        await harness.storeCommands([
+          stored,
+          command(harness.newId(), 'another-key'),
+        ]);
+
+        const outside = await port().lifecycleCommand('contract-key');
+        const inside = await run((tx) =>
+          port().lifecycleCommand('contract-key', tx),
+        );
+
+        for (const answer of [outside, inside]) {
+          expectPlainRow(answer);
+          expect(harness.withoutBookkeeping(answer as Row)).toEqual(stored);
+        }
+      });
+
+      it('a command under another key answers null', async () => {
+        await harness.storeCommands([command(harness.newId(), 'another-key')]);
+
+        await expect(
+          port().lifecycleCommand('contract-key'),
+        ).resolves.toBeNull();
+        await expect(
+          run((tx) => port().lifecycleCommand('contract-key', tx)),
+        ).resolves.toBeNull();
+      });
+
+      it("inside a run, it reads the run's own insert", async () => {
+        const insert: LifecycleCommandInsert = {
+          request_key: 'contract-key',
+          payload_hash: HASH,
+          category_id: categoryId,
+          operation: 'purge',
+          status: 'processing',
+          attempt_token: 'contract-attempt',
+          attempts: 1,
+        };
+
+        const answer = await run(async (tx) => {
+          await port().insertLifecycleCommand(insert, tx);
+          return port().lifecycleCommand('contract-key', tx);
+        });
+
+        expect(withoutId(harness.withoutBookkeeping(answer as Row))).toEqual(
+          insert,
+        );
+      });
+
+      it('a broken store throws, and in a run rejects it in one attempt', async () => {
+        await expectStoreFailure(() =>
+          harness.brokenPort().lifecycleCommand('contract-key'),
+        );
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().lifecycleCommand('contract-key', tx),
+        );
+      });
+    });
+
+    describe('categoryAtRevision', () => {
+      it.each([
+        ['active', 3],
+        ['retired', 4],
+      ] as const)(
+        'answers the %s category at the expected revision, as a plain row',
+        async (status, revision) => {
+          const stored = category(categoryId, {
+            lifecycle_status: status,
+            revision,
+          });
+          await harness.storeCategories([stored]);
+
+          const answer = await run((tx) =>
+            port().categoryAtRevision(categoryId, status, revision, tx),
+          );
+
+          expectPlainRow(answer);
+          expect(harness.withoutBookkeeping(answer as Row)).toEqual(stored);
+        },
+      );
+
+      it.each([
+        ['another category', () => category(otherId)],
+        ['the id as text', () => category(harness.idText(categoryId))],
+        [
+          'the category retired',
+          () => category(categoryId, { lifecycle_status: 'retired' }),
+        ],
+        [
+          'the category at another revision',
+          () => category(categoryId, { revision: 4 }),
+        ],
+        [
+          'the revision stored as text',
+          () => category(categoryId, { revision: '3' }),
+        ],
+      ])('%s answers null', async (_name, row) => {
+        await harness.storeCategories([row()]);
+
+        await expect(
+          run((tx) => port().categoryAtRevision(categoryId, 'active', 3, tx)),
+        ).resolves.toBeNull();
+      });
+
+      it("inside a run, it reads the run's own write", async () => {
+        await harness.storeCategories([category(categoryId)]);
+
+        const answer = await run(async (tx) => {
+          await port().bumpCategoryRevision(categoryId, 3, tx);
+          return port().categoryAtRevision(categoryId, 'active', 4, tx);
+        });
+
+        expect(harness.withoutBookkeeping(answer as Row)).toEqual(
+          category(categoryId, { revision: 4 }),
+        );
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().categoryAtRevision(categoryId, 'active', 3, tx),
+        );
+      });
+    });
+
+    describe('categoryById', () => {
+      it.each(['active', 'retired'])(
+        'answers the category in any state (%s), as a plain row',
+        async (status) => {
+          const stored = category(categoryId, { lifecycle_status: status });
+          await harness.storeCategories([stored]);
+
+          const answer = await run((tx) => port().categoryById(categoryId, tx));
+
+          expectPlainRow(answer);
+          expect(harness.withoutBookkeeping(answer as Row)).toEqual(stored);
+        },
+      );
+
+      it.each([
+        ['another category', () => category(otherId)],
+        ['the id as text', () => category(harness.idText(categoryId))],
+      ])('%s answers null', async (_name, row) => {
+        await harness.storeCategories([row()]);
+
+        await expect(
+          run((tx) => port().categoryById(categoryId, tx)),
+        ).resolves.toBeNull();
+      });
+
+      it("inside a run, it reads the run's own write", async () => {
+        await harness.storeCategories([category(categoryId)]);
+
+        const answer = await run(async (tx) => {
+          await port().bumpCategoryRevision(categoryId, 3, tx);
+          return port().categoryById(categoryId, tx);
+        });
+
+        expect(harness.withoutBookkeeping(answer as Row)).toEqual(
+          category(categoryId, { revision: 4 }),
+        );
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().categoryById(categoryId, tx),
+        );
+      });
+    });
+
+    describe('insertLifecycleCommand', () => {
+      const insert = (): LifecycleCommandInsert => ({
+        request_key: 'contract-key',
+        payload_hash: HASH,
+        category_id: categoryId,
+        operation: 'delete-content',
+        status: 'processing',
+        attempt_token: 'contract-attempt',
+        attempts: 1,
+      });
+
+      it('stores the command as given', async () => {
+        await run((tx) => port().insertLifecycleCommand(insert(), tx));
+
+        expect((await harness.commandRows()).map(withoutId)).toEqual([
+          insert(),
+        ]);
+      });
+
+      it('another key does not stop it', async () => {
+        const held = command(otherId, 'another-key');
+        await harness.storeCommands([held]);
+
+        await run((tx) => port().insertLifecycleCommand(insert(), tx));
+
+        const rows = await harness.commandRows();
+        expect(rows).toHaveLength(2);
+        expect(rows.map(withoutId)).toEqual(
+          expect.arrayContaining([insert(), withoutId(held)]),
+        );
+      });
+
+      it('a key another command holds ends the run with DuplicateKeyError and stores nothing', async () => {
+        await harness.storeCommands([
+          command(otherId, 'contract-key', { operation: 'purge' }),
+        ]);
+        const before = await harness.commandRows();
+
+        await expectDuplicateEndsTheRun((tx) =>
+          port().insertLifecycleCommand(insert(), tx),
+        );
+
+        expect(await harness.commandRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await rolledBack((tx) => port().insertLifecycleCommand(insert(), tx));
+
+        expect(await harness.commandRows()).toEqual([]);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().insertLifecycleCommand(insert(), tx),
+        );
+      });
+    });
+
+    describe('commitLifecycleCommand', () => {
+      const owner = (): LifecycleCommandOwner => ({
+        request_key: 'contract-key',
+        payload_hash: HASH,
+        operation: 'retire',
+        attempt_token: 'contract-attempt',
+      });
+      const response = {
+        request_key: 'contract-key',
+        operation: 'retire',
+        category: { retired_at: new Date('2026-11-21T05:00:00.000Z') },
+      };
+
+      it('commits the processing command the attempt owns with its response, and answers it after', async () => {
+        const id = harness.newId();
+        const other = command(otherId, 'another-key');
+        await harness.storeCommands([command(id, 'contract-key'), other]);
+
+        const answer = await run((tx) =>
+          port().commitLifecycleCommand(owner(), response, tx),
+        );
+
+        const committed = command(id, 'contract-key', {
+          status: 'committed',
+          response,
+        });
+        expectPlainRow(answer);
+        expect(harness.withoutBookkeeping(answer as Row)).toEqual(committed);
+        expect(await harness.commandRows()).toEqual(
+          expect.arrayContaining([committed, other]),
+        );
+        expect(await harness.commandRows()).toHaveLength(2);
+      });
+
+      it.each([
+        ['another key', { request_key: 'another-key' }],
+        ['another payload hash', { payload_hash: 'c'.repeat(64) }],
+        ['another operation', { operation: 'purge' }],
+        ['a command committed already', { status: 'committed' }],
+        ['another attempt token', { attempt_token: 'another-attempt' }],
+      ])(
+        '%s matches nothing and changes nothing',
+        async (_name, fields: Row) => {
+          await harness.storeCommands([
+            command(harness.newId(), 'contract-key', fields),
+          ]);
+          const before = await harness.commandRows();
+
+          await expect(
+            run((tx) => port().commitLifecycleCommand(owner(), response, tx)),
+          ).resolves.toBeNull();
+
+          expect(await harness.commandRows()).toEqual(before);
+        },
+      );
+
+      it('rolls back with its run', async () => {
+        await harness.storeCommands([command(harness.newId(), 'contract-key')]);
+        const before = await harness.commandRows();
+
+        await rolledBack((tx) =>
+          port().commitLifecycleCommand(owner(), response, tx),
+        );
+
+        expect(await harness.commandRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().commitLifecycleCommand(owner(), response, tx),
+        );
+      });
+    });
+
+    const banner = {
+      provider: 'r2',
+      ownership: 'command-owned',
+      url: 'https://media.example/contract-banner.png',
+      object_key: 'categories/contract/banner.png',
+    };
+    const image = {
+      provider: 'r2',
+      ownership: 'command-owned',
+      url: 'https://media.example/contract-icon.png',
+      object_key: 'categories/contract/icon.png',
+    };
+    const withContent = (id: unknown, fields: Row = {}) =>
+      category(id, {
+        icon_key: 'travel',
+        image: image.url,
+        image_asset: image,
+        banner: banner.url,
+        banner_asset: banner,
+        ...fields,
+      });
+
+    describe('clearCategoryContent', () => {
+      it('clears the banner and its asset, keeps the image and the icon, bumps the revision and answers the category after', async () => {
+        await harness.storeCategories([withContent(categoryId)]);
+
+        const answer = await run((tx) =>
+          port().clearCategoryContent(categoryId, 3, tx),
+        );
+
+        const cleared = category(categoryId, {
+          icon_key: 'travel',
+          image: image.url,
+          image_asset: image,
+          revision: 4,
+        });
+        expectPlainRow(answer);
+        expect(harness.withoutBookkeeping(answer as Row)).toEqual(cleared);
+        expect(await harness.categoryRows()).toEqual([cleared]);
+      });
+
+      it('a category with no banner still has its revision bumped', async () => {
+        await harness.storeCategories([category(categoryId)]);
+
+        await run((tx) => port().clearCategoryContent(categoryId, 3, tx));
+
+        expect(await harness.categoryRows()).toEqual([
+          category(categoryId, { revision: 4 }),
+        ]);
+      });
+
+      it.each([
+        ['another category', () => withContent(otherId)],
+        ['the id as text', () => withContent(harness.idText(categoryId))],
+        [
+          'the category retired',
+          () => withContent(categoryId, { lifecycle_status: 'retired' }),
+        ],
+        [
+          'the category at another revision',
+          () => withContent(categoryId, { revision: 4 }),
+        ],
+        [
+          'the revision stored as text',
+          () => withContent(categoryId, { revision: '3' }),
+        ],
+      ])('%s matches nothing and changes nothing', async (_name, row) => {
+        await harness.storeCategories([row()]);
+        const before = await harness.categoryRows();
+
+        await expect(
+          run((tx) => port().clearCategoryContent(categoryId, 3, tx)),
+        ).resolves.toBeNull();
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await harness.storeCategories([withContent(categoryId)]);
+        const before = await harness.categoryRows();
+
+        await rolledBack((tx) =>
+          port().clearCategoryContent(categoryId, 3, tx),
+        );
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().clearCategoryContent(categoryId, 3, tx),
+        );
+      });
+    });
+
+    describe.each([
+      [
+        'deleteCategoryPolicy',
+        (target: CategoryIntegrityPort, tx: TransactionToken) =>
+          target.deleteCategoryPolicy(categoryId, tx),
+        1 as number | undefined,
+        0 as number | undefined,
+      ],
+      [
+        'deleteCategoryPolicies',
+        (target: CategoryIntegrityPort, tx: TransactionToken) =>
+          target.deleteCategoryPolicies(categoryId, tx),
+        undefined,
+        undefined,
+      ],
+    ] as const)('%s', (_method, remove, deletedAnswer, noneAnswer) => {
+      const others = () => [
+        policyOf(harness.newId(), otherId),
+        policyOf(harness.newId(), harness.idText(categoryId)),
+      ];
+
+      it("deletes the category's policy, leaving another category's and one that holds the id as text", async () => {
+        const kept = others();
+        await harness.storePolicies([
+          policyOf(harness.newId(), categoryId),
+          ...kept,
+        ]);
+
+        await expect(run<unknown>((tx) => remove(port(), tx))).resolves.toBe(
+          deletedAnswer,
+        );
+
+        const rows = await harness.policyRows();
+        expect(rows).toHaveLength(2);
+        expect(rows).toEqual(expect.arrayContaining(kept));
+      });
+
+      it('a category with no policy deletes nothing', async () => {
+        await harness.storePolicies(others());
+        const before = await harness.policyRows();
+
+        await expect(run<unknown>((tx) => remove(port(), tx))).resolves.toBe(
+          noneAnswer,
+        );
+
+        expect(await harness.policyRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await harness.storePolicies([policyOf(harness.newId(), categoryId)]);
+        const before = await harness.policyRows();
+
+        await rolledBack((tx) => remove(port(), tx));
+
+        expect(await harness.policyRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          remove(harness.brokenPort(), tx),
+        );
+      });
+    });
+
+    describe('retireCategory', () => {
+      const retirement = {
+        retired_at: new Date('2026-11-21T05:00:00.000Z'),
+        purge_after: new Date('2026-12-21T05:00:00.000Z'),
+      };
+
+      it('retires the active category at the expected revision, stamping both times, and answers it after', async () => {
+        const other = category(otherId, {
+          name: 'Other',
+          name_normalized: 'other',
+        });
+        await harness.storeCategories([withContent(categoryId), other]);
+
+        const answer = await run((tx) =>
+          port().retireCategory(categoryId, 3, retirement, tx),
+        );
+
+        const retired = withContent(categoryId, {
+          lifecycle_status: 'retired',
+          revision: 4,
+          ...retirement,
+        });
+        expectPlainRow(answer);
+        expect(harness.withoutBookkeeping(answer as Row)).toEqual(retired);
+        expect(await harness.categoryRows()).toEqual(
+          expect.arrayContaining([retired, other]),
+        );
+      });
+
+      it.each([
+        ['another category', () => category(otherId)],
+        ['the id as text', () => category(harness.idText(categoryId))],
+        [
+          'the category retired',
+          () => category(categoryId, { lifecycle_status: 'retired' }),
+        ],
+        [
+          'the category at another revision',
+          () => category(categoryId, { revision: 4 }),
+        ],
+        [
+          'the revision stored as text',
+          () => category(categoryId, { revision: '3' }),
+        ],
+      ])('%s matches nothing and changes nothing', async (_name, row) => {
+        await harness.storeCategories([row()]);
+        const before = await harness.categoryRows();
+
+        await expect(
+          run((tx) => port().retireCategory(categoryId, 3, retirement, tx)),
+        ).resolves.toBeNull();
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await harness.storeCategories([category(categoryId)]);
+        const before = await harness.categoryRows();
+
+        await rolledBack((tx) =>
+          port().retireCategory(categoryId, 3, retirement, tx),
+        );
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().retireCategory(categoryId, 3, retirement, tx),
+        );
+      });
+    });
+
+    describe('purgeRetiredCategory', () => {
+      const purgeBy = new Date('2026-11-21T05:00:00.000Z');
+      const retired = (id: unknown, fields: Row = {}) =>
+        category(id, {
+          lifecycle_status: 'retired',
+          revision: 4,
+          retired_at: new Date('2026-10-21T05:00:00.000Z'),
+          purge_after: new Date('2026-11-20T05:00:00.000Z'),
+          ...fields,
+        });
+
+      it.each([
+        ['ended before', new Date('2026-11-20T05:00:00.000Z')],
+        ['ending at that very instant', purgeBy],
+      ])(
+        'deletes the retired category at the expected revision whose retention %s, and answers 1',
+        async (_name, purgeAfter) => {
+          const other = retired(otherId, {
+            name: 'Other',
+            name_normalized: 'other',
+          });
+          await harness.storeCategories([
+            retired(categoryId, { purge_after: purgeAfter }),
+            other,
+          ]);
+
+          await expect(
+            run((tx) =>
+              port().purgeRetiredCategory(categoryId, 4, purgeBy, tx),
+            ),
+          ).resolves.toBe(1);
+
+          expect(await harness.categoryRows()).toEqual([other]);
+        },
+      );
+
+      it.each([
+        ['another category', () => retired(otherId)],
+        ['the id as text', () => retired(harness.idText(categoryId))],
+        [
+          'the category active',
+          () => retired(categoryId, { lifecycle_status: 'active' }),
+        ],
+        [
+          'the category at another revision',
+          () => retired(categoryId, { revision: 5 }),
+        ],
+        [
+          'the revision stored as text',
+          () => retired(categoryId, { revision: '4' }),
+        ],
+        [
+          'a retention that ends a moment later',
+          () =>
+            retired(categoryId, {
+              purge_after: new Date(purgeBy.getTime() + 1),
+            }),
+        ],
+        [
+          'no retention end',
+          () => withoutField(retired(categoryId), 'purge_after'),
+        ],
+        [
+          'the retention end stored as text',
+          () =>
+            retired(categoryId, {
+              purge_after: '2026-11-20T05:00:00.000Z',
+            }),
+        ],
+      ])('%s deletes nothing and answers 0', async (_name, row) => {
+        await harness.storeCategories([row()]);
+        const before = await harness.categoryRows();
+
+        await expect(
+          run((tx) => port().purgeRetiredCategory(categoryId, 4, purgeBy, tx)),
+        ).resolves.toBe(0);
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await harness.storeCategories([retired(categoryId)]);
+        const before = await harness.categoryRows();
+
+        await rolledBack((tx) =>
+          port().purgeRetiredCategory(categoryId, 4, purgeBy, tx),
+        );
+
+        expect(await harness.categoryRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().purgeRetiredCategory(categoryId, 4, purgeBy, tx),
+        );
+      });
+    });
+
+    describe('purgeCategoryAliases', () => {
+      const purgedAt = new Date('2026-11-21T05:00:00.000Z');
+
+      it("marks every alias of the category inactive and tombstoned, purged at the time, bumping each revision, and leaves others' alone", async () => {
+        const own = [
+          alias(harness.newId(), categoryId, 'legacy', 'travel deals'),
+          alias(harness.newId(), categoryId, 'involve', 'trips', {
+            active: false,
+            tombstoned: true,
+            retired_at: new Date('2026-10-21T05:00:00.000Z'),
+            revision: 4,
+          }),
+        ];
+        const others = [
+          alias(harness.newId(), otherId, 'legacy', 'other key'),
+          alias(
+            harness.newId(),
+            harness.idText(categoryId),
+            'policy-admin',
+            'held by the id as text',
+          ),
+        ];
+        await harness.storeAliases([...own, ...others]);
+
+        await run((tx) =>
+          port().purgeCategoryAliases(categoryId, purgedAt, tx),
+        );
+
+        const rows = await harness.aliasRows();
+        expect(rows).toHaveLength(4);
+        expect(rows).toEqual(
+          expect.arrayContaining([
+            ...others,
+            {
+              ...own[0],
+              active: false,
+              tombstoned: true,
+              purged_at: purgedAt,
+              revision: 2,
+            },
+            {
+              ...own[1],
+              active: false,
+              tombstoned: true,
+              purged_at: purgedAt,
+              revision: 5,
+            },
+          ]),
+        );
+      });
+
+      it('a category with no alias changes nothing', async () => {
+        await harness.storeAliases([
+          alias(harness.newId(), otherId, 'legacy', 'other key'),
+        ]);
+        const before = await harness.aliasRows();
+
+        await run((tx) =>
+          port().purgeCategoryAliases(categoryId, purgedAt, tx),
+        );
+
+        expect(await harness.aliasRows()).toEqual(before);
+      });
+
+      it('rolls back with its run', async () => {
+        await harness.storeAliases([
+          alias(harness.newId(), categoryId, 'legacy', 'travel deals'),
+        ]);
+        const before = await harness.aliasRows();
+
+        await rolledBack((tx) =>
+          port().purgeCategoryAliases(categoryId, purgedAt, tx),
+        );
+
+        expect(await harness.aliasRows()).toEqual(before);
+      });
+
+      it('a broken store rejects the run in one attempt', async () => {
+        await expectRefusedInOneAttempt((tx) =>
+          harness.brokenPort().purgeCategoryAliases(categoryId, purgedAt, tx),
         );
       });
     });

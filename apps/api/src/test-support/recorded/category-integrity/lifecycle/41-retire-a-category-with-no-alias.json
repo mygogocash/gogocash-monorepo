@@ -1,0 +1,368 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "retire",
+    "args": [
+      "646210000000000000000022",
+      {
+        "request_key": "rt-41-retire-a-category-with-no-alias",
+        "expected_revision": 6
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "request_key": "rt-41-retire-a-category-with-no-alias",
+      "operation": "retire",
+      "category": {
+        "_id": "646210000000000000000022",
+        "name": "Electronics",
+        "name_normalized": "electronics",
+        "lifecycle_status": "retired",
+        "revision": 7,
+        "retired_at": "2026-11-21T05:00:00.000Z",
+        "purge_after": "2026-12-21T05:00:00.000Z"
+      },
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000022"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "lifecycle_status": "retired",
+          "name": "Electronics",
+          "name_normalized": "electronics",
+          "purge_after": {
+            "$date": "2026-12-21T05:00:00.000Z"
+          },
+          "retired_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "revision": 7,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646210000000000000000022"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "operation": "retire",
+          "payload_hash": "c8e6fa249d0c174ad80c97554da459f94cbf1d38511214ec0ccd8c29fe97f6a3",
+          "request_key": "rt-41-retire-a-category-with-no-alias",
+          "response": {
+            "category": {
+              "_id": "646210000000000000000022",
+              "lifecycle_status": "retired",
+              "name": "Electronics",
+              "name_normalized": "electronics",
+              "purge_after": {
+                "$date": "2026-12-21T05:00:00.000Z"
+              },
+              "retired_at": {
+                "$date": "2026-11-21T05:00:00.000Z"
+              },
+              "revision": 7
+            },
+            "operation": "retire",
+            "reference_counts": {
+              "offer_categories_normalized": 0,
+              "offer_policy_category_id": 0,
+              "unique_offers": 0
+            },
+            "request_key": "rt-41-retire-a-category-with-no-alias"
+          },
+          "status": "committed",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-41-retire-a-category-with-no-alias"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-41-retire-a-category-with-no-alias"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000022"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 6
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "rt-41-retire-a-category-with-no-alias",
+          "payload_hash": "c8e6fa249d0c174ad80c97554da459f94cbf1d38511214ec0ccd8c29fe97f6a3",
+          "category_id": {
+            "$oid": "646210000000000000000022"
+          },
+          "operation": "retire",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "policy_category_sources",
+        "key": "source_key",
+        "query": {
+          "category_id": {
+            "$oid": "646210000000000000000022"
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "policy_category_id": "646210000000000000000022"
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "categories_normalized": {
+            "$in": [
+              "electronics"
+            ]
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000022"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 6
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "lifecycle_status": "retired",
+            "retired_at": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "purge_after": {
+              "$date": "2026-12-21T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "policy_category_sources",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000022"
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "active": false,
+            "tombstoned": true,
+            "retired_at": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-41-retire-a-category-with-no-alias"
+          },
+          "payload_hash": {
+            "$eq": "c8e6fa249d0c174ad80c97554da459f94cbf1d38511214ec0ccd8c29fe97f6a3"
+          },
+          "operation": "retire",
+          "status": "processing",
+          "attempt_token": "<random uuid>"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "response": {
+              "request_key": "rt-41-retire-a-category-with-no-alias",
+              "operation": "retire",
+              "category": {
+                "_id": "646210000000000000000022",
+                "name": "Electronics",
+                "name_normalized": "electronics",
+                "lifecycle_status": "retired",
+                "revision": 7,
+                "retired_at": {
+                  "$date": "2026-11-21T05:00:00.000Z"
+                },
+                "purge_after": {
+                  "$date": "2026-12-21T05:00:00.000Z"
+                }
+              },
+              "reference_counts": {
+                "offer_policy_category_id": 0,
+                "offer_categories_normalized": 0,
+                "unique_offers": 0
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

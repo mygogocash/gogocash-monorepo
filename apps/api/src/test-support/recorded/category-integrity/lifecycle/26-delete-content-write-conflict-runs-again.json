@@ -1,0 +1,540 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "deleteContent",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "dc-conflict",
+        "expected_revision": 3
+      }
+    ],
+    "interleaved": "another writer sets the icon after the epoch write, before the first category write"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "request_key": "dc-conflict",
+      "operation": "delete-content",
+      "category": {
+        "_id": "646210000000000000000011",
+        "name": "Travel Deals",
+        "name_normalized": "travel deals",
+        "lifecycle_status": "active",
+        "revision": 4,
+        "icon_key": "changed-by-another-writer"
+      },
+      "policy_deleted": true,
+      "cleanup_scheduled": 1
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "icon_key": "changed-by-another-writer",
+          "image": "https://media.example/categories/travel-icon.png",
+          "image_asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/recorded/icon/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+            "original_name": "travel-icon.png",
+            "owner_attempt_token": "recorded-attempt",
+            "owner_key": "category-aggregate:recorded:icon",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "url": "https://media.example/categories/travel-icon.png"
+          },
+          "lifecycle_status": "active",
+          "name": "Travel Deals",
+          "name_normalized": "travel deals",
+          "revision": 4,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [],
+    "policies": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000041"
+          },
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "content": {
+            "th": "recorded policy 41"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "locale": "th",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "cleanups": [
+      {
+        "op": "inserted",
+        "row": {
+          "asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/recorded/banner/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png",
+            "original_name": "travel-banner.png",
+            "owner_attempt_token": "recorded-attempt",
+            "owner_key": "category-aggregate:recorded:banner",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "url": "https://media.example/categories/travel-banner.png"
+          },
+          "attempt_token": "<random uuid>",
+          "attempts": 0,
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "owner_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "owner_type": "category",
+          "payload_hash": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b",
+          "reason": "content-delete",
+          "reconciliation_required": false,
+          "request_key": "dc-conflict",
+          "status": "pending",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "lifecycleCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "operation": "delete-content",
+          "payload_hash": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b",
+          "request_key": "dc-conflict",
+          "response": {
+            "category": {
+              "_id": "646210000000000000000011",
+              "icon_key": "changed-by-another-writer",
+              "lifecycle_status": "active",
+              "name": "Travel Deals",
+              "name_normalized": "travel deals",
+              "revision": 4
+            },
+            "cleanup_scheduled": 1,
+            "operation": "delete-content",
+            "policy_deleted": true,
+            "request_key": "dc-conflict"
+          },
+          "status": "committed",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-conflict"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-conflict"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "dc-conflict",
+          "payload_hash": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b",
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "operation": "delete-content",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          },
+          "$unset": {
+            "banner": 1,
+            "banner_asset": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-conflict"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "dc-conflict",
+          "payload_hash": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b",
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "operation": "delete-content",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          },
+          "$unset": {
+            "banner": 1,
+            "banner_asset": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "policies",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          }
+        },
+        "limit": 1,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-conflict"
+          },
+          "payload_hash": {
+            "$eq": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b"
+          },
+          "attempt_token": {
+            "$eq": "<random uuid>"
+          },
+          "reason": {
+            "$eq": "content-delete"
+          },
+          "asset.object_key": {
+            "$eq": "categories/recorded/banner/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "owner_type": "category",
+            "owner_id": {
+              "$oid": "646210000000000000000011"
+            },
+            "category_id": {
+              "$oid": "646210000000000000000011"
+            },
+            "request_key": "dc-conflict",
+            "payload_hash": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b",
+            "attempt_token": "<random uuid>",
+            "reason": "content-delete",
+            "asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "category-aggregate:recorded:banner",
+              "owner_attempt_token": "recorded-attempt",
+              "url": "https://media.example/categories/travel-banner.png",
+              "bucket": "media",
+              "object_key": "categories/recorded/banner/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png",
+              "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "original_name": "travel-banner.png",
+              "content_type": "image/png"
+            },
+            "status": "pending",
+            "attempts": 0,
+            "reconciliation_required": false,
+            "createdAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-conflict"
+          },
+          "payload_hash": {
+            "$eq": "00b72846fde5be71d08f5ecb2bb4606cd81a77c8c1f4013d0d69f43f6a9cb56b"
+          },
+          "operation": "delete-content",
+          "status": "processing",
+          "attempt_token": "<random uuid>"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "response": {
+              "request_key": "dc-conflict",
+              "operation": "delete-content",
+              "category": {
+                "_id": "646210000000000000000011",
+                "name": "Travel Deals",
+                "name_normalized": "travel deals",
+                "lifecycle_status": "active",
+                "revision": 4,
+                "icon_key": "changed-by-another-writer"
+              },
+              "policy_deleted": true,
+              "cleanup_scheduled": 1
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

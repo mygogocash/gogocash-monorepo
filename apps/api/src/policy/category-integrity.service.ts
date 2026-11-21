@@ -5,12 +5,10 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 
 import {
-  mongoEq,
   requireFiniteNumber,
   requireObjectId,
   requireTrimmedString,
@@ -21,30 +19,19 @@ import {
   TransactionPort,
   type TransactionToken,
 } from 'src/data-access/transaction.port';
-import {
-  Category,
-  CategoryMediaAsset,
-} from 'src/offer/schemas/category.schema';
+import { CategoryMediaAsset } from 'src/offer/schemas/category.schema';
 
 import {
   CategoryIntegrityPort,
   type CategoryMetadataChange,
   type CategoryRow,
   type CategorySourceRow,
+  type LifecycleOperation,
 } from './category-integrity.port';
 import { CategoryIntegrityCallerSession } from './category-integrity.session';
 import { CategoryLifecycleCommandDto } from './dto/category-lifecycle-command.dto';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
-import {
-  PolicyCategorySource,
-  PolicyCategorySourceDocument,
-} from './schemas/policy-category-source.schema';
-import {
-  PolicyLifecycleCommand,
-  PolicyLifecycleCommandDocument,
-} from './schemas/policy-lifecycle-command.schema';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
-import { Policy, PolicyDocument } from './schemas/policy.schema';
 import {
   CATEGORY_INTEGRITY_MIGRATION_VERSION,
   PolicyIntegrityFenceService,
@@ -78,7 +65,6 @@ type AssignmentStore = {
   retainedAlias(sourceKey: string): Promise<CategorySourceRow | null>;
 };
 
-type LifecycleOperation = 'delete-content' | 'retire' | 'purge';
 type LifecycleResponse = Record<string, unknown> & {
   request_key: string;
   operation: LifecycleOperation;
@@ -171,15 +157,6 @@ function payloadHash(
 
 const readinessError = policyIntegrityReadinessError;
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return Boolean(
-    error &&
-    typeof error === 'object' &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000,
-  );
-}
-
 /**
  * The store's own error, for the callers of the two moved transactions, which
  * still receive what the store threw (#6664): a duplicate that ended the run
@@ -195,15 +172,6 @@ function storeErrorOf(error: unknown): unknown {
 @Injectable()
 export class CategoryIntegrityService {
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Category.name)
-    private readonly categoryModel: Model<Category>,
-    @InjectModel(Policy.name)
-    private readonly policyModel: Model<PolicyDocument>,
-    @InjectModel(PolicyCategorySource.name)
-    private readonly sourceModel: Model<PolicyCategorySourceDocument>,
-    @InjectModel(PolicyLifecycleCommand.name)
-    private readonly commandModel: Model<PolicyLifecycleCommandDocument>,
     private readonly mediaCleanup: PolicyMediaCleanupService,
     private readonly mediaRegistry: PolicyMediaAssetRegistryService,
     private readonly integrityFence: PolicyIntegrityFenceService,
@@ -247,66 +215,50 @@ export class CategoryIntegrityService {
    * Serialize every integrity-sensitive write with migration acquisition.
    * Updating the durable marker in the caller's transaction creates a real
    * write conflict; a read-only snapshot check would still allow overlap.
+   * The session form serves `PolicyAggregateService` until it takes a token
+   * (#6462 Parts 12 and 13); this service fences its own runs with the token.
    */
   async fenceReady(session: ClientSession): Promise<void> {
     return this.integrityFence.fenceReady(session);
   }
 
+  /**
+   * The offers that reference the category. With `tx` every read runs inside
+   * that transaction (the retire's and the purge's own run, #6462 Part 10);
+   * without one, outside any.
+   */
   async referenceCounts(
     categoryId: Types.ObjectId,
-    session?: ClientSession,
+    tx?: TransactionToken,
     normalizedOverride?: string,
   ): Promise<CategoryReferenceCounts> {
-    // The retire and purge handlers still hand over their own session (#6462
-    // Part 10 moves them); every other caller reads through the port.
-    const reads = session
-      ? {
-          names: () =>
-            this.callerSessions.categoryNamesInSession(categoryId, session),
-          aliasKeys: () =>
-            this.callerSessions.aliasKeysInSession(categoryId, session),
-          direct: (text: string) =>
-            this.callerSessions.offerIdsByPolicyCategoryInSession(
-              text,
-              session,
-            ),
-          normalized: (keys: string[]) =>
-            this.callerSessions.offerIdsByNormalizedCategoryInSession(
-              keys,
-              session,
-            ),
-        }
-      : {
-          names: () => this.categories.categoryNames(categoryId),
-          aliasKeys: () => this.categories.aliasKeys(categoryId),
-          direct: (text: string) =>
-            this.categories.offerIdsByPolicyCategory(text),
-          normalized: (keys: string[]) =>
-            this.categories.offerIdsByNormalizedCategory(keys),
-        };
     let normalized = normalizedOverride;
     if (!normalized) {
-      const category = await reads.names();
+      const category = await this.categories.categoryNames(categoryId, tx);
       const identity = normalizeCategoryIdentity(
         category?.name_normalized ?? category?.name,
       );
       normalized = identity?.normalized;
     }
 
-    const sourceKeys = await reads.aliasKeys();
+    const sourceKeys = await this.categories.aliasKeys(categoryId, tx);
     const normalizedKeys = [normalized, ...sourceKeys]
       .map((value) => normalizeCategoryIdentity(value)?.normalized)
       .filter((value): value is string => Boolean(value));
     const uniqueNormalizedKeys = [...new Set(normalizedKeys)];
 
     // MongoDB transactions do not support parallel operations on one session.
-    // Keep these exact-count scans sequential when a lifecycle transaction owns
-    // the session; the same ordering is harmless for the read-only call path.
-    const direct = await reads.direct(String(categoryId));
-    const legacy = await reads.normalized(
+    // Keep these exact-count scans sequential when a lifecycle run owns the
+    // token; the same ordering is harmless for the read-only call path.
+    const direct = await this.categories.offerIdsByPolicyCategory(
+      String(categoryId),
+      tx,
+    );
+    const legacy = await this.categories.offerIdsByNormalizedCategory(
       uniqueNormalizedKeys.length > 0
         ? uniqueNormalizedKeys
         : ['__missing-category-identity__'],
+      tx,
     );
     const unique = new Set(
       [...direct, ...legacy].map((offerId) => String(offerId)),
@@ -1092,34 +1044,22 @@ export class CategoryIntegrityService {
       async ({
         categoryId,
         category,
-        session,
+        tx,
         attemptToken,
         requestKey,
         expectedRevision,
         commandHash,
       }) => {
         const assets = this.categoryContentAssets(category);
-        const updated = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: mongoEq(categoryId),
-              lifecycle_status: 'active',
-              revision: mongoEq(expectedRevision),
-            },
-            {
-              $unset: {
-                banner: 1,
-                banner_asset: 1,
-              },
-              $inc: { revision: 1 },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const updated = await this.categories.clearCategoryContent(
+          categoryId,
+          expectedRevision,
+          tx,
+        );
         if (!updated) this.revisionConflict();
-        const deletedPolicy = await this.policyModel.deleteOne(
-          { category_id: categoryId },
-          { session },
+        const deletedPolicies = await this.categories.deleteCategoryPolicy(
+          categoryId,
+          tx,
         );
         await this.journalAssets(
           categoryId,
@@ -1128,13 +1068,13 @@ export class CategoryIntegrityService {
           attemptToken,
           'content-delete',
           assets,
-          session,
+          tx,
         );
         return {
           request_key: requestKey,
           operation: 'delete-content',
           category: serializedCategory(updated),
-          policy_deleted: deletedPolicy.deletedCount > 0,
+          policy_deleted: deletedPolicies > 0,
           cleanup_scheduled: assets.length,
         };
       },
@@ -1146,16 +1086,13 @@ export class CategoryIntegrityService {
       throw new BadRequestException('Invalid category id');
     }
     await this.assertReady();
-    const category = await this.categoryModel
-      .findOne({
-        _id: new Types.ObjectId(categoryIdValue),
-        lifecycle_status: 'active',
-      })
-      .lean();
+    const category = await this.categories.activeCategory(
+      new Types.ObjectId(categoryIdValue),
+    );
     if (!category)
       throw new NotFoundException('Category not found or inactive');
     return this.deleteContent(categoryIdValue, {
-      request_key: `legacy-delete:${categoryIdValue}:${category.revision}:${randomUUID()}`,
+      request_key: `legacy-delete:${categoryIdValue}:${String(category.revision)}:${randomUUID()}`,
       expected_revision: Number(category.revision),
     });
   }
@@ -1168,56 +1105,28 @@ export class CategoryIntegrityService {
       categoryIdValue,
       dto,
       'retire',
-      async ({
-        categoryId,
-        category,
-        session,
-        requestKey,
-        expectedRevision,
-      }) => {
+      async ({ categoryId, category, tx, requestKey, expectedRevision }) => {
         const normalized = normalizeCategoryIdentity(
           category.name_normalized ?? category.name,
         )?.normalized;
         const referenceCounts = await this.referenceCounts(
           categoryId,
-          session,
+          tx,
           normalized,
         );
         this.assertNoReferences(referenceCounts, 'retired');
         const retiredAt = new Date();
-        const updated = await this.categoryModel
-          .findOneAndUpdate(
-            {
-              _id: mongoEq(categoryId),
-              lifecycle_status: 'active',
-              revision: mongoEq(expectedRevision),
-            },
-            {
-              $set: {
-                lifecycle_status: 'retired',
-                retired_at: retiredAt,
-                purge_after: new Date(
-                  retiredAt.getTime() + CATEGORY_RETENTION_MS,
-                ),
-              },
-              $inc: { revision: 1 },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
-        if (!updated) this.revisionConflict();
-        await this.sourceModel.updateMany(
-          { category_id: categoryId },
+        const updated = await this.categories.retireCategory(
+          categoryId,
+          expectedRevision,
           {
-            $set: {
-              active: false,
-              tombstoned: true,
-              retired_at: retiredAt,
-            },
-            $inc: { revision: 1 },
+            retired_at: retiredAt,
+            purge_after: new Date(retiredAt.getTime() + CATEGORY_RETENTION_MS),
           },
-          { session },
+          tx,
         );
+        if (!updated) this.revisionConflict();
+        await this.categories.retireCategoryAliases(categoryId, retiredAt, tx);
         return {
           request_key: requestKey,
           operation: 'retire',
@@ -1239,7 +1148,7 @@ export class CategoryIntegrityService {
       async ({
         categoryId,
         category,
-        session,
+        tx,
         attemptToken,
         requestKey,
         expectedRevision,
@@ -1261,7 +1170,7 @@ export class CategoryIntegrityService {
         )?.normalized;
         const referenceCounts = await this.referenceCounts(
           categoryId,
-          session,
+          tx,
           normalized,
         );
         this.assertNoReferences(referenceCounts, 'purged');
@@ -1273,34 +1182,17 @@ export class CategoryIntegrityService {
           attemptToken,
           'category-purge',
           assets,
-          session,
+          tx,
         );
-        await this.policyModel.deleteMany(
-          { category_id: categoryId },
-          { session },
+        await this.categories.deleteCategoryPolicies(categoryId, tx);
+        const deleted = await this.categories.purgeRetiredCategory(
+          categoryId,
+          expectedRevision,
+          new Date(),
+          tx,
         );
-        const deleted = await this.categoryModel.deleteOne(
-          {
-            _id: mongoEq(categoryId),
-            lifecycle_status: 'retired',
-            revision: mongoEq(expectedRevision),
-            purge_after: { $lte: new Date() },
-          },
-          { session },
-        );
-        if (deleted.deletedCount !== 1) this.revisionConflict();
-        await this.sourceModel.updateMany(
-          { category_id: categoryId },
-          {
-            $set: {
-              active: false,
-              tombstoned: true,
-              purged_at: new Date(),
-            },
-            $inc: { revision: 1 },
-          },
-          { session },
-        );
+        if (deleted !== 1) this.revisionConflict();
+        await this.categories.purgeCategoryAliases(categoryId, new Date(), tx);
         return {
           request_key: requestKey,
           operation: 'purge',
@@ -1313,6 +1205,14 @@ export class CategoryIntegrityService {
     );
   }
 
+  /**
+   * One lifecycle command in one fenced transaction (#6462 Part 10:
+   * `TransactionPort.run`). A committed command with the same key and payload
+   * answers before any run, and again inside it. Each attempt of the run
+   * starts with no response. A duplicate key ends the run with
+   * `DuplicateKeyError`: the command is read again outside the run, and its
+   * committed response answers, or 409. Every other error leaves unchanged.
+   */
   private async executeLifecycle(
     categoryIdValue: string,
     dto: CategoryLifecycleCommandDto,
@@ -1320,7 +1220,7 @@ export class CategoryIntegrityService {
     handler: (context: {
       categoryId: Types.ObjectId;
       category: Record<string, unknown>;
-      session: ClientSession;
+      tx: TransactionToken;
       attemptToken: string;
       requestKey: string;
       expectedRevision: number;
@@ -1351,16 +1251,12 @@ export class CategoryIntegrityService {
     const replay = await this.readLifecycleReplay(requestKey, hash, operation);
     if (replay) return replay;
 
-    const session = await this.connection.startSession();
     let response: LifecycleResponse | undefined;
     try {
-      await session.withTransaction(async () => {
+      await this.transactions.run(async (tx) => {
         response = undefined;
-        await this.fenceReady(session);
-        const existing = await this.commandModel
-          .findOne({ request_key: mongoEq(requestKey) })
-          .session(session)
-          .lean();
+        await this.integrityFence.fenceReady(tx);
+        const existing = await this.categories.lifecycleCommand(requestKey, tx);
         if (existing) {
           if (
             existing.payload_hash !== hash ||
@@ -1380,67 +1276,57 @@ export class CategoryIntegrityService {
         }
 
         const requiredStatus = operation === 'purge' ? 'retired' : 'active';
-        const category = await this.categoryModel
-          .findOne({
-            _id: mongoEq(categoryId),
-            lifecycle_status: requiredStatus,
-            revision: mongoEq(expectedRevision),
-          })
-          .session(session)
-          .lean();
+        const category = await this.categories.categoryAtRevision(
+          categoryId,
+          requiredStatus,
+          expectedRevision,
+          tx,
+        );
         if (!category) {
-          const current = await this.categoryModel
-            .findOne({ _id: mongoEq(categoryId) })
-            .session(session)
-            .lean();
+          const current = await this.categories.categoryById(categoryId, tx);
           if (!current) throw new NotFoundException('Category not found');
           this.revisionConflict();
         }
 
         const attemptToken = randomUUID();
-        await this.commandModel.create(
-          [
-            {
-              request_key: requestKey,
-              payload_hash: hash,
-              category_id: categoryId,
-              operation,
-              status: 'processing',
-              attempt_token: attemptToken,
-              attempts: 1,
-            },
-          ],
-          { session },
+        await this.categories.insertLifecycleCommand(
+          {
+            request_key: requestKey,
+            payload_hash: hash,
+            category_id: categoryId,
+            operation,
+            status: 'processing',
+            attempt_token: attemptToken,
+            attempts: 1,
+          },
+          tx,
         );
         const next = await handler({
           categoryId,
-          category: category as unknown as Record<string, unknown>,
-          session,
+          category,
+          tx,
           attemptToken,
           requestKey,
           expectedRevision,
           commandHash: hash,
         });
-        const committed = await this.commandModel
-          .findOneAndUpdate(
-            {
-              request_key: mongoEq(requestKey),
-              payload_hash: mongoEq(hash),
-              operation,
-              status: 'processing',
-              attempt_token: attemptToken,
-            },
-            { $set: { status: 'committed', response: next } },
-            { returnDocument: 'after', session },
-          )
-          .lean();
+        const committed = await this.categories.commitLifecycleCommand(
+          {
+            request_key: requestKey,
+            payload_hash: hash,
+            operation,
+            attempt_token: attemptToken,
+          },
+          next,
+          tx,
+        );
         if (!committed) {
           throw new ConflictException('Policy command ownership was lost');
         }
         response = next;
       });
     } catch (error) {
-      if (!isDuplicateKeyError(error)) throw error;
+      if (!(error instanceof DuplicateKeyError)) throw error;
       const collisionReplay = await this.readLifecycleReplay(
         requestKey,
         hash,
@@ -1450,8 +1336,6 @@ export class CategoryIntegrityService {
       throw new ConflictException(
         'request_key collided with another policy command',
       );
-    } finally {
-      await session.endSession();
     }
     if (!response)
       throw new Error('Policy command committed without a response');
@@ -1463,9 +1347,7 @@ export class CategoryIntegrityService {
     hash: string,
     operation: LifecycleOperation,
   ) {
-    const existing = await this.commandModel
-      .findOne({ request_key: mongoEq(requestKey) })
-      .lean();
+    const existing = await this.categories.lifecycleCommand(requestKey);
     if (!existing) return undefined;
     if (existing.payload_hash !== hash || existing.operation !== operation) {
       throw new ConflictException(
@@ -1498,7 +1380,7 @@ export class CategoryIntegrityService {
     attemptToken: string,
     reason: 'content-delete' | 'category-purge',
     assets: CommandOwnedAsset[],
-    session: ClientSession,
+    tx: TransactionToken,
   ) {
     await this.mediaCleanup.journalCommandOwnedAssets(
       {
@@ -1510,7 +1392,7 @@ export class CategoryIntegrityService {
         reason,
         assets,
       },
-      session,
+      tx,
     );
   }
 
