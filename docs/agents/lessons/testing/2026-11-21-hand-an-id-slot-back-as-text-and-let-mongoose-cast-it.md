@@ -2,4 +2,4 @@
 
 - Lesson: When the service reads a row through a port and then writes "that row" by its id, let the id cross as its text and have the adapter put the text itself in the filter (`{ _id: slot.id }`), without `new Types.ObjectId(...)`. Mongoose casts the text to the same ObjectId, so the wire command is unchanged, and the arguments a recording's injected failure logs (`JSON.stringify(args)`) are the same text either way. Turn only an ObjectId into text when the row is answered, and hand any other id on as it was, so a stored id that is not an ObjectId, or a unit spec's stand-in id such as `'banner-doc'`, reaches the filter exactly as the old code sent it.
 - Why: the banner saves' Thai ladder reads the Thai row, then the first untagged row, and writes the one it found by `_id`. Converting the text back with `new Types.ObjectId(id)` would have thrown in the existing unit tests whose stand-in rows hold `_id: 'banner-doc'` (19 such rows in `admin.service.spec.ts`), and on any stored non-ObjectId id, where the old code sent the value and let the query cast it.
-- Source: #6402 Part 27
+- Source: #6868 (#6402 Part 27)
