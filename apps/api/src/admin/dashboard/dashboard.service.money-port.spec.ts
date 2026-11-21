@@ -6,6 +6,7 @@ import type {
   ConversionInsights,
   DashboardMoneyPort,
 } from './dashboard-money.port';
+import { MongoDashboardEngagementAdapter } from './dashboard-engagement.mongo.adapter';
 import { dashboardRange } from './dashboard-range';
 import { DashboardService } from './dashboard.service';
 
@@ -119,11 +120,13 @@ function serviceOn(money: ReturnType<typeof stubMoney>) {
   const service = new DashboardService(
     members as unknown as DashboardMembersPort,
     money as unknown as DashboardMoneyPort,
-    models.quest as never,
-    models.deeplink as never,
-    models.offer as never,
-    models.favoriteOffer as never,
-    models.point as never,
+    new MongoDashboardEngagementAdapter(
+      models.quest as never,
+      models.deeplink as never,
+      models.offer as never,
+      models.favoriteOffer as never,
+      models.point as never,
+    ),
     cache as never,
   );
   return { service, members, models };

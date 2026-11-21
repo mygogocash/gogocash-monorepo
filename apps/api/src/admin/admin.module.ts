@@ -44,6 +44,7 @@ import {
   AdminInviteStateSchema,
 } from './schemas/admin-invite-state.schema';
 import { DashboardController } from './dashboard/dashboard.controller';
+import { DASHBOARD_ENGAGEMENT_PORT_PROVIDER } from './dashboard/dashboard-engagement.mongo.adapter';
 import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard/dashboard-members.mongo.adapter';
 import { DASHBOARD_MONEY_PORT_PROVIDER } from './dashboard/dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
@@ -662,6 +663,9 @@ import {
     // #6402 Part 11: the dashboard's money reads' port (Conversion,
     // Withdraw and FeeRate models).
     DASHBOARD_MONEY_PORT_PROVIDER,
+    // #6402 Part 11b: the dashboard's catalogue and engagement reads' port
+    // (Quest, Deeplink, Offer, FavoriteOffer and Point models).
+    DASHBOARD_ENGAGEMENT_PORT_PROVIDER,
     WithdrawalDetailService,
     MemberSummaryService,
     // #6402 Part 6: the withdrawal detail's and the member summary's reads'

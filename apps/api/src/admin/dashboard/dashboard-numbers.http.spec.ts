@@ -32,6 +32,7 @@ import {
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { DashboardController } from './dashboard.controller';
 import { MongoDashboardMembersAdapter } from './dashboard-members.mongo.adapter';
+import { MongoDashboardEngagementAdapter } from './dashboard-engagement.mongo.adapter';
 import { MongoDashboardMoneyAdapter } from './dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard.service';
 
@@ -243,11 +244,13 @@ async function makeApp() {
               models.withdrawModel as never,
               models.feeRateModel as never,
             ),
-            models.questModel as never,
-            models.deeplinkModel as never,
-            models.offerModel as never,
-            models.favoriteOfferModel as never,
-            models.pointModel as never,
+            new MongoDashboardEngagementAdapter(
+              models.questModel as never,
+              models.deeplinkModel as never,
+              models.offerModel as never,
+              models.favoriteOfferModel as never,
+              models.pointModel as never,
+            ),
             models.cacheManager as never,
           ),
       },

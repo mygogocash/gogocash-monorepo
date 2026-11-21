@@ -1,0 +1,5 @@
+# A fake's `$convert` to a double reads true as 1 and a date as its milliseconds
+
+- Lesson: MongoDB's `$convert` with `to: 'double'` (the `numericMongoField` the dashboard sums points and money with) reads a number, a long and a decimal as their value, `true` as 1 and `false` as 0, number text as that number, a date as its milliseconds since 1970, and gives `onError` for other text, an id, a list or a document, and `onNull` for null or missing. A fake that answers `onError` for a boolean or a date sums less than MongoDB; give its convert each of these cases, refuse any text it cannot classify, and keep one contract row per case so both stores are held to them.
+- Why: #6402 Part 11b's points read is a reward currency. The contract's conversion test stores 3, 10.5, a decimal 2.25, '7.5', 'abc', null, missing, true, false, a long 4, a date at 1,000 ms, an id, a list and a document; MongoDB 8.3.7 sums them to 1,028.25 exactly, and the money fake (#6851) would have read the boolean and the date as 0.
+- Source: #6402 Part 11b (the dashboard catalogue and engagement reads)

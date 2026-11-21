@@ -258,6 +258,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // read through UserReadPort. The plan saves' activity event is the one
   // named exception below.
   'admin/subscriptions',
+  // #6402 Part 11b: the admin dashboard. Its member, money, and catalogue
+  // and engagement reads are behind three ports (Parts 10, 11 and 11b);
+  // User, UserMyCashback, Conversion, Withdraw, FeeRate, Quest, Deeplink,
+  // Offer, FavoriteOffer and Point are owned by other modules and injected
+  // only inside the three adapters (#6402 question 2, option A).
+  // `dashboard-index.migration.ts` takes a raw collection and injects
+  // nothing; #6407 decides on it.
+  'admin/dashboard',
 ]);
 
 /**

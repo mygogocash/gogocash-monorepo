@@ -5,10 +5,7 @@ import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
-import { Quest } from 'src/point/schemas/quest.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -82,15 +79,10 @@ describe("the dashboard member port's wiring (#6402 Part 10)", () => {
       .sort((a, b) => a.index - b.index)
       .map((entry) => entry.param);
     // #6402 Part 11 moved the Conversion, Withdraw and Fee Structure reads
-    // behind the money port: the models Part 11b moves, and the cache.
-    expect(declared).toEqual([
-      getModelToken(Quest.name),
-      getModelToken(Deeplink.name),
-      getModelToken(Offer.name),
-      getModelToken(FavoriteOffer.name),
-      getModelToken(Point.name),
-      CACHE_MANAGER,
-    ]);
+    // behind the money port, and Part 11b the Quest, Deeplink, Offer,
+    // FavoriteOffer and Point reads behind the engagement port: the cache
+    // is the only token the service still names.
+    expect(declared).toEqual([CACHE_MANAGER]);
   });
 
   it('provides the port by its MongoDB adapter', async () => {

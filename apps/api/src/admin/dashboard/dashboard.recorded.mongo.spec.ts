@@ -50,6 +50,7 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
 import { DashboardController } from './dashboard.controller';
+import { DASHBOARD_ENGAGEMENT_PORT_PROVIDER } from './dashboard-engagement.mongo.adapter';
 import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard-members.mongo.adapter';
 import { DASHBOARD_MONEY_PORT_PROVIDER } from './dashboard-money.mongo.adapter';
 import { DashboardService } from './dashboard.service';
@@ -921,6 +922,9 @@ const orderStatusKeys = {
     DASHBOARD_MEMBERS_PORT_PROVIDER,
     // #6402 Part 11: the money reads' port, on the same models.
     DASHBOARD_MONEY_PORT_PROVIDER,
+    // #6402 Part 11b: the catalogue and engagement reads' port, on the same
+    // models.
+    DASHBOARD_ENGAGEMENT_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
     { provide: CACHE_MANAGER, useValue: cacheStandIn },

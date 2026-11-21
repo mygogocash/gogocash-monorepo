@@ -519,8 +519,10 @@ export function describeDashboardMoneyPortContract(
         await harness.store(
           'withdraws',
           at(1, 'pending', T(15, -3_600_000)),
-          at(2, 'pending', T(14, -3_600_000)),
-          at(3, 'pending', T(13, -3_600_000)),
+          // Pending in another case, in the 24-48h and over-48h windows: each
+          // count reads the status in lower case (#6851 re-check L1).
+          at(2, 'Pending', T(14, -3_600_000)),
+          at(3, 'PENDING', T(13, -3_600_000)),
           // The same ages, not pending: in no age count.
           at(4, 'approved', T(15, -3_600_000)),
           at(5, 'approved', T(14, -3_600_000)),
