@@ -18,8 +18,14 @@ import type {
  * `$in` value and `$or` branch it can send has a row that matches through it
  * alone, a search of spaces alone keeps the members with an email or a
  * username, and each score bound, alone or with the other, keeps the score on
- * it. The market scope is read for a set that holds the home market after
- * another one, every read pins the exact keys of its rows (no store id
+ * it. At each of those reads the market scope is read both for a set that
+ * holds the home market after another code and for a set without it (a null
+ * or missing market stays out), and an empty set reads nothing. A decoy also
+ * stands just outside each condition, so a widened one admits it: a market the
+ * set does not hold, a member found through the email alone or the username
+ * alone who fails another filter, a lookalike of a search with a dot and a
+ * plus, a tier in another case, and a score one past a bound or past a bound
+ * with a fraction. Every read pins the exact keys of its rows (no store id
  * crosses), every sort and window is pinned, and every method rejects on a
  * store that is down.
  */
@@ -257,11 +263,12 @@ export function describeCreditScoresPortContract(
         expect(ids(listed)).toEqual(idsOf(2, 1));
       });
 
-      it('reads every character of a search as itself: a dot and a plus do not match a lookalike', async () => {
+      it('reads every character of a search as itself: a dot and a plus do not match a lookalike in the email or the username', async () => {
         await store(
           'members',
           member(1, { email: 'a.b+c@example.invalid' }),
           member(2, { email: 'aXbbc@example.invalid' }),
+          member(3, { username: 'aXbbc' }),
         );
 
         const listed = await port().listMembers(query({ search: 'a.b+c' }), {
@@ -345,15 +352,25 @@ export function describeCreditScoresPortContract(
         expect(ids(toMax)).toEqual(idsOf(2, 1));
       });
 
-      it('reads a score bound with a fraction as a number', async () => {
-        await store('members', member(1), member(2));
+      it('reads a score bound with a fraction as a number, alone or with the other', async () => {
+        await store('members', member(1), member(2), member(3));
 
-        const listed = await port().listMembers(query({ maxScore: 101.5 }), {
+        const toMax = await port().listMembers(query({ maxScore: 101.5 }), {
           skip: 0,
           limit: 10,
         });
+        const fromMin = await port().listMembers(query({ minScore: 102.5 }), {
+          skip: 0,
+          limit: 10,
+        });
+        const both = await port().listMembers(
+          query({ minScore: 101.5, maxScore: 102.5 }),
+          { skip: 0, limit: 10 },
+        );
 
-        expect(ids(listed)).toEqual(idsOf(1));
+        expect(ids(toMax)).toEqual(idsOf(1));
+        expect(ids(fromMin)).toEqual(idsOf(3));
+        expect(ids(both)).toEqual(idsOf(2));
       });
 
       it('reads the markets of a set that holds the home market after another one, and members with no market', async () => {
@@ -410,6 +427,24 @@ export function describeCreditScoresPortContract(
           member(53, { ...wanted, credit_score: 149 }),
           member(54, { ...wanted, credit_score: 161 }),
           member(55, { ...wanted, market: 'SG' }),
+          member(56, {
+            ...wanted,
+            email: 'six@example.invalid',
+            username: 'ann@six',
+            market: 'SG',
+          }),
+          member(57, {
+            ...wanted,
+            email: 'seven@example.invalid',
+            username: 'ann@seven',
+            credit_tier: 'Silver',
+          }),
+          member(58, {
+            ...wanted,
+            email: 'eight@example.invalid',
+            username: 'ann@eight',
+            credit_score: 161,
+          }),
         );
 
         const listed = await port().listMembers(
@@ -448,6 +483,25 @@ export function describeCreditScoresPortContract(
           member(53, { ...wanted, credit_score: 149 }),
           member(54, { ...wanted, credit_score: 161 }),
           member(55, { ...wanted, market: 'SG' }),
+          member(57, {
+            ...wanted,
+            username: 'ann-seven',
+            email: 'seven@example.invalid',
+            market: 'SG',
+          }),
+          member(58, {
+            ...wanted,
+            username: 'ann-eight',
+            email: 'eight@example.invalid',
+            credit_tier: 'Silver',
+          }),
+          member(59, {
+            ...wanted,
+            username: 'ann-nine',
+            email: 'nine@example.invalid',
+            credit_score: 161,
+          }),
+          member(60, { ...wanted, credit_tier: 'gold' }),
         );
 
         const counted = await port().countMembers(
@@ -463,9 +517,11 @@ export function describeCreditScoresPortContract(
         expect(counted).toBe(2);
       });
 
-      it('counts tier none as a stored none, a null and a missing tier, and a home-market set with no market', async () => {
+      it('counts tier none as a stored none, a null and a missing tier, a null or missing market for a set with the home market only, and nothing for an empty set', async () => {
         const noTier = member(3, { market: null });
         delete noTier.credit_tier;
+        const noMarket = member(6, { credit_tier: 'none' });
+        delete noMarket.market;
         await store(
           'members',
           member(1, { credit_tier: 'none' }),
@@ -473,13 +529,24 @@ export function describeCreditScoresPortContract(
           noTier,
           member(4, { credit_tier: 'Gold' }),
           member(5, { credit_tier: 'none', market: 'SG' }),
+          noMarket,
+          member(7, { credit_tier: 'None' }),
+          member(8, { credit_tier: 'none', market: 'VN' }),
         );
 
         expect(
           await port().countMembers(
             query({ tier: 'none', countrySet: ['TH'] }),
           ),
-        ).toBe(3);
+        ).toBe(4);
+        expect(
+          await port().countMembers(
+            query({ tier: 'none', countrySet: ['SG'] }),
+          ),
+        ).toBe(1);
+        expect(
+          await port().countMembers(query({ tier: 'none', countrySet: [] })),
+        ).toBe(0);
       });
 
       it('counts 0 when no member matches', async () => {
@@ -504,6 +571,30 @@ export function describeCreditScoresPortContract(
         );
 
         expect(await port().countMembers(query({ search: '   ' }))).toBe(2);
+      });
+
+      it('counts a search as itself in the email and the username: a dot and a plus do not match a lookalike', async () => {
+        await store(
+          'members',
+          member(1, { email: 'a.b+one@example.invalid' }),
+          member(2, { email: 'aXbbtwo@example.invalid' }),
+          member(3, { username: 'A.B+three' }),
+          member(4, { username: 'axbfour' }),
+        );
+
+        expect(await port().countMembers(query({ search: 'a.b+' }))).toBe(2);
+      });
+
+      it('counts a score bound with a fraction as a number, alone or with the other', async () => {
+        await store('members', member(1), member(2), member(3));
+
+        expect(await port().countMembers(query({ maxScore: 101.5 }))).toBe(1);
+        expect(await port().countMembers(query({ minScore: 102.5 }))).toBe(1);
+        expect(
+          await port().countMembers(
+            query({ minScore: 101.5, maxScore: 102.5 }),
+          ),
+        ).toBe(1);
       });
     });
 
@@ -553,6 +644,18 @@ export function describeCreditScoresPortContract(
           member(53, { ...wanted, credit_score: 149 }),
           member(54, { ...wanted, credit_score: 161 }),
           member(55, { ...wanted, market: 'SG' }),
+          member(52, {
+            ...wanted,
+            username: 'fifty-two',
+            email: 'ann.52@example.invalid',
+            market: 'SG',
+          }),
+          member(57, {
+            ...wanted,
+            username: 'fifty-seven',
+            email: 'ann.57@example.invalid',
+            credit_score: 161,
+          }),
         );
 
         const counts = await port().countMembersPerTier({
@@ -569,6 +672,35 @@ export function describeCreditScoresPortContract(
           { tier: 'Platinum', count: 1 },
           { tier: 'Silver', count: 1 },
         ]);
+        expect(
+          byTier(
+            await port().countMembersPerTier({
+              search: 'ann',
+              minScore: 150,
+              maxScore: 160,
+              countrySet: ['VN'],
+            }),
+          ),
+        ).toStrictEqual([
+          { tier: 'Gold', count: 1 },
+          { tier: 'Silver', count: 1 },
+        ]);
+        expect(
+          await port().countMembersPerTier({
+            search: 'ann',
+            minScore: 150,
+            maxScore: 160,
+            countrySet: ['SG'],
+          }),
+        ).toStrictEqual([{ tier: 'Gold', count: 2 }]);
+        expect(
+          await port().countMembersPerTier({
+            search: 'ann',
+            minScore: 150,
+            maxScore: 160,
+            countrySet: [],
+          }),
+        ).toEqual([]);
       });
 
       it('answers no entry when no member matches', async () => {
@@ -610,6 +742,36 @@ export function describeCreditScoresPortContract(
           { tier: 'Silver', count: 1 },
         ]);
       });
+
+      it('counts a search as itself in the email and the username: a dot and a plus do not match a lookalike', async () => {
+        await store(
+          'members',
+          member(1, { email: 'a.b+one@example.invalid' }),
+          member(2, { email: 'aXbbtwo@example.invalid' }),
+          member(3, { username: 'A.B+three' }),
+          member(4, { username: 'axbfour' }),
+        );
+
+        expect(
+          await port().countMembersPerTier(query({ search: 'a.b+' })),
+        ).toStrictEqual([{ tier: 'Bronze', count: 2 }]);
+      });
+
+      it('counts a score bound with a fraction as a number, alone or with the other', async () => {
+        await store('members', member(1), member(2), member(3));
+
+        expect(
+          await port().countMembersPerTier(query({ maxScore: 101.5 })),
+        ).toStrictEqual([{ tier: 'Bronze', count: 1 }]);
+        expect(
+          await port().countMembersPerTier(query({ minScore: 102.5 })),
+        ).toStrictEqual([{ tier: 'Bronze', count: 1 }]);
+        expect(
+          await port().countMembersPerTier(
+            query({ minScore: 101.5, maxScore: 102.5 }),
+          ),
+        ).toStrictEqual([{ tier: 'Bronze', count: 1 }]);
+      });
     });
 
     describe('listMatchedMemberIds', () => {
@@ -633,6 +795,18 @@ export function describeCreditScoresPortContract(
           member(53, { ...wanted, credit_score: 149 }),
           member(54, { ...wanted, credit_score: 161 }),
           member(55, { ...wanted, market: 'SG' }),
+          member(52, {
+            ...wanted,
+            email: 'two@example.invalid',
+            username: 'ann-two',
+            market: 'SG',
+          }),
+          member(61, {
+            ...wanted,
+            email: 'one@example.invalid',
+            username: 'ann-one',
+            credit_score: 161,
+          }),
         );
 
         const matched = await port().listMatchedMemberIds({
@@ -643,6 +817,30 @@ export function describeCreditScoresPortContract(
         });
 
         expect(matched).toEqual(idsOf(60, 59, 58, 57, 56, 50));
+        expect(
+          await port().listMatchedMemberIds({
+            search: 'ann',
+            minScore: 150,
+            maxScore: 160,
+            countrySet: ['VN'],
+          }),
+        ).toEqual(idsOf(57, 56, 50));
+        expect(
+          await port().listMatchedMemberIds({
+            search: 'ann',
+            minScore: 150,
+            maxScore: 160,
+            countrySet: ['SG'],
+          }),
+        ).toEqual(idsOf(55, 52));
+        expect(
+          await port().listMatchedMemberIds({
+            search: 'ann',
+            minScore: 150,
+            maxScore: 160,
+            countrySet: [],
+          }),
+        ).toEqual([]);
       });
 
       it('reads at most 100 ids and leaves out the oldest member', async () => {
@@ -694,6 +892,36 @@ export function describeCreditScoresPortContract(
         expect(
           await port().listMatchedMemberIds(query({ search: '   ' })),
         ).toEqual(idsOf(2, 1));
+      });
+
+      it('reads a search as itself in the email and the username: a dot and a plus do not match a lookalike', async () => {
+        await store(
+          'members',
+          member(1, { email: 'a.b+one@example.invalid' }),
+          member(2, { email: 'aXbbtwo@example.invalid' }),
+          member(3, { username: 'A.B+three' }),
+          member(4, { username: 'axbfour' }),
+        );
+
+        expect(
+          await port().listMatchedMemberIds(query({ search: 'a.b+' })),
+        ).toEqual(idsOf(3, 1));
+      });
+
+      it('reads a score bound with a fraction as a number, alone or with the other', async () => {
+        await store('members', member(1), member(2), member(3));
+
+        expect(
+          await port().listMatchedMemberIds(query({ maxScore: 101.5 })),
+        ).toEqual(idsOf(1));
+        expect(
+          await port().listMatchedMemberIds(query({ minScore: 102.5 })),
+        ).toEqual(idsOf(3));
+        expect(
+          await port().listMatchedMemberIds(
+            query({ minScore: 101.5, maxScore: 102.5 }),
+          ),
+        ).toEqual(idsOf(2));
       });
     });
 
