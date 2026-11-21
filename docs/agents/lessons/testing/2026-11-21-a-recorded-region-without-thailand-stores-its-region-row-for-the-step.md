@@ -1,0 +1,5 @@
+# A recorded step for a region other than `sea` stores its `admin_regions` row for that step
+
+- Lesson: A recorded route app seeds only the `sea` region at boot (`AdminScopeService.seedDefaultRegion`: the compiled four markets, Thailand among them), and a region scope's markets come only from `admin_regions` rows. To record a caller in a region without Thailand, store the region row in the step's `around` and delete it in a `finally` (`inRegion(slug, codes)` in `apps/api/src/admin/testing/merchandising-routes-app.ts`), through the side connection that monitors nothing. `admin_regions` is not a recorded collection, so the scope read leaves no command or row change in the recording.
+- Why: #6860's refusals of a region without Thailand (an omitted market names Thailand, and the all-brands page always saves Thailand's row) need such a caller. A `regionIds: ['vn-only']` scope with no stored row resolves to no market and is refused earlier, by `assertCanMutateGlobal`, so its recording would show the wrong guard with the same 403 body.
+- Source: #6860 (banner write scope, branch `fix/admin-banner-write-scope-6860`)
