@@ -1,0 +1,5 @@
+# A failure injected at a model method still meets the call after the move
+
+- Lesson: Before re-aiming a recorded failure step that spies on a model method (`rejectAtExec(served.models.X, 'find', [n])`), check what the adapter calls: Nest's `@InjectModel` hands the adapter the connection's own model object, so when the adapter calls the same method on the same model, in the same order, the spy still meets the moved call and the step replays with no spec edit. Re-aim only when the move changes the method, the model or the number of calls before the failing one, and say in the PR which steps were checked and why none or some needed it.
+- Why: #6842 said the move would re-aim 18 such steps; in #6404 Part 1b the member reader's adapter calls `find`, `countDocuments`, `findOne` and `findById` on the same `GoGoPassBillingEvent` and `User` models, so m14-m17, x06 and x07 (the six that meet a moved call) and the twelve that meet unmoved entitlement reads all replayed byte for byte, with the spec unedited.
+- Source: #6404 (Part 1b), #6842

@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { User } from 'src/user/schemas/user.schema';
-import {
-  gogopassBillingMemberReadFilter,
-  type GoGoPassBillingEventType,
-  type GoGoPassBillingPeriodType,
+import { Types } from 'mongoose';
+import type {
+  GoGoPassBillingEventType,
+  GoGoPassBillingPeriodType,
 } from './gogopass-billing-ledger.contract';
 import { isGoGoPassBillingLedgerEnabled } from './gogopass-billing-ledger.service';
-import { GoGoPassBillingEvent } from './schemas/gogopass-billing-ledger.schema';
+import {
+  GoGoPassBillingMemberDataPort,
+  type GoGoPassBillingMemberRowsKey,
+} from './gogopass-billing-member-data.port';
 
 /** Rows on one admin page by default, and the most one page may hold. */
 export const GOGOPASS_BILLING_PAGE_DEFAULT = 20;
@@ -18,14 +18,6 @@ export const GOGOPASS_BILLING_PAGE_MAX = 100;
  * must use this same bound so ValidationPipe and the reader cannot drift.
  */
 export const GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE = 1_000;
-
-/**
- * The only ledger fields a member read loads. Never the RevenueCat event id,
- * the store transaction ids, the raw provider event type, the member link or
- * the RevenueCat app user id.
- */
-const MEMBER_READ_FIELDS =
-  '_id event_type observed_at product_id new_product_id period_type store environment price_minor currency reason is_family_share purchased_at expires_at';
 
 /**
  * One billing event on the admin member page (#4069). Every key is always
@@ -155,16 +147,13 @@ function toExportRow(row: LedgerRow): LedgerRow {
  *   never shown.
  * Fields are allowlisted and amounts stay integer minor units as stored. The
  * reads need no switch of their own: they show only rows that exist, so a
- * ledger that is off, not migrated or empty reads as no rows.
+ * ledger that is off, not migrated or empty reads as no rows. Every read goes
+ * through GoGoPassBillingMemberDataPort (#6404 Part 1b), whose adapter loads
+ * only the member-read fields.
  */
 @Injectable()
 export class GoGoPassBillingMemberDataService {
-  constructor(
-    @InjectModel(GoGoPassBillingEvent.name)
-    private readonly ledgerModel: Model<GoGoPassBillingEvent>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
-  ) {}
+  constructor(private readonly ledger: GoGoPassBillingMemberDataPort) {}
 
   /** One admin page, newest first, plus trial use. A null `userId` is no member. */
   async pageForMember(
@@ -187,37 +176,21 @@ export class GoGoPassBillingMemberDataService {
       trial: { status: 'unknown', first_event_at: null },
       recording: isGoGoPassBillingLedgerEnabled(env),
     };
-    const filter = userId ? await this.memberFilter(userId) : null;
-    if (!filter) return empty;
+    const member = userId ? await this.memberRows(userId) : null;
+    if (!member) return empty;
     const [rows, total, firstTrial] = await Promise.all([
-      this.ledgerModel
-        .find(filter)
-        .select(MEMBER_READ_FIELDS)
-        .sort({ observed_at: -1, _id: -1 })
-        .skip((pageNumber - 1) * pageSize)
-        .limit(pageSize)
-        .lean()
-        .exec(),
-      this.ledgerModel.countDocuments(filter).exec(),
-      this.ledgerModel
-        .findOne({
-          $and: [
-            filter,
-            { period_type: 'trial' },
-            { environment: { $ne: 'sandbox' } },
-          ],
-        })
-        .select('observed_at')
-        .sort({ observed_at: 1, _id: 1 })
-        .lean()
-        .exec(),
+      this.ledger.memberRowsNewestFirst(
+        member,
+        (pageNumber - 1) * pageSize,
+        pageSize,
+      ),
+      this.ledger.countMemberRows(member),
+      this.ledger.firstTrialRow(member),
     ]);
-    const firstTrialAt = isoOrNull(
-      (firstTrial as unknown as LedgerRow | null)?.observed_at,
-    );
+    const firstTrialAt = isoOrNull(firstTrial?.observed_at);
     return {
       ...empty,
-      data: (rows as unknown as LedgerRow[]).flatMap((row) => {
+      data: rows.flatMap((row) => {
         const memberRow = toMemberRow(row);
         return memberRow ? [memberRow] : [];
       }),
@@ -233,33 +206,26 @@ export class GoGoPassBillingMemberDataService {
     userId: string,
   ): Promise<{ goGoPassBilling: Record<string, unknown>[] }> {
     if (!Types.ObjectId.isValid(userId)) return { goGoPassBilling: [] };
-    const filter = await this.memberFilter(new Types.ObjectId(userId));
-    if (!filter) return { goGoPassBilling: [] };
-    const rows = await this.ledgerModel
-      .find(filter)
-      .select(MEMBER_READ_FIELDS)
-      .sort({ observed_at: 1, _id: 1 })
-      .lean()
-      .exec();
+    const member = await this.memberRows(new Types.ObjectId(userId));
+    if (!member) return { goGoPassBilling: [] };
+    const rows = await this.ledger.memberRowsOldestFirst(member);
     return {
-      goGoPassBilling: (rows as unknown as LedgerRow[]).map(toExportRow),
+      goGoPassBilling: rows.map(toExportRow),
     };
   }
 
-  /** The member read rules; null when the account is unknown or anonymized. */
-  private async memberFilter(userId: Types.ObjectId) {
-    const account = (await this.userModel
-      .findById(userId)
-      .select('_id revenuecat_app_user_id anonymized_at')
-      .lean()
-      .exec()) as {
-      anonymized_at?: unknown;
-      revenuecat_app_user_id?: unknown;
-    } | null;
+  /**
+   * Whose rows a member read selects (the member read rules); null when the
+   * account is unknown or anonymized.
+   */
+  private async memberRows(
+    userId: Types.ObjectId,
+  ): Promise<GoGoPassBillingMemberRowsKey | null> {
+    const account = await this.ledger.findAccount(String(userId));
     if (!account || account.anonymized_at) return null;
-    return gogopassBillingMemberReadFilter(
-      userId,
-      account.revenuecat_app_user_id,
-    );
+    return {
+      userId: String(userId),
+      revenueCatAppUserId: account.revenuecat_app_user_id,
+    };
   }
 }
