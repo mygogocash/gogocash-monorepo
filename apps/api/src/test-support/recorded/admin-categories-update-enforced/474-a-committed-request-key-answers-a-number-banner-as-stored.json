@@ -1,0 +1,158 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-category/24c001000000000000000002",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24c"
+    },
+    "body": "--SyntheticBoundary24c\r\nContent-Disposition: form-data; name=\"image\"; filename=\"fresh.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of fresh.png\r\n--SyntheticBoundary24c--\r\n"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "297",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"129-9g30t/VaYBpOCYeWSXRYgPCDYSg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "24c001000000000000000002",
+      "name": "Synthetic Category 2",
+      "name_normalized": "synthetic category 2",
+      "lifecycle_status": "active",
+      "revision": 1,
+      "image": "https://media.example.invalid/categories/seed-2.png",
+      "banner": 7,
+      "createdAt": "2026-11-01T05:00:00.000Z",
+      "updatedAt": "2026-11-01T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_write_commands",
+        "filter": {
+          "request_key": "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$oid": "24c001000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_media_cleanup",
+        "filter": {
+          "request_key": {
+            "$eq": "category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001"
+          },
+          "status": "pending",
+          "reconciliation_required": {
+            "$ne": true
+          },
+          "reason": {
+            "$in": [
+              "precommit-failure",
+              "replaced-after-commit",
+              "retired-purge",
+              "content-delete",
+              "category-purge",
+              "legacy-category-replaced",
+              "offer-replaced"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find categories {\"find\":\"categories\",\"filter\":{\"_id\":{\"$oid\":\"24c001000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\",\"status\":\"ready\",\"migration_version\":2},\"limit\":1,\"singleBatch\":true}",
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "find policy_media_cleanup {\"find\":\"policy_media_cleanup\",\"filter\":{\"request_key\":{\"$eq\":\"category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001\"},\"status\":\"pending\",\"reconciliation_required\":{\"$ne\":true},\"reason\":{\"$in\":[\"precommit-failure\",\"replaced-after-commit\",\"retired-purge\",\"content-delete\",\"category-purge\",\"legacy-category-replaced\",\"offer-replaced\"]}}}",
+      "find policy_media_write_commands {\"find\":\"policy_media_write_commands\",\"filter\":{\"request_key\":\"category-media:24c001000000000000000002:00000000-0000-4000-8000-000000000001\"},\"limit\":1,\"singleBatch\":true}",
+      "listIndexes categories {\"listIndexes\":\"categories\",\"cursor\":{}}",
+      "listIndexes offers {\"listIndexes\":\"offers\",\"cursor\":{}}",
+      "listIndexes policies {\"listIndexes\":\"policies\",\"cursor\":{}}",
+      "listIndexes policy_category_sources {\"listIndexes\":\"policy_category_sources\",\"cursor\":{}}",
+      "listIndexes policy_integrity_states {\"listIndexes\":\"policy_integrity_states\",\"cursor\":{}}",
+      "listIndexes policy_lifecycle_commands {\"listIndexes\":\"policy_lifecycle_commands\",\"cursor\":{}}",
+      "listIndexes policy_media_asset_registry {\"listIndexes\":\"policy_media_asset_registry\",\"cursor\":{}}",
+      "listIndexes policy_media_cleanup {\"listIndexes\":\"policy_media_cleanup\",\"cursor\":{}}",
+      "listIndexes policy_media_write_commands {\"listIndexes\":\"policy_media_write_commands\",\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "media": [],
+    "failures": []
+  }
+}

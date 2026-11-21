@@ -1,0 +1,80 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/member-merges/preview?userId=640501000000000000000001&otherUserId=640501000000000000000002"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-p9khqJ5O5sARu5QCNFdGdx/39zw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:40:00.000Z",
+      "path": "/admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"},\"640501000000000000000001\"]}},{\"aff_sub1\":\"user_id:640501000000000000000001\"}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]}},{\"aff_sub1\":\"user_id:640501000000000000000002\"}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":\"640501000000000000000001\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":\"640501000000000000000002\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdrawmethods {\"aggregate\":\"withdrawmethods\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"},\"640501000000000000000001\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdrawmethods {\"aggregate\":\"withdrawmethods\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"},{\"$oid\":\"640501000000000000000001\"}]}},\"projection\":{\"_id\":0,\"source\":1,\"status\":1,\"end_date\":1,\"tier_id\":1,\"provider_entitlement_id\":1,\"provider_environment\":1,\"provider_status\":1,\"provider_store\":1,\"will_renew\":1},\"limit\":10,\"maxTimeMS\":5000}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":0,\"source\":1,\"status\":1,\"end_date\":1,\"tier_id\":1,\"provider_entitlement_id\":1,\"provider_environment\":1,\"provider_status\":1,\"provider_store\":1,\"will_renew\":1},\"limit\":10,\"maxTimeMS\":5000}",
+      "find points {\"find\":\"points\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"},\"640501000000000000000001\"]},\"createdAt\":{\"$gte\":{\"$date\":\"2099-10-31T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2099-11-30T17:00:00.000Z\"}}},\"projection\":{\"_id\":0,\"type\":1,\"point\":1},\"maxTimeMS\":5000}",
+      "find points {\"find\":\"points\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]},\"createdAt\":{\"$gte\":{\"$date\":\"2099-10-31T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2099-11-30T17:00:00.000Z\"}}},\"projection\":{\"_id\":0,\"type\":1,\"point\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"}]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"id_firebase\":1,\"provider\":1,\"id_password\":1,\"id_google\":1,\"id_line\":1,\"credit_score\":1,\"wallet_frozen\":1,\"wallet_frozen_at\":1,\"wallet_frozen_by\":1,\"disabled\":1,\"market\":1,\"anonymized_at\":1,\"deletion_requested_at\":1,\"deletion_scheduled_for\":1,\"merged_into_user_id\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"id_firebase\":1,\"provider\":1,\"id_password\":1,\"id_google\":1,\"id_line\":1,\"credit_score\":1,\"wallet_frozen\":1,\"wallet_frozen_at\":1,\"wallet_frozen_by\":1,\"disabled\":1,\"market\":1,\"anonymized_at\":1,\"deletion_requested_at\":1,\"deletion_scheduled_for\":1,\"merged_into_user_id\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"},\"640501000000000000000001\"]}},\"projection\":{\"_id\":0,\"status\":1},\"maxTimeMS\":5000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]}},\"projection\":{\"_id\":0,\"status\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "640501000000000000000001",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        {
+          "staleWhileRevalidate": true
+        }
+      ],
+      [
+        "checkWithdraw",
+        "640501000000000000000002",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        {
+          "staleWhileRevalidate": true
+        }
+      ]
+    ]
+  }
+}

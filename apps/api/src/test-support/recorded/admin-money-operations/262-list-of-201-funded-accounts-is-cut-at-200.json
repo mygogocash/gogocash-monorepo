@@ -1,0 +1,1433 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "25302",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"62d6-HVzbUvzBYhZ0tLht4USSlxmWFjc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": [
+        {
+          "account_id": "640524000000000000000001",
+          "buyer_id": "tmn.0800000101",
+          "phone": "***0101",
+          "email": "b***@example.invalid",
+          "balance_thb": "122.828"
+        },
+        {
+          "account_id": "640524000000000000000006",
+          "buyer_id": "tmn.0800000106",
+          "phone": "***0106",
+          "email": "B***@Example.invalid",
+          "balance_thb": "0.03"
+        },
+        {
+          "account_id": "640524000000000000000007",
+          "buyer_id": "tmn.0800000107",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "100"
+        },
+        {
+          "account_id": "64052400000000000000000a",
+          "buyer_id": null,
+          "phone": "***0110",
+          "email": "b***@example.invalid",
+          "balance_thb": "2.675"
+        },
+        {
+          "account_id": "64052400000000000000012c",
+          "buyer_id": "tmn.0800009000",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000012d",
+          "buyer_id": "tmn.0800009001",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000012e",
+          "buyer_id": "tmn.0800009002",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000012f",
+          "buyer_id": "tmn.0800009003",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000130",
+          "buyer_id": "tmn.0800009004",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000131",
+          "buyer_id": "tmn.0800009005",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000132",
+          "buyer_id": "tmn.0800009006",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000133",
+          "buyer_id": "tmn.0800009007",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000134",
+          "buyer_id": "tmn.0800009008",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000135",
+          "buyer_id": "tmn.0800009009",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000136",
+          "buyer_id": "tmn.0800009010",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000137",
+          "buyer_id": "tmn.0800009011",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000138",
+          "buyer_id": "tmn.0800009012",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000139",
+          "buyer_id": "tmn.0800009013",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000013a",
+          "buyer_id": "tmn.0800009014",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000013b",
+          "buyer_id": "tmn.0800009015",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000013c",
+          "buyer_id": "tmn.0800009016",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000013d",
+          "buyer_id": "tmn.0800009017",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000013e",
+          "buyer_id": "tmn.0800009018",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000013f",
+          "buyer_id": "tmn.0800009019",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000140",
+          "buyer_id": "tmn.0800009020",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000141",
+          "buyer_id": "tmn.0800009021",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000142",
+          "buyer_id": "tmn.0800009022",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000143",
+          "buyer_id": "tmn.0800009023",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000144",
+          "buyer_id": "tmn.0800009024",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000145",
+          "buyer_id": "tmn.0800009025",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000146",
+          "buyer_id": "tmn.0800009026",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000147",
+          "buyer_id": "tmn.0800009027",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000148",
+          "buyer_id": "tmn.0800009028",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000149",
+          "buyer_id": "tmn.0800009029",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000014a",
+          "buyer_id": "tmn.0800009030",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000014b",
+          "buyer_id": "tmn.0800009031",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000014c",
+          "buyer_id": "tmn.0800009032",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000014d",
+          "buyer_id": "tmn.0800009033",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000014e",
+          "buyer_id": "tmn.0800009034",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000014f",
+          "buyer_id": "tmn.0800009035",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000150",
+          "buyer_id": "tmn.0800009036",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000151",
+          "buyer_id": "tmn.0800009037",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000152",
+          "buyer_id": "tmn.0800009038",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000153",
+          "buyer_id": "tmn.0800009039",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000154",
+          "buyer_id": "tmn.0800009040",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000155",
+          "buyer_id": "tmn.0800009041",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000156",
+          "buyer_id": "tmn.0800009042",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000157",
+          "buyer_id": "tmn.0800009043",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000158",
+          "buyer_id": "tmn.0800009044",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000159",
+          "buyer_id": "tmn.0800009045",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000015a",
+          "buyer_id": "tmn.0800009046",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000015b",
+          "buyer_id": "tmn.0800009047",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000015c",
+          "buyer_id": "tmn.0800009048",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000015d",
+          "buyer_id": "tmn.0800009049",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000015e",
+          "buyer_id": "tmn.0800009050",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000015f",
+          "buyer_id": "tmn.0800009051",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000160",
+          "buyer_id": "tmn.0800009052",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000161",
+          "buyer_id": "tmn.0800009053",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000162",
+          "buyer_id": "tmn.0800009054",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000163",
+          "buyer_id": "tmn.0800009055",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000164",
+          "buyer_id": "tmn.0800009056",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000165",
+          "buyer_id": "tmn.0800009057",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000166",
+          "buyer_id": "tmn.0800009058",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000167",
+          "buyer_id": "tmn.0800009059",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000168",
+          "buyer_id": "tmn.0800009060",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000169",
+          "buyer_id": "tmn.0800009061",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000016a",
+          "buyer_id": "tmn.0800009062",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000016b",
+          "buyer_id": "tmn.0800009063",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000016c",
+          "buyer_id": "tmn.0800009064",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000016d",
+          "buyer_id": "tmn.0800009065",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000016e",
+          "buyer_id": "tmn.0800009066",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000016f",
+          "buyer_id": "tmn.0800009067",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000170",
+          "buyer_id": "tmn.0800009068",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000171",
+          "buyer_id": "tmn.0800009069",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000172",
+          "buyer_id": "tmn.0800009070",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000173",
+          "buyer_id": "tmn.0800009071",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000174",
+          "buyer_id": "tmn.0800009072",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000175",
+          "buyer_id": "tmn.0800009073",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000176",
+          "buyer_id": "tmn.0800009074",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000177",
+          "buyer_id": "tmn.0800009075",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000178",
+          "buyer_id": "tmn.0800009076",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000179",
+          "buyer_id": "tmn.0800009077",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000017a",
+          "buyer_id": "tmn.0800009078",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000017b",
+          "buyer_id": "tmn.0800009079",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000017c",
+          "buyer_id": "tmn.0800009080",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000017d",
+          "buyer_id": "tmn.0800009081",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000017e",
+          "buyer_id": "tmn.0800009082",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000017f",
+          "buyer_id": "tmn.0800009083",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000180",
+          "buyer_id": "tmn.0800009084",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000181",
+          "buyer_id": "tmn.0800009085",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000182",
+          "buyer_id": "tmn.0800009086",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000183",
+          "buyer_id": "tmn.0800009087",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000184",
+          "buyer_id": "tmn.0800009088",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000185",
+          "buyer_id": "tmn.0800009089",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000186",
+          "buyer_id": "tmn.0800009090",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000187",
+          "buyer_id": "tmn.0800009091",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000188",
+          "buyer_id": "tmn.0800009092",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000189",
+          "buyer_id": "tmn.0800009093",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000018a",
+          "buyer_id": "tmn.0800009094",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000018b",
+          "buyer_id": "tmn.0800009095",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000018c",
+          "buyer_id": "tmn.0800009096",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000018d",
+          "buyer_id": "tmn.0800009097",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000018e",
+          "buyer_id": "tmn.0800009098",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000018f",
+          "buyer_id": "tmn.0800009099",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000190",
+          "buyer_id": "tmn.0800009100",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000191",
+          "buyer_id": "tmn.0800009101",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000192",
+          "buyer_id": "tmn.0800009102",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000193",
+          "buyer_id": "tmn.0800009103",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000194",
+          "buyer_id": "tmn.0800009104",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000195",
+          "buyer_id": "tmn.0800009105",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000196",
+          "buyer_id": "tmn.0800009106",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000197",
+          "buyer_id": "tmn.0800009107",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000198",
+          "buyer_id": "tmn.0800009108",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "640524000000000000000199",
+          "buyer_id": "tmn.0800009109",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000019a",
+          "buyer_id": "tmn.0800009110",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000019b",
+          "buyer_id": "tmn.0800009111",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000019c",
+          "buyer_id": "tmn.0800009112",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000019d",
+          "buyer_id": "tmn.0800009113",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000019e",
+          "buyer_id": "tmn.0800009114",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "64052400000000000000019f",
+          "buyer_id": "tmn.0800009115",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a0",
+          "buyer_id": "tmn.0800009116",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a1",
+          "buyer_id": "tmn.0800009117",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a2",
+          "buyer_id": "tmn.0800009118",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a3",
+          "buyer_id": "tmn.0800009119",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a4",
+          "buyer_id": "tmn.0800009120",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a5",
+          "buyer_id": "tmn.0800009121",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a6",
+          "buyer_id": "tmn.0800009122",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a7",
+          "buyer_id": "tmn.0800009123",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a8",
+          "buyer_id": "tmn.0800009124",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001a9",
+          "buyer_id": "tmn.0800009125",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001aa",
+          "buyer_id": "tmn.0800009126",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ab",
+          "buyer_id": "tmn.0800009127",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ac",
+          "buyer_id": "tmn.0800009128",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ad",
+          "buyer_id": "tmn.0800009129",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ae",
+          "buyer_id": "tmn.0800009130",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001af",
+          "buyer_id": "tmn.0800009131",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b0",
+          "buyer_id": "tmn.0800009132",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b1",
+          "buyer_id": "tmn.0800009133",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b2",
+          "buyer_id": "tmn.0800009134",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b3",
+          "buyer_id": "tmn.0800009135",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b4",
+          "buyer_id": "tmn.0800009136",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b5",
+          "buyer_id": "tmn.0800009137",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b6",
+          "buyer_id": "tmn.0800009138",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b7",
+          "buyer_id": "tmn.0800009139",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b8",
+          "buyer_id": "tmn.0800009140",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001b9",
+          "buyer_id": "tmn.0800009141",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ba",
+          "buyer_id": "tmn.0800009142",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001bb",
+          "buyer_id": "tmn.0800009143",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001bc",
+          "buyer_id": "tmn.0800009144",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001bd",
+          "buyer_id": "tmn.0800009145",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001be",
+          "buyer_id": "tmn.0800009146",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001bf",
+          "buyer_id": "tmn.0800009147",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c0",
+          "buyer_id": "tmn.0800009148",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c1",
+          "buyer_id": "tmn.0800009149",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c2",
+          "buyer_id": "tmn.0800009150",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c3",
+          "buyer_id": "tmn.0800009151",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c4",
+          "buyer_id": "tmn.0800009152",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c5",
+          "buyer_id": "tmn.0800009153",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c6",
+          "buyer_id": "tmn.0800009154",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c7",
+          "buyer_id": "tmn.0800009155",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c8",
+          "buyer_id": "tmn.0800009156",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001c9",
+          "buyer_id": "tmn.0800009157",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ca",
+          "buyer_id": "tmn.0800009158",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001cb",
+          "buyer_id": "tmn.0800009159",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001cc",
+          "buyer_id": "tmn.0800009160",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001cd",
+          "buyer_id": "tmn.0800009161",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ce",
+          "buyer_id": "tmn.0800009162",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001cf",
+          "buyer_id": "tmn.0800009163",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d0",
+          "buyer_id": "tmn.0800009164",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d1",
+          "buyer_id": "tmn.0800009165",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d2",
+          "buyer_id": "tmn.0800009166",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d3",
+          "buyer_id": "tmn.0800009167",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d4",
+          "buyer_id": "tmn.0800009168",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d5",
+          "buyer_id": "tmn.0800009169",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d6",
+          "buyer_id": "tmn.0800009170",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d7",
+          "buyer_id": "tmn.0800009171",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d8",
+          "buyer_id": "tmn.0800009172",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001d9",
+          "buyer_id": "tmn.0800009173",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001da",
+          "buyer_id": "tmn.0800009174",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001db",
+          "buyer_id": "tmn.0800009175",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001dc",
+          "buyer_id": "tmn.0800009176",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001dd",
+          "buyer_id": "tmn.0800009177",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001de",
+          "buyer_id": "tmn.0800009178",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001df",
+          "buyer_id": "tmn.0800009179",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e0",
+          "buyer_id": "tmn.0800009180",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e1",
+          "buyer_id": "tmn.0800009181",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e2",
+          "buyer_id": "tmn.0800009182",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e3",
+          "buyer_id": "tmn.0800009183",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e4",
+          "buyer_id": "tmn.0800009184",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e5",
+          "buyer_id": "tmn.0800009185",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e6",
+          "buyer_id": "tmn.0800009186",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e7",
+          "buyer_id": "tmn.0800009187",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e8",
+          "buyer_id": "tmn.0800009188",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001e9",
+          "buyer_id": "tmn.0800009189",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ea",
+          "buyer_id": "tmn.0800009190",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001eb",
+          "buyer_id": "tmn.0800009191",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ec",
+          "buyer_id": "tmn.0800009192",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ed",
+          "buyer_id": "tmn.0800009193",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ee",
+          "buyer_id": "tmn.0800009194",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        },
+        {
+          "account_id": "6405240000000000000001ef",
+          "buyer_id": "tmn.0800009195",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "0.019"
+        }
+      ],
+      "total": 202,
+      "truncated": true,
+      "total_thb": "229.295",
+      "q": null
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$lookup\":{\"from\":\"users\",\"localField\":\"_id\",\"foreignField\":\"mycashback_linked_ids\",\"pipeline\":[{\"$project\":{\"_id\":1}}],\"as\":\"owners\"}},{\"$match\":{\"owners\":{\"$size\":0},\"balance.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":1,\"buyerId\":1,\"phoneNumber\":1,\"email\":1,\"balance\":1}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

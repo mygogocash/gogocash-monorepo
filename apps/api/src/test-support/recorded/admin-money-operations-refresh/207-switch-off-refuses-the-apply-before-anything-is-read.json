@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0207-no-0001",
+      "idempotency_key": "recorded-request-0207",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "218",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da-FeKUrKtwjX5DzKG5nYGZLPHlwhM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).",
+      "timestamp": "2099-11-15T08:27:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 403: Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false).",
+          "ForbiddenException: Involve reconciliation is switched off on this server (INVOLVE_RECONCILIATION_ENABLED=false)."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

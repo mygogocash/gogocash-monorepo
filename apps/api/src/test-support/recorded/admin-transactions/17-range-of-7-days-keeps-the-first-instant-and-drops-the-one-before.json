@@ -1,0 +1,178 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?range=7d&limit=100"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2887",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b47-tkDvu+VPf65Kl68BKsoKmKNK2NI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640511000000000000000001",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-11-14T06:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000001",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-14T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 1",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000002",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 24.958,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-13T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 2",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000002",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 24.951,
+          "currency": "THB",
+          "status": "paid",
+          "date": "2099-11-12T12:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000003",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 0.03,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-12T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 3",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000004",
+          "type": "conversion",
+          "user_id": "640512000000000000000004",
+          "amount": 100,
+          "currency": "VND",
+          "status": "pending",
+          "date": "2099-11-11T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 4",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000003",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000004",
+          "amount": 100,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-10T12:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000005",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 74835839.85,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-10T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 5",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "640510000000000000000006",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 2.675,
+          "currency": "THB",
+          "status": "quarantined",
+          "date": "2099-11-09T12:00:00.000Z",
+          "offer_name": "Synthetic Shop 6",
+          "flagged": true,
+          "flag_source": "admin",
+          "admin_flag_reason": "Synthetic note of an admin flag"
+        },
+        {
+          "_id": "640511000000000000000004",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 6.369999999999999,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-09T00:00:00.000Z",
+          "flagged": false,
+          "rejection_code": "payout_details_expired"
+        },
+        {
+          "_id": "640510000000000000000007",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 0.019,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-08T18:00:00.000Z",
+          "offer_name": "Synthetic Shop 7",
+          "flagged": false
+        },
+        {
+          "_id": "64051000000000000000000e",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-08T17:00:00.000Z",
+          "offer_name": "Synthetic Shop 14",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000005",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000002",
+          "amount": 100,
+          "currency": "THB",
+          "status": "awaiting_payout_details",
+          "date": "2099-11-08T17:00:00.000Z",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 13,
+        "page": 1,
+        "limit": 100,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:17:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"createdAt\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:17:00.000Z\"}}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"datetime_conversion\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:17:00.000Z\"}}},\"sort\":{\"datetime_conversion\":-1},\"limit\":100}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"createdAt\":{\"$gte\":{\"$date\":\"2099-11-08T17:00:00.000Z\"},\"$lte\":{\"$date\":\"2099-11-15T05:17:00.000Z\"}}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

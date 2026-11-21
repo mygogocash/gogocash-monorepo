@@ -1,0 +1,151 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach/preview",
+    "body": {
+      "conversion_id": "9112",
+      "user_id": "640521000000000000000013",
+      "order_id": "6405000000000012"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "880",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"370-bJt91UULaAeGn7V178Wvpmt/1uY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0181-no-0001",
+      "expires_at": "2099-11-15T08:16:00.000Z",
+      "summary": {
+        "attachable": true,
+        "conversion_id": "9112",
+        "user_id": "640521000000000000000013",
+        "restored_status": "approved",
+        "evidence": {
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "currency": "THB",
+          "sale_amount": 1000,
+          "payout": 97.87,
+          "datetime_conversion": "2099-11-05T06:00:00.000Z",
+          "merchant_order_refs": [
+            "6405000000000012"
+          ]
+        },
+        "before": {
+          "conversion_status": "quarantined",
+          "flag_reason": "unattributed_manual_link",
+          "flagged": false,
+          "user_id": null,
+          "attribution_source": null,
+          "market": "TH"
+        },
+        "after": {
+          "conversion_status": "approved",
+          "flag_reason": null,
+          "flagged": false,
+          "user_id": "640521000000000000000013",
+          "attribution_source": "claim_attach",
+          "market": "TH"
+        },
+        "order_id": "6405000000000012",
+        "payout": "97.87",
+        "sale_amount": "1000",
+        "order_numbers": [
+          "6405000000000012"
+        ],
+        "claims": [],
+        "evidence_kind": "no_claim"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9112,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_id\":1,\"provider_conversion_id\":1,\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1},\"limit\":1,\"singleBatch\":true}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1,\"user_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"offer_snapshot\":1,\"createdAt\":1},\"limit\":5001,\"maxTimeMS\":5000}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0181-no-0001\",\"kind\":\"conversion.claim_attach\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9112\\\",\\\"order_id\\\":\\\"6405000000000012\\\",\\\"user_id\\\":\\\"640521000000000000000013\\\"}\",\"state_hash\":\"2f171f38c5cf66a31e3607a719fe80e070a004e512cf0aeda068762326f7bed8\",\"summary\":{\"attachable\":true,\"conversion_id\":\"9112\",\"user_id\":\"640521000000000000000013\",\"restored_status\":\"approved\",\"evidence\":{\"offer_id\":301,\"offer_name\":\"Synthetic Shop 301\",\"currency\":\"THB\",\"sale_amount\":1000,\"payout\":97.87,\"datetime_conversion\":{\"$date\":\"2099-11-05T06:00:00.000Z\"},\"merchant_order_refs\":[\"6405000000000012\"]},\"before\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unattributed_manual_link\",\"flagged\":false,\"user_id\":null,\"attribution_source\":null,\"market\":\"TH\"},\"after\":{\"conversion_status\":\"approved\",\"flag_reason\":null,\"flagged\":false,\"user_id\":\"640521000000000000000013\",\"attribution_source\":\"claim_attach\",\"market\":\"TH\"},\"order_id\":\"6405000000000012\",\"payout\":\"97.87\",\"sale_amount\":\"1000\",\"order_numbers\":[\"6405000000000012\"],\"claims\":[],\"evidence_kind\":\"no_claim\"},\"expires_at\":{\"$date\":\"2099-11-15T08:16:00.000Z\"},\"_id\":{\"$oid\":\"f448d13c0305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T08:01:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:01:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448d13c0305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T08:01:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T08:16:00.000Z"
+            },
+            "kind": "conversion.claim_attach",
+            "params_key": "{\"conversion_id\":\"9112\",\"order_id\":\"6405000000000012\",\"user_id\":\"640521000000000000000013\"}",
+            "state_hash": "2f171f38c5cf66a31e3607a719fe80e070a004e512cf0aeda068762326f7bed8",
+            "summary": {
+              "after": {
+                "attribution_source": "claim_attach",
+                "conversion_status": "approved",
+                "flag_reason": null,
+                "flagged": false,
+                "market": "TH",
+                "user_id": "640521000000000000000013"
+              },
+              "attachable": true,
+              "before": {
+                "attribution_source": null,
+                "conversion_status": "quarantined",
+                "flag_reason": "unattributed_manual_link",
+                "flagged": false,
+                "market": "TH",
+                "user_id": null
+              },
+              "claims": [],
+              "conversion_id": "9112",
+              "evidence": {
+                "currency": "THB",
+                "datetime_conversion": {
+                  "$date": "2099-11-05T06:00:00.000Z"
+                },
+                "merchant_order_refs": [
+                  "6405000000000012"
+                ],
+                "offer_id": 301,
+                "offer_name": "Synthetic Shop 301",
+                "payout": 97.87,
+                "sale_amount": 1000
+              },
+              "evidence_kind": "no_claim",
+              "order_id": "6405000000000012",
+              "order_numbers": [
+                "6405000000000012"
+              ],
+              "payout": "97.87",
+              "restored_status": "approved",
+              "sale_amount": "1000",
+              "user_id": "640521000000000000000013"
+            },
+            "token": "recorded-token-step-0181-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T08:01:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "previewClaimAttach",
+        "9112",
+        "640521000000000000000013"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?limit=1"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-PBP52BwGcgnTMe8O1k/GM8AJnMs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T06:10:00.000Z",
+      "path": "/admin/transactions?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions?limit=[redacted] -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

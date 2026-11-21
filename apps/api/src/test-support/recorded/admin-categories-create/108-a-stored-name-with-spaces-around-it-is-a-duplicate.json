@@ -1,0 +1,72 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/create-category",
+    "body": {
+      "name": "  Synthetic Category 1 "
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-t5oHwjra5jzXZupsefqlDvpYTYc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A category named \"Synthetic Category 1\" already exists.",
+      "timestamp": "2026-11-15T06:48:00.000Z",
+      "path": "/admin/create-category"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "categories",
+        "document": {
+          "name": "Synthetic Category 1",
+          "lifecycle_status": "active",
+          "revision": 1,
+          "createdAt": {
+            "$date": "2026-11-15T06:48:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T06:48:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find policy_integrity_states {\"find\":\"policy_integrity_states\",\"filter\":{\"key\":\"category-integrity\"},\"limit\":1,\"singleBatch\":true}",
+      "insert categories {\"insert\":\"categories\",\"documents\":[{\"name\":\"Synthetic Category 1\",\"lifecycle_status\":\"active\",\"revision\":1,\"_id\":{\"$oid\":\"6af955a00305060402000001\"},\"createdAt\":{\"$date\":\"2026-11-15T06:48:00.000Z\"},\"updatedAt\":{\"$date\":\"2026-11-15T06:48:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/create-category -> 400: A category named \"Synthetic Category 1\" already exists.",
+          "BadRequestException: A category named \"Synthetic Category 1\" already exists."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

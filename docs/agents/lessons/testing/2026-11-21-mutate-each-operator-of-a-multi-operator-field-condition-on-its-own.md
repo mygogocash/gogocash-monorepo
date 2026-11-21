@@ -1,0 +1,5 @@
+# Mutate each operator of a multi-operator field condition on its own
+
+- Lesson: A field condition with two operators (`flag_reason: { $type: 'string', $regex: /\S/ }`) is two clauses: mutate each operator alone, not only the whole field, and give each one a step that kills it with the recorded commands left out, or an equivalence shown on a real server. When the filter has a parity spec against a JavaScript twin (`transaction-flag-source.spec.ts`, `transactions.flag-source.mongo.spec.ts`), compare that spec's row shapes with the recorded suite's seeds before the answer-only pass: each shape the route can meet needs a seed.
+- Why: In #6846 the mutant that dropped the whole `flag_reason` condition died on a row with no reason (step 150), but dropping only `$regex: /\S/` survived every transactions step answer-only: no seed held a blank text reason, although both parity specs did. Step 150b (a flag stored before the stamp with `flag_reason: '   '`) kills it alone. Dropping only `$type: 'string'` stays equivalent: on mongod 8.3.7 the two filters differ only for a BSON symbol or a stored regex equal to the pattern, and no writer stores either.
+- Source: #6846

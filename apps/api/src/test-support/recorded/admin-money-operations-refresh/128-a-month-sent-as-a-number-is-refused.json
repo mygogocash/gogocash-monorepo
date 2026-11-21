@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/preview",
+    "body": {
+      "cohort": 209910
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "215",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d7-XCPs1bupgp7jK315a2cBs//qbh8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "cohort must match /^\\d{4}-(0[1-9]|1[0-2])$/ regular expression, cohort must be a string",
+      "timestamp": "2099-11-15T07:08:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/preview -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

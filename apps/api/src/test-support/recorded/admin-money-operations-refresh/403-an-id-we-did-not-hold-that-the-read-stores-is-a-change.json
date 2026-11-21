@@ -1,0 +1,196 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-reread-ids/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0403-no-0001",
+      "idempotency_key": "recorded-request-0403",
+      "conversion_ids": [
+        "9805"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-xI7Zejq8QclPxbd0SXtxuby3PI4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "conversion_id": "9805",
+          "ok": true,
+          "outcome": "changed",
+          "before": null,
+          "after": "pending"
+        }
+      ],
+      "read": 1,
+      "operation_status": "completed",
+      "idempotency_key": "recorded-request-0403",
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T11:43:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.partner_refresh",
+        "entity_type": "conversion_ids",
+        "entity_id": "9805",
+        "summary": "Reading 1 Involve conversion ID again",
+        "metadata": {
+          "idempotency_key": "recorded-request-0403",
+          "reason": "Synthetic reason: checked against the partner export",
+          "conversion_ids": [
+            "9805"
+          ],
+          "subject_ids": [
+            "9805"
+          ]
+        }
+      },
+      {
+        "occurred_at": "2099-11-15T11:43:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.partner_refresh",
+        "entity_type": "conversion_ids",
+        "entity_id": "9805",
+        "summary": "Read 1 of 1 Involve conversion ID again",
+        "metadata": {
+          "idempotency_key": "recorded-request-0403",
+          "reason": "Synthetic reason: checked against the partner export",
+          "conversion_ids": [
+            "9805"
+          ],
+          "subject_ids": [
+            "9805"
+          ],
+          "before": {
+            "9805": null
+          },
+          "after": {
+            "9805": "pending"
+          },
+          "result": {
+            "results": [
+              {
+                "conversion_id": "9805",
+                "ok": true,
+                "outcome": "changed",
+                "before": null,
+                "after": "pending"
+              }
+            ],
+            "read": 1
+          }
+        }
+      }
+    ],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0403-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0403\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"reread:involve:ids:9805\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0403\",\"operation\":\"involve.reread_ids\",\"lock_key\":\"reread:involve:ids:9805\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason: checked against the partner export\",\"params_key\":\"{\\\"conversion_ids\\\":[\\\"9805\\\"]}\",\"preview_token\":\"recorded-token-step-0403-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"_id\":{\"$oid\":\"f44905440305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.partner_refresh\",\"entity_type\":\"conversion_ids\",\"entity_id\":\"9805\",\"summary\":\"Reading 1 Involve conversion ID again\",\"metadata\":{\"idempotency_key\":\"recorded-request-0403\",\"reason\":\"Synthetic reason: checked against the partner export\",\"conversion_ids\":[\"9805\"],\"subject_ids\":[\"9805\"]},\"_id\":{\"$oid\":\"f44905440305060402000003\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9805,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_status\":1,\"_id\":0},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9805,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_status\":1,\"_id\":0},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0403\"},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T11:43:00.000Z\"}},\"$push\":{\"progress\":{\"conversion_id\":\"9805\",\"ok\":true,\"outcome\":\"changed\",\"before\":null,\"after\":\"pending\"}}}}],\"ordered\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.partner_refresh\",\"entity_type\":\"conversion_ids\",\"entity_id\":\"9805\",\"summary\":\"Read 1 of 1 Involve conversion ID again\",\"metadata\":{\"idempotency_key\":\"recorded-request-0403\",\"reason\":\"Synthetic reason: checked against the partner export\",\"conversion_ids\":[\"9805\"],\"subject_ids\":[\"9805\"],\"before\":{\"9805\":null},\"after\":{\"9805\":\"pending\"},\"result\":{\"results\":[{\"conversion_id\":\"9805\",\"ok\":true,\"outcome\":\"changed\",\"before\":null,\"after\":\"pending\"}],\"read\":1}},\"_id\":{\"$oid\":\"f44905440305060402000004\"},\"__v\":0}],\"ordered\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0403\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"completed\",\"result\":{\"results\":[{\"conversion_id\":\"9805\",\"ok\":true,\"outcome\":\"changed\",\"before\":null,\"after\":\"pending\"}],\"read\":1},\"before\":{\"9805\":null},\"after\":{\"9805\":\"pending\"},\"finished_at\":{\"$date\":\"2099-11-15T11:43:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T11:43:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "640532000000000000000005"
+            },
+            "conversion_id": 9805,
+            "conversion_status": "pending",
+            "currency": "THB",
+            "offer_id": 501,
+            "payout": 24.951,
+            "source": "involve"
+          }
+        }
+      ],
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f44905440305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "after": {
+              "9805": "pending"
+            },
+            "before": {
+              "9805": null
+            },
+            "createdAt": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0403",
+            "lock_key": "reread:involve:ids:9805",
+            "operation": "involve.reread_ids",
+            "params_key": "{\"conversion_ids\":[\"9805\"]}",
+            "preview_token": "recorded-token-step-0403-no-0001",
+            "progress": [
+              {
+                "after": "pending",
+                "before": null,
+                "conversion_id": "9805",
+                "ok": true,
+                "outcome": "changed"
+              }
+            ],
+            "reason": "Synthetic reason: checked against the partner export",
+            "result": {
+              "read": 1,
+              "results": [
+                {
+                  "after": "pending",
+                  "before": null,
+                  "conversion_id": "9805",
+                  "ok": true,
+                  "outcome": "changed"
+                }
+              ]
+            },
+            "started_at": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            },
+            "status": "completed",
+            "updatedAt": {
+              "$date": "2099-11-15T11:43:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": [
+      [
+        "syncConversionByConversionId",
+        "9805"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach/preview",
+    "body": {
+      "conversion_id": "9101",
+      "user_id": "640521000000000000000006",
+      "order_id": "6405 0001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-X8KzQUwFsNj7MgswQr3fzkRZni8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "order_id must match /^[A-Za-z0-9_.:/-]+$/ regular expression",
+      "timestamp": "2099-11-15T08:07:00.000Z",
+      "path": "/admin/money-operations/claim-attach/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/claim-attach/preview -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

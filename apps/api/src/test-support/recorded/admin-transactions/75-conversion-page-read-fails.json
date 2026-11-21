@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-xGmXf3G31z2SSDBTHCfkBnr2mQ8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:15:00.000Z",
+      "path": "/admin/transactions"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

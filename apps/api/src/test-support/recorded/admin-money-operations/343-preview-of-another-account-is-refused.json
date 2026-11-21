@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/adjudicate",
+    "body": {
+      "account_id": "640524000000000000000006",
+      "user_id": "640521000000000000000013",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0343-no-0001",
+      "idempotency_key": "recorded-request-0343-a"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "236",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ec-KfbS8z6bT9088dSpTmL+vJciv9o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
+      "timestamp": "2099-11-15T10:43:00.000Z",
+      "path": "/admin/money-operations/mycashback/adjudicate"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0343-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0343-a\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/adjudicate -> 409: Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
+          "ConflictException: Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

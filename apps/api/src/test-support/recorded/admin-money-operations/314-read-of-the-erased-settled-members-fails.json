@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/preview",
+    "body": {
+      "account_id": "640524000000000000000007",
+      "user_id": "64052100000000000000000f"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-dJi/JqKVhnEIcdYDwbGdaGqYuCc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T10:14:00.000Z",
+      "path": "/admin/money-operations/mycashback/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"mycashback_id\":{\"$in\":[{\"$oid\":\"640524000000000000000007\"},\"640524000000000000000007\"]}}},{\"$match\":{\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]},\"mycashback_id.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":0,\"user_id\":1,\"mycashback_id\":1,\"status\":1,\"amount_net\":1,\"currency\":1}},{\"$unwind\":\"$mycashback_id\"},{\"$group\":{\"_id\":{\"userId\":\"$user_id\",\"mycashbackId\":\"$mycashback_id\",\"currency\":\"$currency\"},\"statuses\":{\"$addToSet\":\"$status\"},\"withdrawCount\":{\"$sum\":1},\"amountNet\":{\"$sum\":\"$amount_net\"}}},{\"$project\":{\"_id\":0,\"userId\":\"$_id.userId\",\"mycashbackId\":\"$_id.mycashbackId\",\"currency\":\"$_id.currency\",\"statuses\":1,\"withdrawCount\":1,\"amountNet\":1}},{\"$sort\":{\"userId\":1,\"mycashbackId\":1,\"currency\":1}}],\"cursor\":{}}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640524000000000000000007\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"640524000000000000000007\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/preview -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

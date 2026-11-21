@@ -1,0 +1,101 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9010",
+      "decision": "keep",
+      "reason": "Synthetic note the reviewer typed now",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0097-no-0001",
+      "idempotency_key": "recorded-request-0097-a"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-TKt64N4OlkNCG44O3ALoO6mw5Tg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T06:37:00.000Z",
+      "path": "/admin/money-operations/held-conversions/decide"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0097-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0097-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9010\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0097-a\",\"operation\":\"held_conversion.keep\",\"lock_key\":\"held:9010\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic note the reviewer typed now\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9010\\\",\\\"decision\\\":\\\"keep\\\"}\",\"preview_token\":\"recorded-token-step-0097-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T06:37:00.000Z\"},\"_id\":{\"$oid\":\"f448bd8c0305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T06:37:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:37:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9010},\"limit\":1,\"singleBatch\":true}",
+      "insert recorded_stand_in_writes {\"insert\":\"recorded_stand_in_writes\",\"documents\":[{\"call\":\"recordQuarantineKeepNote\",\"conversion_id\":\"9010\",\"_id\":{\"$oid\":\"f448bd8c0305060402000003\"}}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "abortTransaction",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0097-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"failed\",\"error\":\"mongo down\",\"finished_at\":{\"$date\":\"2099-11-15T06:37:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:37:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448bd8c0305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T06:37:00.000Z"
+            },
+            "error": "mongo down",
+            "finished_at": {
+              "$date": "2099-11-15T06:37:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0097-a",
+            "lock_key": "held:9010",
+            "operation": "held_conversion.keep",
+            "params_key": "{\"conversion_id\":\"9010\",\"decision\":\"keep\"}",
+            "preview_token": "recorded-token-step-0097-no-0001",
+            "progress": [],
+            "reason": "Synthetic note the reviewer typed now",
+            "started_at": {
+              "$date": "2099-11-15T06:37:00.000Z"
+            },
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2099-11-15T06:37:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/held-conversions/decide -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": [
+      [
+        "recordQuarantineKeepNote",
+        "9010",
+        {
+          "by": "recorder@example.invalid",
+          "note": "Synthetic note the reviewer typed now",
+          "now": "2099-11-15T06:37:00.000Z",
+          "version": 1,
+          "legacy": null
+        },
+        "a session in a transaction"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,159 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/held-conversions/decide",
+    "body": {
+      "conversion_id": "9010",
+      "decision": "keep",
+      "reason": "Synthetic note the reviewer typed now",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0096-no-0001",
+      "idempotency_key": "recorded-request-0096-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-n8CzhbKfXP4ob0EFQEtNmlml+ng\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "kept": false,
+      "reason": "not_an_open_hold",
+      "operation_status": "refused",
+      "idempotency_key": "recorded-request-0096-a",
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0096-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0096-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"held:9010\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0096-a\",\"operation\":\"held_conversion.keep\",\"lock_key\":\"held:9010\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic note the reviewer typed now\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9010\\\",\\\"decision\\\":\\\"keep\\\"}\",\"preview_token\":\"recorded-token-step-0096-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T06:36:00.000Z\"},\"_id\":{\"$oid\":\"f448bd500305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T06:36:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:36:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9010},\"limit\":1,\"singleBatch\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9010},\"limit\":1,\"singleBatch\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0096-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"refused\",\"result\":{\"kept\":false,\"reason\":\"not_an_open_hold\"},\"before\":{\"conversion_status\":\"quarantined\",\"flag_reason\":\"unmatched_attribution\",\"original_conversion_status\":\"approved\",\"payout\":\"97.87\",\"currency\":\"THB\",\"ingest_fx_pending\":false},\"finished_at\":{\"$date\":\"2099-11-15T06:36:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:36:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64052000000000000000000a"
+            },
+            "conversion_id": 9010,
+            "conversion_status": "quarantined",
+            "createdAt": {
+              "$date": "2099-11-01T13:00:00.000Z"
+            },
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-11-01T12:00:00.000Z"
+            },
+            "flag_reason": "unmatched_attribution",
+            "hold_keep": {
+              "at": {
+                "$date": "2099-11-03T03:00:00.000Z"
+              },
+              "by": "keeper@example.invalid",
+              "note": "Synthetic note of the first keep",
+              "note_change": {
+                "at": {
+                  "$date": "2099-11-04T03:00:00.000Z"
+                },
+                "by": "second-keeper@example.invalid",
+                "note": "Synthetic note after a change"
+              },
+              "version": 1
+            },
+            "hold_release": {
+              "at": {
+                "$date": "2099-11-14T03:00:00.000Z"
+              },
+              "by": "reviewer@example.invalid",
+              "reason": "unmatched_attribution"
+            },
+            "market": "TH",
+            "merchant_id": 77,
+            "offer_id": 301,
+            "offer_name": "Synthetic Shop 301",
+            "payout": 97.87,
+            "raw": {
+              "original_conversion_status": "approved"
+            },
+            "sale_amount": 1000,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-01T13:00:00.000Z"
+            }
+          }
+        }
+      ],
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448bd500305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "before": {
+              "conversion_status": "quarantined",
+              "currency": "THB",
+              "flag_reason": "unmatched_attribution",
+              "ingest_fx_pending": false,
+              "original_conversion_status": "approved",
+              "payout": "97.87"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T06:36:00.000Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T06:36:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0096-a",
+            "lock_key": "held:9010",
+            "operation": "held_conversion.keep",
+            "params_key": "{\"conversion_id\":\"9010\",\"decision\":\"keep\"}",
+            "preview_token": "recorded-token-step-0096-no-0001",
+            "progress": [],
+            "reason": "Synthetic note the reviewer typed now",
+            "result": {
+              "kept": false,
+              "reason": "not_an_open_hold"
+            },
+            "started_at": {
+              "$date": "2099-11-15T06:36:00.000Z"
+            },
+            "status": "refused",
+            "updatedAt": {
+              "$date": "2099-11-15T06:36:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "recordQuarantineKeepNote",
+        "9010",
+        {
+          "by": "recorder@example.invalid",
+          "note": "Synthetic note the reviewer typed now",
+          "now": "2099-11-15T06:36:00.000Z",
+          "version": 1,
+          "legacy": null
+        },
+        "a session in a transaction"
+      ]
+    ]
+  }
+}

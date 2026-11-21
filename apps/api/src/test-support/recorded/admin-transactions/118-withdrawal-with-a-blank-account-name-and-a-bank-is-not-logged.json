@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640511000000000000000008"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "471",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1d7-V3NdMmyVzlEIwy5NOUUpKQ//BjU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640511000000000000000008",
+      "type": "withdrawal",
+      "user_id": "640512000000000000000005",
+      "amount": 100,
+      "currency": "THB",
+      "status": "pending",
+      "date": "2099-10-09T03:00:00.000Z",
+      "flagged": false,
+      "raw": {
+        "_id": "640511000000000000000008",
+        "user_id": "640512000000000000000005",
+        "amount_total": 100,
+        "currency": "THB",
+        "status": "pending",
+        "market": "TH",
+        "createdAt": "2099-10-09T03:00:00.000Z",
+        "updatedAt": "2099-10-09T03:00:00.000Z",
+        "account_name": "   ",
+        "bank_name": "Synthetic Bank Eight"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000008\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000008\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

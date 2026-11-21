@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/member-merges/preview?userId=640501000000000000000062&otherUserId=640501000000000000000002"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-X7j/NeDPpsnPrL0ZkbbB9cURh74\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2099-11-15T05:20:00.000Z",
+      "path": "/admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000062\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted] -> 404: User not found",
+          "NotFoundException: User not found"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

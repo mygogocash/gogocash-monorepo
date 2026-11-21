@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=640512000000000000000004"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "65",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41-PuAl8XlFYhGM1VminSK+xkr0/8Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T05:54:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.member_searched",
+        "entity_type": "user",
+        "entity_id": "640512000000000000000004",
+        "summary": "Searched transactions by User ID",
+        "metadata": {
+          "result_count": 0,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T05:54:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]},{\"user_id\":{\"$oid\":\"640512000000000000000004\"}},{\"aff_sub1\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}}],\"market\":{\"$in\":[\"TH\",null]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"user_id\":{\"$oid\":\"640512000000000000000004\"}}],\"market\":{\"$in\":[\"TH\",null]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]},{\"user_id\":{\"$oid\":\"640512000000000000000004\"}},{\"aff_sub1\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}}],\"market\":{\"$in\":[\"TH\",null]}},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"640512000000000000000004\",\"$options\":\"i\"}},{\"user_id\":{\"$oid\":\"640512000000000000000004\"}}],\"market\":{\"$in\":[\"TH\",null]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T05:54:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.member_searched\",\"entity_type\":\"user\",\"entity_id\":\"640512000000000000000004\",\"summary\":\"Searched transactions by User ID\",\"metadata\":{\"result_count\":0,\"page\":1,\"limit\":20,\"query_kind\":\"objectid\",\"query_len\":24,\"subject_ids\":[]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T05:54:00.000Z\"},\"_id\":{\"$oid\":\"f448b3780305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

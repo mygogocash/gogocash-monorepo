@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000006/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": false,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-OccyeLSSdbloWgOPDTRJv1Tf0Ts\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:12:00.000Z",
+      "path": "/admin/transactions/640510000000000000000006/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000006\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000006\"},\"$nor\":[{\"flagged\":true,\"$or\":[{\"flag_source\":{\"$nin\":[null,\"admin\"]}},{\"flag_source\":null,\"flag_reason\":{\"$type\":\"string\",\"$regex\":{\"$regex\":\"\\\\S\",\"$options\":\"\"}}}]}]},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"flag_source\":1},\"$set\":{\"flagged\":false,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":false,\"updatedAt\":{\"$date\":\"2099-11-15T08:12:00.000Z\"}}}}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640510000000000000000006"
+            },
+            "admin_flag_reason": "Synthetic note of an admin flag",
+            "admin_flag_reason_flagged": true,
+            "conversion_id": 6405106,
+            "conversion_status": "quarantined",
+            "createdAt": {
+              "$date": "2099-11-09T12:00:00.000Z"
+            },
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2099-11-09T12:00:00.000Z"
+            },
+            "flag_reason": "predates_mint",
+            "flag_source": "system",
+            "flagged": true,
+            "market": "TH",
+            "offer_id": 506,
+            "offer_name": "Synthetic Shop 6",
+            "payout": 2.675,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-09T12:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640510000000000000000006/flag -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

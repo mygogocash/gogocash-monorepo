@@ -1,0 +1,114 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=n&type=conversion&limit=7"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1653",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"675-k9ycwW4gqU0jUF+kD9hJ5Vjz8Yc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640510000000000000000001",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-14T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 1",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000002",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 24.958,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-13T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 2",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000003",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 0.03,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-12T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 3",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000004",
+          "type": "conversion",
+          "user_id": "640512000000000000000004",
+          "amount": 100,
+          "currency": "VND",
+          "status": "pending",
+          "date": "2099-11-11T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 4",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000005",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 74835839.85,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-10T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 5",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "640510000000000000000006",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 2.675,
+          "currency": "THB",
+          "status": "quarantined",
+          "date": "2099-11-09T12:00:00.000Z",
+          "offer_name": "Synthetic Shop 6",
+          "flagged": true,
+          "flag_source": "admin",
+          "admin_flag_reason": "Synthetic note of an admin flag"
+        },
+        {
+          "_id": "640510000000000000000007",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 0.019,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-08T18:00:00.000Z",
+          "offer_name": "Synthetic Shop 7",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 24,
+        "page": 1,
+        "limit": 7,
+        "totalPages": 4
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"n\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":7}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded?q=%20%20%20"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "605",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"25d-CGGhE9mJt/Dke9LwuWe8npge4cE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": [
+        {
+          "account_id": "640524000000000000000001",
+          "buyer_id": "tmn.0800000101",
+          "phone": "***0101",
+          "email": "b***@example.invalid",
+          "balance_thb": "122.828"
+        },
+        {
+          "account_id": "640524000000000000000006",
+          "buyer_id": "tmn.0800000106",
+          "phone": "***0106",
+          "email": "B***@Example.invalid",
+          "balance_thb": "0.03"
+        },
+        {
+          "account_id": "640524000000000000000007",
+          "buyer_id": "tmn.0800000107",
+          "phone": "(none)",
+          "email": "(none)",
+          "balance_thb": "100"
+        },
+        {
+          "account_id": "64052400000000000000000a",
+          "buyer_id": null,
+          "phone": "***0110",
+          "email": "b***@example.invalid",
+          "balance_thb": "2.675"
+        }
+      ],
+      "total": 4,
+      "truncated": false,
+      "total_thb": "225.533",
+      "q": null
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$lookup\":{\"from\":\"users\",\"localField\":\"_id\",\"foreignField\":\"mycashback_linked_ids\",\"pipeline\":[{\"$project\":{\"_id\":1}}],\"as\":\"owners\"}},{\"$match\":{\"owners\":{\"$size\":0},\"balance.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":1,\"buyerId\":1,\"phoneNumber\":1,\"email\":1,\"balance\":1}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": []
+  }
+}

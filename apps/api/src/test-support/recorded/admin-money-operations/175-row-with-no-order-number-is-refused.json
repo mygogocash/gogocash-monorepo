@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach/preview",
+    "body": {
+      "conversion_id": "9103",
+      "user_id": "640521000000000000000006",
+      "order_id": "6405000000000003"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "181",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b5-Hn/9fHQ1Z5cdkxMHyKdD2i2FzDk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "conversion_id": "9103",
+        "user_id": "640521000000000000000006",
+        "order_id": "6405000000000003",
+        "attachable": false,
+        "refusal": "no_order_number",
+        "order_numbers": [],
+        "claims": []
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9103,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_id\":1,\"provider_conversion_id\":1,\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "previewClaimAttach",
+        "9103",
+        "640521000000000000000006"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-reread-ids/preview",
+    "body": {
+      "conversion_ids": [
+        "9801"
+      ]
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-07eO4QAbSmy7wfgBS7k7ed5sZ40\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Money operations are temporarily unavailable. Nothing was written.",
+      "timestamp": "2099-11-15T05:02:00.000Z",
+      "path": "/admin/money-operations/involve-reread-ids/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "createIndexes admin_money_operation_previews {\"createIndexes\":\"admin_money_operation_previews\",\"indexes\":[{\"expireAfterSeconds\":0,\"name\":\"ttl_expires_at\",\"key\":{\"expires_at\":1}}]}",
+      "createIndexes admin_money_operation_previews {\"createIndexes\":\"admin_money_operation_previews\",\"indexes\":[{\"unique\":true,\"name\":\"token_1\",\"key\":{\"token\":1}}]}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "admin_money_operations_index_setup_failed reason=mongo down"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-reread-ids/preview -> 503: Money operations are temporarily unavailable. Nothing was written.",
+          "ServiceUnavailableException: Money operations are temporarily unavailable. Nothing was written."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}
