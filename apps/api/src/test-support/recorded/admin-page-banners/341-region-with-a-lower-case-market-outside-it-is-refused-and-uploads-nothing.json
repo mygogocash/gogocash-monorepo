@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/banner-specific-page/product-discovery?market=sg",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary24b"
+    },
+    "body": "--SyntheticBoundary24b\r\nContent-Disposition: form-data; name=\"link_1\"\r\n\r\nhttps://shop.example.invalid/new\r\n--SyntheticBoundary24b\r\nContent-Disposition: form-data; name=\"image_1\"; filename=\"refused.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of refused.png\r\n--SyntheticBoundary24b--\r\n"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "188",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bc-xdqACutWk45HiEa6FFKO9eN4FmU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2026-11-15T10:41:00.000Z",
+      "path": "/admin/banner-specific-page/product-discovery?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/banner-specific-page/product-discovery?market=[redacted] -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "media": [],
+    "failures": []
+  }
+}

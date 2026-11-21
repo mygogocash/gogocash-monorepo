@@ -173,6 +173,7 @@ import {
 import {
   parsePublicCountryQuery,
   requireAdminCmsMarket,
+  type AdminCmsMarket,
 } from 'src/utils/strict-cms-market';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
@@ -5590,7 +5591,20 @@ export class AdminService {
   ) {
     requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
-    requireAdminCmsMarket(market, await this.registeredCmsCodes());
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
+    // #6860 (Fronk, 21 Nov 2026: "restrict writes after Part 27, reads stay
+    // open"): a region saves only its own markets' banners. The save writes
+    // the row of the market it names, and no market, an empty one and TH name
+    // Thailand's, so a market outside the region's countries is refused with
+    // the out-of-scope 403 before any banner is read. Head office saves any
+    // market, and a country team was refused above.
+    assertInScope(
+      [parsed.kind === 'market' ? parsed.code : 'TH'],
+      access.countrySet,
+    );
     return this.resolveHomeBannerWriteOptions(market).then(
       ({ slot, identity }) => {
         const marketCode =
@@ -5645,9 +5659,21 @@ export class AdminService {
     requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
+    // #6860: as for the home banner, a region saves only its own markets'
+    // page banners, before any banner is read. The all-brands page takes no
+    // market (`updateAllBrandBanner`), so it saves Thailand's row and needs
+    // TH among the region's countries.
+    assertInScope(
+      [parsed.kind === 'market' ? parsed.code : 'TH'],
+      access.countrySet,
+    );
     const { slot, identity } = await this.resolveSpecificPageBannerWriteOptions(
       target,
-      market,
+      parsed,
     );
     const marketCode =
       typeof identity.market === 'string' ? identity.market : 'TH';
@@ -5682,15 +5708,11 @@ export class AdminService {
 
   private async resolveSpecificPageBannerWriteOptions(
     target: string,
-    market?: string,
+    parsed: AdminCmsMarket,
   ): Promise<{
     slot: PageBannerSlot;
     identity: Record<string, unknown>;
   }> {
-    const parsed = requireAdminCmsMarket(
-      market,
-      await this.registeredCmsCodes(),
-    );
     if (parsed.kind === 'market') {
       return {
         slot: { by: 'market', target, market: parsed.code },

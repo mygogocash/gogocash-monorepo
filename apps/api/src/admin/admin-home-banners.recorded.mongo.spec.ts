@@ -39,6 +39,12 @@ import {
  * lost the clause meets it before the wanted row (`findOne` and
  * `findOneAndUpdate` take the first match in natural order). The row names
  * say what each differs in.
+ *
+ * #6860 (Fronk, 21 Nov 2026: "restrict writes after Part 27, reads stay
+ * open"): a region saves only its own markets' banners. One step of #6859
+ * changed its answer on purpose, step 106 (it kept its name, so its diff is
+ * that one file), and steps 160 to 163 record more refusals. The reads are
+ * unchanged.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -49,6 +55,9 @@ const SUPPORT = { role: 'support' };
 const THAILAND = { scope: { kind: 'country', countryCodes: ['TH'] } };
 const REGION = { scope: { kind: 'region', regionIds: ['sea'] } };
 const EMPTY_REGION = { scope: { kind: 'region', regionIds: ['nowhere'] } };
+/** #6860: regions without Thailand, each stored for its step by `inRegion`. */
+const VIETNAM_REGION = { scope: { kind: 'region', regionIds: ['vn-only'] } };
+const TWO_MARKET_REGION = { scope: { kind: 'region', regionIds: ['my-sg'] } };
 const NO_SUBJECT = { sub: '', username: '' };
 const CUSTOM = (permissions: string[]) => ({
   role: 'synthetic-custom-role',
@@ -135,7 +144,7 @@ describeLocalMongo('admin banner routes, recorded on real MongoDB', () => {
       banners: [HOME_VN, HOME_TH, HOME_UNTAGGED],
     }),
   );
-  const { step, failOn, failMedia, failService } = app;
+  const { step, failOn, failMedia, failService, inRegion } = app;
   const homeBanner = { name: Banner.name };
   const countries = CountriesService.prototype;
   const audit = AdminActivityService.prototype;
@@ -175,6 +184,10 @@ describeLocalMongo('admin banner routes, recorded on real MongoDB', () => {
       saveHome({ link_1: 'https://shop.example.invalid/new' }),
       { as: REGION },
     );
+    // #6860 changed this step's answer on purpose: Singapore is not one of
+    // the `sea` region's markets, so the save is refused (403) before any
+    // banner read, and the Singapore row stays as stored. The name is
+    // #6859's, kept so that the changed answer is this one file's diff.
     step(
       '106-region-outside-its-markets-saves-the-singapore-banner',
       saveHome({ link_1: 'https://shop.example.invalid/new' }, 'SG'),
@@ -194,6 +207,35 @@ describeLocalMongo('admin banner routes, recorded on real MongoDB', () => {
       '109-country-team-with-an-unregistered-market-is-refused-for-its-scope-first',
       saveHome({ link_1: 'https://shop.example.invalid/new' }, 'XX'),
       { as: THAILAND },
+    );
+  });
+
+  describe('POST /admin/banner-home: a region saves only its own markets (#6860)', () => {
+    // Each refusal comes before any banner read, image store call or audit
+    // row, and the row the save would have written is stored.
+    step(
+      '160-region-without-thailand-and-no-market-is-refused-before-any-banner-read',
+      saveHome({ link_1: 'https://shop.example.invalid/new' }),
+      { as: VIETNAM_REGION, around: inRegion('vn-only', ['VN']) },
+    );
+    step(
+      '161-region-without-thailand-and-an-empty-market-is-refused',
+      saveHome({ link_1: 'https://shop.example.invalid/new' }, ''),
+      { as: VIETNAM_REGION, around: inRegion('vn-only', ['VN']) },
+    );
+    step(
+      '162-region-with-a-lower-case-market-outside-it-is-refused-and-uploads-nothing',
+      multipart(
+        '/admin/banner-home?market=sg',
+        { link_1: 'https://shop.example.invalid/new' },
+        [{ field: 'image_1', name: 'refused.png' }],
+      ),
+      { as: REGION, world: { banners: [HOME_TH, HOME_SG] } },
+    );
+    step(
+      '163-region-of-two-markets-naming-thailand-is-refused',
+      saveHome({ link_1: 'https://shop.example.invalid/new' }, 'TH'),
+      { as: TWO_MARKET_REGION, around: inRegion('my-sg', ['MY', 'SG']) },
     );
   });
 

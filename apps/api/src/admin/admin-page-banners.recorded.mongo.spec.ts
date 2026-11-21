@@ -50,6 +50,12 @@ import {
  * a target. So a stored row with `market: null` takes the target's one
  * untagged slot, the Thai ladder does not read it as untagged, and its upsert
  * meets a real duplicate key (step 318).
+ *
+ * #6860 (Fronk, 21 Nov 2026: "restrict writes after Part 27, reads stay
+ * open"): a region saves only its own markets' page banners, and the
+ * all-brands page, which takes no market, is Thailand's. Steps 340 to 342 and
+ * 520 to 522 record the refusals; no step of #6859 here changed its answer.
+ * The reads are unchanged.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -60,6 +66,9 @@ const SUPPORT = { role: 'support' };
 const THAILAND = { scope: { kind: 'country', countryCodes: ['TH'] } };
 const REGION = { scope: { kind: 'region', regionIds: ['sea'] } };
 const EMPTY_REGION = { scope: { kind: 'region', regionIds: ['nowhere'] } };
+/** #6860: regions without Thailand, each stored for its step by `inRegion`. */
+const VIETNAM_REGION = { scope: { kind: 'region', regionIds: ['vn-only'] } };
+const TWO_MARKET_REGION = { scope: { kind: 'region', regionIds: ['my-sg'] } };
 const NO_SUBJECT = { sub: '', username: '' };
 const CUSTOM = (permissions: string[]) => ({
   role: 'synthetic-custom-role',
@@ -125,6 +134,9 @@ const SHOPS_TH_HIDDEN_SLOTS = pageRow(11, 'all-shops', {
   link_4: 'https://shop.example.invalid/page-11/4',
   enabled_4: true,
 });
+/** #6860: the Singapore rows a refused region save would have written. */
+const SHOPS_SG = pageRow(20, 'all-shops', { market: 'SG' });
+const DISCOVERY_SG = pageRow(21, 'product-discovery', { market: 'SG' });
 const LEGACY = legacyRow(1);
 const LEGACY_2 = legacyRow(2);
 
@@ -197,7 +209,7 @@ describeLocalMongo('admin page banner routes, recorded on real MongoDB', () => {
       allBrandBanners: [LEGACY],
     }),
   );
-  const { step, failOn, failMedia, failService } = app;
+  const { step, failOn, failMedia, failService, inRegion } = app;
   const page = { name: SPECIFIC_PAGE_BANNER_MODEL };
   const legacy = { name: ALL_BRAND_BANNER_MODEL };
   const countries = CountriesService.prototype;
@@ -248,6 +260,37 @@ describeLocalMongo('admin page banner routes, recorded on real MongoDB', () => {
       '308-caller-with-no-subject-saves-with-no-audit-row',
       savePage('all-shops', LINK),
       { as: NO_SUBJECT },
+    );
+  });
+
+  describe('POST /admin/banner-specific-page/:target: a region saves only its own markets (#6860)', () => {
+    // Each refusal comes before any banner read (the legacy row's included),
+    // image store call or audit row, and the row the save would have written
+    // is stored.
+    step(
+      '340-region-outside-its-markets-is-refused-the-singapore-shops-banner',
+      savePage('all-shops', LINK, 'SG'),
+      {
+        as: REGION,
+        world: { pageBanners: [SHOPS_VN, SHOPS_TH, SHOPS_SG, SHOPS_UNTAGGED] },
+      },
+    );
+    step(
+      '341-region-with-a-lower-case-market-outside-it-is-refused-and-uploads-nothing',
+      multipart(
+        '/admin/banner-specific-page/product-discovery?market=sg',
+        LINK,
+        [{ field: 'image_1', name: 'refused.png' }],
+      ),
+      {
+        as: REGION,
+        world: { pageBanners: [DISCOVERY_TH, DISCOVERY_SG] },
+      },
+    );
+    step(
+      '342-region-without-thailand-and-no-market-is-refused-the-thai-all-brands-banner',
+      savePage('all-brands', LINK),
+      { as: VIETNAM_REGION, around: inRegion('vn-only', ['VN']) },
     );
   });
 
@@ -582,6 +625,30 @@ describeLocalMongo('admin page banner routes, recorded on real MongoDB', () => {
       '507-caller-with-no-subject-saves-with-no-audit-row',
       saveAllBrand(LINK),
       { as: NO_SUBJECT },
+    );
+    // #6860: the route takes no market, so it saves Thailand's row, and a
+    // region without Thailand is refused before any banner read, a market in
+    // the query or not.
+    step(
+      '520-region-without-thailand-is-refused-before-any-banner-read',
+      saveAllBrand(LINK),
+      { as: VIETNAM_REGION, around: inRegion('vn-only', ['VN']) },
+    );
+    step(
+      '521-region-without-thailand-is-refused-with-its-own-market-in-the-query',
+      saveAllBrand(LINK, 'VN'),
+      {
+        as: VIETNAM_REGION,
+        around: inRegion('vn-only', ['VN']),
+        world: { pageBanners: [BRANDS_VN, BRANDS_TH, BRANDS_UNTAGGED] },
+      },
+    );
+    step(
+      '522-region-of-two-markets-is-refused-and-uploads-nothing',
+      multipart('/admin/banner-all-brand-page', LINK, [
+        { field: 'image_1', name: 'refused.png' },
+      ]),
+      { as: TWO_MARKET_REGION, around: inRegion('my-sg', ['MY', 'SG']) },
     );
     step(
       '510-a-market-in-the-query-is-ignored-and-the-thai-row-written',
