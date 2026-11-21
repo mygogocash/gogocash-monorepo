@@ -23,6 +23,7 @@ import {
 } from './schemas/subscription.schema';
 import { SubscriptionsService } from './subscriptions.service';
 import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
+import { MongoSubscriptionsAdapter } from './subscriptions.mongo.adapter';
 
 /**
  * #3960 against a REAL replica set: a plan create, edit or delete and its
@@ -84,7 +85,9 @@ suite('Plan saves on a real replica set (#3960)', () => {
         connection.model<User>(User.name, UserSchema) as never,
       ),
       new MongoSubscriptionPlansAdapter(planModel),
-      connection.model<Subscription>(Subscription.name, SubscriptionSchema),
+      new MongoSubscriptionsAdapter(
+        connection.model<Subscription>(Subscription.name, SubscriptionSchema),
+      ),
       new AdminActivityService(activityModel),
       new MongoTransactionAdapter(connection),
     );

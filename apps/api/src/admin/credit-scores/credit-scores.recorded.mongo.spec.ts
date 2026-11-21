@@ -52,6 +52,7 @@ import {
   type Row,
 } from '../membership/testing/recording-kit';
 import { CreditScoresController } from './credit-scores.controller';
+import { CREDIT_SCORES_PORT_PROVIDER } from './credit-scores.mongo.adapter';
 import { CreditScoresService } from './credit-scores.service';
 import {
   CreditScoreAudit,
@@ -114,6 +115,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
   controllers: [CreditScoresController, UserRatingController],
   providers: [
     CreditScoresService,
+    CREDIT_SCORES_PORT_PROVIDER,
     AdminActivityService,
     RolesGuard,
     { provide: APP_INTERCEPTOR, useClass: RecordedAnswerInterceptor },

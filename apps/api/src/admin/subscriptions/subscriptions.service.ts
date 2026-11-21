@@ -4,13 +4,8 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import {
-  mongoFilter,
-  requireObjectId,
-  requireOneOf,
-} from 'src/common/mongo-query';
+import { Types } from 'mongoose';
+import { requireObjectId, requireOneOf } from 'src/common/mongo-query';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
@@ -25,8 +20,14 @@ import {
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { Subscription } from './schemas/subscription.schema';
 import { SubscriptionPlansPort } from './subscription-plans.port';
+import {
+  type SubscriptionChange,
+  type SubscriptionCriteria,
+  SubscriptionJoins,
+  type SubscriptionRow,
+  SubscriptionsPort,
+} from './subscriptions.port';
 import {
   CreateSubscriptionPlanDto,
   UpdateSubscriptionPlanDto,
@@ -58,6 +59,15 @@ function storedForms(userId: Types.ObjectId): [Types.ObjectId, string] {
   return [userId, userId.toHexString()];
 }
 
+/**
+ * The members of a list of stored forms (`storedForms`), each once, as the
+ * port takes them: the text form, in the list's order. The port's adapter
+ * matches each member in both forms again.
+ */
+function memberIdsOf(forms: readonly unknown[]): string[] {
+  return forms.filter((form): form is string => typeof form === 'string');
+}
+
 const SUBSCRIPTION_PLAN_AUDIT_FIELDS = [
   'name',
   'description',
@@ -76,8 +86,9 @@ export class SubscriptionsService {
     // #6402 Part 22: the plans are read and written only through their port,
     // and a plan save runs in one transaction of the transaction port.
     private readonly plans: SubscriptionPlansPort,
-    @InjectModel(Subscription.name)
-    private readonly subscriptionModel: Model<Subscription>,
+    // #6402 Part 22b: the subscriptions are read and written only through
+    // their port, as the plans are through theirs.
+    private readonly subscriptions: SubscriptionsPort,
     private readonly adminActivity: AdminActivityService,
     private readonly transactions: TransactionPort,
   ) {}
@@ -92,37 +103,14 @@ export class SubscriptionsService {
     }
     const scope = await this.membersInScope(access);
     const [statusCounts, revenueResult] = await Promise.all([
-      this.subscriptionModel
-        .aggregate([
-          ...(scope ? [{ $match: scope }] : []),
-          { $group: { _id: '$status', count: { $sum: 1 } } },
-        ])
-        .exec(),
-      this.subscriptionModel
-        .aggregate([
-          { $match: { status: 'active', ...scope } },
-          {
-            $lookup: {
-              from: 'subscriptionplans',
-              localField: 'plan_id',
-              foreignField: '_id',
-              as: 'plan',
-            },
-          },
-          { $unwind: { path: '$plan', preserveNullAndEmptyArrays: true } },
-          {
-            $group: {
-              _id: null,
-              total_revenue: { $sum: '$plan.price' },
-            },
-          },
-        ])
-        .exec(),
+      this.subscriptions.countByStatus({ ...scope }),
+      this.subscriptions.planRevenue({ status: 'active', ...scope }),
     ]);
 
     const byStatus: Record<string, number> = {};
     for (const entry of statusCounts) {
-      byStatus[entry._id] = entry.count;
+      // A status as stored keys the frame as text, as it did before the move.
+      byStatus[entry._id as string] = entry.count;
     }
 
     return {
@@ -142,13 +130,10 @@ export class SubscriptionsService {
     const counts = new Map<string, number>();
     if (!isEmptyCountryAssignment(access.countrySet)) {
       const scope = await this.membersInScope(access, { status: 'active' });
-      const perPlan: { _id: unknown; count: number }[] =
-        await this.subscriptionModel
-          .aggregate([
-            { $match: { status: 'active', ...scope } },
-            { $group: { _id: '$plan_id', count: { $sum: 1 } } },
-          ])
-          .exec();
+      const perPlan = await this.subscriptions.countByPlan({
+        status: 'active',
+        ...scope,
+      });
       // A plan stored once as an ObjectId and once as text groups twice, so
       // the counts add up instead of the last group winning.
       for (const entry of perPlan) {
@@ -163,20 +148,20 @@ export class SubscriptionsService {
   }
 
   /**
-   * The `user_id` clause that holds a subscription read to the admin's
+   * The member clause that holds a subscription read to the admin's
    * markets, or null for head office (every market). Only the holders of
    * the subscriptions matching `subscriptions` are looked at. Callers return
    * early for an empty assignment, which reads nothing.
    */
   private async membersInScope(
     access: AdminGeoAccess,
-    subscriptions: Record<string, unknown> = {},
-  ): Promise<{ user_id: { $in: unknown[] } } | null> {
+    subscriptions: SubscriptionCriteria = {},
+  ): Promise<{ memberIds: string[] } | null> {
     if (isHqCountrySet(access.countrySet)) return null;
     return {
-      user_id: {
-        $in: await this.holdersWhere(subscriptions, { kind: 'none' }, access),
-      },
+      memberIds: memberIdsOf(
+        await this.holdersWhere(subscriptions, { kind: 'none' }, access),
+      ),
     };
   }
 
@@ -191,18 +176,11 @@ export class SubscriptionsService {
    * it would fail the cast; its row is left out, as before.
    */
   private async holdersWhere(
-    subscriptions: Record<string, unknown>,
+    subscriptions: SubscriptionCriteria,
     search: MemberTextSearch,
     access: AdminGeoAccess,
   ): Promise<unknown[]> {
-    const holders: { _id: unknown }[] = await this.subscriptionModel
-      .aggregate([
-        ...(Object.keys(subscriptions).length > 0
-          ? [{ $match: mongoFilter(subscriptions) }]
-          : []),
-        { $group: { _id: '$user_id' } },
-      ])
-      .exec();
+    const holders = await this.subscriptions.holders(subscriptions);
     const byHex = new Map<string, Types.ObjectId>();
     for (const holder of holders) {
       const holderId = storedUserId(holder._id);
@@ -403,7 +381,11 @@ export class SubscriptionsService {
       };
     }
 
-    const filter: Record<string, any> = {};
+    const filter: {
+      status?: string;
+      planId?: string;
+      memberIds?: string[];
+    } = {};
 
     if (query.status) {
       filter.status = requireOneOf(
@@ -414,7 +396,7 @@ export class SubscriptionsService {
     }
 
     if (query.planId) {
-      filter.plan_id = requireObjectId(query.planId, 'plan id');
+      filter.planId = requireObjectId(query.planId, 'plan id').toHexString();
     }
 
     // One member's subscriptions (#5514): the search matches only email and
@@ -423,7 +405,9 @@ export class SubscriptionsService {
       if (!OBJECT_ID_HEX.test(query.userId)) {
         throw new BadRequestException('The user id you provided is not valid.');
       }
-      filter.user_id = { $in: storedForms(new Types.ObjectId(query.userId)) };
+      filter.memberIds = memberIdsOf(
+        storedForms(new Types.ObjectId(query.userId)),
+      );
     }
 
     const needsUserScope =
@@ -432,22 +416,17 @@ export class SubscriptionsService {
       const search: MemberTextSearch = query.search
         ? { kind: 'emailOrUsername', text: query.search }
         : { kind: 'none' };
-      filter.user_id = {
-        $in: await this.holdersWhere(filter, search, access),
-      };
+      filter.memberIds = memberIdsOf(
+        await this.holdersWhere(filter, search, access),
+      );
     }
 
+    const joins = SubscriptionJoins.none()
+      .populate('user_id', 'email username')
+      .populate('plan_id', 'name price currency billing_cycle');
     const [subscriptions, total] = await Promise.all([
-      this.subscriptionModel
-        .find(mongoFilter(filter))
-        .populate('user_id', 'email username')
-        .populate('plan_id', 'name price currency billing_cycle')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.subscriptionModel.countDocuments(mongoFilter(filter)).exec(),
+      this.subscriptions.listNewestFirst(filter, { skip, limit }, joins),
+      this.subscriptions.count(filter),
     ]);
 
     return {
@@ -470,15 +449,15 @@ export class SubscriptionsService {
     requireAdminGeoAccess(access);
     const subscriptionId = requireObjectId(id, 'subscription id');
 
-    const subscription = await this.subscriptionModel
-      .findById(subscriptionId)
-      .populate('user_id', 'email username market')
-      .populate(
-        'plan_id',
-        'name description price currency billing_cycle features',
-      )
-      .lean()
-      .exec();
+    const subscription = await this.subscriptions.findById(
+      subscriptionId.toHexString(),
+      SubscriptionJoins.none()
+        .populate('user_id', 'email username market')
+        .populate(
+          'plan_id',
+          'name description price currency billing_cycle features',
+        ),
+    );
 
     if (!subscription) {
       throw new NotFoundException(`Subscription ${id} not found`);
@@ -540,61 +519,69 @@ export class SubscriptionsService {
       'action',
     );
 
-    const subscription = await this.subscriptionModel
-      .findById(subscriptionId)
-      .exec();
-    if (!subscription) {
+    // The read, the member check, the action's own check and the write, in
+    // that order, as before: the port reads the subscription, hands it here,
+    // and writes what this answers.
+    const changed = await this.subscriptions.change(
+      subscriptionId.toHexString(),
+      async (subscription) => {
+        await this.assertHolderInScope(subscription.user_id, access);
+        return actionChange(subscription, normalizedAction, days);
+      },
+    );
+    if (!changed) {
       throw new NotFoundException(`Subscription ${id} not found`);
     }
-    await this.assertHolderInScope(subscription.user_id, access);
+    return changed;
+  }
+}
 
-    switch (normalizedAction) {
-      case 'cancel': {
-        if (subscription.status === 'cancelled') {
-          throw new BadRequestException('Subscription is already cancelled');
-        }
-        subscription.status = 'cancelled';
-        subscription.cancelled_at = new Date();
-        break;
+/**
+ * What an action sets on the subscription it was read as, or the refusal of
+ * an action its status does not allow. Every action sets the fields the
+ * document's assignments set before the move, in the same order.
+ */
+function actionChange(
+  subscription: SubscriptionRow,
+  action: 'cancel' | 'pause' | 'resume' | 'extend',
+  days?: number,
+): SubscriptionChange {
+  switch (action) {
+    case 'cancel': {
+      if (subscription.status === 'cancelled') {
+        throw new BadRequestException('Subscription is already cancelled');
       }
-      case 'pause': {
-        if (subscription.status !== 'active') {
-          throw new BadRequestException(
-            'Only active subscriptions can be paused',
-          );
-        }
-        subscription.status = 'paused';
-        subscription.paused_at = new Date();
-        break;
-      }
-      case 'resume': {
-        if (subscription.status !== 'paused') {
-          throw new BadRequestException(
-            'Only paused subscriptions can be resumed',
-          );
-        }
-        subscription.status = 'active';
-        subscription.paused_at = null;
-        break;
-      }
-      case 'extend': {
-        const extensionDays = days ?? 30;
-        const currentEnd = new Date(subscription.current_period_end);
-        currentEnd.setDate(currentEnd.getDate() + extensionDays);
-        subscription.current_period_end = currentEnd;
-        break;
-      }
-      default: {
-        // Exhaustiveness guard: unreachable for valid, typed actions.
-        const _exhaustive: never = normalizedAction;
-        void _exhaustive;
+      return { status: 'cancelled', cancelled_at: new Date() };
+    }
+    case 'pause': {
+      if (subscription.status !== 'active') {
         throw new BadRequestException(
-          "This action isn't supported. Please refresh and try again.",
+          'Only active subscriptions can be paused',
         );
       }
+      return { status: 'paused', paused_at: new Date() };
     }
-
-    await subscription.save();
-    return subscription.toObject();
+    case 'resume': {
+      if (subscription.status !== 'paused') {
+        throw new BadRequestException(
+          'Only paused subscriptions can be resumed',
+        );
+      }
+      return { status: 'active', paused_at: null };
+    }
+    case 'extend': {
+      const extensionDays = days ?? 30;
+      const currentEnd = new Date(subscription.current_period_end as Date);
+      currentEnd.setDate(currentEnd.getDate() + extensionDays);
+      return { current_period_end: currentEnd };
+    }
+    default: {
+      // Exhaustiveness guard: unreachable for valid, typed actions.
+      const _exhaustive: never = action;
+      void _exhaustive;
+      throw new BadRequestException(
+        "This action isn't supported. Please refresh and try again.",
+      );
+    }
   }
 }

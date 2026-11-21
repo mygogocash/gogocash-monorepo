@@ -2,4 +2,4 @@
 
 - Lesson: To prove a moved write sends main's command byte for byte, run main's exact call (copied from the service at `origin/main`, in main's own `startSession` and `withTransaction`) and the adapter's method from the same stored rows in one real-MongoDB test, each under `transactionCommandLog`, and compare the two logs' exact texts with `toStrictEqual`. Freeze only `Date` (`jest.useFakeTimers` with every timer in `doNotFake`) so the schema's `createdAt` and `updatedAt` stamps match, and call `pinObjectIds()` before each side so a create mints the same `_id`; the log already drops `lsid`, `txnNumber` and `$clusterTime`.
 - Why: A route recording keeps a summary of each command (filter, update, sort, session; not `ordered` or `remove`) and compares it as parsed JSON with `toStrictEqual`, which ignores key order. On #6402 Part 22, mutant A25 sent the edit's patch without `$set`; Mongoose wrapped it in a `$set` with `updatedAt` first and the fields reversed, all 210 recorded steps still passed, and only the exact wire comparison (and the fake's call-shape pin) failed.
-- Source: #6402 Part 22
+- Source: #6853 (#6402 Part 22a)
