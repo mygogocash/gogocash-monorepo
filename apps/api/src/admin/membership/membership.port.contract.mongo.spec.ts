@@ -734,6 +734,14 @@ describeLocalMongo(
             0,
             20,
           ],
+          [
+            // The clauses go out in the order the criteria give them.
+            'a member list given before a status',
+            { user_id: { $in: [oid(0x201), oid(0x202)] }, status: 'active' },
+            { memberIds: [idAt(0x201), idAt(0x202)], status: 'active' },
+            0,
+            20,
+          ],
         ] as Array<[string, Row, MembershipCriteria, number, number]>)(
           'the member list and its count, for %s',
           async (_label, filter, criteria, skip, limit) => {

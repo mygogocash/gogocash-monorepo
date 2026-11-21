@@ -289,6 +289,32 @@ describe('MongoMembershipAdapter on the in-memory fakes: the exact calls (#6402 
       ],
     ],
     [
+      // The store sends the clauses in the order the criteria give them, at
+      // the list as at the count.
+      'the list, a member list given before a status',
+      () =>
+        adapter().listNewestFirst(
+          { memberIds: [hex(0x201)], status: 'active' },
+          { skip: 0, limit: 20 },
+        ),
+      [
+        {
+          model: 'Membership',
+          method: 'find',
+          text: text({ user_id: { $in: [oid(0x201)] }, status: 'active' }),
+          chain: [
+            ['populate', 'user_id', 'email username'],
+            ['populate', 'tier_id', 'name price currency'],
+            ['sort', { createdAt: -1 }],
+            ['skip', 0],
+            ['limit', 20],
+            ['lean'],
+            ['exec'],
+          ],
+        },
+      ],
+    ],
+    [
       'an assignment, in its run',
       () => inRun((tx) => adapter().assignTier(hex(0x201), hex(0x102), tx)),
       [
