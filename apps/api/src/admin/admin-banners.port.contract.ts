@@ -747,6 +747,23 @@ export function describeAdminBannersPortContract(
         expect(read).toEqual(answered(first));
       });
 
+      it('answers the fields its schema does not name as stored, a target and a note, since the all-brands GET answers the row whole (#6868 review L1)', async () => {
+        const first = legacy(8, {
+          target: 'all-brands',
+          legacy_note: 'synthetic',
+        });
+        await harness.store('legacy', first, legacy(2));
+        await harness.store('page', page(2, 'all-brands'));
+
+        const read = await port.legacyAllBrandBanner();
+        expectExactPortRow(read, keysOf(first));
+        expect(read).toEqual(answered(first));
+        expect(read).toMatchObject({
+          target: 'all-brands',
+          legacy_note: 'synthetic',
+        });
+      });
+
       it('answers null when there is no legacy row, while home and page rows are stored', async () => {
         await harness.store('home', home(1));
         await harness.store('page', page(1, 'all-brands'));
