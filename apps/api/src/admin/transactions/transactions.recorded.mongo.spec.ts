@@ -844,6 +844,23 @@ const FLAG_WITH_A_BLANK_REASON_AND_NO_SOURCE: Row = {
   flag_reason: '   ',
 };
 
+/**
+ * A flag stored before the source was kept whose `flag_reason` is only a
+ * no-break space (U+00A0, built from its code point). `flagSourceOf` reads it
+ * as an admin's: to JavaScript's `\S` the reason is blank. The server's `\S`
+ * is ASCII-only, so the system-hold guard's legacy branch matches the row,
+ * and that branch alone refuses the Remove flag write. The two tests
+ * disagree; this row pins what the route answers today.
+ */
+const FLAG_WITH_A_NO_BREAK_SPACE_REASON_AND_NO_SOURCE: Row = {
+  ...FLAG_WITH_A_BLANK_REASON_AND_NO_SOURCE,
+  _id: conversion(42),
+  conversion_id: 6405142,
+  offer_id: 542,
+  offer_name: 'Synthetic Shop 42',
+  flag_reason: String.fromCharCode(0x00a0),
+};
+
 const FLAG_STEPS: Step[] = [
   [
     '140-approver-flags-a-conversion-that-is-not-flagged',
@@ -899,6 +916,16 @@ const FLAG_STEPS: Step[] = [
     {
       env: ON,
       extra: () => ({ conversions: [FLAG_WITH_A_BLANK_REASON_AND_NO_SOURCE] }),
+    },
+  ],
+  [
+    '150c-switch-on-refuses-a-flag-stored-with-only-a-no-break-space-as-its-reason-and-no-source',
+    flagOff(c(42)),
+    {
+      env: ON,
+      extra: () => ({
+        conversions: [FLAG_WITH_A_NO_BREAK_SPACE_REASON_AND_NO_SOURCE],
+      }),
     },
   ],
   [
