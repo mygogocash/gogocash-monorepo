@@ -27,6 +27,7 @@ import type { RecordedRequest } from 'src/test-support/recorded-response';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserDataModule } from 'src/user/user-data.module';
 
+import { MEMBERSHIP_SUMMARY_PORT_PROVIDER } from './membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership-summary.service';
 import { MembershipController } from './membership.controller';
 import { MEMBERSHIP_PORT_PROVIDER } from './membership.mongo.adapter';
@@ -108,6 +109,7 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
   providers: [
     MembershipService,
     MembershipSummaryService,
+    MEMBERSHIP_SUMMARY_PORT_PROVIDER,
     MEMBERSHIP_PORT_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     AdminActivityService,

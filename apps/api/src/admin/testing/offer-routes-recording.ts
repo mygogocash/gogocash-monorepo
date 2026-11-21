@@ -78,6 +78,7 @@ import { AdminActivityModule } from '../activity/admin-activity.module';
 import { AdminInviteService } from '../admin-invite.service';
 import { AdminController } from '../admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from '../admin-banners.mongo.adapter';
+import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from '../admin-curated-lists.mongo.adapter';
 import { AdminService } from '../admin.service';
 import { ClosedBetaInviteService } from '../closed-beta-invite.service';
 import { AdminMyCashbackClaimService } from '../mycashback-claim/admin-mycashback-claim.service';
@@ -187,6 +188,7 @@ const refusing = (token: Type<unknown>, name: string): Provider => ({
   providers: [
     AdminService,
     ADMIN_BANNERS_PORT_PROVIDER,
+    ADMIN_CURATED_LISTS_PORT_PROVIDER,
     RolesGuard,
     ProgrammeRulesService,
     PROGRAMME_RULES_PORT_PROVIDER,

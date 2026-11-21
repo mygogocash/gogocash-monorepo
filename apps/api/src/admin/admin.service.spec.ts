@@ -35,6 +35,7 @@ import {
 } from 'src/test-support/payout-new-evaluator';
 import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -545,6 +546,9 @@ describe('AdminService', () => {
         // #6402 Part 27: the real banners adapter over the model stand-ins
         // below, so the banner specs keep their stand-ins and expectations.
         ADMIN_BANNERS_PORT_PROVIDER,
+        // #6402 Part 27b: the real curated-lists adapter over the rail and
+        // offer model stand-ins below, so the rail specs keep theirs.
+        ADMIN_CURATED_LISTS_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },

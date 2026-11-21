@@ -163,16 +163,20 @@ import {
   type PageBannerSlot,
 } from './admin-banners.port';
 import {
+  AdminCuratedListsPort,
+  type RailScope,
+} from './admin-curated-lists.port';
+import {
   DEFAULT_BANNER_LINK_KIND,
   isBannerAppDestination,
 } from 'src/offer/banner-destination.contract';
 import {
   parsePublicCountryQuery,
   requireAdminCmsMarket,
+  type AdminCmsMarket,
 } from 'src/utils/strict-cms-market';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
-import { LandingRailConfig } from 'src/offer/schemas/landing-rail-config.schema';
 import {
   MAX_TOP_BRANDS,
   normalizeTopBrandEntries,
@@ -847,6 +851,19 @@ function foldedCompanionByRequest<
   return byRequest;
 }
 
+/**
+ * The landing rails a resolved merchandising market means (#6402 Part 27b):
+ * head office with no market means every rail of every market, as the rail
+ * calls always did; any other caller one market.
+ */
+function railScopeOf(
+  resolved: { kind: 'legacy' } | { kind: 'market'; market: string },
+): RailScope {
+  return resolved.kind === 'legacy'
+    ? { by: 'every-market' }
+    : { by: 'market', market: resolved.market };
+}
+
 @Injectable()
 export class AdminService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -873,8 +890,9 @@ export class AdminService {
     private readonly banners: AdminBannersPort,
     @InjectModel(TopBrandConfig.name)
     private topBrandConfigModel: Model<TopBrandConfig>,
-    @InjectModel(LandingRailConfig.name)
-    private landingRailConfigModel: Model<LandingRailConfig>,
+    // #6402 Part 27b: the landing rails and the curated-list offer check, read
+    // and written only through their port (the LandingRailConfig model).
+    private readonly curatedLists: AdminCuratedListsPort,
     @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
 
     private readonly storedMediaService: StoredMediaService,
@@ -3821,11 +3839,7 @@ export class AdminService {
     ];
     if (unique.length === 0) return;
 
-    const offers = await this.offerModel
-      .find({ _id: { $in: unique } })
-      .select('_id disabled status countries_iso countries')
-      .lean()
-      .exec();
+    const offers = await this.curatedLists.curatableOffers(unique);
     const byId = new Map(
       (offers ?? []).map((offer) => [String(offer._id), offer]),
     );
@@ -5577,7 +5591,20 @@ export class AdminService {
   ) {
     requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
-    requireAdminCmsMarket(market, await this.registeredCmsCodes());
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
+    // #6860 (Fronk, 21 Nov 2026: "restrict writes after Part 27, reads stay
+    // open"): a region saves only its own markets' banners. The save writes
+    // the row of the market it names, and no market, an empty one and TH name
+    // Thailand's, so a market outside the region's countries is refused with
+    // the out-of-scope 403 before any banner is read. Head office saves any
+    // market, and a country team was refused above.
+    assertInScope(
+      [parsed.kind === 'market' ? parsed.code : 'TH'],
+      access.countrySet,
+    );
     return this.resolveHomeBannerWriteOptions(market).then(
       ({ slot, identity }) => {
         const marketCode =
@@ -5632,9 +5659,21 @@ export class AdminService {
     requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
+    // #6860: as for the home banner, a region saves only its own markets'
+    // page banners, before any banner is read. The all-brands page takes no
+    // market (`updateAllBrandBanner`), so it saves Thailand's row and needs
+    // TH among the region's countries.
+    assertInScope(
+      [parsed.kind === 'market' ? parsed.code : 'TH'],
+      access.countrySet,
+    );
     const { slot, identity } = await this.resolveSpecificPageBannerWriteOptions(
       target,
-      market,
+      parsed,
     );
     const marketCode =
       typeof identity.market === 'string' ? identity.market : 'TH';
@@ -5669,15 +5708,11 @@ export class AdminService {
 
   private async resolveSpecificPageBannerWriteOptions(
     target: string,
-    market?: string,
+    parsed: AdminCmsMarket,
   ): Promise<{
     slot: PageBannerSlot;
     identity: Record<string, unknown>;
   }> {
-    const parsed = requireAdminCmsMarket(
-      market,
-      await this.registeredCmsCodes(),
-    );
     if (parsed.kind === 'market') {
       return {
         slot: { by: 'market', target, market: parsed.code },
@@ -6244,12 +6279,7 @@ export class AdminService {
       };
     }
     const rails = sortLandingRails(
-      resolved.kind === 'legacy'
-        ? await this.landingRailConfigModel.find().lean().exec()
-        : await this.landingRailConfigModel
-            .find({ market: resolved.market })
-            .lean()
-            .exec(),
+      await this.curatedLists.landingRails(railScopeOf(resolved)),
     );
 
     const unionIds = [
@@ -6262,9 +6292,7 @@ export class AdminService {
     ];
 
     const offers =
-      unionIds.length === 0
-        ? []
-        : await this.offerModel.find({ _id: { $in: unionIds } }).exec();
+      unionIds.length === 0 ? [] : await this.curatedLists.railOffers(unionIds);
     const offerById = new Map(
       offers.map((offer) => [String(offer._id), offer]),
     );
@@ -6345,54 +6373,20 @@ export class AdminService {
     );
 
     const keepRailIds = rails.map((rail) => rail.railId);
+    const scope = railScopeOf(resolved);
     // Remove rails the admin dropped from the list (replace-set semantics).
     // Country / explicit-market writes must not delete HQ rails that share
     // a railId — identity is `{ railId, market }`.
-    await this.landingRailConfigModel
-      .deleteMany(
-        resolved.kind === 'legacy'
-          ? { railId: { $nin: keepRailIds } }
-          : { market: resolved.market, railId: { $nin: keepRailIds } },
-      )
-      .exec();
+    await this.curatedLists.removeLandingRailsExcept(scope, keepRailIds);
 
     for (const rail of rails) {
-      try {
-        await this.landingRailConfigModel.updateOne(
-          resolved.kind === 'legacy'
-            ? { railId: rail.railId }
-            : { railId: rail.railId, market: resolved.market },
-          {
-            $set: {
-              railId: rail.railId,
-              title: rail.title,
-              emoji: rail.emoji,
-              link: rail.link,
-              cardVariant: rail.cardVariant,
-              position: rail.position,
-              enabled: rail.enabled,
-              brands: rail.brands,
-              brandsDesktop: rail.brandsDesktop,
-              brandsMobile: rail.brandsMobile,
-              ...(resolved.kind === 'market'
-                ? { market: resolved.market }
-                : {}),
-            },
-          },
-          { upsert: true },
+      // A store refusal of a second rail of one id and market is the port's
+      // `'duplicate'`; any other failure rejects, as it always did.
+      const written = await this.curatedLists.writeLandingRail(scope, rail);
+      if (written === 'duplicate') {
+        throw new BadRequestException(
+          'A landing rail with this id already exists in this market.',
         );
-      } catch (error) {
-        if (
-          error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          error.code === 11000
-        ) {
-          throw new BadRequestException(
-            'A landing rail with this id already exists in this market.',
-          );
-        }
-        throw error;
       }
     }
 

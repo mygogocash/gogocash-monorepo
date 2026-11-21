@@ -33,6 +33,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminLoginLockout } from './user-admin/admin-login-lockout';
 import { AdminInviteService } from './admin-invite.service';
@@ -97,6 +98,7 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 // Phase 4B: Membership
 import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
+import { MEMBERSHIP_SUMMARY_PORT_PROVIDER } from './membership/membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership/membership-summary.service';
 import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
@@ -636,6 +638,9 @@ import {
     // #6402 Part 27: the admin banners' port (the Banner, SpecificPageBanner
     // and AllBrandBanner models).
     ADMIN_BANNERS_PORT_PROVIDER,
+    // #6402 Part 27b: the landing rails' and curated-list check's port (the
+    // LandingRailConfig and Offer models).
+    ADMIN_CURATED_LISTS_PORT_PROVIDER,
     BrandPagesService,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
@@ -701,6 +706,9 @@ import {
     ReferralAttributionRepairService,
     MembershipService,
     MembershipSummaryService,
+    // #6402 Part 21b: the membership summary's port (Membership and
+    // GoGoPassBillingEvent models).
+    MEMBERSHIP_SUMMARY_PORT_PROVIDER,
     // #6402 Part 21: the membership tiers' and memberships' port (User,
     // MembershipTier and Membership models). Each tier save, delete and
     // change runs in TRANSACTION_PORT_PROVIDER, listed below.
