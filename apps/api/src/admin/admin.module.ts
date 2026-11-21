@@ -97,6 +97,7 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
 import { MembershipSummaryService } from './membership/membership-summary.service';
+import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
 import { FeatureStatusController } from './feature-status/feature-status.controller';
@@ -693,6 +694,10 @@ import {
     ReferralAttributionRepairService,
     MembershipService,
     MembershipSummaryService,
+    // #6402 Part 21: the membership tiers' and memberships' port (User,
+    // MembershipTier and Membership models). Each tier save, delete and
+    // change runs in TRANSACTION_PORT_PROVIDER, listed below.
+    MEMBERSHIP_PORT_PROVIDER,
     TrackingLinksService,
     FeatureStatusService,
     SubscriptionsService,

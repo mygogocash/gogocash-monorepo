@@ -25,6 +25,7 @@ import { SubscriptionsService } from './subscriptions.service';
 import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
 import { MongoSubscriptionsAdapter } from './subscriptions.mongo.adapter';
 import { MembershipService } from '../membership/membership.service';
+import { MongoMembershipAdapter } from '../membership/membership.mongo.adapter';
 import {
   MembershipTier,
   MembershipTierSchema,
@@ -80,11 +81,14 @@ suite('rev 3960 races', () => {
       new MongoTransactionAdapter(c),
     );
     mem = new MembershipService(
-      c.model<User>(User.name, UserSchema),
-      tier,
-      c.model<Membership>(Membership.name, MembershipSchema),
+      new MongoMembershipAdapter(
+        c.model<User>(User.name, UserSchema),
+        tier,
+        c.model<Membership>(Membership.name, MembershipSchema),
+      ),
       activity,
       createRevenueCatOptions({ REVENUECAT_GOGOPASS_TIER_ID: MAPPED }),
+      new MongoTransactionAdapter(c),
     );
   });
   afterAll(async () => {

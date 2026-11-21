@@ -6,7 +6,9 @@ import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import type { MembershipQueryDto } from './dto/membership.dto';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from './membership.service';
+import { MongoMembershipAdapter } from './membership.mongo.adapter';
 import { MembershipSummaryService } from './membership-summary.service';
 
 /*
@@ -262,11 +264,14 @@ function makeStores(stored: Stored = {}, failing?: Failing) {
     ledgerModel as never,
   );
   const list = new MembershipService(
-    userModel as never,
+    new MongoMembershipAdapter(
+      userModel as never,
+      {} as never,
+      membershipModel as never,
+    ),
     {} as never,
-    membershipModel as never,
     {} as never,
-    {} as never,
+    new MongoTransactionAdapter({} as never),
   );
   return {
     service,

@@ -1,0 +1,5 @@
+# A withTransaction site moved onto run turns a raw duplicate into DuplicateKeyError
+
+- Lesson: When a service's own `startSession` and `session.withTransaction` move onto `TransactionPort.run`, one answer changes: a raw 11000 that leaves the callback reaches the caller as `DuplicateKeyError`, with the store's error as its `cause` (the port's rule since #6557), where `withTransaction` let the `MongoServerError` through. First check that no write of the site meets a unique key; then a unit test that used an E11000 only as "a MongoError without the transient label" keeps its intent with another code (50 MaxTimeMSExpired), and a test of its own pins the duplicate rule. Name the difference in the PR body.
+- Why: On #6402 Part 21, `membership.service.spec.ts` "rethrows a MongoError that lacks the TransientTransactionError label" failed on `toBe(otherLabel)` with a `DuplicateKeyError`. No write of a tier save, delete or change touches a unique index (tiers and activity rows have none; the memberships' unique `user_id` is never written), and the HTTP answer is a 500 either way.
+- Source: #6402 Part 21

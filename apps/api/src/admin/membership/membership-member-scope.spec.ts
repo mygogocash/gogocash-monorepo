@@ -14,7 +14,9 @@ import {
 } from '../scope/admin-geo-scope';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import { MembershipController } from './membership.controller';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from './membership.service';
+import { MongoMembershipAdapter } from './membership.mongo.adapter';
 
 /*
  * #5633: the GoGoPass member writes (change tier, cancel) and the membership
@@ -225,11 +227,14 @@ function build() {
   };
   const activity = { append: jest.fn(), appendRequired: jest.fn() };
   const service = new MembershipService(
-    userModel as never,
-    membershipTierModel as never,
-    membershipModel as never,
+    new MongoMembershipAdapter(
+      userModel as never,
+      membershipTierModel as never,
+      membershipModel as never,
+    ),
     activity as never,
     createRevenueCatOptions({}),
+    new MongoTransactionAdapter(membershipTierModel.db as never),
   );
   return {
     service,
