@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach/preview",
+    "body": {
+      "conversion_id": "9101",
+      "user_id": "640521000000000000000006",
+      "order_id": "6405000000000001"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-q8bJaaY32V2pw6oYFw7LBf8ca5Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Money and attribution decisions are HQ-only.",
+      "timestamp": "2099-11-15T08:11:00.000Z",
+      "path": "/admin/money-operations/claim-attach/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/claim-attach/preview -> 403: Money and attribution decisions are HQ-only.",
+          "ForbiddenException: Money and attribution decisions are HQ-only."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

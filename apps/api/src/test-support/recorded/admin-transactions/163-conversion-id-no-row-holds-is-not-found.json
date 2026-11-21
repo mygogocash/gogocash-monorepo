@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000063/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-tBlUaudgluRmMo0jT0zfRVpxd4E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Conversion 640510000000000000000063 not found",
+      "timestamp": "2099-11-15T07:43:00.000Z",
+      "path": "/admin/transactions/640510000000000000000063/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000063\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640510000000000000000063/flag -> 404: Conversion 640510000000000000000063 not found",
+          "NotFoundException: Conversion 640510000000000000000063 not found"
+        ]
+      }
+    ]
+  }
+}

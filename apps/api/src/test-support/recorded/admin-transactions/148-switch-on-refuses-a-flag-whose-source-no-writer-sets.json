@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000012/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": false,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "291",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"123-liS1UiW8CslCPWxBjVFkREENVn8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The system flagged this conversion, so the flag cannot be removed here. Held conversions reviews and releases the system's holds.",
+      "code": "TRANSACTION_SYSTEM_HOLD",
+      "timestamp": "2099-11-15T07:28:00.000Z",
+      "path": "/admin/transactions/640510000000000000000012/flag"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:28:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.flag_refused",
+        "entity_type": "conversion",
+        "entity_id": "640510000000000000000012",
+        "summary": "Refused to remove the system's flag on a conversion",
+        "metadata": {
+          "flagged": false,
+          "admin_flag_reason": "Synthetic reason the admin typed",
+          "flag_source": "system",
+          "refusal": "TRANSACTION_SYSTEM_HOLD",
+          "market": "TH",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000012\"}},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:28:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.flag_refused\",\"entity_type\":\"conversion\",\"entity_id\":\"640510000000000000000012\",\"summary\":\"Refused to remove the system's flag on a conversion\",\"metadata\":{\"flagged\":false,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"flag_source\":\"system\",\"refusal\":\"TRANSACTION_SYSTEM_HOLD\",\"market\":\"TH\",\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"f448c9800305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/transactions/640510000000000000000012/flag -> 409: The system flagged this conversion, so the flag cannot be removed here. Held conversions reviews and releases the system's holds.",
+          "ConflictException: The system flagged this conversion, so the flag cannot be removed here. Held conversions reviews and releases the system's holds."
+        ]
+      }
+    ]
+  }
+}

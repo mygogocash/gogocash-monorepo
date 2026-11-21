@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?range=all"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-EVDJvUZEVwYi0gIFhwQQvejoZGc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "range must be one of the following values: 7d, 30d, 90d",
+      "timestamp": "2099-11-15T06:43:00.000Z",
+      "path": "/admin/transactions/export?range=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/transactions/export?range=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach",
+    "body": {
+      "conversion_id": "9101",
+      "user_id": "640521000000000000000006",
+      "order_id": "6405000000000001",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0219-no-0001",
+      "idempotency_key": "recorded-request-0219-a"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-tQW3boio7E380hguF5rd4Bd36RY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:39:00.000Z",
+      "path": "/admin/money-operations/claim-attach"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0219-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0219-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"claim_attach:9101\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0219-a\",\"operation\":\"conversion.claim_attach\",\"lock_key\":\"claim_attach:9101\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9101\\\",\\\"order_id\\\":\\\"6405000000000001\\\",\\\"user_id\\\":\\\"640521000000000000000006\\\"}\",\"preview_token\":\"recorded-token-step-0219-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"_id\":{\"$oid\":\"f448da240305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9101,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_id\":1,\"provider_conversion_id\":1,\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1},\"limit\":1,\"singleBatch\":true}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1,\"user_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"offer_snapshot\":1,\"createdAt\":1},\"limit\":5001,\"maxTimeMS\":5000}",
+      "insert recorded_stand_in_writes {\"insert\":\"recorded_stand_in_writes\",\"documents\":[{\"call\":\"attachClaimMemberToUnattributedConversion\",\"conversion_id\":\"9101\",\"_id\":{\"$oid\":\"f448da240305060402000003\"}}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "abortTransaction",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0219-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"failed\",\"error\":\"mongo down\",\"finished_at\":{\"$date\":\"2099-11-15T08:39:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:39:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448da240305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "error": "mongo down",
+            "finished_at": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0219-a",
+            "lock_key": "claim_attach:9101",
+            "operation": "conversion.claim_attach",
+            "params_key": "{\"conversion_id\":\"9101\",\"order_id\":\"6405000000000001\",\"user_id\":\"640521000000000000000006\"}",
+            "preview_token": "recorded-token-step-0219-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason the reviewer checked",
+            "started_at": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            },
+            "status": "failed",
+            "updatedAt": {
+              "$date": "2099-11-15T08:39:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/claim-attach -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": [
+      [
+        "attachClaimMemberToUnattributedConversion",
+        "9101",
+        {
+          "userId": "640521000000000000000006",
+          "reviewedBy": "recorder@example.invalid",
+          "reason": "Synthetic reason the reviewer checked",
+          "orderId": "6405000000000001",
+          "idempotencyKey": "recorded-request-0219-a"
+        }
+      ]
+    ]
+  }
+}

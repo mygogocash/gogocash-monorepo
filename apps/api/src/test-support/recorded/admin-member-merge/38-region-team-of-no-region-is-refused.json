@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/member-merges/preview?userId=640501000000000000000001&otherUserId=640501000000000000000002"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "194",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c2-KYHf33zUxZTe9XwUb4vnZrWT6pU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This record is outside your assigned markets.",
+      "timestamp": "2099-11-15T05:38:00.000Z",
+      "path": "/admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000001\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted] -> 403: This record is outside your assigned markets.",
+          "ForbiddenException: This record is outside your assigned markets."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

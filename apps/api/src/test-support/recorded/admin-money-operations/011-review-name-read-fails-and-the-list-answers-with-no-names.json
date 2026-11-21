@@ -1,0 +1,728 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/held-conversions?include_review=true"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "12227",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2fc3-7uzmb8pm+dRwcdRTwKDCT9v0GxA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "rows": [
+        {
+          "conversion_id": 9001,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000001",
+          "user_id": "640521000000000000000001",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T04:00:00.000Z",
+          "ordered_at": "2099-11-01T06:00:00.000Z",
+          "source": "involve",
+          "evidence": "same_offer",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 3,
+            "other_clicks": 2,
+            "first_link_at": "2099-09-01T03:00:00.000Z"
+          },
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9002,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000002",
+          "user_id": "640521000000000000000002",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "24.958",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "predates_mint",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T05:00:00.000Z",
+          "ordered_at": "2099-11-01T04:00:00.000Z",
+          "source": "involve",
+          "evidence": "same_brand_other_offer",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 0,
+            "other_clicks": 0,
+            "first_link_at": null
+          },
+          "open_hold": true,
+          "original_conversion_status": "pending",
+          "release": {
+            "possible": true,
+            "restores_to": "pending",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": {
+            "flag_reason": "predates_mint",
+            "title": "Order dated before the member's first link",
+            "release_policy": "manual_partner_check",
+            "summary": "No automatic rule decides this hold yet. Check the order with the partner before releasing. Involve authoritative pull may release it when the partner re-confirms.",
+            "auto_enabled": false
+          }
+        },
+        {
+          "conversion_id": 9003,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000003",
+          "user_id": "640521000000000000000003",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "12.345678",
+          "currency": "USD",
+          "conversion_status": "quarantined",
+          "flag_reason": "unconfirmed_first_approval",
+          "awaiting_fx": true,
+          "held_since": "2099-11-01T06:00:00.000Z",
+          "ordered_at": "2099-11-01T05:00:00.000Z",
+          "source": "involve",
+          "evidence": "other_brand_only",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 0,
+            "other_clicks": 0,
+            "first_link_at": null
+          },
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "fx_pending"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": {
+            "flag_reason": "unconfirmed_first_approval",
+            "title": "Approved on first sight, not yet confirmed",
+            "release_policy": "manual_partner_check",
+            "summary": "No automatic rule decides this hold yet. Check the order with the partner before releasing. Involve authoritative pull may release it when the partner re-confirms.",
+            "auto_enabled": false
+          }
+        },
+        {
+          "conversion_id": 9004,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000004",
+          "user_id": "640521000000000000000004",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T07:00:00.000Z",
+          "ordered_at": "2099-11-01T06:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_deeplink",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 0,
+            "other_clicks": 0,
+            "first_link_at": null
+          },
+          "open_hold": true,
+          "original_conversion_status": null,
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "original_status_missing"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9005,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000005",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T08:00:00.000Z",
+          "ordered_at": "2099-11-01T07:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": true,
+          "original_conversion_status": "rejected",
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "original_status_not_releasable"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9006,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000006",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T09:00:00.000Z",
+          "ordered_at": "2099-11-01T08:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": false,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "already_released"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9007,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000007",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T10:00:00.000Z",
+          "ordered_at": "2099-11-01T09:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "refused_earlier"
+          },
+          "release_refused_reason": "original_status_not_releasable",
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9008,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000008",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "74835839.85",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T11:00:00.000Z",
+          "ordered_at": "2099-11-01T10:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "integrity_hold"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9009,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000001",
+          "user_id": "640521000000000000000001",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T12:00:00.000Z",
+          "ordered_at": "2099-11-01T11:00:00.000Z",
+          "source": "involve",
+          "evidence": "same_offer",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 4,
+            "other_clicks": 2,
+            "first_link_at": "2099-09-01T03:00:00.000Z"
+          },
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": {
+            "at": "2099-11-03T03:00:00.000Z",
+            "by": "keeper@example.invalid",
+            "note": "Synthetic note of the first keep",
+            "note_updated": null
+          },
+          "rule": null
+        },
+        {
+          "conversion_id": 9010,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...00000a",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T13:00:00.000Z",
+          "ordered_at": "2099-11-01T12:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": {
+            "at": "2099-11-03T03:00:00.000Z",
+            "by": "keeper@example.invalid",
+            "note": "Synthetic note after a change",
+            "note_updated": {
+              "by": "second-keeper@example.invalid",
+              "at": "2099-11-04T03:00:00.000Z"
+            }
+          },
+          "rule": null
+        },
+        {
+          "conversion_id": 9011,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...00000b",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T14:00:00.000Z",
+          "ordered_at": "2099-11-01T13:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": {
+            "at": "2099-11-03T03:00:00.000Z",
+            "by": "keeper@example.invalid",
+            "note": "Synthetic note of a keep before the record",
+            "note_updated": null
+          },
+          "rule": null
+        },
+        {
+          "conversion_id": 9012,
+          "offer_id": 305,
+          "offer_name": "Synthetic Shop 305",
+          "member_ref": "...000001",
+          "user_id": "640521000000000000000001",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T15:00:00.000Z",
+          "ordered_at": "2099-11-01T14:00:00.000Z",
+          "source": "optimise",
+          "evidence": "same_offer",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 1,
+            "other_clicks": 5,
+            "first_link_at": "2099-10-30T03:00:00.000Z"
+          },
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9013,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...00000d",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T16:00:00.000Z",
+          "ordered_at": "2099-11-01T15:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": false,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "already_released"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9014,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000004",
+          "user_id": "640521000000000000000004",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T17:00:00.000Z",
+          "ordered_at": "2099-11-01T16:00:00.000Z",
+          "source": "involve",
+          "evidence": "no_deeplink",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 0,
+            "other_clicks": 0,
+            "first_link_at": null
+          },
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9015,
+          "offer_id": 301,
+          "offer_name": "Synthetic Shop 301",
+          "member_ref": "...000005",
+          "user_id": "640521000000000000000005",
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": "TH",
+          "payout": "97.87",
+          "currency": "THB",
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T18:00:00.000Z",
+          "ordered_at": "2099-11-01T17:00:00.000Z",
+          "source": "involve",
+          "evidence": "same_offer",
+          "click_proof": {
+            "window_days": 30,
+            "this_shop_clicks": 1,
+            "other_clicks": 0,
+            "first_link_at": "2099-10-30T03:00:00.000Z"
+          },
+          "open_hold": true,
+          "original_conversion_status": "approved",
+          "release": {
+            "possible": true,
+            "restores_to": "approved",
+            "refusal": null
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        },
+        {
+          "conversion_id": 9016,
+          "offer_id": null,
+          "offer_name": null,
+          "member_ref": "...000010",
+          "user_id": null,
+          "memberName": {
+            "displayName": null,
+            "source": null
+          },
+          "market": null,
+          "payout": null,
+          "currency": null,
+          "conversion_status": "quarantined",
+          "flag_reason": "unmatched_attribution",
+          "awaiting_fx": false,
+          "held_since": "2099-11-01T19:00:00.000Z",
+          "ordered_at": null,
+          "source": null,
+          "evidence": "no_user",
+          "click_proof": null,
+          "open_hold": true,
+          "original_conversion_status": null,
+          "release": {
+            "possible": false,
+            "restores_to": null,
+            "refusal": "original_status_missing"
+          },
+          "release_refused_reason": null,
+          "kept": null,
+          "rule": null
+        }
+      ],
+      "total": 16,
+      "truncated": false,
+      "evidence": {
+        "same_offer": 4,
+        "same_brand_other_offer": 1,
+        "other_brand_only": 1,
+        "no_deeplink": 2,
+        "no_user": 8
+      },
+      "by_reason": {
+        "unmatched_attribution": 14,
+        "predates_mint": 1,
+        "unconfirmed_first_approval": 1
+      },
+      "payout_by_currency": {
+        "THB": "74837039.248",
+        "USD": "12.345678"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_status\":\"quarantined\",\"flag_reason\":{\"$in\":[\"unmatched_attribution\",\"predates_mint\",\"unconfirmed_first_approval\"]}},\"sort\":{\"createdAt\":1},\"projection\":{\"conversion_id\":1,\"offer_id\":1,\"offer_name\":1,\"user_id\":1,\"aff_sub1\":1,\"payout\":1,\"conversion_status\":1,\"sale_amount\":1,\"currency\":1,\"market\":1,\"flag_reason\":1,\"ingest_fx_pending\":1,\"createdAt\":1,\"datetime_conversion\":1,\"hold_release\":1,\"hold_keep\":1,\"raw\":1,\"merchant_id\":1,\"source\":1},\"limit\":501}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000001\",{\"$oid\":\"640521000000000000000001\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000001\",{\"$oid\":\"640521000000000000000001\"}]}}]},\"projection\":{\"offer_id\":1,\"click_date\":1,\"createdAt\":1}}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000002\",{\"$oid\":\"640521000000000000000002\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000002\",{\"$oid\":\"640521000000000000000002\"}]}}]},\"projection\":{\"offer_id\":1,\"click_date\":1,\"createdAt\":1}}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000003\",{\"$oid\":\"640521000000000000000003\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000003\",{\"$oid\":\"640521000000000000000003\"}]}}]},\"projection\":{\"offer_id\":1,\"click_date\":1,\"createdAt\":1}}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000004\",{\"$oid\":\"640521000000000000000004\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000004\",{\"$oid\":\"640521000000000000000004\"}]}}]},\"projection\":{\"offer_id\":1,\"click_date\":1,\"createdAt\":1}}",
+      "find deeplinks {\"find\":\"deeplinks\",\"filter\":{\"$or\":[{\"user_id\":{\"$in\":[\"640521000000000000000005\",{\"$oid\":\"640521000000000000000005\"}]}},{\"owner_id\":{\"$in\":[\"640521000000000000000005\",{\"$oid\":\"640521000000000000000005\"}]}}]},\"projection\":{\"offer_id\":1,\"click_date\":1,\"createdAt\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[301,302]}},\"projection\":{\"offer_id\":1,\"brand_id\":1}}",
+      "find offers {\"find\":\"offers\",\"filter\":{\"offer_id\":{\"$in\":[301,303]}},\"projection\":{\"offer_id\":1,\"brand_id\":1}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "held_member_name_read_failed members=5 error=mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": [
+      [
+        "issuedMintIds",
+        "640521000000000000000001",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000001",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "issuedMintIds",
+        "640521000000000000000002",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000002",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "issuedMintIds",
+        "640521000000000000000003",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000003",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "issuedMintIds",
+        "640521000000000000000004",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000004",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "issuedMintIds",
+        "640521000000000000000001",
+        305,
+        "optimise",
+        88
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000001",
+        305,
+        "optimise",
+        88
+      ],
+      [
+        "issuedMintIds",
+        "640521000000000000000005",
+        301,
+        "involve",
+        77
+      ],
+      [
+        "earliestIssuedMintAt",
+        "640521000000000000000005",
+        301,
+        "involve",
+        77
+      ]
+    ]
+  }
+}

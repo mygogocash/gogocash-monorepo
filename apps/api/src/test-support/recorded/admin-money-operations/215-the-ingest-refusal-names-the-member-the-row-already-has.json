@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach",
+    "body": {
+      "conversion_id": "9101",
+      "user_id": "640521000000000000000006",
+      "order_id": "6405000000000001",
+      "reason": "Synthetic reason the reviewer checked",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0215-no-0001",
+      "idempotency_key": "recorded-request-0215-a"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "184",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b8-PsRle4QTZ8vQfNTwTXK+OqhpZaA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "attached": false,
+      "reason": "already_attributed",
+      "attached_user_id": "640521000000000000000009",
+      "operation_status": "refused",
+      "idempotency_key": "recorded-request-0215-a",
+      "replayed": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T08:35:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.claim_attach_refused",
+        "entity_type": "conversion",
+        "entity_id": "9101",
+        "summary": "Claim-attach refused for conversion 9101: already_attributed",
+        "metadata": {
+          "idempotency_key": "recorded-request-0215-a",
+          "reason": "Synthetic reason the reviewer checked",
+          "order_id": "6405000000000001",
+          "refusal": "already_attributed",
+          "subject_ids": [
+            "640521000000000000000006"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0215-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0215-a\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"lock_key\":\"claim_attach:9101\",\"status\":\"running\"},\"limit\":1,\"singleBatch\":true}",
+      "insert admin_money_operations {\"insert\":\"admin_money_operations\",\"documents\":[{\"idempotency_key\":\"recorded-request-0215-a\",\"operation\":\"conversion.claim_attach\",\"lock_key\":\"claim_attach:9101\",\"status\":\"running\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"reason\":\"Synthetic reason the reviewer checked\",\"params_key\":\"{\\\"conversion_id\\\":\\\"9101\\\",\\\"order_id\\\":\\\"6405000000000001\\\",\\\"user_id\\\":\\\"640521000000000000000006\\\"}\",\"preview_token\":\"recorded-token-step-0215-no-0001\",\"progress\":[],\"started_at\":{\"$date\":\"2099-11-15T08:35:00.000Z\"},\"_id\":{\"$oid\":\"f448d9340305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T08:35:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:35:00.000Z\"},\"__v\":0}],\"ordered\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9101,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_id\":1,\"provider_conversion_id\":1,\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1},\"limit\":1,\"singleBatch\":true}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1,\"user_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"offer_snapshot\":1,\"createdAt\":1},\"limit\":5001,\"maxTimeMS\":5000}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:35:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.claim_attach_refused\",\"entity_type\":\"conversion\",\"entity_id\":\"9101\",\"summary\":\"Claim-attach refused for conversion 9101: already_attributed\",\"metadata\":{\"idempotency_key\":\"recorded-request-0215-a\",\"reason\":\"Synthetic reason the reviewer checked\",\"order_id\":\"6405000000000001\",\"refusal\":\"already_attributed\",\"subject_ids\":[\"640521000000000000000006\"]},\"_id\":{\"$oid\":\"f448d9340305060402000003\"},\"__v\":0}],\"ordered\":true}",
+      "update admin_money_operations {\"update\":\"admin_money_operations\",\"updates\":[{\"q\":{\"idempotency_key\":\"recorded-request-0215-a\",\"status\":\"running\"},\"u\":{\"$set\":{\"status\":\"refused\",\"result\":{\"attached\":false,\"reason\":\"already_attributed\",\"attached_user_id\":\"640521000000000000000009\"},\"finished_at\":{\"$date\":\"2099-11-15T08:35:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T08:35:00.000Z\"}}}}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operations": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448d9340305060402000002"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "createdAt": {
+              "$date": "2099-11-15T08:35:00.000Z"
+            },
+            "finished_at": {
+              "$date": "2099-11-15T08:35:00.000Z"
+            },
+            "idempotency_key": "recorded-request-0215-a",
+            "lock_key": "claim_attach:9101",
+            "operation": "conversion.claim_attach",
+            "params_key": "{\"conversion_id\":\"9101\",\"order_id\":\"6405000000000001\",\"user_id\":\"640521000000000000000006\"}",
+            "preview_token": "recorded-token-step-0215-no-0001",
+            "progress": [],
+            "reason": "Synthetic reason the reviewer checked",
+            "result": {
+              "attached": false,
+              "attached_user_id": "640521000000000000000009",
+              "reason": "already_attributed"
+            },
+            "started_at": {
+              "$date": "2099-11-15T08:35:00.000Z"
+            },
+            "status": "refused",
+            "updatedAt": {
+              "$date": "2099-11-15T08:35:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "adminService": [],
+    "ingest": [
+      [
+        "attachClaimMemberToUnattributedConversion",
+        "9101",
+        {
+          "userId": "640521000000000000000006",
+          "reviewedBy": "recorder@example.invalid",
+          "reason": "Synthetic reason the reviewer checked",
+          "orderId": "6405000000000001",
+          "idempotencyKey": "recorded-request-0215-a"
+        }
+      ]
+    ]
+  }
+}

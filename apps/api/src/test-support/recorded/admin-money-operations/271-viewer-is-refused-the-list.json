@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "206",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ce-2Z/PiEedJfp0ePD5whF6/1SUbtY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T09:31:00.000Z",
+      "path": "/admin/money-operations/mycashback/stranded"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/money-operations/mycashback/stranded -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

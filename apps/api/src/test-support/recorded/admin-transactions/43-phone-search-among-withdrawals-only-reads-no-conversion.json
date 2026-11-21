@@ -1,0 +1,33 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=0800000007&type=withdrawal"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "65",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"41-PuAl8XlFYhGM1VminSK+xkr0/8Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "meta": {
+        "total": 0,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"0800000007\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

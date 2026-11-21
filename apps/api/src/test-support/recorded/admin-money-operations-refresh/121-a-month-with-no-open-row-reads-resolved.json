@@ -1,0 +1,140 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/preview",
+    "body": {
+      "cohort": "2099-07"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1011",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3f3-v7EWnjuNhTOMWty/0+j0J6+LkAw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0121-no-0001",
+      "expires_at": "2099-11-15T07:16:00.000Z",
+      "summary": {
+        "cohort": "2099-07",
+        "range": {
+          "start_date": "2099-07-01",
+          "end_date": "2099-07-31"
+        },
+        "cohort_before": {
+          "total": 2,
+          "pending": 0,
+          "approved": 1,
+          "rejected": 1,
+          "held": 0,
+          "verdict": "RESOLVED"
+        },
+        "partner_rows": 0,
+        "unchanged": 0,
+        "new_rows": 0,
+        "new_rows_by_status": {},
+        "held_rows": 0,
+        "skipped_backwards": 0,
+        "skipped_final": 0,
+        "skipped_never_stored_before_floor": 0,
+        "transitions": {},
+        "newly_approved": {
+          "count": 0,
+          "payout_by_currency": {}
+        },
+        "samples": [],
+        "in_lookback": true,
+        "never_stored_floor_cohort": "2026-01",
+        "pages_read": 1,
+        "truncated": false,
+        "bounds": {
+          "preview_max_pages": 50,
+          "apply_max_pages": 500
+        },
+        "enabled": true,
+        "note": "Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply."
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"source\":\"involve\"},{\"source\":{\"$exists\":false}},{\"source\":null}],\"datetime_conversion\":{\"$exists\":true,\"$ne\":null},\"conversion_id\":{\"$gt\":0}}},{\"$project\":{\"cohort\":{\"$dateToString\":{\"format\":\"%Y-%m\",\"date\":\"$datetime_conversion\"}},\"conversion_status\":1,\"payout\":{\"$ifNull\":[\"$payout\",0]},\"updatedAt\":1}},{\"$match\":{\"cohort\":\"2099-07\"}},{\"$group\":{\"_id\":\"$cohort\",\"totalCount\":{\"$sum\":1},\"pendingCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},1,0]}},\"approvedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"approved\"]},1,0]}},\"paidCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"paid\"]},1,0]}},\"rejectedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"rejected\"]},1,0]}},\"quarantinedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"quarantined\"]},1,0]}},\"pendingPayoutThb\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},{\"$isNumber\":\"$payout\"}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[\"$payout\",100]},6]}},100]},0]}},\"newestUpdatedAt\":{\"$max\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},\"$updatedAt\",null]}}}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0121-no-0001\",\"kind\":\"involve.refresh\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"cohort\\\":\\\"2099-07\\\"}\",\"state_hash\":\"0e8e49df3b2b51b0292b2b904d3a63671684c33a544ea1ce9f79a0391edf8b69\",\"summary\":{\"cohort\":\"2099-07\",\"range\":{\"start_date\":\"2099-07-01\",\"end_date\":\"2099-07-31\"},\"cohort_before\":{\"total\":2,\"pending\":0,\"approved\":1,\"rejected\":1,\"held\":0,\"verdict\":\"RESOLVED\"},\"partner_rows\":0,\"unchanged\":0,\"new_rows\":0,\"held_rows\":0,\"skipped_backwards\":0,\"skipped_final\":0,\"skipped_never_stored_before_floor\":0,\"newly_approved\":{\"count\":0},\"samples\":[],\"in_lookback\":true,\"never_stored_floor_cohort\":\"2026-01\",\"pages_read\":1,\"truncated\":false,\"bounds\":{\"preview_max_pages\":50,\"apply_max_pages\":500},\"enabled\":true,\"note\":\"Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.\"},\"expires_at\":{\"$date\":\"2099-11-15T07:16:00.000Z\"},\"_id\":{\"$oid\":\"f448c32c0305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T07:01:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:01:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c32c0305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T07:01:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T07:16:00.000Z"
+            },
+            "kind": "involve.refresh",
+            "params_key": "{\"cohort\":\"2099-07\"}",
+            "state_hash": "0e8e49df3b2b51b0292b2b904d3a63671684c33a544ea1ce9f79a0391edf8b69",
+            "summary": {
+              "bounds": {
+                "apply_max_pages": 500,
+                "preview_max_pages": 50
+              },
+              "cohort": "2099-07",
+              "cohort_before": {
+                "approved": 1,
+                "held": 0,
+                "pending": 0,
+                "rejected": 1,
+                "total": 2,
+                "verdict": "RESOLVED"
+              },
+              "enabled": true,
+              "held_rows": 0,
+              "in_lookback": true,
+              "never_stored_floor_cohort": "2026-01",
+              "new_rows": 0,
+              "newly_approved": {
+                "count": 0
+              },
+              "note": "Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.",
+              "pages_read": 1,
+              "partner_rows": 0,
+              "range": {
+                "end_date": "2099-07-31",
+                "start_date": "2099-07-01"
+              },
+              "samples": [],
+              "skipped_backwards": 0,
+              "skipped_final": 0,
+              "skipped_never_stored_before_floor": 0,
+              "truncated": false,
+              "unchanged": 0
+            },
+            "token": "recorded-token-step-0121-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T07:01:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": [
+      [
+        "previewInvolveCohortReRead",
+        "2099-07",
+        {
+          "maxPages": 50
+        }
+      ]
+    ]
+  }
+}

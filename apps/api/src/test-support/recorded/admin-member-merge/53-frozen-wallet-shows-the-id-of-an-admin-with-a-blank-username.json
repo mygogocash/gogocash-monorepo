@@ -1,0 +1,165 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/member-merges/preview?userId=640501000000000000000021&otherUserId=640501000000000000000002"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1351",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"547-xabDxsvs1y4crEaBBkntQhlnLVA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "member": {
+        "userId": "640501000000000000000021",
+        "name": "Synthetic Member 33",
+        "email": null,
+        "phone": null,
+        "signInMethods": [],
+        "memberSince": "2099-02-02T05:00:00.000Z",
+        "lastLogin": null,
+        "walletBalance": 0,
+        "conversions": 0,
+        "friendsInvited": 0,
+        "withdrawals": 0,
+        "pendingWithdrawals": 0,
+        "questPoints": 0,
+        "payoutMethods": 0,
+        "membership": "none",
+        "creditScore": 0,
+        "walletFrozen": true,
+        "walletFrozenBy": "640502000000000000000002",
+        "walletFrozenAt": null,
+        "disabled": false,
+        "gogopass": null,
+        "mergedInto": null,
+        "deletion": "none"
+      },
+      "other": {
+        "userId": "640501000000000000000002",
+        "name": "Synthetic Bravo",
+        "email": null,
+        "phone": "+66800000002",
+        "signInMethods": [
+          "phone",
+          "google"
+        ],
+        "memberSince": "2099-01-02T05:00:00.000Z",
+        "lastLogin": null,
+        "walletBalance": 0,
+        "conversions": 0,
+        "friendsInvited": 0,
+        "withdrawals": 0,
+        "pendingWithdrawals": 0,
+        "questPoints": 0,
+        "payoutMethods": 0,
+        "membership": "none",
+        "creditScore": 0,
+        "walletFrozen": false,
+        "walletFrozenBy": null,
+        "walletFrozenAt": null,
+        "disabled": false,
+        "gogopass": null,
+        "mergedInto": null,
+        "deletion": "none"
+      },
+      "same": [
+        "email",
+        "lastLogin",
+        "walletBalance",
+        "conversions",
+        "friendsInvited",
+        "withdrawals",
+        "pendingWithdrawals",
+        "questPoints",
+        "payoutMethods",
+        "membership",
+        "creditScore",
+        "gogopass"
+      ],
+      "blocked": {
+        "code": "wallet_frozen",
+        "message": "Can't merge: Synthetic Member 33's wallet is frozen.",
+        "userId": "640501000000000000000021"
+      },
+      "readAction": "member.merge_preview_viewed"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T05:53:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "member.merge_preview_viewed",
+        "entity_type": "user",
+        "entity_id": "640501000000000000000021",
+        "summary": "Compared two members for an account merge",
+        "metadata": {
+          "result_count": 2,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": [
+            "640501000000000000000021",
+            "640501000000000000000002"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T05:53:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]}},{\"aff_sub1\":\"user_id:640501000000000000000002\"}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000021\"},\"640501000000000000000021\"]}},{\"aff_sub1\":\"user_id:640501000000000000000021\"}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":\"640501000000000000000002\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"referred_by\":\"640501000000000000000021\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdrawmethods {\"aggregate\":\"withdrawmethods\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdrawmethods {\"aggregate\":\"withdrawmethods\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000021\"},\"640501000000000000000021\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":0,\"source\":1,\"status\":1,\"end_date\":1,\"tier_id\":1,\"provider_entitlement_id\":1,\"provider_environment\":1,\"provider_status\":1,\"provider_store\":1,\"will_renew\":1},\"limit\":10,\"maxTimeMS\":5000}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000021\"},{\"$oid\":\"640501000000000000000021\"}]}},\"projection\":{\"_id\":0,\"source\":1,\"status\":1,\"end_date\":1,\"tier_id\":1,\"provider_entitlement_id\":1,\"provider_environment\":1,\"provider_status\":1,\"provider_store\":1,\"will_renew\":1},\"limit\":10,\"maxTimeMS\":5000}",
+      "find points {\"find\":\"points\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]},\"createdAt\":{\"$gte\":{\"$date\":\"2099-10-31T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2099-11-30T17:00:00.000Z\"}}},\"projection\":{\"_id\":0,\"type\":1,\"point\":1},\"maxTimeMS\":5000}",
+      "find points {\"find\":\"points\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000021\"},\"640501000000000000000021\"]},\"createdAt\":{\"$gte\":{\"$date\":\"2099-10-31T17:00:00.000Z\"},\"$lt\":{\"$date\":\"2099-11-30T17:00:00.000Z\"}}},\"projection\":{\"_id\":0,\"type\":1,\"point\":1},\"maxTimeMS\":5000}",
+      "find useradmins {\"find\":\"useradmins\",\"filter\":{\"_id\":{\"$oid\":\"640502000000000000000002\"}},\"projection\":{\"_id\":0,\"username\":1},\"limit\":1,\"singleBatch\":true,\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"}]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"id_firebase\":1,\"provider\":1,\"id_password\":1,\"id_google\":1,\"id_line\":1,\"credit_score\":1,\"wallet_frozen\":1,\"wallet_frozen_at\":1,\"wallet_frozen_by\":1,\"disabled\":1,\"market\":1,\"anonymized_at\":1,\"deletion_requested_at\":1,\"deletion_scheduled_for\":1,\"merged_into_user_id\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000021\"}]}},\"projection\":{\"_id\":1,\"market\":1},\"maxTimeMS\":5000}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640501000000000000000021\"}]}},\"projection\":{\"_id\":1,\"username\":1,\"email\":1,\"mobile\":1,\"verified_phone_e164\":1,\"id_firebase\":1,\"provider\":1,\"id_password\":1,\"id_google\":1,\"id_line\":1,\"credit_score\":1,\"wallet_frozen\":1,\"wallet_frozen_at\":1,\"wallet_frozen_by\":1,\"disabled\":1,\"market\":1,\"anonymized_at\":1,\"deletion_requested_at\":1,\"deletion_scheduled_for\":1,\"merged_into_user_id\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000002\"},\"640501000000000000000002\"]}},\"projection\":{\"_id\":0,\"status\":1},\"maxTimeMS\":5000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$in\":[{\"$oid\":\"640501000000000000000021\"},\"640501000000000000000021\"]}},\"projection\":{\"_id\":0,\"status\":1},\"maxTimeMS\":5000}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T05:53:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"member.merge_preview_viewed\",\"entity_type\":\"user\",\"entity_id\":\"640501000000000000000021\",\"summary\":\"Compared two members for an account merge\",\"metadata\":{\"result_count\":2,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"640501000000000000000021\",\"640501000000000000000002\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T05:53:00.000Z\"},\"_id\":{\"$oid\":\"f448b33c0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "640501000000000000000021",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        {
+          "staleWhileRevalidate": true
+        }
+      ],
+      [
+        "checkWithdraw",
+        "640501000000000000000002",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        {
+          "staleWhileRevalidate": true
+        }
+      ]
+    ]
+  }
+}

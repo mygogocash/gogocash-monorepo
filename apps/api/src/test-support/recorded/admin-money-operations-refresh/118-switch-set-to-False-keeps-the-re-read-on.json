@@ -1,0 +1,191 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/preview",
+    "body": {
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1245",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4dd-tPpul5ZOpM5L26dC4ejsYUnZF0k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0118-no-0001",
+      "expires_at": "2099-11-15T07:13:00.000Z",
+      "summary": {
+        "cohort": "2099-10",
+        "range": {
+          "start_date": "2099-10-01",
+          "end_date": "2099-10-31"
+        },
+        "cohort_before": {
+          "total": 9,
+          "pending": 3,
+          "approved": 3,
+          "rejected": 1,
+          "held": 1,
+          "verdict": "SETTLING"
+        },
+        "partner_rows": 2,
+        "unchanged": 0,
+        "new_rows": 1,
+        "new_rows_by_status": {
+          "pending": {
+            "count": 1,
+            "payout_by_currency": {
+              "THB": "0.019"
+            }
+          }
+        },
+        "held_rows": 0,
+        "skipped_backwards": 0,
+        "skipped_final": 0,
+        "skipped_never_stored_before_floor": 0,
+        "transitions": {
+          "pending→approved": {
+            "count": 1,
+            "payout_by_currency": {
+              "THB": "24.958"
+            }
+          }
+        },
+        "newly_approved": {
+          "count": 1,
+          "payout_by_currency": {
+            "THB": "24.958"
+          }
+        },
+        "samples": [
+          {
+            "conversion_id": "9601",
+            "from": "pending",
+            "to": "approved",
+            "payout": "24.958",
+            "currency": "THB"
+          }
+        ],
+        "in_lookback": true,
+        "never_stored_floor_cohort": "2026-01",
+        "pages_read": 1,
+        "truncated": false,
+        "bounds": {
+          "preview_max_pages": 50,
+          "apply_max_pages": 500
+        },
+        "enabled": true,
+        "note": "Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply."
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"source\":\"involve\"},{\"source\":{\"$exists\":false}},{\"source\":null}],\"datetime_conversion\":{\"$exists\":true,\"$ne\":null},\"conversion_id\":{\"$gt\":0}}},{\"$project\":{\"cohort\":{\"$dateToString\":{\"format\":\"%Y-%m\",\"date\":\"$datetime_conversion\"}},\"conversion_status\":1,\"payout\":{\"$ifNull\":[\"$payout\",0]},\"updatedAt\":1}},{\"$match\":{\"cohort\":\"2099-10\"}},{\"$group\":{\"_id\":\"$cohort\",\"totalCount\":{\"$sum\":1},\"pendingCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},1,0]}},\"approvedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"approved\"]},1,0]}},\"paidCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"paid\"]},1,0]}},\"rejectedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"rejected\"]},1,0]}},\"quarantinedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"quarantined\"]},1,0]}},\"pendingPayoutThb\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},{\"$isNumber\":\"$payout\"}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[\"$payout\",100]},6]}},100]},0]}},\"newestUpdatedAt\":{\"$max\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},\"$updatedAt\",null]}}}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}",
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0118-no-0001\",\"kind\":\"involve.refresh\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"cohort\\\":\\\"2099-10\\\"}\",\"state_hash\":\"a42aae6c0c5c92ee891c62cec997c44c7fd58cfb5c1c6a690c9d2906decb23b7\",\"summary\":{\"cohort\":\"2099-10\",\"range\":{\"start_date\":\"2099-10-01\",\"end_date\":\"2099-10-31\"},\"cohort_before\":{\"total\":9,\"pending\":3,\"approved\":3,\"rejected\":1,\"held\":1,\"verdict\":\"SETTLING\"},\"partner_rows\":2,\"unchanged\":0,\"new_rows\":1,\"new_rows_by_status\":{\"pending\":{\"count\":1,\"payout_by_currency\":{\"THB\":\"0.019\"}}},\"held_rows\":0,\"skipped_backwards\":0,\"skipped_final\":0,\"skipped_never_stored_before_floor\":0,\"transitions\":{\"pending<U+2192>approved\":{\"count\":1,\"payout_by_currency\":{\"THB\":\"24.958\"}}},\"newly_approved\":{\"count\":1,\"payout_by_currency\":{\"THB\":\"24.958\"}},\"samples\":[{\"conversion_id\":\"9601\",\"from\":\"pending\",\"to\":\"approved\",\"payout\":\"24.958\",\"currency\":\"THB\"}],\"in_lookback\":true,\"never_stored_floor_cohort\":\"2026-01\",\"pages_read\":1,\"truncated\":false,\"bounds\":{\"preview_max_pages\":50,\"apply_max_pages\":500},\"enabled\":true,\"note\":\"Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.\"},\"expires_at\":{\"$date\":\"2099-11-15T07:13:00.000Z\"},\"_id\":{\"$oid\":\"f448c2780305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T06:58:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T06:58:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c2780305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T06:58:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T07:13:00.000Z"
+            },
+            "kind": "involve.refresh",
+            "params_key": "{\"cohort\":\"2099-10\"}",
+            "state_hash": "a42aae6c0c5c92ee891c62cec997c44c7fd58cfb5c1c6a690c9d2906decb23b7",
+            "summary": {
+              "bounds": {
+                "apply_max_pages": 500,
+                "preview_max_pages": 50
+              },
+              "cohort": "2099-10",
+              "cohort_before": {
+                "approved": 3,
+                "held": 1,
+                "pending": 3,
+                "rejected": 1,
+                "total": 9,
+                "verdict": "SETTLING"
+              },
+              "enabled": true,
+              "held_rows": 0,
+              "in_lookback": true,
+              "never_stored_floor_cohort": "2026-01",
+              "new_rows": 1,
+              "new_rows_by_status": {
+                "pending": {
+                  "count": 1,
+                  "payout_by_currency": {
+                    "THB": "0.019"
+                  }
+                }
+              },
+              "newly_approved": {
+                "count": 1,
+                "payout_by_currency": {
+                  "THB": "24.958"
+                }
+              },
+              "note": "Statuses are what Involve reports now. Statuses only move forward: a partner row that would move a final row back to open is skipped. A partner row GoGoCash has never stored is imported only from 2026-01 on (#4157). Ingest still applies every guard, so a row can stay held, and a row may change again before you apply.",
+              "pages_read": 1,
+              "partner_rows": 2,
+              "range": {
+                "end_date": "2099-10-31",
+                "start_date": "2099-10-01"
+              },
+              "samples": [
+                {
+                  "conversion_id": "9601",
+                  "currency": "THB",
+                  "from": "pending",
+                  "payout": "24.958",
+                  "to": "approved"
+                }
+              ],
+              "skipped_backwards": 0,
+              "skipped_final": 0,
+              "skipped_never_stored_before_floor": 0,
+              "transitions": {
+                "pending<U+2192>approved": {
+                  "count": 1,
+                  "payout_by_currency": {
+                    "THB": "24.958"
+                  }
+                }
+              },
+              "truncated": false,
+              "unchanged": 0
+            },
+            "token": "recorded-token-step-0118-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T06:58:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": [
+      [
+        "previewInvolveCohortReRead",
+        "2099-10",
+        {
+          "maxPages": 50
+        }
+      ]
+    ]
+  }
+}

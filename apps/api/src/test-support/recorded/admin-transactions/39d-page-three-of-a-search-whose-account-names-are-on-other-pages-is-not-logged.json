@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=Synthetic&type=withdrawal&page=3&limit=1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "276",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"114-/EXeli2uhFGIygfvp5Tean8fb0A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640511000000000000000006",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-30T03:00:00.000Z",
+          "flagged": true,
+          "flag_source": "system"
+        }
+      ],
+      "meta": {
+        "total": 4,
+        "page": 3,
+        "limit": 1,
+        "totalPages": 4
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"640511000000000000000006\"}]}},{\"account_name\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Synthetic\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":3}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

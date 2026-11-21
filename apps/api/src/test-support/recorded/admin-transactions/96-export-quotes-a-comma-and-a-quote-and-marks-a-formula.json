@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?search=Synthetic%20Sheet"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "312",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"138-xoZxSW+KIBwudNvrsFhaU2XiNUU\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged\n64051000000000000000005d,conversion,,-24.958,THB,approved,2099-09-02T03:00:00.000Z,\"'=Synthetic Sheet(1,2)\",false\n64051000000000000000005e,conversion,,0.30000000000000004,THB,approved,2099-09-01T03:00:00.000Z,\"Synthetic Sheet \"\"Quoted\"\", Ltd\",false"
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"64051000000000000000005d\"},{\"$oid\":\"64051000000000000000005e\"}]}},{\"aff_sub1\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$regex\":\"^\\\\s*tmn\\\\.\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1,\"aff_sub1\":1}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":100}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"Synthetic Sheet\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "144",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"90-IJCMAx0M8FqlUc0vwW0NYfUtaUs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T09:25:00.000Z",
+      "path": "/admin/money-operations/mycashback/stranded"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/money-operations/mycashback/stranded -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

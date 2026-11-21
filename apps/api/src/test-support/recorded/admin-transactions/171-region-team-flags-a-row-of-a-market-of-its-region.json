@@ -1,0 +1,96 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/transactions/640510000000000000000004/flag",
+    "body": {
+      "type": "conversion",
+      "flagged": true,
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "298",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12a-EABxtAOr+dJiyxZUlMWCYoLxZD8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640510000000000000000004",
+      "type": "conversion",
+      "user_id": "640512000000000000000004",
+      "amount": 100,
+      "currency": "VND",
+      "status": "pending",
+      "date": "2099-11-11T03:00:00.000Z",
+      "offer_name": "Synthetic Shop 4",
+      "flagged": true,
+      "flag_source": "admin",
+      "admin_flag_reason": "Synthetic reason the admin typed"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:51:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.flag",
+        "entity_type": "conversion",
+        "entity_id": "640510000000000000000004",
+        "summary": "Flagged conversion with an admin note",
+        "metadata": {
+          "flagged": true,
+          "admin_flag_reason": "Synthetic reason the admin typed",
+          "flag_source": "admin",
+          "market": "VN",
+          "scope_kind": "region"
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000004\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"_id\":{\"$oid\":\"640510000000000000000004\"},\"flagged\":{\"$ne\":true}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"admin_flag_reason_flagged\":true,\"flag_source\":\"admin\",\"updatedAt\":{\"$date\":\"2099-11-15T07:51:00.000Z\"}}}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:51:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.flag\",\"entity_type\":\"conversion\",\"entity_id\":\"640510000000000000000004\",\"summary\":\"Flagged conversion with an admin note\",\"metadata\":{\"flagged\":true,\"admin_flag_reason\":\"Synthetic reason the admin typed\",\"flag_source\":\"admin\",\"market\":\"VN\",\"scope_kind\":\"region\"},\"_id\":{\"$oid\":\"f448cee40305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640510000000000000000004"
+            },
+            "admin_flag_reason": "Synthetic reason the admin typed",
+            "admin_flag_reason_flagged": true,
+            "conversion_id": 6405104,
+            "conversion_status": "pending",
+            "createdAt": {
+              "$date": "2099-11-11T03:00:00.000Z"
+            },
+            "currency": "VND",
+            "datetime_conversion": {
+              "$date": "2099-11-11T03:00:00.000Z"
+            },
+            "flag_source": "admin",
+            "flagged": true,
+            "market": "VN",
+            "offer_id": 504,
+            "offer_name": "Synthetic Shop 4",
+            "payout": 100,
+            "source": "involve",
+            "updatedAt": {
+              "$date": "2099-11-15T07:51:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640512000000000000000004"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

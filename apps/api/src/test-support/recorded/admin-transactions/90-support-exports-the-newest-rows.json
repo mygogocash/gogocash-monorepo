@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "4469",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"1175-EfUHMJDPZ8xzY9ED72E0gE6g23Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged\n640511000000000000000001,withdrawal,640512000000000000000001,100,THB,pending,2099-11-14T06:00:00.000Z,,false\n640510000000000000000001,conversion,640512000000000000000001,97.87,THB,approved,2099-11-14T03:00:00.000Z,Synthetic Shop 1,false\n640510000000000000000002,conversion,640512000000000000000001,24.958,THB,approved,2099-11-13T03:00:00.000Z,Synthetic Shop 2,false\n640511000000000000000002,withdrawal,640512000000000000000001,24.951,THB,paid,2099-11-12T12:00:00.000Z,,false\n640510000000000000000003,conversion,,0.03,THB,approved,2099-11-12T03:00:00.000Z,Synthetic Shop 3,false\n640510000000000000000004,conversion,640512000000000000000004,100,VND,pending,2099-11-11T03:00:00.000Z,Synthetic Shop 4,false\n640511000000000000000003,withdrawal,640512000000000000000004,100,THB,approved,2099-11-10T12:00:00.000Z,,false\n640510000000000000000005,conversion,,74835839.85,THB,rejected,2099-11-10T03:00:00.000Z,Synthetic Shop 5,true\n640510000000000000000006,conversion,,2.675,THB,quarantined,2099-11-09T12:00:00.000Z,Synthetic Shop 6,true\n640511000000000000000004,withdrawal,640512000000000000000001,6.369999999999999,THB,Expired,2099-11-09T00:00:00.000Z,,false\n640510000000000000000007,conversion,,0.019,THB,approved,2099-11-08T18:00:00.000Z,Synthetic Shop 7,false\n64051000000000000000000e,conversion,,97.87,THB,approved,2099-11-08T17:00:00.000Z,Synthetic Shop 14,false\n640511000000000000000005,withdrawal,640512000000000000000002,100,THB,awaiting_payout_details,2099-11-08T17:00:00.000Z,,false\n64051000000000000000000f,conversion,,97.87,THB,approved,2099-11-08T16:59:59.999Z,Synthetic Shop 15,false\n640511000000000000000010,withdrawal,640512000000000000000003,100,THB,pending,2099-11-08T16:59:59.999Z,,false\n640510000000000000000008,conversion,640512000000000000000003,99.999,THB,approved,2099-11-07T03:00:00.000Z,Synthetic Shop 8,false\n640511000000000000000006,withdrawal,640512000000000000000001,100,THB,pending,2099-10-30T03:00:00.000Z,,true\n640510000000000000000009,conversion,,97.87,THB,approved,2099-10-20T03:00:00.000Z,Synthetic Shop 9,false\n64051000000000000000000a,conversion,,97.87,THB,approved,2099-10-16T17:00:00.000Z,Synthetic Shop 10,false\n64051100000000000000000c,withdrawal,640512000000000000000003,100,THB,pending,2099-10-16T17:00:00.000Z,,false\n64051000000000000000000b,conversion,,97.87,THB,approved,2099-10-16T16:59:59.999Z,Synthetic Shop 11,false\n64051100000000000000000d,withdrawal,640512000000000000000003,100,THB,pending,2099-10-16T16:59:59.999Z,,false\n640511000000000000000007,withdrawal,640512000000000000000003,100,THB,returned,2099-10-10T03:00:00.000Z,,false\n640511000000000000000008,withdrawal,640512000000000000000005,100,THB,pending,2099-10-09T03:00:00.000Z,,false\n640511000000000000000009,withdrawal,640512000000000000000003,100,THB,pending,2099-10-08T03:00:00.000Z,,true\n64051100000000000000000a,withdrawal,640512000000000000000001,100,THB,paid,2099-10-07T03:00:00.000Z,,false\n64051100000000000000000b,withdrawal,640512000000000000000003,100,THB,rejected,2099-10-06T03:00:00.000Z,,false\n640510000000000000000010,conversion,,97.87,THB,approved,2099-10-05T03:00:00.000Z,Synthetic Shop 16,true\n640510000000000000000011,conversion,,97.87,THB,approved,2099-10-04T03:00:00.000Z,Synthetic Shop 17,true\n640510000000000000000012,conversion,,97.87,THB,approved,2099-10-03T03:00:00.000Z,Synthetic Shop 18,true\n640510000000000000000013,conversion,,97.87,THB,approved,2099-10-02T03:00:00.000Z,Synthetic Shop 19,true\n640510000000000000000014,conversion,,97.87,THB,approved,2099-10-01T03:00:00.000Z,Synthetic Shop 20,false\n640510000000000000000015,conversion,,97.87,THB,approved,2099-09-30T03:00:00.000Z,Synthetic Shop (21),false\n640510000000000000000016,conversion,,97.87,THB,approved,2099-09-29T03:00:00.000Z,Synthetic Shop 22,false\n640510000000000000000017,conversion,640512000000000000000005,97.87,THB,approved,2099-09-28T03:00:00.000Z,Synthetic Shop 23,false\n640510000000000000000018,conversion,,97.87,THB,approved,2099-09-27T03:00:00.000Z,Synthetic Shop 24,false\n64051000000000000000000c,conversion,,97.87,THB,approved,2099-08-17T17:00:00.000Z,Synthetic Shop 12,false\n64051100000000000000000e,withdrawal,640512000000000000000003,100,THB,pending,2099-08-17T17:00:00.000Z,,false\n64051000000000000000000d,conversion,,97.87,THB,approved,2099-08-17T16:59:59.999Z,Synthetic Shop 13,false\n64051100000000000000000f,withdrawal,640512000000000000000003,100,THB,pending,2099-08-17T16:59:59.999Z,,false"
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{},\"sort\":{\"datetime_conversion\":-1},\"limit\":100}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

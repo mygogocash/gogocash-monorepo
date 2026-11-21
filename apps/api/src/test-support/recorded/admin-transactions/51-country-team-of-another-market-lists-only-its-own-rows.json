@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "479",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1df-NDoAHrycAHEwj1ZclrM8zEllEM4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640510000000000000000004",
+          "type": "conversion",
+          "user_id": "640512000000000000000004",
+          "amount": 100,
+          "currency": "VND",
+          "status": "pending",
+          "date": "2099-11-11T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 4",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000003",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000004",
+          "amount": 100,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-10T12:00:00.000Z",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 2,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"market\":{\"$in\":[\"VN\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"market\":{\"$in\":[\"VN\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"market\":{\"$in\":[\"VN\"]}},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"market\":{\"$in\":[\"VN\"]}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

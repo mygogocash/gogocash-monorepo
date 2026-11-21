@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?search=No%20Such%20Shop"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "63",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"3f-GRnzkVE1OjPKbfy5CDUsdrOEDDc\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged"
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":100}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"No Such Shop\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/member-merges/preview?userId=640501000000000000000001&otherUserId=640501000000000000000002&market=TH"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-8Sr/UKCoM7HHVBUZqN9UGsAbXl0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property market should not exist",
+      "timestamp": "2099-11-15T05:18:00.000Z",
+      "path": "/admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted]&market=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/member-merges/preview?userId=[redacted]&otherUserId=[redacted]&market=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

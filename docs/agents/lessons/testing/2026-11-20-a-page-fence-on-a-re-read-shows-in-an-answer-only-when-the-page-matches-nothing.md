@@ -1,0 +1,5 @@
+# A page fence on a re-read shows in an answer only when the page matches nothing
+
+- Lesson: When a check re-reads the page's rows with an extra clause (the page's `_id $in` beside the search's own-data clause) and then looks up only the page's rows in what it read, dropping the `_id $in` changes no answer for a page that holds a matching row: the extra rows are read and never looked up. It changes the answer only when the page holds no matching row while another page does: the real code writes no entry, and the mutant writes one naming no one. Give each such fence a step whose page matches the search by another field while a row on another page matches by the re-read's clause.
+- Why: #6405 Part 1, `personalDataMatchesOf` in `transactions.service.ts`: TX24 and TX25 died only on the recorded command text of steps 39 and 39b. With the commands ignored they survived until steps 39c (page two of a `7` search holds a shop-name match, and the buyer row is on page one) and 39d (page three of a `Synthetic` search holds a bank-name match) were added.
+- Source: #6846

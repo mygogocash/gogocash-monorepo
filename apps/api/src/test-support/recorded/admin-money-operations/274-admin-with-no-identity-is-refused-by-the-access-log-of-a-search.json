@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded?q=640524000000000000000001"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "200",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c8-KriJOD+dnpAE2ifw0YlW5dniIb0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T09:34:00.000Z",
+      "path": "/admin/money-operations/mycashback/stranded?q=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate usermycashbacks {\"aggregate\":\"usermycashbacks\",\"pipeline\":[{\"$lookup\":{\"from\":\"users\",\"localField\":\"_id\",\"foreignField\":\"mycashback_linked_ids\",\"pipeline\":[{\"$project\":{\"_id\":1}}],\"as\":\"owners\"}},{\"$match\":{\"owners\":{\"$size\":0},\"balance.0\":{\"$exists\":true}}},{\"$project\":{\"_id\":1,\"buyerId\":1,\"phoneNumber\":1,\"email\":1,\"balance\":1}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/money-operations/mycashback/stranded?q=[redacted] -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

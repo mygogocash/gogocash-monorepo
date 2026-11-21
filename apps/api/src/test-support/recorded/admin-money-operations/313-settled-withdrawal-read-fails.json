@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/mycashback/preview",
+    "body": {
+      "account_id": "640524000000000000000001",
+      "user_id": "640521000000000000000013"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "143",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8f-s63PGhQsrAE2iyTZ5allFuq3IQU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T10:13:00.000Z",
+      "path": "/admin/money-operations/mycashback/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"640524000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"mobile\":{\"$in\":[\"0800000101\",\"00800000101\",\"+66800000101\",\"66800000101\"]}},{\"verified_phone_e164\":{\"$in\":[\"0800000101\",\"00800000101\",\"+66800000101\",\"66800000101\"]}},{\"email\":{\"$regex\":\"^buyer\\\\.1@example\\\\.invalid$\",\"$options\":\"i\"}}]},\"projection\":{\"_id\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"640524000000000000000001\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/mycashback/preview -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-refresh/apply",
+    "body": {
+      "reason": "Synthetic reason: checked against the partner export",
+      "confirm": true,
+      "preview_token": "recorded-token-step-0234-no-0001",
+      "idempotency_key": "recorded-request-0234",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "236",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ec-+lNYGkr7G1uUDC0w32uZoxC1M7A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
+      "timestamp": "2099-11-15T09:09:00.000Z",
+      "path": "/admin/money-operations/involve-refresh/apply"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find admin_money_operation_previews {\"find\":\"admin_money_operation_previews\",\"filter\":{\"token\":\"recorded-token-step-0234-no-0001\"},\"limit\":1,\"singleBatch\":true}",
+      "find admin_money_operations {\"find\":\"admin_money_operations\",\"filter\":{\"idempotency_key\":\"recorded-request-0234\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/involve-refresh/apply -> 409: Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
+          "ConflictException: Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them."
+        ]
+      }
+    ],
+    "partnerReads": []
+  }
+}

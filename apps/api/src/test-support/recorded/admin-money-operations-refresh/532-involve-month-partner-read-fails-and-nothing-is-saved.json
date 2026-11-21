@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/partner-refresh/preview",
+    "body": {
+      "partner": "involve",
+      "cohort": "2099-10"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-IVqlaWrfTWCPvDiajgclOhxw3EE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T13:52:00.000Z",
+      "path": "/admin/money-operations/partner-refresh/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"source\":\"involve\"},{\"source\":{\"$exists\":false}},{\"source\":null}],\"datetime_conversion\":{\"$exists\":true,\"$ne\":null},\"conversion_id\":{\"$gt\":0}}},{\"$project\":{\"cohort\":{\"$dateToString\":{\"format\":\"%Y-%m\",\"date\":\"$datetime_conversion\"}},\"conversion_status\":1,\"payout\":{\"$ifNull\":[\"$payout\",0]},\"updatedAt\":1}},{\"$match\":{\"cohort\":\"2099-10\"}},{\"$group\":{\"_id\":\"$cohort\",\"totalCount\":{\"$sum\":1},\"pendingCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},1,0]}},\"approvedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"approved\"]},1,0]}},\"paidCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"paid\"]},1,0]}},\"rejectedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"rejected\"]},1,0]}},\"quarantinedCount\":{\"$sum\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"quarantined\"]},1,0]}},\"pendingPayoutThb\":{\"$sum\":{\"$cond\":[{\"$and\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},{\"$isNumber\":\"$payout\"}]},{\"$divide\":[{\"$trunc\":{\"$round\":[{\"$multiply\":[\"$payout\",100]},6]}},100]},0]}},\"newestUpdatedAt\":{\"$max\":{\"$cond\":[{\"$eq\":[\"$conversion_status\",\"pending\"]},\"$updatedAt\",null]}}}},{\"$sort\":{\"_id\":1}}],\"cursor\":{}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/partner-refresh/preview -> 500: partner read failed",
+          "Error: partner read failed"
+        ]
+      }
+    ],
+    "partnerReads": [
+      [
+        "previewInvolveCohortReRead",
+        "2099-10",
+        {
+          "maxPages": 50
+        }
+      ]
+    ]
+  }
+}

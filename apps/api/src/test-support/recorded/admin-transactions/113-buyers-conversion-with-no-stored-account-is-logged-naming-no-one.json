@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/640510000000000000000009"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "564",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"234-e8DiTJ5ZMXwjZn3ZkPDzIPF9txw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640510000000000000000009",
+      "type": "conversion",
+      "user_id": "",
+      "amount": 97.87,
+      "currency": "THB",
+      "status": "approved",
+      "date": "2099-10-20T03:00:00.000Z",
+      "offer_name": "Synthetic Shop 9",
+      "flagged": false,
+      "raw": {
+        "_id": "640510000000000000000009",
+        "conversion_id": 6405109,
+        "source": "involve",
+        "offer_id": 509,
+        "offer_name": "Synthetic Shop 9",
+        "payout": 97.87,
+        "currency": "THB",
+        "conversion_status": "approved",
+        "datetime_conversion": "2099-10-20T03:00:00.000Z",
+        "market": "TH",
+        "createdAt": "2099-10-20T03:00:00.000Z",
+        "updatedAt": "2099-10-20T03:00:00.000Z",
+        "aff_sub1": "tmn.0800000009"
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T06:53:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.detail_viewed",
+        "entity_type": "conversion",
+        "entity_id": "640510000000000000000009",
+        "summary": "Viewed a conversion with a MyCashback phone",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "empty",
+          "query_len": 0,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T06:53:00.000Z"
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"_id\":{\"$oid\":\"640510000000000000000009\"}},\"limit\":1,\"singleBatch\":true}",
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"buyerId\":{\"$in\":[\"tmn.0800000009\"]}},\"projection\":{\"buyerId\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:53:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.detail_viewed\",\"entity_type\":\"conversion\",\"entity_id\":\"640510000000000000000009\",\"summary\":\"Viewed a conversion with a MyCashback phone\",\"metadata\":{\"result_count\":1,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T06:53:00.000Z\"},\"_id\":{\"$oid\":\"f448c14c0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

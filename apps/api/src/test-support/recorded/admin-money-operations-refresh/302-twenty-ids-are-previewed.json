@@ -1,0 +1,131 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/involve-reread-ids/preview",
+    "body": {
+      "conversion_ids": [
+        "9900",
+        "9901",
+        "9902",
+        "9903",
+        "9904",
+        "9905",
+        "9906",
+        "9907",
+        "9908",
+        "9909",
+        "9910",
+        "9911",
+        "9912",
+        "9913",
+        "9914",
+        "9915",
+        "9916",
+        "9917",
+        "9918",
+        "9919"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "518",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"206-HjT8/f5b2d6oUquLKRu6gilaZM4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "preview_token": "recorded-token-step-0302-no-0001",
+      "expires_at": "2099-11-15T10:17:00.000Z",
+      "summary": {
+        "partner": "involve",
+        "conversion_ids": [
+          "9900",
+          "9901",
+          "9902",
+          "9903",
+          "9904",
+          "9905",
+          "9906",
+          "9907",
+          "9908",
+          "9909",
+          "9910",
+          "9911",
+          "9912",
+          "9913",
+          "9914",
+          "9915",
+          "9916",
+          "9917",
+          "9918",
+          "9919"
+        ],
+        "count": 20,
+        "note": "Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward. An ID Involve does not hold is reported on its own row."
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "insert admin_money_operation_previews {\"insert\":\"admin_money_operation_previews\",\"documents\":[{\"token\":\"recorded-token-step-0302-no-0001\",\"kind\":\"involve.reread_ids\",\"actor_id\":\"recorder-admin\",\"params_key\":\"{\\\"conversion_ids\\\":[\\\"9900\\\",\\\"9901\\\",\\\"9902\\\",\\\"9903\\\",\\\"9904\\\",\\\"9905\\\",\\\"9906\\\",\\\"9907\\\",\\\"9908\\\",\\\"9909\\\",\\\"9910\\\",\\\"9911\\\",\\\"9912\\\",\\\"9913\\\",\\\"9914\\\",\\\"9915\\\",\\\"9916\\\",\\\"9917\\\",\\\"9918\\\",\\\"9919\\\"]}\",\"state_hash\":\"d3dc73abd9dbc223c219dd7b2651783dbcf1012a241738f3c232e8fd68fac0c3\",\"summary\":{\"partner\":\"involve\",\"conversion_ids\":[\"9900\",\"9901\",\"9902\",\"9903\",\"9904\",\"9905\",\"9906\",\"9907\",\"9908\",\"9909\",\"9910\",\"9911\",\"9912\",\"9913\",\"9914\",\"9915\",\"9916\",\"9917\",\"9918\",\"9919\"],\"count\":20,\"note\":\"Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward. An ID Involve does not hold is reported on its own row.\"},\"expires_at\":{\"$date\":\"2099-11-15T10:17:00.000Z\"},\"_id\":{\"$oid\":\"f448ed980305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T10:02:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:02:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "admin_money_operation_previews": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448ed980305060402000001"
+            },
+            "actor_id": "recorder-admin",
+            "createdAt": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2099-11-15T10:17:00.000Z"
+            },
+            "kind": "involve.reread_ids",
+            "params_key": "{\"conversion_ids\":[\"9900\",\"9901\",\"9902\",\"9903\",\"9904\",\"9905\",\"9906\",\"9907\",\"9908\",\"9909\",\"9910\",\"9911\",\"9912\",\"9913\",\"9914\",\"9915\",\"9916\",\"9917\",\"9918\",\"9919\"]}",
+            "state_hash": "d3dc73abd9dbc223c219dd7b2651783dbcf1012a241738f3c232e8fd68fac0c3",
+            "summary": {
+              "conversion_ids": [
+                "9900",
+                "9901",
+                "9902",
+                "9903",
+                "9904",
+                "9905",
+                "9906",
+                "9907",
+                "9908",
+                "9909",
+                "9910",
+                "9911",
+                "9912",
+                "9913",
+                "9914",
+                "9915",
+                "9916",
+                "9917",
+                "9918",
+                "9919"
+              ],
+              "count": 20,
+              "note": "Apply asks Involve for each ID again, one at a time, and stores what it reports through the ingest, as the single-ID re-read does: statuses only move forward. An ID Involve does not hold is reported on its own row.",
+              "partner": "involve"
+            },
+            "token": "recorded-token-step-0302-no-0001",
+            "updatedAt": {
+              "$date": "2099-11-15T10:02:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "partnerReads": []
+  }
+}

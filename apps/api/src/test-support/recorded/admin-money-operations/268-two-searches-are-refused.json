@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/money-operations/mycashback/stranded?q=a&q=b"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "218",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"da-j2vu4MWN7M0p0hBE5yyHBslk8UA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "q must be shorter than or equal to 254 characters, q must be a string",
+      "timestamp": "2099-11-15T09:28:00.000Z",
+      "path": "/admin/money-operations/mycashback/stranded?q=[redacted]&q=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/money-operations/mycashback/stranded?q=[redacted]&q=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": []
+  }
+}

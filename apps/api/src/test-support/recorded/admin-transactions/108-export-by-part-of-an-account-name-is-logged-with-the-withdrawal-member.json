@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions/export?search=account%20one"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-disposition": "attachment; filename=transactions.csv",
+      "content-length": "172",
+      "content-type": "text/csv; charset=utf-8",
+      "etag": "W/\"ac-gF0Q3rddSy15IRxPdtCbLlT1XHY\"",
+      "x-powered-by": "Express"
+    },
+    "body": "_id,type,user_id,amount,currency,status,date,offer_name,flagged\n640511000000000000000001,withdrawal,640512000000000000000001,100,THB,pending,2099-11-14T06:00:00.000Z,,false"
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T06:48:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.member_exported",
+        "entity_type": "user",
+        "summary": "Exported transactions searched by a MyCashback phone or an account name",
+        "metadata": {
+          "result_count": 1,
+          "query_kind": "text",
+          "query_len": 11,
+          "subject_ids": [
+            "640512000000000000000001"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T06:48:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":100}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$and\":[{\"_id\":{\"$in\":[{\"$oid\":\"640511000000000000000001\"}]}},{\"account_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}}]},\"projection\":{\"user_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"account one\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":100}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:48:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.member_exported\",\"entity_type\":\"user\",\"summary\":\"Exported transactions searched by a MyCashback phone or an account name\",\"metadata\":{\"result_count\":1,\"query_kind\":\"text\",\"query_len\":11,\"subject_ids\":[\"640512000000000000000001\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T06:48:00.000Z\"},\"_id\":{\"$oid\":\"f448c0200305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}

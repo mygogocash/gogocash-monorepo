@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/money-operations/claim-attach/preview",
+    "body": {
+      "conversion_id": "9112",
+      "user_id": "640521000000000000000013",
+      "order_id": "6405000000000012"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "278",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"116-xkQEKtHzYKU9WY1vPmzfn1L6NVM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "No missing-order claim names this order, so only a Super Admin can attach a member to it. Nothing was attached.",
+      "code": "CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN",
+      "timestamp": "2099-11-15T08:00:00.000Z",
+      "path": "/admin/money-operations/claim-attach/preview"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":9112,\"source\":{\"$in\":[\"involve\",null]}},\"projection\":{\"conversion_id\":1,\"provider_conversion_id\":1,\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1},\"limit\":1,\"singleBatch\":true}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"status\":{\"$ne\":\"rejected\"}},\"projection\":{\"_id\":1,\"user_id\":1,\"order_id\":1,\"orderId\":1,\"status\":1,\"offer_snapshot\":1,\"createdAt\":1},\"limit\":5001,\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/money-operations/claim-attach/preview -> 403: No missing-order claim names this order, so only a Super Admin can attach a member to it. Nothing was attached.",
+          "ForbiddenException: No missing-order claim names this order, so only a Super Admin can attach a member to it. Nothing was attached."
+        ]
+      }
+    ],
+    "adminService": [],
+    "ingest": [
+      [
+        "previewClaimAttach",
+        "9112",
+        "640521000000000000000013"
+      ]
+    ]
+  }
+}

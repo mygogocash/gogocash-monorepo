@@ -1,0 +1,133 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/transactions?search=640512000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1563",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"61b-VDdEYNVg+HI3nqD/YQXIdwfAWh0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "640511000000000000000001",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-11-14T06:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000001",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-14T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 1",
+          "flagged": false
+        },
+        {
+          "_id": "640510000000000000000002",
+          "type": "conversion",
+          "user_id": "640512000000000000000001",
+          "amount": 24.958,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-11-13T03:00:00.000Z",
+          "offer_name": "Synthetic Shop 2",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000002",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 24.951,
+          "currency": "THB",
+          "status": "paid",
+          "date": "2099-11-12T12:00:00.000Z",
+          "flagged": false
+        },
+        {
+          "_id": "640511000000000000000004",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 6.369999999999999,
+          "currency": "THB",
+          "status": "rejected",
+          "date": "2099-11-09T00:00:00.000Z",
+          "flagged": false,
+          "rejection_code": "payout_details_expired"
+        },
+        {
+          "_id": "640511000000000000000006",
+          "type": "withdrawal",
+          "user_id": "640512000000000000000001",
+          "amount": 100,
+          "currency": "THB",
+          "status": "pending",
+          "date": "2099-10-30T03:00:00.000Z",
+          "flagged": true,
+          "flag_source": "system"
+        },
+        {
+          "_id": "64051000000000000000000a",
+          "type": "conversion",
+          "user_id": "",
+          "amount": 97.87,
+          "currency": "THB",
+          "status": "approved",
+          "date": "2099-10-16T17:00:00.000Z",
+          "offer_name": "Synthetic Shop 10",
+          "flagged": false
+        }
+      ],
+      "meta": {
+        "total": 7,
+        "page": 1,
+        "limit": 20,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T05:28:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "transaction.member_searched",
+        "entity_type": "user",
+        "entity_id": "640512000000000000000001",
+        "summary": "Searched transactions by User ID",
+        "metadata": {
+          "result_count": 7,
+          "page": 1,
+          "limit": 20,
+          "query_kind": "objectid",
+          "query_len": 24,
+          "subject_ids": []
+        },
+        "access_kind": "read",
+        "expire_at": "2100-11-15T05:28:00.000Z"
+      }
+    ],
+    "commands": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"$or\":[{\"offer_name\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]},{\"user_id\":{\"$oid\":\"640512000000000000000001\"}},{\"aff_sub1\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"account_name\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"user_id\":{\"$oid\":\"640512000000000000000001\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"offer_name\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"$and\":[{\"aff_sub1\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"aff_sub1\":{\"$not\":{\"$regex\":\"[0-9a-f]{24}\",\"$options\":\"i\"}}}]},{\"user_id\":{\"$oid\":\"640512000000000000000001\"}},{\"aff_sub1\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}}]},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"account_name\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"640512000000000000000001\",\"$options\":\"i\"}},{\"user_id\":{\"$oid\":\"640512000000000000000001\"}}]},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T05:28:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"transaction.member_searched\",\"entity_type\":\"user\",\"entity_id\":\"640512000000000000000001\",\"summary\":\"Searched transactions by User ID\",\"metadata\":{\"result_count\":7,\"page\":1,\"limit\":20,\"query_kind\":\"objectid\",\"query_len\":24,\"subject_ids\":[]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2100-11-15T05:28:00.000Z\"},\"_id\":{\"$oid\":\"f448ad600305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
