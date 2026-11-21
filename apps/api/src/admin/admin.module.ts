@@ -144,6 +144,7 @@ import { BrandMatchService } from './brand-match/brand-match.service';
 import { BRAND_MATCH_PORT_PROVIDER } from './brand-match/brand-match.mongo.adapter';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { CategoryOrderService } from './category-order/category-order.service';
+import { CATEGORY_ORDER_PORT_PROVIDER } from './category-order/category-order.mongo.adapter';
 import {
   ShopLink,
   ShopLinkSchema,
@@ -642,6 +643,8 @@ import {
     FIND_CAMPAIGN_PORT_PROVIDER,
     BRAND_MATCH_PORT_PROVIDER,
     CategoryOrderService,
+    // #6402 Part 26: the category order's port (Category model).
+    CATEGORY_ORDER_PORT_PROVIDER,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
