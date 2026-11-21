@@ -656,6 +656,11 @@ describeLocalMongo(
         updateCategoryForm(TARGET, {}, [IMAGE]),
         { world: { categories: withTarget(categoryRow(2, { banner: 7 })) } },
       );
+      step(
+        '420-a-number-image-it-replaces-is-not-journaled-for-cleanup',
+        updateCategoryForm(TARGET, {}, [IMAGE]),
+        { world: { categories: withTarget(categoryRow(2, { image: 7 })) } },
+      );
     });
 
     describe('media save failures', () => {

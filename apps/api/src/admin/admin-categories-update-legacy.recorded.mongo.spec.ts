@@ -69,6 +69,13 @@ const duplicateKey = () =>
     code: 11000,
   });
 
+/** A store error that carries another code: the save ran out of time. */
+const timeLimit = () =>
+  Object.assign(new Error('operation exceeded time limit'), {
+    code: 50,
+    codeName: 'MaxTimeMSExpired',
+  });
+
 describeLocalMongo(
   'PATCH /admin/update-category/:id in the legacy world, recorded on real MongoDB',
   () => {
@@ -335,6 +342,11 @@ describeLocalMongo(
       app.step('187-the-audit-row-fails-after-the-save', save, {
         around: withInstalled(
           app.failService(AdminActivityService.prototype, 'append'),
+        ),
+      });
+      app.step('188-a-coded-store-error-on-a-rename-is-not-a-duplicate', save, {
+        around: withInstalled(
+          app.failOn(Category, 'findOneAndUpdate', 1, { reason: timeLimit }),
         ),
       });
     });
