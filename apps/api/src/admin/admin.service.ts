@@ -155,7 +155,13 @@ import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-off
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { Banner } from 'src/offer/schemas/banner.schema';
+import {
+  AdminBannersPort,
+  type BannerFields,
+  type BannerRow,
+  type HomeBannerSlot,
+  type PageBannerSlot,
+} from './admin-banners.port';
 import {
   DEFAULT_BANNER_LINK_KIND,
   isBannerAppDestination,
@@ -164,8 +170,6 @@ import {
   parsePublicCountryQuery,
   requireAdminCmsMarket,
 } from 'src/utils/strict-cms-market';
-import { ALL_BRAND_BANNER_MODEL } from 'src/offer/schemas/banner.schema';
-import { SPECIFIC_PAGE_BANNER_MODEL } from 'src/offer/schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
 import { LandingRailConfig } from 'src/offer/schemas/landing-rail-config.schema';
@@ -864,11 +868,9 @@ export class AdminService {
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(UserMyCashback.name)
     private userMyCashbackModel: Model<UserMyCashback>,
-    @InjectModel(Banner.name) private bannerModel: Model<Banner>,
-    @InjectModel(ALL_BRAND_BANNER_MODEL)
-    private allBrandBannerModel: Model<Banner>,
-    @InjectModel(SPECIFIC_PAGE_BANNER_MODEL)
-    private specificPageBannerModel: Model<Banner>,
+    // #6402 Part 27: the home, page and legacy all-brand banners, read and
+    // written only through their port (the three banner models).
+    private readonly banners: AdminBannersPort,
     @InjectModel(TopBrandConfig.name)
     private topBrandConfigModel: Model<TopBrandConfig>,
     @InjectModel(LandingRailConfig.name)
@@ -5255,13 +5257,18 @@ export class AdminService {
 
   private async updateBanner(
     updateData: UpdateBannerHomeDto,
-    model: Model<Banner>,
+    store: {
+      /** The stored banner the save starts from: the slot's row, or null. */
+      read: () => Promise<BannerRow | null>;
+      /** Sets the save's fields on the slot's row, or inserts one (upsert). */
+      write: (fields: BannerFields) => Promise<void>;
+      /** The legacy banner that stands in when the slot has no row. */
+      fallback?: () => Promise<BannerRow | null>;
+    },
     mediaFolder: (typeof MEDIA_FOLDER)[keyof typeof MEDIA_FOLDER],
     successMessage: string,
     options: {
-      fallbackModel?: Model<Banner>;
       deferMediaCleanup?: boolean;
-      filter?: Record<string, unknown>;
       identity?: Record<string, unknown>;
       slotCount?: 3 | 5;
       activity?: {
@@ -5273,14 +5280,15 @@ export class AdminService {
       };
     } = {},
   ) {
-    const filter = options.filter ?? {};
     const slotCount = options.slotCount ?? 5;
-    let data = await model.findOne(filter).exec();
-    const fallbackData = options.fallbackModel
-      ? await options.fallbackModel.findOne().exec()
-      : null;
+    let data = await store.read();
+    const fallbackData = store.fallback ? await store.fallback() : null;
     if (!data && fallbackData) {
-      data = fallbackData;
+      // The legacy banner's schema has no `target` path, so its document
+      // read none even where a stored row held one; the change list below
+      // compares against what that document read.
+      const { target: _notALegacyPath, ...legacyRow } = fallbackData;
+      data = legacyRow as BannerRow;
     }
     const current = (data ?? {}) as Record<string, any>;
     const fallbackMedia = new Set<string>();
@@ -5499,13 +5507,7 @@ export class AdminService {
       );
 
     try {
-      await model
-        .findOneAndUpdate(
-          filter,
-          { $set: payload },
-          { upsert: true, returnDocument: 'after' },
-        )
-        .exec();
+      await store.write(payload);
     } catch (error) {
       if (options.deferMediaCleanup) {
         await cleanupMedia(stagedUploads);
@@ -5540,7 +5542,7 @@ export class AdminService {
   }
 
   private async resolveHomeBannerWriteOptions(market?: string): Promise<{
-    filter: Record<string, unknown>;
+    slot: HomeBannerSlot;
     identity: Record<string, unknown>;
   }> {
     const parsed = requireAdminCmsMarket(
@@ -5549,21 +5551,22 @@ export class AdminService {
     );
     if (parsed.kind === 'market') {
       return {
-        filter: { market: parsed.code },
+        slot: { by: 'market', market: parsed.code },
         identity: { market: parsed.code },
       };
     }
-    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
+    const namedTh = await this.banners.homeBanner({
+      by: 'market',
+      market: 'TH',
+    });
     if (namedTh) {
-      return { filter: { _id: namedTh._id }, identity: {} };
+      return { slot: { by: 'id', id: namedTh._id }, identity: {} };
     }
-    const untagged = await this.bannerModel
-      .findOne({ market: { $exists: false } })
-      .exec();
+    const untagged = await this.banners.homeBanner({ by: 'untagged' });
     if (untagged) {
-      return { filter: { _id: untagged._id }, identity: {} };
+      return { slot: { by: 'id', id: untagged._id }, identity: {} };
     }
-    return { filter: { market: { $exists: false } }, identity: {} };
+    return { slot: { by: 'untagged' }, identity: {} };
   }
 
   async updateBannerHome(
@@ -5576,16 +5579,18 @@ export class AdminService {
     assertCanMutateGlobal(access);
     requireAdminCmsMarket(market, await this.registeredCmsCodes());
     return this.resolveHomeBannerWriteOptions(market).then(
-      ({ filter, identity }) => {
+      ({ slot, identity }) => {
         const marketCode =
           typeof identity.market === 'string' ? identity.market : undefined;
         return this.updateBanner(
           updateData,
-          this.bannerModel,
+          {
+            read: () => this.banners.homeBanner(slot),
+            write: (fields) => this.banners.writeHomeBanner(slot, fields),
+          },
           MEDIA_FOLDER.BANNER_HOME,
           'Update banner home success',
           {
-            filter,
             identity,
             activity: actor?.id
               ? {
@@ -5627,20 +5632,26 @@ export class AdminService {
     requireAdminGeoAccess(access);
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
-    const { filter, identity } =
-      await this.resolveSpecificPageBannerWriteOptions(target, market);
+    const { slot, identity } = await this.resolveSpecificPageBannerWriteOptions(
+      target,
+      market,
+    );
     const marketCode =
       typeof identity.market === 'string' ? identity.market : 'TH';
     return this.updateBanner(
       updateData,
-      this.specificPageBannerModel,
+      {
+        read: () => this.banners.pageBanner(slot),
+        write: (fields) => this.banners.writePageBanner(slot, fields),
+        fallback:
+          target === 'all-brands'
+            ? () => this.banners.legacyAllBrandBanner()
+            : undefined,
+      },
       MEDIA_FOLDER.BANNER_SPECIFIC_PAGE,
       `Update ${target} specific page banner success`,
       {
         deferMediaCleanup: true,
-        fallbackModel:
-          target === 'all-brands' ? this.allBrandBannerModel : undefined,
-        filter,
         identity,
         slotCount: 3,
         activity: actor?.id
@@ -5660,7 +5671,7 @@ export class AdminService {
     target: string,
     market?: string,
   ): Promise<{
-    filter: Record<string, unknown>;
+    slot: PageBannerSlot;
     identity: Record<string, unknown>;
   }> {
     const parsed = requireAdminCmsMarket(
@@ -5669,24 +5680,24 @@ export class AdminService {
     );
     if (parsed.kind === 'market') {
       return {
-        filter: { target, market: parsed.code },
+        slot: { by: 'market', target, market: parsed.code },
         identity: { target, market: parsed.code },
       };
     }
-    const namedTh = await this.specificPageBannerModel
-      .findOne({ target, market: 'TH' })
-      .exec();
+    const namedTh = await this.banners.pageBanner({
+      by: 'market',
+      target,
+      market: 'TH',
+    });
     if (namedTh) {
-      return { filter: { _id: namedTh._id }, identity: { target } };
+      return { slot: { by: 'id', id: namedTh._id }, identity: { target } };
     }
-    const untagged = await this.specificPageBannerModel
-      .findOne({ target, market: { $exists: false } })
-      .exec();
+    const untagged = await this.banners.pageBanner({ by: 'untagged', target });
     if (untagged) {
-      return { filter: { _id: untagged._id }, identity: { target } };
+      return { slot: { by: 'id', id: untagged._id }, identity: { target } };
     }
     return {
-      filter: { target, market: { $exists: false } },
+      slot: { by: 'untagged', target },
       identity: { target },
     };
   }
@@ -5702,13 +5713,16 @@ export class AdminService {
       return null;
     }
     if (parsed.kind === 'market') {
-      return this.bannerModel.findOne({ market: parsed.code }).exec();
+      return this.banners.homeBanner({ by: 'market', market: parsed.code });
     }
-    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
+    const namedTh = await this.banners.homeBanner({
+      by: 'market',
+      market: 'TH',
+    });
     if (namedTh) {
       return namedTh;
     }
-    return this.bannerModel.findOne({ market: { $exists: false } }).exec();
+    return this.banners.homeBanner({ by: 'untagged' });
   }
 
   async getAllBrandBanner() {
@@ -5727,23 +5741,25 @@ export class AdminService {
       return null;
     }
     if (parsed.kind === 'market') {
-      return this.specificPageBannerModel
-        .findOne({ target, market: parsed.code })
-        .exec();
+      return this.banners.pageBanner({
+        by: 'market',
+        target,
+        market: parsed.code,
+      });
     }
-    const namedTh = await this.specificPageBannerModel
-      .findOne({ target, market: 'TH' })
-      .exec();
+    const namedTh = await this.banners.pageBanner({
+      by: 'market',
+      target,
+      market: 'TH',
+    });
     if (namedTh) {
       return namedTh;
     }
-    const untagged = await this.specificPageBannerModel
-      .findOne({ target, market: { $exists: false } })
-      .exec();
+    const untagged = await this.banners.pageBanner({ by: 'untagged', target });
     if (untagged || target !== 'all-brands') {
       return untagged;
     }
-    return this.allBrandBannerModel.findOne().exec();
+    return this.banners.legacyAllBrandBanner();
   }
 
   async streamStoredMedia(stored: string) {
