@@ -1,0 +1,5 @@
+# A twin decoy must differ in the store's unique index keys, and the fake must hold that index too
+
+- Lesson: Before writing a contract's "twin stored before the target" for a by-id read or write, list the collection's unique indexes and give the twin its own value in each unique key that no clause of the method filters (for `offers`, `{ source, offer_id }`: a twin with the target's `offer_id` is refused on insert). Then make the in-memory fake refuse the same duplicate on insert, so a fixture that the real store refuses fails on the fake in CI too, not only on the MongoDB run that CI skips.
+- Why: #6402 Part 42's first RED run on real MongoDB failed four "not a list" cases with `E11000 ... index: source_1_offer_id_1` from the harness's `insertMany`, not from the stub, while the fake passed them. The twin helper now changes `offer_id` and `merchant_id` with the `_id`, and `fake-offer-review-models.ts` checks `{ source, offer_id }` for offers and `{ source, shopId }` for Xtra shops.
+- Source: #6402 (Part 42, `apps/api/src/admin/admin-offer-review.port.contract.ts`)

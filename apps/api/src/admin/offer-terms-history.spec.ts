@@ -2,9 +2,31 @@ import { model, Types } from 'mongoose';
 
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { offerTermsVersionRecord } from '../withdraw/brand-terms-versions';
-import { listOfferTermsHistory } from './offer-terms-history';
+import { MongoAdminOfferReviewAdapter } from './admin-offer-review.mongo.adapter';
+import { listOfferTermsHistory as listThroughPort } from './offer-terms-history';
 
 const OfferModel = model(Offer.name, OfferSchema);
+
+/**
+ * #6402 Part 42: the history reads through the offer review port. Each case
+ * keeps its terms model stand-in behind the real MongoDB adapter, whose
+ * calls these cases pin, and hands the offer's `_id` as the text the port's
+ * rows carry.
+ */
+function listOfferTermsHistory(
+  termsModel: unknown,
+  offer: { _id: Types.ObjectId; source?: unknown; offer_id?: unknown },
+) {
+  return listThroughPort(
+    new MongoAdminOfferReviewAdapter(
+      {} as never,
+      {} as never,
+      undefined,
+      termsModel as never,
+    ),
+    { ...offer, _id: offer._id.toHexString() },
+  );
+}
 
 function fakeModel(rows: Record<string, unknown>[], total = rows.length) {
   const chain = {

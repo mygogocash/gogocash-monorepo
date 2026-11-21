@@ -36,6 +36,10 @@ import {
 import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
+import {
+  ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+  MongoAdminOfferReviewAdapter,
+} from './admin-offer-review.mongo.adapter';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -549,6 +553,10 @@ describe('AdminService', () => {
         // #6402 Part 27b: the real curated-lists adapter over the rail and
         // offer model stand-ins below, so the rail specs keep theirs.
         ADMIN_CURATED_LISTS_PORT_PROVIDER,
+        // #6402 Part 42: the real offer review adapter over the offer, Fee
+        // Structure, Xtra shop and terms history stand-ins below, so the
+        // offer review specs keep their stand-ins and expectations.
+        ADMIN_OFFER_REVIEW_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
@@ -7405,12 +7413,14 @@ describe('AdminService', () => {
 
     it('getOfferTermsHistory > given a service built without the brand terms history model > then it answers 503, not an empty list or a TypeError (#3106)', async () => {
       // The Nest-built `service` always has the model; only a service built
-      // without the optional model reaches this guard.
+      // without the optional model reaches this guard. #6402 Part 42: the
+      // model is the offer review adapter's now, so this one is built
+      // without it.
       const withoutHistory = Object.create(
         AdminService.prototype,
       ) as AdminService;
       Object.assign(withoutHistory as unknown as Record<string, unknown>, {
-        offerModel,
+        offerReview: new MongoAdminOfferReviewAdapter(offerModel, feeRateModel),
       });
       offerModel.findById.mockReturnValue(makeQuery(vnOffer()));
 

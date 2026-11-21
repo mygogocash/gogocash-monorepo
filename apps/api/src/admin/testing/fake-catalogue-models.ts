@@ -37,6 +37,9 @@ import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
  *   `$first` and `$last`. Groups come out in the order they were first met.
  * - `failWith` makes every call of a model reject with that value when it
  *   runs; `throwAtBuild` makes the model method throw as it is called.
+ * - A read handed a second argument, or `updateOne` a third (an options
+ *   object, a projection, an upsert), throws as it is called: no adapter
+ *   sends one, and the recordings drop options (#6850 review L2).
  */
 type Row = Record<string, unknown>;
 type Cast = (value: unknown) => unknown;
@@ -404,6 +407,20 @@ function runPipeline(docs: Row[], pipeline: Row[]): Row[] {
 
 // ---- the models -----------------------------------------------------------
 
+/**
+ * #6850 review L2: no adapter on these models passes a read a second argument
+ * or `updateOne` a third (a projection, `null, { maxTimeMS }`, `{ upsert }`
+ * or a `collation`), and the recordings drop such options, so the fake
+ * refuses one as it is called rather than dropping it unseen.
+ */
+function refuseMore(method: string, more: readonly unknown[]): void {
+  if (more.length > 0) {
+    throw new Error(
+      `the fake's ${method} takes no further argument; it was given ${JSON.stringify(more)}`,
+    );
+  }
+}
+
 export class FakeCatalogueModel {
   docs: Row[] = [];
   /** When set, every call fails with it when it runs. */
@@ -473,7 +490,8 @@ export class FakeCatalogueModel {
     return query;
   }
 
-  find(filter: Row) {
+  find(filter: Row, ...more: unknown[]) {
+    refuseMore('find', more);
     const call: FakeCatalogueCall = {
       model: this.name,
       method: 'find',
@@ -485,7 +503,8 @@ export class FakeCatalogueModel {
     return this.query(call, () => this.read(call));
   }
 
-  findOne(filter?: Row) {
+  findOne(filter?: Row, ...more: unknown[]) {
+    refuseMore('findOne', more);
     const call: FakeCatalogueCall = {
       model: this.name,
       method: 'findOne',
@@ -497,7 +516,8 @@ export class FakeCatalogueModel {
     return this.query(call, () => this.read({ ...call, limit: 1 })[0] ?? null);
   }
 
-  findById(id: unknown) {
+  findById(id: unknown, ...more: unknown[]) {
+    refuseMore('findById', more);
     const call: FakeCatalogueCall = {
       model: this.name,
       method: 'findById',
@@ -509,7 +529,8 @@ export class FakeCatalogueModel {
     return this.query(call, () => this.read({ ...call, limit: 1 })[0] ?? null);
   }
 
-  updateOne(filter: Row, update: Row) {
+  updateOne(filter: Row, update: Row, ...more: unknown[]) {
+    refuseMore('updateOne', more);
     const call: FakeCatalogueCall = {
       model: this.name,
       method: 'updateOne',
@@ -534,7 +555,8 @@ export class FakeCatalogueModel {
     });
   }
 
-  aggregate(pipeline: Row[]) {
+  aggregate(pipeline: Row[], ...more: unknown[]) {
+    refuseMore('aggregate', more);
     const call: FakeCatalogueCall = {
       model: this.name,
       method: 'aggregate',

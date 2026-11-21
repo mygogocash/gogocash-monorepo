@@ -386,6 +386,9 @@ export function describeCommissionManagementPortContract(
             ),
         ).resolves.toBeUndefined();
         await expect(stored(83)).resolves.toStrictEqual(clean(programme(83)));
+        // #6850 review L1: nothing is written for the gone id either, so an
+        // upsert fails here on every store.
+        await expect(stored(84)).resolves.toBeNull();
       });
 
       it('rejects on a store that is down', async () => {
@@ -530,6 +533,9 @@ export function describeCommissionManagementPortContract(
           h.port().savePartnerRefresh(hexOf(PROGRAMME, 103), PATCH),
         ).resolves.toBeUndefined();
         await expect(stored(102)).resolves.toStrictEqual(clean(programme(102)));
+        // #6850 review L1: nothing is written for the gone id either, so an
+        // upsert fails here on every store.
+        await expect(stored(103)).resolves.toBeNull();
       });
 
       it('rejects on a store that is down', async () => {

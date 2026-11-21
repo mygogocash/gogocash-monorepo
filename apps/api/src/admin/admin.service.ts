@@ -166,6 +166,7 @@ import {
   AdminCuratedListsPort,
   type RailScope,
 } from './admin-curated-lists.port';
+import { AdminOfferReviewPort } from './admin-offer-review.port';
 import {
   DEFAULT_BANNER_LINK_KIND,
   isBannerAppDestination,
@@ -345,10 +346,7 @@ import {
   refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
 import { programFeeModePatch } from 'src/offer/program-fee-mode';
-import {
-  INVOLVE_SHOP_SOURCE,
-  InvolveShop,
-} from 'src/involve-xtra/schemas/involve-shop.schema';
+import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
@@ -940,6 +938,13 @@ export class AdminService {
     // against. Provided by AdminModule. Without it no region id is known, so a
     // region scope is refused (400); a country scope names no region.
     @Optional() private readonly adminScope?: AdminScopeService,
+    // #6402 Part 42: the offer review's reads and writes (approve, reject,
+    // the country membership, the member-rate check and the terms history),
+    // and the Fee Structure and Xtra shop reads the offer save shares. Last,
+    // so no positional argument moves. Not `@Optional()`: a module without
+    // ADMIN_OFFER_REVIEW_PORT_PROVIDER fails to boot; the `?` only lets the
+    // older positional constructions that stop before it compile.
+    private readonly offerReview?: AdminOfferReviewPort,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -6426,25 +6431,18 @@ export class AdminService {
     await this.countries.assertRegistered(market);
     assertInScope([market], access.countrySet);
 
-    const existing = await this.offerModel
-      .findById(requireObjectId(id))
-      .select('countries_iso countries')
-      .lean()
-      .exec();
+    // An id that is not one is refused (400) before any read, as before.
+    requireObjectId(id);
+    const existing = await this.offerReview.offerMarkets(id);
     if (!existing) {
       throw new HttpException('Offer not found', 404);
     }
     assertOfferWritable(tokensFromOffer(existing), access);
 
-    const update =
-      input.op === 'add'
-        ? { $addToSet: { countries_iso: market } }
-        : { $pull: { countries_iso: market } };
-    const saved = await this.offerModel
-      .findByIdAndUpdate(id, update, { returnDocument: 'after' })
-      .select('countries_iso')
-      .lean()
-      .exec();
+    const saved = await this.offerReview.changeOfferMarket(id, {
+      op: input.op,
+      market,
+    });
     const countries_iso = Array.isArray(saved?.countries_iso)
       ? saved.countries_iso.filter(
           (code): code is string => typeof code === 'string',
@@ -6473,7 +6471,7 @@ export class AdminService {
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
     }
-    const existing = await this.offerModel.findById(offerId).lean().exec();
+    const existing = await this.offerReview.offerToReview(offerId);
     if (!existing) {
       throw new HttpException('Offer not found', 404);
     }
@@ -6503,37 +6501,19 @@ export class AdminService {
       // #3130 slice D: and a rules record that allows cashback.
       await this.programmeRules.assertGoLiveAllowed(offerId);
     }
-    const update = {
-      $set: {
-        status: 'approved',
-        reviewed_by: adminId,
-        reviewed_at: new Date(),
-        ...(existingPartnerName && !existing.offer_name
-          ? { offer_name: existingPartnerName }
-          : {}),
-        ...(existingPartnerName && !existing.offer_name_display
-          ? { offer_name_display: existingPartnerName }
-          : {}),
-        ...(answer !== undefined ? { cashback_allowed: answer } : {}),
-      },
-      $unset: { rejection_reason: '' },
-    };
-    // Saving the answer matches only a row that is still unanswered (`null`
-    // also matches a missing field), so an answer stored meanwhile wins.
-    const updated =
-      answer !== undefined
-        ? await this.offerModel
-            .findOneAndUpdate(
-              { _id: offerId, cashback_allowed: null },
-              update,
-              {
-                returnDocument: 'after',
-              },
-            )
-            .exec()
-        : await this.offerModel
-            .findByIdAndUpdate(offerId, update, { returnDocument: 'after' })
-            .exec();
+    // Saving the answer writes only a row that is still unanswered (the port
+    // waits on it), so an answer stored meanwhile wins: null, then the 409.
+    const updated = await this.offerReview.approveOffer(offerId, {
+      reviewed_by: adminId,
+      reviewed_at: new Date(),
+      ...(existingPartnerName && !existing.offer_name
+        ? { offer_name: existingPartnerName }
+        : {}),
+      ...(existingPartnerName && !existing.offer_name_display
+        ? { offer_name_display: existingPartnerName }
+        : {}),
+      ...(answer !== undefined ? { cashback_allowed: answer } : {}),
+    });
     if (!updated) {
       if (answer !== undefined) throw cashbackAllowedAlreadyAnsweredConflict();
       throw new HttpException('Offer not found', 404);
@@ -6559,9 +6539,7 @@ export class AdminService {
    * fee payouts take), with the 30% fallback, so members get 70% by default.
    */
   private async memberRateFeePercent(): Promise<number> {
-    const fee = (await this.feeRateModel.findOne().exec()) as {
-      system?: unknown;
-    } | null;
+    const fee = await this.offerReview.feeStructure();
     return resolveMemberRateFeePercent(fee?.system);
   }
 
@@ -6682,13 +6660,9 @@ export class AdminService {
     access: AdminGeoAccess,
   ): Promise<MemberRateCheck & { refuses_above: boolean }> {
     requireAdminGeoAccess(access);
-    const offer = await this.offerModel
-      .findById(requireObjectId(offerId))
-      .select(
-        'source offer_id offer_name offer_name_display commission_store commissions product_type upsize_special_commission upsize_product_types countries countries_iso',
-      )
-      .lean()
-      .exec();
+    // An id that is not one is refused (400) before any read, as before.
+    requireObjectId(offerId);
+    const offer = await this.offerReview.memberRateOffer(offerId);
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
     const check = memberRateCheck(
@@ -6711,20 +6685,14 @@ export class AdminService {
   }
 
   /**
-   * #3129 item 4. Active Xtra shops linked to this offer. Read only. No model
-   * (a spec, or a module that did not register it) means no shops to flag.
+   * #3129 item 4. Active Xtra shops linked to this offer. Read only. No id,
+   * or a port with no Xtra shop store (an adapter built without the model,
+   * as a spec builds it), means no shops to flag. The id is a read row's
+   * `_id`, which crosses the port as its text.
    */
   private async xtraShopsForOffer(offerId: unknown): Promise<unknown[]> {
-    if (!this.involveShopModel || offerId == null || offerId === '') return [];
-    return this.involveShopModel
-      .find({
-        offerId,
-        active: true,
-        source: INVOLVE_SHOP_SOURCE,
-      })
-      .select('shopId shopName cashbackRate commissionRateRaw')
-      .lean()
-      .exec();
+    if (offerId == null || offerId === '') return [];
+    return this.offerReview.activeXtraShops(String(offerId));
   }
 
   /**
@@ -6737,19 +6705,20 @@ export class AdminService {
    */
   async getOfferTermsHistory(id: string, access: AdminGeoAccess) {
     requireAdminGeoAccess(access);
-    const offer = await this.offerModel
-      .findById(requireObjectId(id))
-      .select('source offer_id countries countries_iso')
-      .lean()
-      .exec();
+    // An id that is not one is refused (400) before any read, as before.
+    requireObjectId(id);
+    const offer = await this.offerReview.termsHistoryOffer(id);
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
-    if (!this.brandTermsVersionModel) {
+    // `undefined`: a port with no terms history store (an adapter built
+    // without the model) read nothing, as the service without it did.
+    const history = await listOfferTermsHistory(this.offerReview, offer);
+    if (!history) {
       throw new ServiceUnavailableException(
         'The brand terms history is not available.',
       );
     }
-    return listOfferTermsHistory(this.brandTermsVersionModel, offer);
+    return history;
   }
 
   /** Reject an offer. Reason is required for audit and is surfaced on the detail view. */
@@ -6767,26 +6736,16 @@ export class AdminService {
     if (!trimmed) {
       throw new HttpException('Rejection reason is required', 400);
     }
-    const existing = await this.offerModel.findById(offerId).lean().exec();
+    const existing = await this.offerReview.offerToReview(offerId);
     if (!existing) {
       throw new HttpException('Offer not found', 404);
     }
     assertOfferWritable(tokensFromOffer(existing), access);
-    const updated = await this.offerModel
-      .findByIdAndUpdate(
-        offerId,
-        {
-          $set: {
-            status: 'rejected',
-            extra_store: false,
-            reviewed_by: adminId,
-            reviewed_at: new Date(),
-            rejection_reason: trimmed,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const updated = await this.offerReview.rejectOffer(offerId, {
+      reviewed_by: adminId,
+      reviewed_at: new Date(),
+      rejection_reason: trimmed,
+    });
     if (!updated) {
       throw new HttpException('Offer not found', 404);
     }
