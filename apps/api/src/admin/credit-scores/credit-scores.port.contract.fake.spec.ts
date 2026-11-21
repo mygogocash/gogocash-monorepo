@@ -9,11 +9,11 @@ import {
 } from './testing/fake-credit-scores-models';
 
 /**
- * #6402 Part 23a: the credit-score port's shared contract, run in CI on the
- * REAL MongoDB adapter over the in-memory collections (filters, sorts,
- * windows, projections and pipelines evaluated, values compared as MongoDB
- * compares them, an operator or stage the reads do not build refused). The
- * same contract runs on a real replica set in
+ * #6402 Parts 23a and 23b: the credit-score port's shared contract, run in
+ * CI on the REAL MongoDB adapter over the in-memory collections (filters,
+ * sorts, windows, projections, pipelines and writes evaluated, values
+ * compared as MongoDB compares them, an operator, option or stage the port
+ * does not build refused). The same contract runs on a real replica set in
  * `credit-scores.port.contract.mongo.spec.ts`.
  */
 const COLLECTION: Record<StoreKind, keyof CreditScoresModels> = {
@@ -21,6 +21,7 @@ const COLLECTION: Record<StoreKind, keyof CreditScoresModels> = {
   configs: 'configs',
   scoreChanges: 'audits',
   conversions: 'conversions',
+  memberships: 'memberships',
 };
 
 const adapterOn = (models: CreditScoresModels) =>
@@ -29,6 +30,7 @@ const adapterOn = (models: CreditScoresModels) =>
     models.configs as never,
     models.audits as never,
     models.conversions as never,
+    models.memberships as never,
   );
 
 describeCreditScoresPortContract('in-memory collections', () => {
@@ -43,6 +45,8 @@ describeCreditScoresPortContract('in-memory collections', () => {
         ...rows.map((row) => ({ ...row })),
       );
     },
+    rows: async (kind) =>
+      models[COLLECTION[kind]].collection.docs.map((row) => ({ ...row })),
     brokenPort: () => {
       const broken = creditScoresModels();
       for (const model of Object.values(broken)) {

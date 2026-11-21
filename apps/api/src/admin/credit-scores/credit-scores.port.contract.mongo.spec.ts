@@ -7,6 +7,10 @@ import {
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
+  Membership,
+  MembershipSchema,
+} from '../membership/schemas/membership.schema';
+import {
   Conversion,
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
@@ -26,12 +30,14 @@ import {
 } from './schemas/credit-score-config.schema';
 
 /**
- * #6402 Part 23a: the credit-score port on a REAL MongoDB replica set.
- * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
+ * #6402 Parts 23a and 23b: the credit-score port on a REAL MongoDB replica
+ * set. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run
+ * test:mongo`).
  *
- * The collections are made with the schemas' own indexes. The broken port
- * runs on a second database in which every collection the adapter reaches is
- * a view under its real name that fails every read.
+ * The collections are made with the schemas' own indexes (the memberships'
+ * one-per-member index included). The broken port runs on a second database
+ * in which every collection the adapter reaches is a view under its real
+ * name, which fails every read and refuses every write.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -41,6 +47,7 @@ type Models = {
   config: Model<CreditScoreConfig>;
   audit: Model<CreditScoreAudit>;
   conversion: Model<Conversion>;
+  membership: Model<Membership>;
 };
 
 const SCHEMAS: Array<[keyof Models, string, Schema]> = [
@@ -48,6 +55,7 @@ const SCHEMAS: Array<[keyof Models, string, Schema]> = [
   ['config', CreditScoreConfig.name, CreditScoreConfigSchema],
   ['audit', CreditScoreAudit.name, CreditScoreAuditSchema],
   ['conversion', Conversion.name, ConversionSchema],
+  ['membership', Membership.name, MembershipSchema],
 ];
 
 const MODEL_OF: Record<StoreKind, keyof Models> = {
@@ -55,6 +63,7 @@ const MODEL_OF: Record<StoreKind, keyof Models> = {
   configs: 'config',
   scoreChanges: 'audit',
   conversions: 'conversion',
+  memberships: 'membership',
 };
 const KINDS = Object.keys(MODEL_OF) as StoreKind[];
 
@@ -73,10 +82,11 @@ const adapterOn = (models: Models) =>
     models.config,
     models.audit,
     models.conversion,
+    models.membership,
   );
 
 describeLocalMongo(
-  'MongoCreditScoresAdapter on a real MongoDB (#6402 Part 23a)',
+  'MongoCreditScoresAdapter on a real MongoDB (#6402 Parts 23a and 23b)',
   () => {
     jest.setTimeout(60_000);
     const database = `data_access_credit_scores_${process.pid}_${Date.now()}`;
@@ -138,6 +148,11 @@ describeLocalMongo(
           .collection(collectionOf(kind))
           .insertMany(rows.map((row) => ({ ...row })) as never);
       },
+      rows: (kind) =>
+        connection
+          .collection(collectionOf(kind))
+          .find({}, { sort: { $natural: 1 } })
+          .toArray() as never,
       brokenPort: () => adapterOn(brokenModels),
     }));
 
@@ -147,6 +162,7 @@ describeLocalMongo(
         'creditscoreconfigs',
         'creditscoreaudits',
         'conversions',
+        'memberships',
       ]);
     });
   },

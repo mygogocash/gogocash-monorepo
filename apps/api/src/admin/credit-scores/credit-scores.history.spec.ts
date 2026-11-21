@@ -270,17 +270,13 @@ function makeService(users: Row[] = [member()], rows: Row[] = U1_ROWS) {
   const audit = fakeAuditModel(rows);
   const user = fakeUserModel(users);
   const service = new CreditScoresService(
-    user.model as never,
-    {} as never,
-    audit.model as never,
-    {} as never,
-    {} as never,
     {} as never,
     {} as never,
     new MongoCreditScoresAdapter(
       user.model as never,
       {} as never,
       audit.model as never,
+      {} as never,
       {} as never,
     ),
   );

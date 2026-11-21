@@ -19,10 +19,11 @@ import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import { CreditScoreConfig } from './schemas/credit-score-config.schema';
 
 /**
- * #6402 Part 23a: the port is wired where the service is provided, and each
- * of the adapter's `@InjectModel` tokens reaches its own model. Every model
- * token gets its own stand-in that names itself, so an adapter that injects
- * the wrong model for a read sends it to the wrong stand-in here.
+ * #6402 Parts 23a and 23b: the port is wired where the service is provided,
+ * the service takes no model, and each of the adapter's five `@InjectModel`
+ * tokens reaches its own model. Every model token gets its own stand-in that
+ * names itself, so an adapter that injects the wrong model for a read or a
+ * write sends it to the wrong stand-in here.
  */
 
 const HEX = 'c5a100000000000000000007';
@@ -56,6 +57,12 @@ function namedModel(name: string) {
       findById: () => query('findById'),
       countDocuments: () => query('countDocuments'),
       aggregate: () => query('aggregate'),
+      findOneAndUpdate: () => query('findOneAndUpdate'),
+      updateOne: () => query('updateOne'),
+      create: () => {
+        sent.push('create');
+        return Promise.resolve({ toObject: () => ({}) });
+      },
     },
   };
 }
@@ -75,17 +82,25 @@ describe('credit-score port wiring (#6402 Part 23a)', () => {
     });
   });
 
-  it('the service takes the port after its seven earlier arguments', () => {
+  it('the service takes no model: the activity log, the RevenueCat terms and the port (Part 23b)', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       CreditScoresService,
     ) as unknown[];
+    const injected = Reflect.getMetadata(
+      'self:paramtypes',
+      CreditScoresService,
+    ) as unknown[];
 
-    expect(params).toHaveLength(8);
-    expect(params[7]).toBe(CreditScoresPort);
+    expect(params).toStrictEqual([
+      AdminActivityService,
+      Object,
+      CreditScoresPort,
+    ]);
+    expect(injected).toStrictEqual([{ index: 1, param: REVENUECAT_OPTIONS }]);
   });
 
-  it('each read reaches the model of its own token', async () => {
+  it('each read and write reaches the model of its own token', async () => {
     const users = namedModel('users');
     const configs = namedModel('none');
     const audits = namedModel('audits');
@@ -123,6 +138,37 @@ describe('credit-score port wiring (#6402 Part 23a)', () => {
     await port.findConfig();
     await port.listScoreChanges(HEX);
     await port.countConversions(new Types.ObjectId(HEX).toHexString());
+    // Part 23b
+    const start = new Date('2026-11-01T00:00:00.000Z');
+    const next = { credit_score: 1, credit_tier: 'none' };
+    await port.saveConfig({ max_score: 1000 });
+    await port.findOverrideMember(HEX);
+    await port.setOverrideScore(HEX, next);
+    await port.addScoreChange(HEX, {
+      previous_score: 0,
+      new_score: 1,
+      previous_tier: 'none',
+      new_tier: 'none',
+      change_type: 'calculated',
+      reason: 'auto_recompute_on_read',
+      admin_id: null,
+      score_breakdown: {},
+    });
+    await port.findRatedMember(HEX);
+    await port.findBoostMembership(
+      HEX,
+      { tierId: HEX, productIds: ['p'] } as never,
+      start,
+    );
+    await port.findLatestScoreChange(HEX);
+    await port.setCalculatedScore(
+      HEX,
+      { credit_score: null, credit_tier: null },
+      next,
+    );
+    await port.findCurrentScore(HEX);
+    await port.countConversionsSince(HEX, start);
+    await port.sumConversionSpendSince(HEX, start);
 
     expect({
       users: users.sent,
@@ -131,11 +177,18 @@ describe('credit-score port wiring (#6402 Part 23a)', () => {
       conversions: conversions.sent,
       memberships: memberships.sent,
     }).toStrictEqual({
-      users: ['countDocuments'],
-      configs: ['findOne'],
-      audits: ['find'],
-      conversions: ['countDocuments'],
-      memberships: [],
+      users: [
+        'countDocuments',
+        'findById',
+        'updateOne',
+        'findById',
+        'updateOne',
+        'findById',
+      ],
+      configs: ['findOne', 'findOneAndUpdate'],
+      audits: ['find', 'create', 'findOne'],
+      conversions: ['countDocuments', 'countDocuments', 'aggregate'],
+      memberships: ['findOne'],
     });
   });
 });

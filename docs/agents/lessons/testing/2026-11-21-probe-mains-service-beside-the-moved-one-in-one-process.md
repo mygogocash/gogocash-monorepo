@@ -1,0 +1,5 @@
+# Probe main's service beside the moved one in one jest process
+
+- Lesson: For pre-push item 4 on a Part that moves writes, put `git show origin/main:<service>` unmodified beside the moved service as a scratch file (`<service>.main.ts`), build both over separate copies of the same seeded rows with the head's in-memory fake (main's fake may lack the writes), and compare per case the JSON answer, the error, every model call with its chain (through a proxy), every row after the case (new ids and stamps numbered in order), the activity rows and the six Nest log levels plus `console`. Fail a write at its nth call with a hook in the proxy, and stage a lost race by changing the row in a hook before the write. Remove both scratch files after the run.
+- Why: #6402 Part 23b's probe ran 43 cases of the override, the config save and the member's rating in 2 s; 42 matched on every axis and the one difference (a store id stored as a score, which the schema refuses) is named in the PR body.
+- Source: #6402 Part 23b (tool: `~/gogocash-pipeline/shared/builds/6402-part23b-evidence/tools/credit-scores.zz-probe-23b.spec.ts`)
