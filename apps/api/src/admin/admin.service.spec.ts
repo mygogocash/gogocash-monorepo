@@ -40,6 +40,7 @@ import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
   MongoAdminOfferReviewAdapter,
 } from './admin-offer-review.mongo.adapter';
+import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { AdminService } from './admin.service';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
@@ -557,6 +558,10 @@ describe('AdminService', () => {
         // Structure, Xtra shop and terms history stand-ins below, so the
         // offer review specs keep their stand-ins and expectations.
         ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+        // #6402 Part 27c: the real Top brands adapter over the Top brand
+        // config, offer and brand model stand-ins below, so the Top brands
+        // specs keep their stand-ins and expectations.
+        ADMIN_TOP_BRANDS_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
