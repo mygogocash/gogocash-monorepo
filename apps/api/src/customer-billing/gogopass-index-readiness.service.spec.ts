@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { GOGOPASS_REQUIRED_INDEXES } from './gogopass-index.contract';
+import { MongoGoGoPassIndexReadinessAdapter } from './gogopass-index-readiness.mongo.adapter';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
 
 function readyConnection() {
@@ -30,7 +31,7 @@ function readyConnection() {
 describe('GoGoPassIndexReadinessService', () => {
   it('allows mutations only when every exact index is visible', async () => {
     const service = new GoGoPassIndexReadinessService(
-      readyConnection() as never,
+      new MongoGoGoPassIndexReadinessAdapter(readyConnection() as never),
     );
 
     await expect(service.assertReady()).resolves.toBeUndefined();
@@ -38,9 +39,11 @@ describe('GoGoPassIndexReadinessService', () => {
 
   it('fails closed before mutation when Mongo is unavailable or an index drifts', async () => {
     await expect(
-      new GoGoPassIndexReadinessService({
-        db: undefined,
-      } as never).assertReady(),
+      new GoGoPassIndexReadinessService(
+        new MongoGoGoPassIndexReadinessAdapter({
+          db: undefined,
+        } as never),
+      ).assertReady(),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
 
     const connection = readyConnection();
@@ -53,7 +56,9 @@ describe('GoGoPassIndexReadinessService', () => {
       return result;
     });
     await expect(
-      new GoGoPassIndexReadinessService(connection as never).assertReady(),
+      new GoGoPassIndexReadinessService(
+        new MongoGoGoPassIndexReadinessAdapter(connection as never),
+      ).assertReady(),
     ).rejects.toMatchObject({
       message: expect.stringContaining('controlled GoGoPass index migration'),
     });

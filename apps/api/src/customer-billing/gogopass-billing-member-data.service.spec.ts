@@ -2,6 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { Types } from 'mongoose';
 import { MemberBillingQueryDto } from 'src/admin/member-activity/dto/member-billing-query.dto';
+import { MongoGoGoPassBillingMemberDataAdapter } from './gogopass-billing-member-data.mongo.adapter';
 import {
   GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE,
   GoGoPassBillingMemberDataService,
@@ -235,8 +236,7 @@ function setup(account: Doc = { _id: X, revenuecat_app_user_id: X_RC }) {
     }),
   ]);
   const service = new GoGoPassBillingMemberDataService(
-    ledger as never,
-    users as never,
+    new MongoGoGoPassBillingMemberDataAdapter(ledger as never, users as never),
   );
   return { service, ledger };
 }

@@ -6,6 +6,7 @@ import {
   gogopassBillingMemberRowsFilter,
   gogopassBillingMemberReadFilter,
 } from './gogopass-billing-ledger.contract';
+import { MongoGoGoPassBillingLedgerAdapter } from './gogopass-billing-ledger.mongo.adapter';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 
 type Row = Record<string, unknown>;
@@ -191,8 +192,10 @@ describe('GoGoPass billing rows of one member (#4069)', () => {
     const rows: Row[] = [];
     const ledger = ledgerModel(rows);
     const writer = new GoGoPassBillingLedgerService(
-      ledger as never,
-      usersModel([x, y]) as never,
+      new MongoGoGoPassBillingLedgerAdapter(
+        ledger as never,
+        usersModel([x, y]) as never,
+      ),
     );
     const lifecycle = new GoGoPassAccountLifecycleService(
       new MongoGoGoPassAccountLifecycleAdapter(
