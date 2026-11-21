@@ -1211,13 +1211,16 @@ export function describeMembershipPortContract(
     });
 
     describe('memberInMarkets', () => {
-      it('is true for a member in the markets, Thailand holding a member with no market, and false outside them', async () => {
+      it('is true for a member in the markets, Thailand holding a member with no market, and false outside them, a lower-case or a blank market included', async () => {
         await h.insert({
           members: [
             member(1, { market: 'TH' }),
             withoutField(member(2), 'market'),
             member(3, { market: 'VN' }),
             member(4, { market: null }),
+            member(5, { market: 'th' }),
+            member(6, { market: '' }),
+            member(7, { market: 'vn' }),
           ],
         });
         const inMarkets = (n: number, set: AdminCountrySet) =>
@@ -1233,6 +1236,13 @@ export function describeMembershipPortContract(
         await expect(inMarkets(4, ['VN'])).resolves.toBe(false);
         await expect(inMarkets(1, [])).resolves.toBe(false);
         await expect(inMarkets(3, 'all')).resolves.toBe(true);
+        // A market is the code as stored: a lower-case or a blank one is in
+        // no set, Thailand's included.
+        for (const set of [['TH'], ['VN'], ['VN', 'TH']]) {
+          for (const n of [5, 6, 7]) {
+            await expect(inMarkets(n, set)).resolves.toBe(false);
+          }
+        }
       });
 
       it('is false for a member no row has, with a member in the markets stored on each side of it', async () => {
