@@ -1,11 +1,19 @@
 #!/usr/bin/env node
 /**
- * Runs the Postgres specs against a throwaway PostgreSQL 18. The specs start
+ * Runs the Postgres specs against a throwaway PostgreSQL 19. The specs start
  * the server through local-postgres.ts.
  *
- * PG18_BIN defaults to ~/.cache/gogocash-pg18/pgsql/bin, the official
- * EnterpriseDB binary bundle unpacked there (not a system install). A spec
- * that would skip is a failure: this command is the proof the tests ran.
+ * POSTGRES_TEST_BIN defaults to ~/.cache/gogocash-pg19/pgsql/bin, the official
+ * EnterpriseDB binary bundle unpacked there (not a system install). This run
+ * is the one place with a default: it hands the folder to the specs in
+ * POSTGRES_TEST_BIN, and the helper starts a server only from that variable,
+ * so a plain `npm test` starts none. This command is the proof the tests
+ * ran: a spec file that checks GOGOCASH_TEST_PG fails instead of skipping,
+ * and the run's Tests line shows any other skip, so a proof quotes 0 skipped.
+ *
+ * PG18_BIN named the binaries before #6864 moved the specs to PostgreSQL 19.
+ * The run refuses to start while it is set, so an old shell setting cannot
+ * point it at the old binaries.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -13,18 +21,30 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** The major version the specs run on; local-postgres.ts checks the same. */
+const MAJOR = 19;
+
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
+
+if (process.env.PG18_BIN !== undefined) {
+  console.error(
+    `PG18_BIN is set, but the Postgres specs run on PostgreSQL ${MAJOR} now and take their binaries from POSTGRES_TEST_BIN: unset PG18_BIN (and set POSTGRES_TEST_BIN if the binaries are not in ~/.cache/gogocash-pg${MAJOR}/pgsql/bin)`,
+  );
+  process.exit(1);
+}
+
+// An empty value counts as not set, as it does in local-postgres.ts.
 const bin =
-  process.env.PG18_BIN ??
-  path.join(os.homedir(), ".cache", "gogocash-pg18", "pgsql", "bin");
+  process.env.POSTGRES_TEST_BIN ||
+  path.join(os.homedir(), ".cache", `gogocash-pg${MAJOR}`, "pgsql", "bin");
 
 for (const program of ["postgres", "initdb"]) {
   if (!existsSync(path.join(bin, program))) {
     console.error(
-      `no PostgreSQL 18 binaries in ${bin} (set PG18_BIN, or unpack the official bundle under ~/.cache/gogocash-pg18)`,
+      `no PostgreSQL ${MAJOR} binaries in ${bin} (set POSTGRES_TEST_BIN, or unpack the official bundle under ~/.cache/gogocash-pg${MAJOR})`,
     );
     process.exit(1);
   }
@@ -36,13 +56,23 @@ try {
     encoding: "utf8",
   });
 } catch {
-  console.error("the PostgreSQL 18 binaries cannot be run");
+  console.error(`the PostgreSQL ${MAJOR} binaries cannot be run`);
   process.exit(1);
 }
-if (!/\) 18\./.test(version)) {
-  console.error(`${bin} holds a PostgreSQL that is not version 18`);
+const major = /\(PostgreSQL\) (\d+)\./.exec(version)?.[1];
+if (major !== String(MAJOR)) {
+  const found =
+    major === undefined
+      ? "a PostgreSQL of an unknown version"
+      : `PostgreSQL ${major}`;
+  console.error(
+    `${bin} holds ${found}, not version ${MAJOR} (set POSTGRES_TEST_BIN to the PostgreSQL ${MAJOR} binaries)`,
+  );
   process.exit(1);
 }
+// The run's log names the version of the binaries the throwaway servers
+// start from.
+console.log(`[test:pg] ${version.trim()}`);
 
 const specs = [
   "src/data-access/postgres/postgres-pool.spec.ts",
@@ -59,6 +89,15 @@ const specs = [
   "src/data-access/postgres/core-money-unique-keys.postgres.spec.ts",
   "src/data-access/postgres/money-vectors.postgres.spec.ts",
   "src/data-access/postgres/schema-drift.postgres.spec.ts",
+  // #6864 Part 1 added the five below. Not on this list: the five specs that
+  // also need MongoDB (run them through `npm run test:mongo` with
+  // POSTGRES_TEST_BIN set), app-chrome.postgres.server-facts.spec.ts (it runs
+  // only against POSTGRES_TEST_URL) and the helper's own local-postgres.spec.ts.
+  "src/data-access/postgres/prisma-client.spec.ts",
+  "src/app-chrome/app-chrome.port.contract.postgres.spec.ts",
+  "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
+  "src/daily-checkin/daily-checkin.port.contract.postgres.spec.ts",
+  "src/point/point.port.contract.postgres.spec.ts",
 ];
 
 const child = spawn(
@@ -69,7 +108,7 @@ const child = spawn(
     stdio: "inherit",
     env: {
       ...process.env,
-      PG18_BIN: bin,
+      POSTGRES_TEST_BIN: bin,
       GOGOCASH_TEST_PG: "1",
     },
   },

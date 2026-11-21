@@ -17,7 +17,7 @@ import {
 
 /**
  * #6408 Part 3a: the shared transaction contract, unchanged, on the Prisma
- * adapter and a throwaway PostgreSQL 18. Without the binaries the spec skips.
+ * adapter and a throwaway PostgreSQL 19. Without the binaries the spec skips.
  */
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;

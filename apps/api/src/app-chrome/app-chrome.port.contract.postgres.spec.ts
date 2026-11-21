@@ -19,12 +19,13 @@ import {
 } from 'src/test-support/prisma-on-pool';
 
 /**
- * #6589 Part 1: the app chrome's port on a PostgreSQL 18, running the same
+ * #6589 Part 1: the app chrome's port on a PostgreSQL 19, running the same
  * contract as the MongoDB adapter.
  *
- * The server is a throwaway one the helper starts from `PG18_BIN` (default:
- * Homebrew's `postgresql@18`), or the one `POSTGRES_TEST_URL` names. Without
- * either, the spec skips, as the real-MongoDB specs do without a server.
+ * The server is a throwaway one the helper starts from the binaries in
+ * `POSTGRES_TEST_BIN` (`npm run test:pg` sets it), or the one
+ * `POSTGRES_TEST_URL` names. Without either, the spec skips, as the
+ * real-MongoDB specs do without a server.
  */
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;

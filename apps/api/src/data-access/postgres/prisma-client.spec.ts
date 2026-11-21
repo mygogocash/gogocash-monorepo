@@ -49,7 +49,7 @@ const GENERATED_DIR = path.join(
  * #6602 (D6 on #6341): Prisma 7.10.1 enters apps/api with an empty schema.
  * Nothing in src/ imports the generated client's types. The transaction
  * adapter loads this same client at run time. It proves three things:
- * the client works over `@prisma/adapter-pg` on a real PostgreSQL 18, the
+ * the client works over `@prisma/adapter-pg` on a real PostgreSQL 19, the
  * three packages are exactly the reviewed version, and no query engine binary
  * is present or loaded.
  */

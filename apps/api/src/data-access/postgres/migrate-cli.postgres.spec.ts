@@ -10,6 +10,7 @@ import pg from 'pg';
 
 import { captureEveryLog } from 'src/test-support/capture-every-log';
 import {
+  postgresTestBin,
   postgresTestSkipReason,
   startLocalServer,
   type LocalServer,
@@ -18,7 +19,7 @@ import { MIGRATIONS_DIR } from './apply-migration';
 import { runPostgresMigrateCli } from './migrate-cli';
 
 /**
- * The operator command against a real PostgreSQL 18 (#6408 PR C): the app's
+ * The operator command against a real PostgreSQL 19 (#6408 PR C): the app's
  * own guarded pool, the app's own checks, and the command line that
  * `package.json` and the container notes name, run as a child process. The
  * database is the throwaway server of `local-postgres.ts`; nothing here can
@@ -116,7 +117,7 @@ function folderOf(
   return dir;
 }
 
-describeLive('postgres-migrate on PostgreSQL 18', () => {
+describeLive('postgres-migrate on PostgreSQL 19', () => {
   jest.setTimeout(180_000);
   let server: LocalServer | undefined;
   let restoreTrust: (() => void) | undefined;
@@ -189,9 +190,7 @@ describeLive('postgres-migrate on PostgreSQL 18', () => {
   }
 
   beforeAll(async () => {
-    server = await startLocalServer(
-      process.env.PG18_BIN ?? '/opt/homebrew/opt/postgresql@18/bin',
-    );
+    server = await startLocalServer(postgresTestBin());
     const parsed = new URL(server.url);
     const file = parsed.searchParams.get('sslrootcert');
     if (file === null)

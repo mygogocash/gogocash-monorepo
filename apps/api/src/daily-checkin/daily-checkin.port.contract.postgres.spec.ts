@@ -27,9 +27,9 @@ import type { NewDailyCheckin } from './daily-checkin.port';
 import { describeDailyCheckinPortContract } from './daily-checkin.port.contract';
 
 /**
- * #6602 Part 3: the daily check-in port on a PostgreSQL 18, running the same
+ * #6602 Part 3: the daily check-in port on a PostgreSQL 19, running the same
  * contract as the MongoDB adapter, unchanged. The server is the throwaway one
- * the helper starts; without PostgreSQL 18 binaries the spec skips.
+ * the helper starts; without PostgreSQL 19 binaries the spec skips.
  */
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;

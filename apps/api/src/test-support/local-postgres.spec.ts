@@ -20,6 +20,7 @@ import pg from 'pg';
 
 import {
   externalPostgresConfigured,
+  postgresTestBin,
   postgresTestSkipReason,
   redactedDriverError,
   registerCleanup,
@@ -547,11 +548,13 @@ describe('POSTGRES_TEST_URL without TLS', () => {
 
   it('leaves the local server alone when those variables are set and no server is named', () => {
     const env: NodeJS.ProcessEnv = {
-      PG18_BIN: path.join(os.tmpdir(), 'no-such-postgres-bin'),
+      POSTGRES_TEST_BIN: path.join(os.tmpdir(), 'no-such-postgres-bin'),
     };
     for (const name of REFUSED_PG_VARIABLES) env[name] = 'fake_value_7c41';
     const reason = postgresTestSkipReason(env);
-    expect(reason).toMatch(/no PostgreSQL 18 binaries/);
+    expect(reason).toMatch(
+      /^no PostgreSQL 19 binaries in .* \(set POSTGRES_TEST_BIN, /,
+    );
     expect(externalPostgresConfigured(env)).toBe(false);
   });
 
@@ -871,6 +874,185 @@ describe("POSTGRES_TEST_URL read by the driver's own parser", () => {
   });
 });
 
+describe('the binaries of the throwaway server (#6864)', () => {
+  const VARIABLES = ['POSTGRES_TEST_URL', 'POSTGRES_TEST_BIN', 'PG18_BIN'];
+  let saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    saved = Object.fromEntries(
+      VARIABLES.map((name) => [name, process.env[name]]),
+    );
+    for (const name of VARIABLES) delete process.env[name];
+  });
+
+  afterEach(() => {
+    for (const name of VARIABLES) {
+      const value = saved[name];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  // The folder `npm run test:pg` defaults to (`scripts/postgres-test.mjs`).
+  // The helper itself never looks there.
+  const bundle19 = path.join(
+    os.homedir(),
+    '.cache',
+    'gogocash-pg19',
+    'pgsql',
+    'bin',
+  );
+  // A folder that holds PostgreSQL 19, found without the helper: this run's
+  // own POSTGRES_TEST_BIN, else that bundle. None on a machine with neither.
+  const holds19 = (folder: string | undefined): folder is string =>
+    folder !== undefined &&
+    folder !== '' &&
+    existsSync(path.join(folder, 'postgres')) &&
+    /\(PostgreSQL\) 19\./.test(
+      spawnSync(path.join(folder, 'postgres'), ['--version'], {
+        encoding: 'utf8',
+      }).stdout,
+    );
+  const folder19 = [process.env.POSTGRES_TEST_BIN, bundle19].find(holds19);
+  const NO_BIN =
+    'no throwaway PostgreSQL 19 without POSTGRES_TEST_BIN: set it to the folder of the PostgreSQL 19 binaries (npm run test:pg does), or set POSTGRES_TEST_URL for a server';
+  // A named server that is never contacted: these tests only read the
+  // variables.
+  const NAMED_SERVER = `postgres://${USER}:${PASSWORD}@${HOST}:5432/${DATABASE}?sslmode=verify-full`;
+
+  // A plain `npm test` (#6864, the coordinator's decision 2): with no
+  // default folder, no server starts and each Postgres spec skips with a
+  // reason that names the variable.
+  it.each([
+    ['is not set', {}],
+    ['is empty', { POSTGRES_TEST_BIN: '' }],
+  ])(
+    'start no server when POSTGRES_TEST_BIN %s, and the skip names it',
+    async (_case, env: NodeJS.ProcessEnv) => {
+      expect(postgresTestSkipReason(env)).toBe(NO_BIN);
+      expect(() => postgresTestBin(env)).toThrow(NO_BIN);
+      Object.assign(process.env, env);
+      await expect(startTestPostgres()).rejects.toThrow(NO_BIN);
+    },
+  );
+
+  // Both cases on one machine that has PostgreSQL 19 binaries (the Mac
+  // Studio does; elsewhere this skips): the folder is there either way, and
+  // only the variable decides whether the helper takes it.
+  (folder19 === undefined ? it.skip : it)(
+    'come from the folder POSTGRES_TEST_BIN names, and only when it names one',
+    () => {
+      const folder = folder19 ?? '';
+      expect(postgresTestSkipReason({ POSTGRES_TEST_BIN: folder })).toBe(null);
+      expect(postgresTestBin({ POSTGRES_TEST_BIN: folder })).toBe(folder);
+      expect(postgresTestSkipReason({})).toBe(NO_BIN);
+      expect(() => postgresTestBin({})).toThrow(NO_BIN);
+    },
+  );
+
+  it('names 19 and POSTGRES_TEST_BIN when the folder holds no binaries', () => {
+    const missing = path.join(os.tmpdir(), 'no-such-postgres-bin');
+    const expected = `no PostgreSQL 19 binaries in ${missing} (set POSTGRES_TEST_BIN, or POSTGRES_TEST_URL for a server)`;
+    expect(postgresTestSkipReason({ POSTGRES_TEST_BIN: missing })).toBe(
+      expected,
+    );
+    expect(() => postgresTestBin({ POSTGRES_TEST_BIN: missing })).toThrow(
+      expected,
+    );
+  });
+
+  const LEFTOVER =
+    'PG18_BIN is set, but the throwaway PostgreSQL is version 19 now and takes its binaries from POSTGRES_TEST_BIN: unset PG18_BIN (and set POSTGRES_TEST_BIN, or POSTGRES_TEST_URL for a server)';
+
+  it.each([
+    ['names a folder', path.join(os.tmpdir(), 'old-postgres-bin')],
+    ['names the PostgreSQL 19 folder itself', bundle19],
+    ['is empty', ''],
+  ])(
+    'refuses a leftover PG18_BIN that %s, and names POSTGRES_TEST_BIN',
+    async (_case, value) => {
+      expect(postgresTestSkipReason({ PG18_BIN: value })).toBe(LEFTOVER);
+      // Beside POSTGRES_TEST_BIN too: the old variable is never dropped
+      // without a word.
+      expect(
+        postgresTestSkipReason({
+          PG18_BIN: value,
+          POSTGRES_TEST_BIN: bundle19,
+        }),
+      ).toBe(LEFTOVER);
+      expect(() =>
+        postgresTestBin({ PG18_BIN: value, POSTGRES_TEST_BIN: bundle19 }),
+      ).toThrow(LEFTOVER);
+      process.env.PG18_BIN = value;
+      await expect(startTestPostgres()).rejects.toThrow(LEFTOVER);
+    },
+  );
+
+  // A run on a named server needs no binaries, so the skip reason lets it
+  // through. A spec that also starts a throwaway server of its own there
+  // (migrate-cli, the pool redaction, the production-pool contract) asks
+  // postgresTestBin for the folder, and that refuses as without the URL.
+  it('refuse in postgresTestBin while POSTGRES_TEST_URL names a server too', () => {
+    const missing = path.join(os.tmpdir(), 'no-such-postgres-bin');
+    const named: NodeJS.ProcessEnv = { POSTGRES_TEST_URL: NAMED_SERVER };
+    expect(postgresTestSkipReason(named)).toBe(null);
+    expect(() => postgresTestBin(named)).toThrow(NO_BIN);
+    expect(() =>
+      postgresTestBin({ ...named, PG18_BIN: '', POSTGRES_TEST_BIN: bundle19 }),
+    ).toThrow(LEFTOVER);
+    expect(() =>
+      postgresTestBin({ ...named, POSTGRES_TEST_BIN: missing }),
+    ).toThrow(`no PostgreSQL 19 binaries in ${missing}`);
+  });
+
+  // The bundle the specs ran on before #6864. Only a machine that keeps it
+  // runs this test (the Mac Studio does); elsewhere it skips.
+  const previousBin = path.join(
+    os.homedir(),
+    '.cache',
+    'gogocash-pg18',
+    'pgsql',
+    'bin',
+  );
+  const hasPrevious = existsSync(path.join(previousBin, 'postgres'));
+  if (!hasPrevious) {
+    console.warn(
+      `[local-postgres spec] the 18.7 refusal test skipped: no binaries in ${previousBin}`,
+    );
+  }
+  if (folder19 === undefined) {
+    console.warn(
+      `[local-postgres spec] the test of both cases skipped: no PostgreSQL 19 binaries in POSTGRES_TEST_BIN or ${bundle19}`,
+    );
+  }
+
+  (hasPrevious ? it : it.skip)(
+    'refuses the 18.7 bundle with a message that names 19',
+    async () => {
+      const version = spawnSync(
+        path.join(previousBin, 'postgres'),
+        ['--version'],
+        { encoding: 'utf8' },
+      ).stdout;
+      const found = /\(PostgreSQL\) (\d+)\./.exec(version)?.[1];
+      expect(found).toBe('18');
+      const expected = `${previousBin} holds PostgreSQL ${found}, not version 19 (set POSTGRES_TEST_BIN to the PostgreSQL 19 binaries)`;
+      expect(postgresTestSkipReason({ POSTGRES_TEST_BIN: previousBin })).toBe(
+        expected,
+      );
+      // And for a throwaway server started beside a named one.
+      expect(() =>
+        postgresTestBin({
+          POSTGRES_TEST_BIN: previousBin,
+          POSTGRES_TEST_URL: NAMED_SERVER,
+        }),
+      ).toThrow(expected);
+      process.env.POSTGRES_TEST_BIN = previousBin;
+      await expect(startTestPostgres()).rejects.toThrow(expected);
+    },
+  );
+});
+
 const withoutUrl = (): NodeJS.ProcessEnv => {
   const env = { ...process.env };
   delete env.POSTGRES_TEST_URL;
@@ -906,9 +1088,7 @@ async function withStandIn(
   run: (standIn: ReturnType<typeof partsOf>) => Promise<void>,
 ): Promise<void> {
   const saved = process.env.POSTGRES_TEST_URL;
-  const local = await startLocalServer(
-    process.env.PG18_BIN ?? '/opt/homebrew/opt/postgresql@18/bin',
-  );
+  const local = await startLocalServer(postgresTestBin());
   try {
     process.env.POSTGRES_TEST_URL = local.url;
     await run(partsOf(local.url));

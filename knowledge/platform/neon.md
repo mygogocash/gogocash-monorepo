@@ -20,6 +20,7 @@ copy: [data-access-pattern](../practice/data-access-pattern.md).
 
 ## State of the Neon project (set up 14 Nov 2026)
 
+- 21 Nov 2026: Fronk decided to re-create the project at PostgreSQL 19 (#6864); until then this section describes the 18.7 project.
 - Project `gogocash`, in AWS Singapore.
 - PostgreSQL 18.7.
 - Two branches, `production` and `preview`. Both are protected.

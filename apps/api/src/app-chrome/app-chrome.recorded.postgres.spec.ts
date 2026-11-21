@@ -47,7 +47,7 @@ jest.mock('@gogocash/contracts', () => {
  * Only the chrome's port moves. The countries and the admin audit log stay on
  * the real MongoDB, as in the module today, so this needs both stores: a
  * loopback QA_LOCAL_MONGO_URI (`npm run test:mongo`) and the throwaway
- * PostgreSQL 18 of `local-postgres.ts`. The port's provider is replaced in
+ * PostgreSQL of `local-postgres.ts`. The port's provider is replaced in
  * this test module only; `app-chrome.module.ts` is untouched.
  * The PostgreSQL is the throwaway one, or the server `POSTGRES_TEST_URL`
  * names. The helper prints nothing about that server, and the table lives in a
