@@ -1,5 +1,10 @@
 import { Logger } from '@nestjs/common';
-import mongoose, { Types, type ClientSession, type Connection, type Model } from 'mongoose';
+import mongoose, {
+  Types,
+  type ClientSession,
+  type Connection,
+  type Model,
+} from 'mongoose';
 
 import { unavailableAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
 import {
@@ -385,7 +390,12 @@ describeLocalMongo(
         '06-record-feed-verdict-good-optimise',
         { fn: 'recordFeedVerdict', verdict: 'good' },
         async () => {
-          await recordFeedVerdict(baselines, 'optimise', GOOD_VERDICT, RECORDED_NOW);
+          await recordFeedVerdict(
+            baselines,
+            'optimise',
+            GOOD_VERDICT,
+            RECORDED_NOW,
+          );
           return baselines.findById('optimise').lean();
         },
         async () => {
@@ -510,7 +520,10 @@ describeLocalMongo(
           const patch = unavailableAffiliateSyncPatch(RECORDED_NOW);
           return hideProgrammesMissingFromFeed({
             offerModel: offers,
-            filter: { source: 'optimise', offer_id: { $nin: [3001, 2002, 2003] } },
+            filter: {
+              source: 'optimise',
+              offer_id: { $nin: [3001, 2002, 2003] },
+            },
             patch,
             actor: ACTOR,
             now: RECORDED_NOW,
@@ -700,10 +713,9 @@ describeLocalMongo(
         { fn: 'settleCapCurrency', capped: false },
         async () => {
           const held: HeldCapCurrency[] = [];
-          const before = (
-            await offers
-              .findById(PLAIN)
-              .lean()) as unknown as Record<string, unknown>;
+          const before = (await offers
+            .findById(PLAIN)
+            .lean()) as unknown as Record<string, unknown>;
           const patch = await settleCapCurrency(
             offers,
             planCapCurrencyWrite('on', before, { currency: 'SGD' }),
@@ -739,10 +751,9 @@ describeLocalMongo(
         { fn: 'settleCapCurrency', capped: true },
         async () => {
           const held: HeldCapCurrency[] = [];
-          const before = (
-            await offers
-              .findById(CAPPED)
-              .lean()) as unknown as Record<string, unknown>;
+          const before = (await offers
+            .findById(CAPPED)
+            .lean()) as unknown as Record<string, unknown>;
           await settleCapCurrency(
             offers,
             planCapCurrencyWrite('on', before, { currency: 'SGD' }),
@@ -768,11 +779,12 @@ describeLocalMongo(
         { fn: 'settleCapCurrency', mode: 'dry-run' },
         async () => {
           const held: HeldCapCurrency[] = [];
-          const before = (
-            await offers
-              .findById(DRYRUN)
-              .lean()) as unknown as Record<string, unknown>;
-          const plan = planCapCurrencyWrite('dry-run', before, { currency: 'SGD' });
+          const before = (await offers
+            .findById(DRYRUN)
+            .lean()) as unknown as Record<string, unknown>;
+          const plan = planCapCurrencyWrite('dry-run', before, {
+            currency: 'SGD',
+          });
           await offers.updateOne({ _id: before._id }, { $set: plan.$set });
           await settleCapCurrency(offers, plan, before, held);
           return { held, after: await readOffer(DRYRUN) };
@@ -794,10 +806,9 @@ describeLocalMongo(
         { fn: 'settleCapCurrency', clearHeld: true },
         async () => {
           const held: HeldCapCurrency[] = [];
-          const before = (
-            await offers
-              .findById(HELD_ROW)
-              .lean()) as unknown as Record<string, unknown>;
+          const before = (await offers
+            .findById(HELD_ROW)
+            .lean()) as unknown as Record<string, unknown>;
           await settleCapCurrency(offers, heldPlan(true), before, held);
           return { held, after: await readOffer(HELD_ROW) };
         },
@@ -822,12 +833,14 @@ describeLocalMongo(
         '21-settle-cap-race-after-read',
         { fn: 'settleCapCurrency', race: 'admin-cap' },
         async () => {
-          const before = (
-            await offers
-              .findById(RACE_ROW)
-              .lean()) as unknown as Record<string, unknown>;
+          const before = (await offers
+            .findById(RACE_ROW)
+            .lean()) as unknown as Record<string, unknown>;
           const plan = planCapCurrencyWrite('on', before, { currency: 'SGD' });
-          await offers.updateOne({ offer_id: 5105 }, { $set: { max_cap: 500 } });
+          await offers.updateOne(
+            { offer_id: 5105 },
+            { $set: { max_cap: 500 } },
+          );
           const held: HeldCapCurrency[] = [];
           await settleCapCurrency(offers, plan, before, held);
           return { held, after: await readOffer(RACE_ROW) };
@@ -863,10 +876,9 @@ describeLocalMongo(
         { fn: 'reportHeldCapCurrencies', mode: 'on' },
         async () => {
           const held: HeldCapCurrency[] = [];
-          const before = (
-            await offers
-              .findById(CAPPED)
-              .lean()) as unknown as Record<string, unknown>;
+          const before = (await offers
+            .findById(CAPPED)
+            .lean()) as unknown as Record<string, unknown>;
           await settleCapCurrency(
             offers,
             planCapCurrencyWrite('on', before, { currency: 'SGD' }),
@@ -914,10 +926,9 @@ describeLocalMongo(
         '24-upsert-with-cap-plan-capped',
         { fn: 'withCapCurrencyPlan', upsert: 'capped' },
         async () => {
-          const before = (
-            await offers
-              .findById(UPSERT_CAP)
-              .lean()) as unknown as Record<string, unknown>;
+          const before = (await offers
+            .findById(UPSERT_CAP)
+            .lean()) as unknown as Record<string, unknown>;
           const update = {
             $set: { currency: 'SGD', commissions: [{ Commission: '7%' }] },
             $setOnInsert: { merchant_id: 778, offer_name: 'Upsert Capped' },
@@ -978,10 +989,9 @@ describeLocalMongo(
         async () => {
           if (!transactions) return { skipped: 'no replica set' };
           const held: HeldCapCurrency[] = [];
-          const before = (
-            await offers
-              .findById(UNCAPPED)
-              .lean()) as unknown as Record<string, unknown>;
+          const before = (await offers
+            .findById(UNCAPPED)
+            .lean()) as unknown as Record<string, unknown>;
           const session = await connection.startSession();
           let patch: unknown;
           try {
