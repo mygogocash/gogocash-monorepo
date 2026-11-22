@@ -2,4 +2,4 @@
 
 - Lesson: Do not call `map` on an array inside a Mongo command listener. A Mongoose document array replaces `map` with one that calls back into the document until the stack overflows. That throw becomes the write's failure, and a best-effort catch then hides the missing commands. Copy the array by index, read a cast sub-document with `toObject`, and skip a cycle. An upsert that does not send `_id` also gets its id from the server: omit that id on inserted rows and label it in the answer, because pinning `ObjectId.PROCESS_UNIQUE` cannot change an id the server chose.
 - Why: The phone-verified recording matched a run that never sent the trail push or the funnel upsert. The listener overflowed on the cast `trail` array, `recordReferralMemberStep` swallowed the error, and the stored row had an empty trail. After the listener stopped throwing, the same step wrote the trail and the funnel row. The new account's `_id` still changed every process, because `createFromFirebase` does not send one.
-- Source: #6399
+- Source: #6906
