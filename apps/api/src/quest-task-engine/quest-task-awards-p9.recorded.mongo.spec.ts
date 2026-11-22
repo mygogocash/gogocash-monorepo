@@ -1,9 +1,11 @@
 import { createRequire } from 'node:module';
 
-import { EJSON } from 'bson';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
-import { Membership, MembershipSchema } from 'src/admin/membership/schemas/membership.schema';
+import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
@@ -111,8 +113,34 @@ const CAPPED = oid(12);
 const SECOND = oid(13);
 const HELD = oid(60);
 
-const driverObjectId = createRequire(require.resolve('mongodb/package.json'))('bson')
-  .ObjectId as { PROCESS_UNIQUE: Uint8Array | null; index: number };
+const driverObjectId = createRequire(require.resolve('mongodb/package.json'))(
+  'bson',
+).ObjectId as { PROCESS_UNIQUE: Uint8Array | null; index: number };
+
+function wire(value: unknown): unknown {
+  if (value instanceof Map) {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of value) out[String(key)] = wire(inner);
+    return out;
+  }
+  if (value == null || typeof value !== 'object') return value;
+  if (value instanceof Date) return { $date: value.toISOString() };
+  const bson = value as { _bsontype?: string; toHexString?: () => string };
+  if (bson._bsontype === 'ObjectId' && typeof bson.toHexString === 'function') {
+    return { $oid: bson.toHexString() };
+  }
+  if (Array.isArray(value)) return value.map(wire);
+  const toJson = (value as { toJSON?: () => unknown }).toJSON;
+  if (typeof toJson === 'function') {
+    const plainValue = toJson.call(value);
+    if (plainValue !== value) return wire(plainValue);
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    out[key] = wire((value as Record<string, unknown>)[key]);
+  }
+  return out;
+}
 
 function pinObjectIds(): void {
   const unique = new Uint8Array([4, 1, 5, 9, 2]);
@@ -134,7 +162,10 @@ function plain(value: unknown): unknown {
       _bsontype?: string;
       toHexString?: () => string;
     };
-    if (bson._bsontype === 'ObjectId' && typeof bson.toHexString === 'function') {
+    if (
+      bson._bsontype === 'ObjectId' &&
+      typeof bson.toHexString === 'function'
+    ) {
       return { $oid: bson.toHexString() };
     }
     const out: Record<string, unknown> = {};
@@ -151,7 +182,11 @@ function storedRow(row: Record<string, unknown>): unknown {
   const id = value._id as { $oid?: string } | undefined;
   // Seed rows use pinned ids (twenty leading zeros). An insert that omits
   // `_id` is minted by mongod, and that id changes every process.
-  if (id && typeof id.$oid === 'string' && !id.$oid.startsWith('00000000000000000000')) {
+  if (
+    id &&
+    typeof id.$oid === 'string' &&
+    !id.$oid.startsWith('00000000000000000000')
+  ) {
     delete value._id;
   }
   return value;
@@ -164,7 +199,9 @@ function thrown(error: unknown, database: string): Record<string, unknown> {
     codeName?: string;
     message?: string;
   };
-  const message = String(row.message ?? error).split(database).join('<db>');
+  const message = String(row.message ?? error)
+    .split(database)
+    .join('<db>');
   return {
     name: row.name ?? 'Error',
     code: typeof row.code === 'number' ? row.code : null,
@@ -207,7 +244,11 @@ function questRow(
   };
 }
 
-function signUp(referrer: Types.ObjectId, friend: Types.ObjectId, eventId: string) {
+function signUp(
+  referrer: Types.ObjectId,
+  friend: Types.ObjectId,
+  eventId: string,
+) {
   return {
     source_type: 'account_registration',
     source_event_id: eventId,
@@ -257,7 +298,10 @@ describeLocalMongo(
         QuestEventIngestion.name,
         QuestEventIngestionSchema,
       );
-      progress = connection.model(QuestTaskProgress.name, QuestTaskProgressSchema);
+      progress = connection.model(
+        QuestTaskProgress.name,
+        QuestTaskProgressSchema,
+      );
       connection.model(QuestContribution.name, QuestContributionSchema);
       connection.model(QuestConversionState.name, QuestConversionStateSchema);
       connection.model(ReferralClaim.name, ReferralClaimSchema);
@@ -285,20 +329,20 @@ describeLocalMongo(
         connection.model(QuestConversionState.name).createIndexes(),
       ]);
       service = new QuestTaskProgressService(
-        quests,
-        users,
-        connection.model(Membership.name),
-        connection.model(Point.name),
-        ingestions,
-        progress,
-        connection.model(QuestContribution.name),
-        connection.model(QuestConversionState.name),
+        quests as never,
+        users as never,
+        connection.model(Membership.name) as never,
+        connection.model(Point.name) as never,
+        ingestions as never,
+        progress as never,
+        connection.model(QuestContribution.name) as never,
+        connection.model(QuestConversionState.name) as never,
         { quoteToThb: async () => null } as never,
         { afterStage: async () => undefined } as never,
         REVENUE_CAT as never,
-        connection.model(ReferralClaim.name),
-        async () => V2_LINE,
-        connection.model(Brand.name),
+        connection.model(ReferralClaim.name) as never,
+        (async () => V2_LINE) as never,
+        connection.model(Brand.name) as never,
       );
       controller = new QuestTaskProgressController(service);
     });
@@ -366,7 +410,11 @@ describeLocalMongo(
       delete process.env.REFERRAL_V2_ENABLED;
     });
 
-    async function user(id: Types.ObjectId, firebase: string, extra: Record<string, unknown> = {}) {
+    async function user(
+      id: Types.ObjectId,
+      firebase: string,
+      extra: Record<string, unknown> = {},
+    ) {
       await users.create({
         _id: id,
         id_firebase: firebase,
@@ -497,12 +545,19 @@ describeLocalMongo(
     it('records the audience gate, eligible and not', async () => {
       await replay(
         '05-route-progress-audience',
-        { route: 'GET /point/quest-progress', user: MEMBER.toHexString(), gate: 'membership_tiers' },
+        {
+          route: 'GET /point/quest-progress',
+          user: MEMBER.toHexString(),
+          gate: 'membership_tiers',
+        },
         () =>
           run(async () => {
             await quests.collection.insertOne(
               questRow(QUEST, {
-                audience: { kind: 'membership_tiers', tier_ids: [TIER.toHexString()] },
+                audience: {
+                  kind: 'membership_tiers',
+                  tier_ids: [TIER.toHexString()],
+                },
               }),
             );
             await connection.collection('memberships').insertOne({
@@ -528,7 +583,11 @@ describeLocalMongo(
     it('records the completion snapshot, including a legacy row with no __v', async () => {
       await replay(
         '06-snapshot-found',
-        { call: 'questCompletionSnapshot', quest: QUEST.toHexString(), user: MEMBER.toHexString() },
+        {
+          call: 'questCompletionSnapshot',
+          quest: QUEST.toHexString(),
+          user: MEMBER.toHexString(),
+        },
         () =>
           run(async () => {
             await quests.collection.insertOne(questRow(QUEST));
@@ -551,15 +610,26 @@ describeLocalMongo(
       );
       await replay(
         '07-snapshot-missing',
-        { call: 'questCompletionSnapshot', quest: QUEST.toHexString(), user: MEMBER.toHexString() },
+        {
+          call: 'questCompletionSnapshot',
+          quest: QUEST.toHexString(),
+          user: MEMBER.toHexString(),
+        },
         () =>
           run(() =>
-            service.questCompletionSnapshot(QUEST.toHexString(), MEMBER.toHexString()),
+            service.questCompletionSnapshot(
+              QUEST.toHexString(),
+              MEMBER.toHexString(),
+            ),
           ),
       );
       await replay(
         '08-snapshot-legacy-no-version',
-        { call: 'questCompletionSnapshot', quest: QUEST.toHexString(), user: MEMBER.toHexString() },
+        {
+          call: 'questCompletionSnapshot',
+          quest: QUEST.toHexString(),
+          user: MEMBER.toHexString(),
+        },
         () =>
           run(async () => {
             await quests.collection.insertOne(questRow(QUEST));
@@ -598,7 +668,11 @@ describeLocalMongo(
       );
       await replay(
         '10-award-duplicate-completed',
-        { call: 'applyOutboxInSession', source: 'account_registration', prior: 'completed' },
+        {
+          call: 'applyOutboxInSession',
+          source: 'account_registration',
+          prior: 'completed',
+        },
         () =>
           run(async () => {
             await ingestions.collection.insertOne({
@@ -613,7 +687,11 @@ describeLocalMongo(
       );
       await replay(
         '11-award-expired-window',
-        { call: 'applyOutboxInSession', source: 'account_registration', window: 'expired' },
+        {
+          call: 'applyOutboxInSession',
+          source: 'account_registration',
+          window: 'expired',
+        },
         () =>
           run(async () => {
             await user(MEMBER, 'firebase-member-expired');
@@ -641,7 +719,11 @@ describeLocalMongo(
     it('records the referral v2 phone gate both ways', async () => {
       await replay(
         '13-award-v2-phone-missing',
-        { call: 'applyOutboxInSession', flag: 'REFERRAL_V2_ENABLED', phone: 'missing' },
+        {
+          call: 'applyOutboxInSession',
+          flag: 'REFERRAL_V2_ENABLED',
+          phone: 'missing',
+        },
         () =>
           run(async () => {
             process.env.REFERRAL_V2_ENABLED = 'true';
@@ -653,7 +735,11 @@ describeLocalMongo(
       );
       await replay(
         '14-award-v2-phone-present',
-        { call: 'applyOutboxInSession', flag: 'REFERRAL_V2_ENABLED', phone: 'present' },
+        {
+          call: 'applyOutboxInSession',
+          flag: 'REFERRAL_V2_ENABLED',
+          phone: 'present',
+        },
         () =>
           run(async () => {
             process.env.REFERRAL_V2_ENABLED = 'true';
@@ -671,7 +757,11 @@ describeLocalMongo(
     it('records a brand-purchase upsert and a referral with no cap', async () => {
       await replay(
         '15-award-brand-purchase-upsert',
-        { call: 'applyOutboxInSession', source: 'affiliate_conversion', task: 'brand_purchase' },
+        {
+          call: 'applyOutboxInSession',
+          source: 'affiliate_conversion',
+          task: 'brand_purchase',
+        },
         () =>
           run(async () => {
             await user(BUYER, 'firebase-buyer');
@@ -730,7 +820,10 @@ describeLocalMongo(
             await user(FRIEND, 'firebase-cap-friend', { createdAt: FROZEN });
             await quests.collection.insertOne(
               questRow(CAPPED, {
-                reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+                reward_caps: {
+                  max_awards_per_user: null,
+                  max_referrals_per_user: null,
+                },
               }),
             );
             return apply(signUp(MEMBER, FRIEND, 'signup-no-cap'));
@@ -747,7 +840,10 @@ describeLocalMongo(
             await user(MEMBER, 'firebase-partner-member');
             await quests.collection.insertOne(
               questRow(PARTNER_QUEST, {
-                reward_caps: { max_awards_per_user: 5, max_referrals_per_user: null },
+                reward_caps: {
+                  max_awards_per_user: 5,
+                  max_referrals_per_user: null,
+                },
                 tasks: [
                   {
                     task_key: 'task_partner_001',
@@ -783,8 +879,7 @@ describeLocalMongo(
       await replay(
         '18-award-ingestion-write-refused',
         { call: 'applyOutboxInSession', store: 'refused' },
-        () =>
-          run(() => apply(signUp(MEMBER, FRIEND, 'signup-refused'))),
+        () => run(() => apply(signUp(MEMBER, FRIEND, 'signup-refused'))),
         async () => {
           await connection.db!.command({
             collMod: 'quest_event_ingestions',
@@ -803,7 +898,9 @@ describeLocalMongo(
         () =>
           run(async () => {
             await user(DECOY, 'firebase-kept');
-            await user(MEMBER, 'firebase-merged-member', { merged_into_user_id: DECOY });
+            await user(MEMBER, 'firebase-merged-member', {
+              merged_into_user_id: DECOY,
+            });
             await user(FRIEND, 'firebase-merged-friend', { createdAt: FROZEN });
             await quests.collection.insertOne(questRow(QUEST));
             return apply(signUp(MEMBER, FRIEND, 'signup-merged'));
@@ -819,7 +916,10 @@ describeLocalMongo(
             await user(SECOND, 'firebase-full-next', { createdAt: FROZEN });
             await quests.collection.insertOne(
               questRow(QUEST, {
-                reward_caps: { max_awards_per_user: null, max_referrals_per_user: 1 },
+                reward_caps: {
+                  max_awards_per_user: null,
+                  max_referrals_per_user: 1,
+                },
               }),
             );
             await progress.collection.insertOne({
@@ -843,30 +943,27 @@ describeLocalMongo(
     });
 
     it('records the unique indexes the award writes rely on', async () => {
-      await replay(
-        '19-unique-indexes',
-        { call: 'listIndexes' },
-        async () => {
-          const names = [
-            'quest_event_ingestions',
-            'quest_task_progress',
-            'quest_task_contributions',
-            'quest_task_conversion_state',
-            'points',
-          ];
-          const indexes: Record<string, unknown> = {};
-          for (const name of names) {
-            const listed = await connection.db!.collection(name).indexes();
-            indexes[name] = listed
-              .filter((index) => index.unique === true)
-              .map((index) => ({ name: index.name, key: index.key }))
-              .sort((left, right) => String(left.name).localeCompare(String(right.name)));
-          }
-          return { ok: indexes };
-        },
-      );
+      await replay('19-unique-indexes', { call: 'listIndexes' }, async () => {
+        const names = [
+          'quest_event_ingestions',
+          'quest_task_progress',
+          'quest_task_contributions',
+          'quest_task_conversion_state',
+          'points',
+        ];
+        const indexes: Record<string, unknown> = {};
+        for (const name of names) {
+          const listed = await connection.db!.collection(name).indexes();
+          indexes[name] = listed
+            .filter((index) => index.unique === true)
+            .map((index) => ({ name: index.name, key: index.key }))
+            .sort((left, right) =>
+              String(left.name).localeCompare(String(right.name)),
+            );
+        }
+        return { ok: indexes };
+      });
     });
-
   },
 );
 
@@ -874,7 +971,10 @@ function commandLog(connection: () => Connection): EffectSource {
   const seen: unknown[] = [];
   const names = new Set<string>(LOGGED);
   let listener:
-    | ((event: { commandName: string; command: Record<string, unknown> }) => void)
+    | ((event: {
+        commandName: string;
+        command: Record<string, unknown>;
+      }) => void)
     | undefined;
   const client = () => connection().getClient();
   return {
@@ -897,19 +997,27 @@ function commandLog(connection: () => Connection): EffectSource {
               op: 'distinct',
               collection,
               key: event.command.key ?? null,
-              filter: EJSON.serialize(event.command.query ?? {}),
+              filter: wire(event.command.query ?? {}),
               inTransaction,
             });
           }
           return;
         }
-        for (const row of summarizeMongoCommand(event.commandName, event.command)) {
+        for (const row of summarizeMongoCommand(
+          event.commandName,
+          event.command,
+        )) {
           const collection = (row as { collection?: unknown }).collection;
-          if (typeof collection !== 'string' || !names.has(collection)) continue;
+          if (typeof collection !== 'string' || !names.has(collection))
+            continue;
           const summary = row as Record<string, unknown>;
           if (event.commandName === 'find' && event.command.sort != null) {
-            const sort = EJSON.serialize(event.command.sort);
-            if (sort && typeof sort === 'object' && Object.keys(sort as object).length > 0) {
+            const sort = wire(event.command.sort);
+            if (
+              sort &&
+              typeof sort === 'object' &&
+              Object.keys(sort as object).length > 0
+            ) {
               summary.sort = sort;
             }
           }
@@ -948,7 +1056,11 @@ function rowChanges(connection: () => Connection): EffectSource {
         rows.set(name, JSON.stringify({ unread: 'view' }));
         continue;
       }
-      const listed = await db.collection(name).find({}).sort({ _id: 1 }).toArray();
+      const listed = await db
+        .collection(name)
+        .find({})
+        .sort({ _id: 1 })
+        .toArray();
       rows.set(name, JSON.stringify(listed.map((row) => storedRow(row))));
     }
     return rows;
