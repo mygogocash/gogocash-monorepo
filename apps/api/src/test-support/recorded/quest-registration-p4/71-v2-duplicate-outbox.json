@@ -1,0 +1,209 @@
+{
+  "call": {
+    "path": "v2",
+    "unique": "outbox"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 11000,
+    "codeName": null,
+    "keyPattern": {
+      "source_type": 1,
+      "source_event_id": 1
+    },
+    "keyValue": {
+      "source_type": "account_registration",
+      "source_event_id": "account:6403000000000000000000a1:created:v1"
+    },
+    "message": "E11000 duplicate key error collection: <database>.quest_outbox index: uniq_quest_outbox_source_event dup key: { source_type: \"account_registration\", source_event_id: \"account:6403000000000000000000a1:created:v1\" }"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "id_firebase": "firebase-new"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "users",
+        "document": {
+          "withdraw_lock_seq": 0,
+          "quest_task_award_lock_seq": 0,
+          "session_version": 0,
+          "address": "",
+          "id_crossmint": "",
+          "id_firebase": "firebase-new",
+          "email": "new@example.com",
+          "country": "TH",
+          "market": "TH",
+          "locale": "en",
+          "mobile": "+66812345678",
+          "provider": "google.com",
+          "disabled": false,
+          "wallet_frozen": false,
+          "credit_score": 0,
+          "credit_tier": "none",
+          "email_verified": false,
+          "legal_address": "",
+          "state": "",
+          "city": "",
+          "zip": "",
+          "email_mcb": "",
+          "mycashback_linked_ids": [],
+          "avatar_url": "",
+          "terms_version_accepted": "2.2",
+          "terms_content_sha256_accepted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "terms_accepted_at": {
+            "$date": "2026-08-02T00:00:00.000Z"
+          },
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "anonymized_at": null,
+          "_id": {
+            "$oid": "6403000000000000000000a1"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "terms_acceptances",
+        "filter": {
+          "user_id": {
+            "$oid": "6403000000000000000000a1"
+          },
+          "version": "2.2",
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "update": {
+          "$setOnInsert": {
+            "accepted_at": {
+              "$date": "2026-08-02T00:00:00.000Z"
+            },
+            "source": "registration",
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "terms_decisions",
+        "document": {
+          "user_id": {
+            "$oid": "6403000000000000000000a1"
+          },
+          "version": "2.2",
+          "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "decision": "accepted",
+          "decided_at": {
+            "$date": "2026-08-02T00:00:00.000Z"
+          },
+          "source": "registration",
+          "_id": {
+            "$oid": "6b0125500604000301000005"
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "quest_account_transitions",
+        "document": {
+          "transition_id": "account:6403000000000000000000a1:created:v1",
+          "user_id": {
+            "$oid": "6403000000000000000000a1"
+          },
+          "version": 1,
+          "registration_source": "firebase_google",
+          "occurred_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "payload_hash": "f7e388911f452caa8ab75fb67579768bcb0990d12daef27f4cf82804d422687f",
+          "_id": {
+            "$oid": "6b0125500604000301000006"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "quest_outbox",
+        "document": {
+          "source_type": "account_registration",
+          "source_event_id": "account:6403000000000000000000a1:created:v1",
+          "aggregate_id": "6403000000000000000000a1",
+          "event_type": "account_created",
+          "transition_version": 1,
+          "occurred_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "payload": {
+            "user_id": "6403000000000000000000a1",
+            "registration_source": "firebase_google",
+            "referrer_id": null
+          },
+          "status": "pending",
+          "attempts": 0,
+          "available_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "_id": {
+            "$oid": "6b0125500604000301000007"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {
+      "users": [],
+      "terms_acceptances": [],
+      "terms_decisions": [],
+      "quest_account_transitions": [],
+      "quest_outbox": [],
+      "points": []
+    },
+    "hooks": {
+      "notify": [],
+      "analytics": [],
+      "fence": [
+        "2026-11-21T05:00:00.000Z"
+      ]
+    }
+  }
+}
