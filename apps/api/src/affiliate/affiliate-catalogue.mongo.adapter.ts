@@ -142,7 +142,7 @@ export async function mongoHideProgrammesMissingFromFeed(input: {
   return rows;
 }
 
-export const PROGRAM_HAS_NO_CAP_FILTER = {
+const PROGRAM_HAS_NO_CAP_FILTER = {
   max_cap: { $not: { $gt: 0 } },
   upsize_max_cap: { $not: { $gt: 0 } },
 } as const;
