@@ -12,6 +12,14 @@ import {
 
 type Row = Record<string, unknown>;
 
+function newHexId(): string {
+  return new Types.ObjectId().toHexString();
+}
+
+function eqId(left: unknown, right: string): boolean {
+  return String(left).toLowerCase() === right.toLowerCase();
+}
+
 /**
  * In-memory `SpendPort` for contract tests in CI (#6404 Part 3). Unique keys
  * on wallet, category and fingerprint match the MongoDB indexes.
@@ -27,41 +35,37 @@ export class FakeSpendPort extends SpendPort {
   }
 
   async findTxForMember(
-    userId: Types.ObjectId,
-    txId: Types.ObjectId,
+    userId: string,
+    txId: string,
   ): Promise<SpendTxRow | null> {
     this.fail();
     const hit = this.txs.find(
-      (row) =>
-        String(row._id) === String(txId) &&
-        String(row.user_id) === String(userId),
+      (row) => eqId(row._id, txId) && eqId(row.user_id, userId),
     );
     return (hit as SpendTxRow | undefined) ?? null;
   }
 
   async listTxsInMonth(
-    userId: Types.ObjectId,
+    userId: string,
     start: string,
     end: string,
   ): Promise<SpendTxRow[]> {
     this.fail();
     return this.txs.filter(
       (row) =>
-        String(row.user_id) === String(userId) &&
+        eqId(row.user_id, userId) &&
         String(row.occurred_on) >= start &&
         String(row.occurred_on) <= end,
     ) as SpendTxRow[];
   }
 
-  async listAllTxsForMember(userId: Types.ObjectId): Promise<SpendTxRow[]> {
+  async listAllTxsForMember(userId: string): Promise<SpendTxRow[]> {
     this.fail();
-    return this.txs.filter(
-      (row) => String(row.user_id) === String(userId),
-    ) as SpendTxRow[];
+    return this.txs.filter((row) => eqId(row.user_id, userId)) as SpendTxRow[];
   }
 
   async listTxsInMonthPage(
-    userId: Types.ObjectId,
+    userId: string,
     start: string,
     end: string,
     limit: number,
@@ -72,21 +76,21 @@ export class FakeSpendPort extends SpendPort {
         if (a.occurred_on !== b.occurred_on) {
           return a.occurred_on < b.occurred_on ? 1 : -1;
         }
-        return String(b._id).localeCompare(String(a._id));
+        return b._id.localeCompare(a._id);
       },
     );
     return rows.slice(0, limit);
   }
 
   async findImportedDupCandidates(
-    userId: Types.ObjectId,
+    userId: string,
     occurredOn: string,
     amountMinor: number,
   ): Promise<SpendTxRow[]> {
     this.fail();
     return this.txs.filter(
       (row) =>
-        String(row.user_id) === String(userId) &&
+        eqId(row.user_id, userId) &&
         row.occurred_on === occurredOn &&
         row.amount_minor === amountMinor &&
         row.source !== 'autolog',
@@ -97,104 +101,101 @@ export class FakeSpendPort extends SpendPort {
     this.fail();
     const clash = this.txs.some(
       (stored) =>
-        String(stored.user_id) === String(row.user_id) &&
+        eqId(stored.user_id, row.user_id) &&
         stored.fingerprint === row.fingerprint,
     );
     if (clash) {
       throw new DuplicateKeyError('spend tx fingerprint duplicate');
     }
-    const created = { _id: new Types.ObjectId(), ...row };
+    const created: SpendTxRow = {
+      _id: newHexId(),
+      user_id: row.user_id,
+      wallet_id: row.wallet_id,
+      category_id: row.category_id,
+      type: row.type,
+      amount_minor: row.amount_minor,
+      occurred_on: row.occurred_on,
+      note: row.note,
+      merchant: row.merchant,
+      tags: row.tags,
+      source: row.source,
+      import_id: null,
+      external_ref: row.external_ref,
+      fingerprint: row.fingerprint,
+    };
     this.txs.push(created);
-    return created as SpendTxRow;
+    return created;
   }
 
   async findTxByFingerprint(
-    userId: Types.ObjectId,
+    userId: string,
     fingerprint: string,
   ): Promise<SpendTxRow | null> {
     this.fail();
     const hit = this.txs.find(
-      (row) =>
-        String(row.user_id) === String(userId) &&
-        row.fingerprint === fingerprint,
+      (row) => eqId(row.user_id, userId) && row.fingerprint === fingerprint,
     );
     return (hit as SpendTxRow | undefined) ?? null;
   }
 
   async updateTxFields(
-    userId: Types.ObjectId,
-    txId: Types.ObjectId,
+    userId: string,
+    txId: string,
     set: Record<string, unknown>,
   ): Promise<void> {
     this.fail();
     const row = this.txs.find(
-      (item) =>
-        String(item._id) === String(txId) &&
-        String(item.user_id) === String(userId),
+      (item) => eqId(item._id, txId) && eqId(item.user_id, userId),
     );
     if (row) Object.assign(row, set);
   }
 
-  async deleteTxForMember(
-    userId: Types.ObjectId,
-    txId: Types.ObjectId,
-  ): Promise<number> {
+  async deleteTxForMember(userId: string, txId: string): Promise<number> {
     this.fail();
     const index = this.txs.findIndex(
-      (item) =>
-        String(item._id) === String(txId) &&
-        String(item.user_id) === String(userId),
+      (item) => eqId(item._id, txId) && eqId(item.user_id, userId),
     );
     if (index < 0) return 0;
     this.txs.splice(index, 1);
     return 1;
   }
 
-  async listCategoriesNewestFirst(
-    userId: Types.ObjectId,
-  ): Promise<SpendCategoryRow[]> {
+  async listCategoriesNewestFirst(userId: string): Promise<SpendCategoryRow[]> {
     this.fail();
-    return this.categories.filter(
-      (row) => String(row.user_id) === String(userId),
-    ) as SpendCategoryRow[];
-  }
-
-  async findCategoriesByIds(
-    ids: Types.ObjectId[],
-  ): Promise<SpendCategoryRow[]> {
-    this.fail();
-    const set = new Set(ids.map((id) => String(id)));
     return this.categories.filter((row) =>
-      set.has(String(row._id)),
+      eqId(row.user_id, userId),
     ) as SpendCategoryRow[];
   }
 
-  async findWalletsByIds(ids: Types.ObjectId[]): Promise<SpendWalletRow[]> {
+  async findCategoriesByIds(ids: string[]): Promise<SpendCategoryRow[]> {
     this.fail();
-    const set = new Set(ids.map((id) => String(id)));
+    const set = new Set(ids.map((id) => id.toLowerCase()));
+    return this.categories.filter((row) =>
+      set.has(String(row._id).toLowerCase()),
+    ) as SpendCategoryRow[];
+  }
+
+  async findWalletsByIds(ids: string[]): Promise<SpendWalletRow[]> {
+    this.fail();
+    const set = new Set(ids.map((id) => id.toLowerCase()));
     return this.wallets.filter((row) =>
-      set.has(String(row._id)),
+      set.has(String(row._id).toLowerCase()),
     ) as SpendWalletRow[];
   }
 
   async upsertWalletOnAdd(
-    userId: Types.ObjectId,
+    userId: string,
     walletName: string,
   ): Promise<SpendWalletRow> {
     this.fail();
     let row = this.wallets.find(
-      (item) =>
-        String(item.user_id) === String(userId) && item.name === walletName,
+      (item) => eqId(item.user_id, userId) && item.name === walletName,
     );
     if (!row) {
       row = {
-        _id: new Types.ObjectId(),
+        _id: newHexId(),
         user_id: userId,
         name: walletName,
-        kind: 'cash',
-        currency: 'THB',
-        source: 'manual',
-        import_id: null,
       };
       this.wallets.push(row);
     }
@@ -202,20 +203,18 @@ export class FakeSpendPort extends SpendPort {
   }
 
   async upsertCategoryForTx(
-    userId: Types.ObjectId,
+    userId: string,
     name: string,
     type: 'expense' | 'income',
   ): Promise<SpendCategoryRow> {
     this.fail();
     let row = this.categories.find(
       (item) =>
-        String(item.user_id) === String(userId) &&
-        item.name === name &&
-        item.type === type,
+        eqId(item.user_id, userId) && item.name === name && item.type === type,
     );
     if (!row) {
       row = {
-        _id: new Types.ObjectId(),
+        _id: newHexId(),
         user_id: userId,
         name,
         type,
@@ -227,7 +226,7 @@ export class FakeSpendPort extends SpendPort {
   }
 
   async upsertCategoryManage(
-    userId: Types.ObjectId,
+    userId: string,
     name: string,
     type: 'expense' | 'income',
     setFields: Record<string, unknown>,
@@ -235,12 +234,10 @@ export class FakeSpendPort extends SpendPort {
     this.fail();
     let row = this.categories.find(
       (item) =>
-        String(item.user_id) === String(userId) &&
-        item.name === name &&
-        item.type === type,
+        eqId(item.user_id, userId) && item.name === name && item.type === type,
     );
     if (!row) {
-      row = { _id: new Types.ObjectId(), user_id: userId, name, type };
+      row = { _id: newHexId(), user_id: userId, name, type };
       this.categories.push(row);
     }
     Object.assign(row, setFields);

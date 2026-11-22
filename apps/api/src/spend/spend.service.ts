@@ -92,12 +92,10 @@ export class SpendService {
     txId: string,
     patch: UpdateSpendTxInput,
   ): Promise<{ id: string }> {
-    const userOid = new Types.ObjectId(userId);
     if (!Types.ObjectId.isValid(txId)) {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
-    const txOid = new Types.ObjectId(txId);
-    const existing = await this.spend.findTxForMember(userOid, txOid);
+    const existing = await this.spend.findTxForMember(userId, txId);
     if (!existing) {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
@@ -130,7 +128,7 @@ export class SpendService {
       const categoryType = existing.type === 'income' ? 'income' : 'expense';
       // Same upsert as adding: a name the member types becomes theirs.
       const category = await this.spend.upsertCategoryForTx(
-        userOid,
+        userId,
         categoryName,
         categoryType,
       );
@@ -163,19 +161,17 @@ export class SpendService {
     }
 
     if (Object.keys(set).length > 0) {
-      await this.spend.updateTxFields(userOid, txOid, set);
+      await this.spend.updateTxFields(userId, txId, set);
     }
     return { id: txId };
   }
 
   /** Remove a row the member owns. Any source may go — see the note above. */
   async deleteTx(userId: string, txId: string): Promise<{ id: string }> {
-    const userOid = new Types.ObjectId(userId);
     if (!Types.ObjectId.isValid(txId)) {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
-    const txOid = new Types.ObjectId(txId);
-    const deleted = await this.spend.deleteTxForMember(userOid, txOid);
+    const deleted = await this.spend.deleteTxForMember(userId, txId);
     if (deleted === 0) {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
@@ -191,9 +187,7 @@ export class SpendService {
    * most likely looking for.
    */
   async listCategories(userId: string): Promise<SpendCategoryView[]> {
-    const rows = await this.spend.listCategoriesNewestFirst(
-      new Types.ObjectId(userId),
-    );
+    const rows = await this.spend.listCategoriesNewestFirst(userId);
     return rows.map((row) => ({
       name: row.name,
       type: row.type,
@@ -229,9 +223,8 @@ export class SpendService {
     if (input.emoji !== undefined) set.emoji = input.emoji;
     if (input.hue !== undefined) set.hue = input.hue;
 
-    const userOid = new Types.ObjectId(userId);
     const row = await this.spend.upsertCategoryManage(
-      userOid,
+      userId,
       input.name,
       input.type,
       set,
@@ -240,9 +233,8 @@ export class SpendService {
   }
 
   async summary(userId: string, month: string) {
-    const userOid = new Types.ObjectId(userId);
     const { start, end } = monthBounds(month);
-    const txs = await this.spend.listTxsInMonth(userOid, start, end);
+    const txs = await this.spend.listTxsInMonth(userId, start, end);
     const expense = txs
       .filter((row) => row.type === 'expense')
       .reduce((sum, row) => sum + row.amount_minor, 0);
@@ -281,9 +273,7 @@ export class SpendService {
       const key = String(row.category_id);
       into.set(key, (into.get(key) ?? 0) + row.amount_minor);
     }
-    const categoryIds = [...pieMap.keys(), ...pieInMap.keys()].map(
-      (id) => new Types.ObjectId(id),
-    );
+    const categoryIds = [...pieMap.keys(), ...pieInMap.keys()];
     const categories = await this.spend.findCategoriesByIds(categoryIds);
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
@@ -345,9 +335,7 @@ export class SpendService {
    * costs; an aggregation pipeline would be the answer if that stops being true.
    */
   async listMonths(userId: string): Promise<SpendMonthTotals[]> {
-    const txs = await this.spend.listAllTxsForMember(
-      new Types.ObjectId(userId),
-    );
+    const txs = await this.spend.listAllTxsForMember(userId);
 
     const byMonth = new Map<string, SpendMonthTotals>();
     for (const row of txs) {
@@ -367,9 +355,8 @@ export class SpendService {
   }
 
   async listTxs(userId: string, month: string) {
-    const userOid = new Types.ObjectId(userId);
     const { start, end } = monthBounds(month);
-    const txs = await this.spend.listTxsInMonthPage(userOid, start, end, 200);
+    const txs = await this.spend.listTxsInMonthPage(userId, start, end, 200);
     const categoryIds = [...new Set(txs.map((row) => row.category_id))].filter(
       (id) => Types.ObjectId.isValid(String(id)),
     );
@@ -396,9 +383,7 @@ export class SpendService {
        * place falls back to Cash below, which is what `addTx` defaults to.
        */
     ].filter((id) => Types.ObjectId.isValid(id));
-    const wallets = await this.spend.findWalletsByIds(
-      walletIds.map((id) => new Types.ObjectId(id)),
-    );
+    const wallets = await this.spend.findWalletsByIds(walletIds);
     const walletById = new Map(
       wallets.map((row) => [String(row._id), row.name]),
     );
@@ -427,13 +412,12 @@ export class SpendService {
   }
 
   async addTx(userId: string, input: AddSpendTxInput) {
-    const userOid = new Types.ObjectId(userId);
     const walletName = input.wallet_name?.trim() || 'Cash';
     const categoryName = input.category.trim() || 'Other';
-    const wallet = await this.spend.upsertWalletOnAdd(userOid, walletName);
+    const wallet = await this.spend.upsertWalletOnAdd(userId, walletName);
     const categoryType = input.type === 'income' ? 'income' : 'expense';
     const category = await this.spend.upsertCategoryForTx(
-      userOid,
+      userId,
       categoryName,
       categoryType,
     );
@@ -444,7 +428,7 @@ export class SpendService {
     const externalRef = input.external_ref?.trim() ?? '';
     if (source === 'autolog') {
       const importedDup = await this.findImportedDup(
-        userOid,
+        userId,
         input.occurred_on,
         input.amount_minor,
         merchant,
@@ -478,7 +462,7 @@ export class SpendService {
         : spendRowFingerprint(source, row);
     try {
       const created = await this.spend.createTx({
-        user_id: userOid,
+        user_id: userId,
         wallet_id: wallet._id,
         category_id: category._id,
         type: input.type,
@@ -509,7 +493,7 @@ export class SpendService {
     } catch (error) {
       if (!(error instanceof DuplicateKeyError)) throw error;
       const existing = await this.spend.findTxByFingerprint(
-        userOid,
+        userId,
         fingerprint,
       );
       return { id: String(existing?._id ?? fingerprint), duplicate: true };
@@ -517,13 +501,13 @@ export class SpendService {
   }
 
   private async findImportedDup(
-    userOid: Types.ObjectId,
+    userId: string,
     occurredOn: string,
     amountMinor: number,
     merchant: string,
   ): Promise<string | null> {
     const candidates = await this.spend.findImportedDupCandidates(
-      userOid,
+      userId,
       occurredOn,
       amountMinor,
     );

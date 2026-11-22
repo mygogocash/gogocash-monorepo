@@ -11,11 +11,12 @@ import { createInMemorySpendPorts } from './testing/in-memory-spend-ports';
  */
 
 function makeService(offers: Array<Record<string, unknown>>) {
-  const userId = new Types.ObjectId();
+  const userId = new Types.ObjectId().toHexString();
   const txRow = {
+    _id: new Types.ObjectId().toHexString(),
     user_id: userId,
-    wallet_id: new Types.ObjectId(),
-    category_id: new Types.ObjectId(),
+    wallet_id: new Types.ObjectId().toHexString(),
+    category_id: new Types.ObjectId().toHexString(),
     type: 'expense' as const,
     amount_minor: 12345,
     occurred_on: '2026-09-01',
@@ -50,7 +51,7 @@ describe('spend missed-cashback offer selection', () => {
   it('given list txs > then the offer port is consulted', async () => {
     const { service, userId, listSpy, seed } = makeService([]);
     await seed();
-    await service.listTxs(userId.toHexString(), '2026-09');
+    await service.listTxs(userId, '2026-09');
     expect(listSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -60,7 +61,7 @@ describe('spend missed-cashback offer selection', () => {
     ]);
     await seed();
 
-    const rows = await service.listTxs(userId.toHexString(), '2026-09');
+    const rows = await service.listTxs(userId, '2026-09');
 
     expect(rows[0].missed_cashback).toEqual({
       href: '/offer/homepro-1',

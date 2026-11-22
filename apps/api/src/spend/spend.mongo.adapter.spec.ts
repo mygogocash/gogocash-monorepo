@@ -25,7 +25,7 @@ function upsertOf(row: unknown) {
 }
 
 describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
-  const USER = new Types.ObjectId();
+  const USER = '640403100000000000000099';
   const calls: string[] = [];
 
   function model(name: string, handlers: Record<string, jest.Mock>) {
@@ -45,7 +45,7 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
   });
 
   it('findTxForMember uses member and id filter', async () => {
-    const txId = new Types.ObjectId();
+    const txId = '640403100000000000000088';
     const txModel = model('tx', {
       findOne: jest.fn(() => queryOf(null)),
     });
@@ -56,8 +56,8 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
     );
     await adapter.findTxForMember(USER, txId);
     expect(txModel.findOne).toHaveBeenCalledWith({
-      _id: txId,
-      user_id: USER,
+      _id: new Types.ObjectId(txId),
+      user_id: new Types.ObjectId(USER),
     });
   });
 
@@ -72,7 +72,7 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
     );
     await adapter.listTxsInMonth(USER, '2026-09-01', '2026-09-30');
     expect(txModel.find).toHaveBeenCalledWith({
-      user_id: USER,
+      user_id: new Types.ObjectId(USER),
       occurred_on: { $gte: '2026-09-01', $lte: '2026-09-30' },
     });
   });
@@ -103,7 +103,7 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
     );
     await adapter.findImportedDupCandidates(USER, '2026-09-01', 100);
     expect(txModel.find).toHaveBeenCalledWith({
-      user_id: USER,
+      user_id: new Types.ObjectId(USER),
       occurred_on: '2026-09-01',
       amount_minor: 100,
       source: { $ne: 'autolog' },
@@ -111,17 +111,38 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
   });
 
   it('createTx forwards the document to create', async () => {
-    const created = { _id: new Types.ObjectId(), toObject: () => ({}) };
+    const oid = new Types.ObjectId();
+    const created = {
+      _id: oid,
+      toObject: () => ({
+        _id: oid,
+        user_id: new Types.ObjectId(USER),
+        wallet_id: new Types.ObjectId('640403100000000000000081'),
+        category_id: new Types.ObjectId('640403100000000000000082'),
+        type: 'expense',
+        amount_minor: 1,
+        occurred_on: '2026-09-01',
+        note: '',
+        merchant: '',
+        tags: [],
+        source: 'manual',
+        import_id: null,
+        external_ref: '',
+        fingerprint: 'manual:x',
+      }),
+    };
     const txModel = { create: jest.fn(async () => created) };
     const adapter = new MongoSpendAdapter(
       model('wallet', {}) as never,
       model('category', {}) as never,
       txModel as never,
     );
+    const walletId = '640403100000000000000081';
+    const categoryId = '640403100000000000000082';
     const doc = {
       user_id: USER,
-      wallet_id: new Types.ObjectId(),
-      category_id: new Types.ObjectId(),
+      wallet_id: walletId,
+      category_id: categoryId,
       type: 'expense' as const,
       amount_minor: 1,
       occurred_on: '2026-09-01',
@@ -134,11 +155,16 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
       fingerprint: 'manual:x',
     };
     await adapter.createTx(doc);
-    expect(txModel.create).toHaveBeenCalledWith(doc);
+    expect(txModel.create).toHaveBeenCalledWith({
+      ...doc,
+      user_id: new Types.ObjectId(USER),
+      wallet_id: new Types.ObjectId(walletId),
+      category_id: new Types.ObjectId(categoryId),
+    });
   });
 
   it('updateTxFields sends $set on member scope', async () => {
-    const txId = new Types.ObjectId();
+    const txId = '640403100000000000000087';
     const txModel = { updateOne: jest.fn(async () => ({})) };
     const adapter = new MongoSpendAdapter(
       model('wallet', {}) as never,
@@ -147,13 +173,16 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
     );
     await adapter.updateTxFields(USER, txId, { note: 'x' });
     expect(txModel.updateOne).toHaveBeenCalledWith(
-      { _id: txId, user_id: USER },
+      {
+        _id: new Types.ObjectId(txId),
+        user_id: new Types.ObjectId(USER),
+      },
       { $set: { note: 'x' } },
     );
   });
 
   it('deleteTxForMember scopes deleteOne', async () => {
-    const txId = new Types.ObjectId();
+    const txId = '640403100000000000000086';
     const txModel = { deleteOne: jest.fn(async () => ({ deletedCount: 1 })) };
     const adapter = new MongoSpendAdapter(
       model('wallet', {}) as never,
@@ -162,8 +191,8 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
     );
     await expect(adapter.deleteTxForMember(USER, txId)).resolves.toBe(1);
     expect(txModel.deleteOne).toHaveBeenCalledWith({
-      _id: txId,
-      user_id: USER,
+      _id: new Types.ObjectId(txId),
+      user_id: new Types.ObjectId(USER),
     });
   });
 
@@ -178,7 +207,9 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
       model('tx', {}) as never,
     );
     await adapter.listCategoriesNewestFirst(USER);
-    expect(categoryModel.find).toHaveBeenCalledWith({ user_id: USER });
+    expect(categoryModel.find).toHaveBeenCalledWith({
+      user_id: new Types.ObjectId(USER),
+    });
     expect(chain.sort).toHaveBeenCalledWith({ createdAt: -1 });
   });
 
@@ -195,7 +226,7 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
     );
     await adapter.upsertWalletOnAdd(USER, 'Cash');
     expect(walletModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { user_id: USER, name: 'Cash' },
+      { user_id: new Types.ObjectId(USER), name: 'Cash' },
       expect.objectContaining({
         $setOnInsert: expect.objectContaining({
           kind: 'cash',
@@ -220,7 +251,11 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
     );
     await adapter.upsertCategoryForTx(USER, 'Food', 'expense');
     expect(categoryModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { user_id: USER, name: 'Food', type: 'expense' },
+      {
+        user_id: new Types.ObjectId(USER),
+        name: 'Food',
+        type: 'expense',
+      },
       expect.any(Object),
       { upsert: true, returnDocument: 'after' },
     );
@@ -229,7 +264,11 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
   it('upsertCategoryManage uses returnDocument after and upsert', async () => {
     const categoryModel = {
       findOneAndUpdate: jest.fn(() =>
-        queryOf({ name: 'Music', type: 'expense' }),
+        queryOf({
+          _id: new Types.ObjectId(),
+          name: 'Music',
+          type: 'expense',
+        }),
       ),
     };
     const adapter = new MongoSpendAdapter(
@@ -241,7 +280,11 @@ describe('MongoSpendAdapter queries (#6404 Part 3)', () => {
       source: 'manual',
     });
     expect(categoryModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { user_id: USER, name: 'Music', type: 'expense' },
+      {
+        user_id: new Types.ObjectId(USER),
+        name: 'Music',
+        type: 'expense',
+      },
       expect.objectContaining({ $set: { source: 'manual' } }),
       { returnDocument: 'after', upsert: true },
     );
