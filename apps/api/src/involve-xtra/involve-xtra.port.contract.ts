@@ -478,6 +478,85 @@ export function describeInvolveXtraPortContract(
       expect(await h.port().countShops(mutant)).toBeGreaterThan(1);
     });
 
+    it('mutant: wrong source on shop upsert leaves decoy row unchanged', async () => {
+      await h.seedShop({
+        _id: SHOP_DECOY,
+        source: INVOLVE_SHOP_SOURCE,
+        shopId: 42,
+        active: true,
+      });
+      const before = await shopShot(h, SHOP_DECOY);
+      await h
+        .port()
+        .upsertShop(
+          { source: 'other', shopId: 42 },
+          { $set: { active: false } },
+          true,
+        );
+      expect(await shopShot(h, SHOP_DECOY)).toEqual(before);
+    });
+
+    it('mutant: softDeleteShops without $nin would deactivate every active shop', async () => {
+      await h.seedShop({
+        _id: SHOP_A,
+        source: INVOLVE_SHOP_SOURCE,
+        shopId: 1,
+        active: true,
+      });
+      await h.seedShop({
+        _id: SHOP_DECOY,
+        source: INVOLVE_SHOP_SOURCE,
+        shopId: 2,
+        active: true,
+      });
+      const seen = [1];
+      await h.port().softDeleteShops(
+        {
+          source: INVOLVE_SHOP_SOURCE,
+          shopId: { $nin: seen },
+          active: true,
+        },
+        { $set: { active: false } },
+      );
+      expect(
+        (await h.shops()).find((row) => String(row._id) === SHOP_A)?.active,
+      ).toBe(true);
+      const mutantFilter = {
+        source: INVOLVE_SHOP_SOURCE,
+        active: true,
+      };
+      await h.port().softDeleteShops(mutantFilter, { $set: { active: false } });
+      expect(
+        (await h.shops()).find((row) => String(row._id) === SHOP_A)?.active,
+      ).toBe(false);
+      await h.reset();
+    });
+
+    it('mutant: resolveOfferObjectId needs the $or branch for display-only names', async () => {
+      await h.seedOffer({
+        _id: OFFER_A,
+        offer_name: 'Hidden canonical',
+        offer_name_display: 'Shopee Thailand',
+      });
+      const both = await h.port().resolveOfferObjectId({
+        $or: [
+          { offer_name: 'Shopee Thailand' },
+          { offer_name_display: 'Shopee Thailand' },
+        ],
+      });
+      expect(both).toBe(OFFER_A);
+      const mutant = await h.port().resolveOfferObjectId({
+        offer_name: 'Shopee Thailand',
+      });
+      expect(mutant).toBeNull();
+    });
+
+    it('mutant: absent fee port answers undefined not a thrown read', async () => {
+      await expect(h.absentFeePort().readSystemFeePercent()).resolves.toBe(
+        undefined,
+      );
+    });
+
     it('mutant: exact country match must not return another market campaign', async () => {
       await h.seedCampaign({
         _id: CAMPAIGN_DECOY,

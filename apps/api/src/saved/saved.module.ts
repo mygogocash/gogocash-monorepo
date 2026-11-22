@@ -14,6 +14,7 @@ import {
   InvolveShop,
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
@@ -41,6 +42,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
       { name: SavedItem.name, schema: SavedItemSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
+      { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
       // Read only: a saved Xtra shop shows the same member rate as /explore/shops.
       { name: FeeRate.name, schema: FeeRateSchema },
