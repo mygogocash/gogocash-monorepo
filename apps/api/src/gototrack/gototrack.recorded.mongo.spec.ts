@@ -26,6 +26,7 @@ import {
   mongoCommandLog,
 } from 'src/test-support/recorded-service-call';
 
+import { MongoGototrackAdapter } from './gototrack.mongo.adapter';
 import { GototrackModule } from './gototrack.module';
 import { GototrackUserSettingsSchema } from './schemas/gototrack-user-settings.schema';
 
@@ -1064,15 +1065,22 @@ describeLocalMongo(
         post('/gototrack/settings', { usageStatsEnabled: false }),
       ));
 
-    it('35-timeline-store-failure', () =>
-      storeDown(
-        connection(),
-        'GototrackDetectionEvent',
-        'find',
-        replay,
-        '35-timeline-store-failure',
-        get('/gototrack/timeline'),
-      ));
+    it('35-timeline-store-failure', async () => {
+      // Timeline loads detections and activations in parallel via the port.
+      // A spy on only `find` on one model let the other query reach Mongo (#6398).
+      const spyDetections = jest
+        .spyOn(MongoGototrackAdapter.prototype, 'listMemberDetections')
+        .mockRejectedValue(new Error('mongo down'));
+      const spyActivations = jest
+        .spyOn(MongoGototrackAdapter.prototype, 'listMemberActivations')
+        .mockRejectedValue(new Error('mongo down'));
+      try {
+        await replay('35-timeline-store-failure', get('/gototrack/timeline'));
+      } finally {
+        spyDetections.mockRestore();
+        spyActivations.mockRestore();
+      }
+    });
 
     it('36-screenshot-create-store-failure', () =>
       storeDown(
