@@ -10,7 +10,7 @@ import type {
 const OBJECT_ID_HEX = /^[a-f0-9]{24}$/i;
 
 /** Every id crossing `SpendPort` is 24 lower-case hex characters. */
-export function assertSpendIdHex(value: string, label: string): void {
+function assertSpendIdHex(value: string, label: string): void {
   if (!OBJECT_ID_HEX.test(value)) {
     throw new TypeError(`${label} must be 24 hex characters`);
   }
