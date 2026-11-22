@@ -19,7 +19,7 @@ import {
   InvolveShop,
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
-import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 

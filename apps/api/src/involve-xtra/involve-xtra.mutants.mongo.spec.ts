@@ -18,12 +18,14 @@ import {
 } from './involve-xtra.mongo.adapter';
 import { InvolveXtraPort } from './involve-xtra.port';
 import {
-  INVOLVE_CAMPAIGN_SOURCE,
-  INVOLVE_SHOP_SOURCE,
   InvolveCampaign,
   InvolveCampaignSchema,
 } from './schemas/involve-campaign.schema';
-import { InvolveShop, InvolveShopSchema } from './schemas/involve-shop.schema';
+import {
+  INVOLVE_SHOP_SOURCE,
+  InvolveShop,
+  InvolveShopSchema,
+} from './schemas/involve-shop.schema';
 
 /**
  * Formal mutants (#6398 Part 8): each row applies one defect, runs the named
@@ -35,7 +37,6 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 const PUBLIC_SHOP_FIELDS =
   'shopId shopName shopType shopLink shopImage shopBanner cashbackRate ' +
   'categoryKey country periodEnd offerId parentOfferName';
-const NOW = new Date('2026-11-15T05:00:00.000Z');
 const FILTER = { source: INVOLVE_SHOP_SOURCE, shopId: 1, active: true };
 
 describeLocalMongo('Involve Xtra formal mutants (#6398 Part 8)', () => {

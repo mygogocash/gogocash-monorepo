@@ -75,7 +75,7 @@ describeLocalMongo(
       const log = transactionCommandLog(() => connection);
       log.begin();
       const answer = await run();
-      return { commands: log.end(), answer };
+      return { commands: log.end() as unknown[], answer };
     }
 
     beforeAll(async () => {
@@ -101,10 +101,14 @@ describeLocalMongo(
           monitorCommands: true,
         })
         .asPromise();
-      shops = connection.model(InvolveShop.name, InvolveShopSchema);
-      campaigns = connection.model(InvolveCampaign.name, InvolveCampaignSchema);
-      offers = connection.model(Offer.name, OfferSchema);
-      fees = connection.model(FeeRate.name, FeeRateSchema);
+      shops = model(connection, InvolveShop.name, InvolveShopSchema);
+      campaigns = model(
+        connection,
+        InvolveCampaign.name,
+        InvolveCampaignSchema,
+      );
+      offers = model(connection, Offer.name, OfferSchema);
+      fees = model(connection, FeeRate.name, FeeRateSchema);
       for (const model of [shops, campaigns, offers, fees]) {
         await (model as Model<unknown>).createCollection();
       }
@@ -355,3 +359,11 @@ describeLocalMongo(
     });
   },
 );
+
+function model(
+  connection: Connection,
+  name: string,
+  schema: mongoose.Schema,
+): Model<unknown> {
+  return connection.model(name, schema) as never;
+}
