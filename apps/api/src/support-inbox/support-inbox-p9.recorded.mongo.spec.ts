@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import {
   Injectable,
   Logger,
@@ -212,7 +210,16 @@ const KEY_INBOUND_MOVED = '16161616-1616-4616-8616-161616161616';
 const KEY_UNKNOWN = '17171717-1717-4717-8717-171717171717';
 const KEY_NOT_DUP = '18181818-1818-4818-8818-181818181818';
 const KEY_FAILED_DECOY = '19191919-1919-4919-8919-191919191919';
+const KEY_LINE_RECLAIM = '1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a';
+const KEY_MSGR_RECLAIM = '1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b';
+const KEY_WAITING = '1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c';
+const KEY_HOLD_DOWN = '1d1d1d1d-1d1d-4d1d-8d1d-1d1d1d1d1d1d';
+const KEY_REREAD_DOWN = '1e1e1e1e-1e1e-4e1e-8e1e-1e1e1e1e1e1e';
+const KEY_MARK_DOWN = '1f1f1f1f-1f1f-4f1f-8f1f-1f1f1f1f1f1f';
+const KEY_HOLD_MATCH = '20202020-2020-4020-8020-202020202020';
 const LATER_RETAIN = new Date('2029-11-15T05:00:00.000Z');
+/** One process, many races. The step fails if any race stores two rows. */
+const RACE_ATTEMPTS = 60;
 
 const ACTOR = 'recorder-admin';
 const LINE_USER = 'U-made-up-line';
@@ -243,6 +250,13 @@ const PREVIOUS_DERIVED_KEY = derivedReplyKey(
   threadId(1),
   ACTOR,
   DERIVED,
+  BUCKET - 1,
+);
+const FIRST_DERIVED = 'made up first derived reply';
+const PREVIOUS_FIRST_DERIVED_KEY = derivedReplyKey(
+  threadId(1),
+  ACTOR,
+  FIRST_DERIVED,
   BUCKET - 1,
 );
 
@@ -461,7 +475,11 @@ function installProviderStandIn(): void {
     const url = publicUrl(typeof input === 'string' ? input : String(input));
     const line = url.startsWith('https://api.line.me/');
     const facebook = url.startsWith('https://graph.facebook.com/');
-    if (!line && !facebook) return realFetch(input as never, init as never);
+    // Anything else is a bug in the stand-in. Falling through to the real
+    // fetch would hide a call the step did not name.
+    if (!line && !facebook) {
+      throw new Error(`unexpected fetch ${url}`);
+    }
     const headers = init?.headers ?? {};
     const retryKey = typeof headers['X-Line-Retry-Key'] === 'string';
     if (providerMode === 'block') {
@@ -506,17 +524,6 @@ function pinUuids(): void {
   (
     globalThis as { __supportInboxRecordedUuid?: number }
   ).__supportInboxRecordedUuid = 0;
-}
-
-function mintedRetryKeys(): string[] {
-  const n =
-    (globalThis as { __supportInboxRecordedUuid?: number })
-      .__supportInboxRecordedUuid ?? 0;
-  const keys: string[] = [];
-  for (let i = 1; i <= n; i += 1) {
-    keys.push(`00000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`);
-  }
-  return keys;
 }
 
 describeLocalMongo(
@@ -796,6 +803,24 @@ describeLocalMongo(
         last_inbound_at: ago(20),
         last_message_at: ago(20),
       }),
+      thread(10, {
+        channel: 'in_app',
+        channel_user_id: 'made-up-waiting-user',
+        status: 'waiting_customer',
+        last_inbound_at: ago(20),
+        last_message_at: ago(20),
+      }),
+      // retain_until is already past the hold, and updatedAt is already the
+      // frozen clock, so the hold matches and changes nothing.
+      thread(12, {
+        channel: 'in_app',
+        channel_user_id: 'made-up-held-already',
+        status: 'open',
+        last_inbound_at: ago(20),
+        last_message_at: ago(20),
+        retain_until: LATER_RETAIN,
+        updatedAt: NOW,
+      }),
       legacyThread,
     ];
 
@@ -810,6 +835,12 @@ describeLocalMongo(
     delete preClaim.delivery_state;
 
     const MESSAGE_ROWS: Row[] = [
+      // Previous bucket of the first derived reply, on LINE. A lookup that
+      // drops `channel` reuses this key; the real lookup does not see it.
+      message(31, 2, 'line_oa', {
+        provider_message_id: PREVIOUS_FIRST_DERIVED_KEY,
+        body: 'made up line row with the previous in-app key',
+      }),
       message(1, 1, 'in_app', { body: 'made up member message on the chat' }),
       // Same claim key as a new in-app send, on LINE, so a find that drops
       // the channel sees it.
@@ -860,14 +891,18 @@ describeLocalMongo(
         provider_retry_key: '00000000-0000-4000-8000-000000000027',
       }),
       preClaim,
+      // Failed claims with no stored retry key. A reclaim that hands back
+      // the row it read before the write sends LINE without a retry key.
+      outbound(29, 2, 'line_oa', KEY_LINE_RECLAIM, {
+        body: REPLY,
+        delivery_state: 'failed',
+      }),
+      outbound(30, 4, 'messenger', KEY_MSGR_RECLAIM, {
+        body: REPLY,
+        delivery_state: 'failed',
+        delivery_kind: 'messenger_send',
+      }),
     ];
-
-    const KNOWN_IDS = new Set<string>([
-      ...MEMBERS.map((row) => String(row._id)),
-      ...THREAD_ROWS.map((row) => String(row._id)),
-      ...MESSAGE_ROWS.map((row) => String(row._id)),
-      messageId(80),
-    ]);
 
     function assertSeededId(
       row: Row,
@@ -1031,7 +1066,7 @@ describeLocalMongo(
       },
       {
         name: '04-derived-key-is-new-when-the-previous-bucket-is-absent',
-        request: send(1, 'made up first derived reply'),
+        request: send(1, FIRST_DERIVED),
       },
       {
         name: '05-derived-key-reuses-the-previous-bucket',
@@ -1330,6 +1365,88 @@ describeLocalMongo(
           ),
         ],
       },
+      {
+        name: '49-failed-line-claim-is-pushed-with-the-minted-retry-key',
+        request: send(2, REPLY, KEY_LINE_RECLAIM),
+        env: { LINE_MESSAGING_CHANNEL_TOKEN: 'made-up-line-token' },
+        provider: 'ok',
+      },
+      {
+        name: '50-failed-messenger-claim-is-sent-with-the-claim-key',
+        request: send(4, REPLY, KEY_MSGR_RECLAIM),
+        env: { FACEBOOK_PAGE_ACCESS_TOKEN: 'made-up-page-token' },
+        provider: 'ok',
+      },
+      {
+        name: '51-waiting-customer-chat-stays-waiting-after-a-send',
+        request: send(10, REPLY, KEY_WAITING),
+      },
+      {
+        name: '52-derived-lookup-store-down-is-500',
+        request: send(1, 'made up lookup the store drops'),
+        arrange: [
+          fail(
+            SupportMessage.name,
+            'findOne',
+            1,
+            'query',
+            storeError('derived lookup'),
+          ),
+        ],
+      },
+      {
+        name: '53-hold-store-down-is-500',
+        request: send(1, REPLY, KEY_HOLD_DOWN),
+        arrange: [
+          fail(SupportThread.name, 'updateOne', 1, 'query', storeError('hold')),
+        ],
+      },
+      {
+        name: '54-re-read-store-down-is-500',
+        request: send(1, REPLY, KEY_REREAD_DOWN),
+        arrange: [
+          fail(SupportMessage.name, 'create', 1, 'promise', duplicateKey),
+          fail(
+            SupportMessage.name,
+            'findOne',
+            2,
+            'query',
+            storeError('claim re-read'),
+          ),
+        ],
+      },
+      {
+        name: '55-reclaim-store-down-is-500',
+        request: send(1, FAILED_BODY, KEY_FAILED),
+        arrange: [
+          fail(
+            SupportMessage.name,
+            'findOneAndUpdate',
+            1,
+            'query',
+            storeError('reclaim'),
+          ),
+        ],
+      },
+      {
+        name: '56-failed-mark-store-down-still-returns-the-provider-error',
+        request: send(2, REPLY, KEY_MARK_DOWN),
+        env: { LINE_MESSAGING_CHANNEL_TOKEN: 'made-up-line-token' },
+        provider: 'refuse',
+        arrange: [
+          fail(
+            SupportMessage.name,
+            'updateOne',
+            1,
+            'query',
+            storeError('mark failed'),
+          ),
+        ],
+      },
+      {
+        name: '57-hold-matches-when-retain-until-is-already-later',
+        request: send(12, REPLY, KEY_HOLD_MATCH),
+      },
     ];
 
     it.each(STEPS.map((step) => [step.name, step] as const))(
@@ -1359,77 +1476,39 @@ describeLocalMongo(
     );
 
     it('41-two-claims-at-once-store-one-message', async () => {
-      pinClock();
-      await storeTheWorld();
-      pinObjectIds();
-      pinUuids();
-      actor.sub = ACTOR;
-      actor.scope = { kind: 'hq' };
-      providerMode = 'block';
-      commandLog.start();
       const path = `${INBOX_PATH}/${threadId(1)}/send`;
       const body = { body: REPLY, client_request_id: KEY_RACE };
-      let responses: Array<{ status: number; body: unknown }>;
-      try {
+      for (let attempt = 0; attempt < RACE_ATTEMPTS; attempt += 1) {
+        pinClock();
+        await storeTheWorld();
+        pinObjectIds();
+        pinUuids();
+        actor.sub = ACTOR;
+        actor.scope = { kind: 'hq' };
+        providerMode = 'block';
+        providerCalls.length = 0;
         const both = await Promise.all([
           request(server()).post(path).send(body),
           request(server()).post(path).send(body),
         ]);
-        responses = both.map((res) => ({
-          status: res.status,
-          body: res.body as unknown,
-        }));
-      } finally {
-        commandLog.stop();
         pinClock();
+        const flags = both.map(
+          (res) => (res.body as { duplicate?: boolean }).duplicate,
+        );
+        expect(both.map((res) => res.status)).toEqual([201, 201]);
+        expect(flags.slice().sort()).toEqual([false, true]);
+        const ids = both.map(
+          (res) =>
+            (res.body as { providerMessageId?: string }).providerMessageId,
+        );
+        expect(ids).toEqual([claimKey(1, KEY_RACE), claimKey(1, KEY_RACE)]);
+        const messages = await side
+          .collection(MESSAGES)
+          .find({ provider_message_id: claimKey(1, KEY_RACE) })
+          .toArray();
+        expect(messages).toHaveLength(1);
+        expect(providerCalls).toEqual([]);
       }
-      const commands = commandLog.take();
-      const flags = responses.map(
-        (res) => (res.body as { duplicate?: boolean }).duplicate,
-      );
-      expect(flags.slice().sort()).toEqual([false, true]);
-      const messages = await side
-        .collection(MESSAGES)
-        .find({ provider_message_id: claimKey(1, KEY_RACE) })
-        .toArray();
-      expect(messages).toHaveLength(1);
-
-      const minted = new Set<string>();
-      const json = JSON.stringify({ responses, commands });
-      for (const match of json.match(/[0-9a-f]{24}/g) ?? []) {
-        if (!KNOWN_IDS.has(match)) minted.add(match);
-      }
-      const mask = (value: unknown) => {
-        let text = JSON.stringify(value);
-        for (const id of minted) text = text.split(id).join('<minted>');
-        for (const key of mintedRetryKeys()) {
-          text = text.split(key).join('<retry-key>');
-        }
-        return JSON.parse(text) as unknown;
-      };
-      const recorded = {
-        responses: mask(
-          responses
-            .map((res) => ({ status: res.status, body: res.body }))
-            .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-        ),
-        commands: (mask(commands) as string[]).slice().sort(),
-        messageCount: 1,
-      };
-      const file = `${__dirname}/../test-support/recorded/support-inbox-p9/race/41-two-claims-at-once.json`;
-      if (!existsSync(file)) {
-        if (process.env.RECORD_RESPONSES !== '1') {
-          throw new Error(
-            `No recording at ${file}. Make it on the unchanged code with RECORD_RESPONSES=1.`,
-          );
-        }
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, `${JSON.stringify(recorded, null, 2)}\n`, {
-          flag: 'wx',
-        });
-        return;
-      }
-      expect(recorded).toEqual(JSON.parse(readFileSync(file, 'utf8')));
-    });
+    }, 120_000);
   },
 );
