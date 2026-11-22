@@ -158,7 +158,7 @@ function rowsWithoutServerId(
 }
 
 function scoring(
-  state: 'shadow' | 'live' | 'frozen',
+  state: 'shadow' | 'live' | 'frozen' = 'shadow',
   grace: Date = GRACE,
 ): Record<string, unknown> {
   return {
@@ -202,7 +202,7 @@ function serviceCommandLog(
 ): EffectSource {
   const seen: unknown[] = [];
   const names = new Set(collections);
-  const snapshots = new Set(ROW_COLLECTIONS);
+  const snapshots = new Set<string>(ROW_COLLECTIONS);
   let listener:
     | ((event: {
         commandName: string;
@@ -377,29 +377,33 @@ suite(
         QuestProvisionalScoreJobSchema,
       );
       coordinator = new QuestProvisionalScoreCoordinator(
-        conversions,
-        quests,
-        jobs,
-        leases,
-        states,
+        conversions as never,
+        quests as never,
+        jobs as never,
+        leases as never,
+        states as never,
       );
       service = new QuestProvisionalScoreService(
-        quests,
-        conversions,
-        points,
-        offers,
-        users,
-        events,
-        states,
-        projections,
+        quests as never,
+        conversions as never,
+        points as never,
+        offers as never,
+        users as never,
+        events as never,
+        states as never,
+        projections as never,
         new DefaultQuestFxRateProvider(),
         coordinator,
-        new MongoUserReadAdapter(users),
+        new MongoUserReadAdapter(users as never),
       );
-      scanner = new QuestProvisionalScorePointRefresh(points, leases, service);
+      scanner = new QuestProvisionalScorePointRefresh(
+        points as never,
+        leases as never,
+        service,
+      );
       worker = new QuestProvisionalScoreWorker(
         connection,
-        jobs,
+        jobs as never,
         service,
         coordinator,
       );
