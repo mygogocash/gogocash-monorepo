@@ -4,7 +4,10 @@
     "lease": "renew"
   },
   "output": {
-    "status": "resolved"
+    "status": "resolved",
+    "value": {
+      "renewed_expires_at": "2026-11-15T05:00:30.000Z"
+    }
   },
   "effects": {
     "warnings": [
@@ -119,15 +122,25 @@
         "update": {
           "$set": {
             "expires_at": {
-              "$date": "2026-11-15T05:00:25.000Z"
+              "$date": "2026-11-15T05:00:30.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-15T05:00:00.000Z"
+              "$date": "2026-11-15T05:00:05.000Z"
             }
           }
         },
         "upsert": false,
         "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "quest_provisional_score_leases",
+        "filter": {
+          "lease_key": "quest-provisional-score:point-gap-scan:v1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
       },
       {
         "op": "update",
@@ -152,7 +165,7 @@
               "$date": "2026-11-15T05:00:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-15T05:00:00.000Z"
+              "$date": "2026-11-15T05:00:05.000Z"
             }
           }
         },
@@ -164,7 +177,6 @@
       {
         "op": "inserted",
         "row": {
-          "lease_key": "quest-provisional-score:point-gap-scan:v1",
           "backoff_attempts": 0,
           "createdAt": {
             "$date": "2026-11-15T05:00:00.000Z"
@@ -172,15 +184,16 @@
           "expires_at": {
             "$date": "2026-11-15T05:00:00.000Z"
           },
-          "owner_token": "00000000-0000-4000-8000-000000000013",
-          "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
-          },
           "last_completed_at": {
             "$date": "2026-11-15T04:58:00.000Z"
           },
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000013",
           "point_scan_completed_at": {
             "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:05.000Z"
           }
         }
       }

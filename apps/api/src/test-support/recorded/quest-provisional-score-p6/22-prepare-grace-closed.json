@@ -4,10 +4,10 @@
     "gate": "grace"
   },
   "output": {
-    "status": "rejected",
-    "name": "QuestProvisionalScoreQuarantineError",
-    "code": null,
-    "message": "invalid_quest_score_window"
+    "status": "resolved",
+    "value": {
+      "outcome": "grace_closed"
+    }
   },
   "effects": {
     "warnings": [],

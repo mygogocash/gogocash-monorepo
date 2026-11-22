@@ -359,6 +359,22 @@
         "multi": false
       },
       {
+        "op": "update",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1000000000000000000d1"
+          }
+        },
+        "update": {
+          "$set": {
+            "point": 30
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
         "op": "findAndModify",
         "collection": "quest_provisional_score_leases",
         "filter": {
@@ -651,12 +667,12 @@
             "conversion_points": 0,
             "merchant_bonus_points": 0,
             "threshold_bonus_points": 0,
-            "referral_points": 20,
+            "referral_points": 30,
             "social_points": 0,
-            "score": 20,
+            "score": 30,
             "active_merchant_ids": [],
-            "source_high_water": "1642044b48ca3800dbc6a00026eb7b4f9bb007d3885eba66b474bdd3c330a0bf",
-            "point_source_high_water": "6e10633f68f2f568d645eea89e06e946eb35251f87f53a59bb67a5f8aa56b119",
+            "source_high_water": "0dfbb73fa1f4bfbd1b4f9f75f72b7d659064b870aeae6893fdcf9908b4427d1e",
+            "point_source_high_water": "2792042df2b02d31508713c36282592b63e7698d64b292d98ddb6411ae9b8e8d",
             "projected_at": {
               "$date": "2026-11-15T04:59:30.000Z"
             },
@@ -703,7 +719,6 @@
       {
         "op": "inserted",
         "row": {
-          "lease_key": "quest-provisional-score:point-gap-scan:v1",
           "backoff_attempts": 0,
           "createdAt": {
             "$date": "2026-11-15T05:00:00.000Z"
@@ -711,14 +726,15 @@
           "expires_at": {
             "$date": "2026-11-15T05:00:00.000Z"
           },
-          "owner_token": "00000000-0000-4000-8000-000000000012",
-          "updatedAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
-          },
           "last_completed_at": {
             "$date": "2026-11-15T04:58:00.000Z"
           },
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000012",
           "point_scan_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
             "$date": "2026-11-15T05:00:00.000Z"
           }
         }
@@ -726,32 +742,29 @@
     ],
     "rows:quest_user_score_projections": [
       {
-        "op": "inserted",
+        "op": "updated",
         "row": {
-          "quest_id": {
-            "$oid": "64b1000000000000000000a1"
-          },
-          "projection_version": 1,
-          "user_id": {
-            "$oid": "64b1000000000000000000b1"
-          },
           "active_merchant_ids": [],
           "conversion_points": 0,
-          "createdAt": {
-            "$date": "2026-11-15T05:00:00.000Z"
-          },
           "merchant_bonus_points": 0,
-          "point_source_high_water": "6e10633f68f2f568d645eea89e06e946eb35251f87f53a59bb67a5f8aa56b119",
+          "point_source_high_water": "2792042df2b02d31508713c36282592b63e7698d64b292d98ddb6411ae9b8e8d",
           "projected_at": {
             "$date": "2026-11-15T04:59:30.000Z"
           },
-          "referral_points": 20,
-          "score": 20,
+          "projection_version": 1,
+          "quest_id": {
+            "$oid": "64b1000000000000000000a1"
+          },
+          "referral_points": 30,
+          "score": 30,
           "social_points": 0,
-          "source_high_water": "1642044b48ca3800dbc6a00026eb7b4f9bb007d3885eba66b474bdd3c330a0bf",
+          "source_high_water": "0dfbb73fa1f4bfbd1b4f9f75f72b7d659064b870aeae6893fdcf9908b4427d1e",
           "threshold_bonus_points": 0,
           "updatedAt": {
             "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
           }
         }
       }
@@ -759,6 +772,27 @@
     "rows:quest_conversion_score_events": [],
     "rows:quest_conversion_score_states": [],
     "rows:quest_provisional_score_jobs": [],
-    "rows:points": []
+    "rows:points": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64b1000000000000000000d1"
+          },
+          "user_id": {
+            "$oid": "64b1000000000000000000b1"
+          },
+          "point": 30,
+          "type": "add",
+          "action": "referral",
+          "createdAt": {
+            "$date": "2026-11-10T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T04:59:30.000Z"
+          }
+        }
+      }
+    ]
   }
 }

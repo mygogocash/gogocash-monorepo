@@ -69,7 +69,10 @@ import {
  *
  * There is no HTTP route on these two files. The cron and the worker are the
  * entry points. A second member's rows are seeded beside the member under
- * test. Store-down steps throw the driver's own error shape.
+ * test. Store-down steps throw a plain Error that carries a numeric code.
+ * A replay matches the recorded call, answer, rows and commands. Upserted
+ * row keys are sorted before they are stored, because the server's field
+ * order for an upserted document is not stable.
  */
 
 let ownerToken = '00000000-0000-4000-8000-000000000001';
@@ -164,10 +167,22 @@ function rowsWithoutServerId(
       return changes.map((change) => {
         const row = { ...change.row };
         delete row._id;
-        return { op: change.op, row };
+        return { op: change.op, row: sortKeys(row) };
       });
     },
   };
+}
+
+/** Upserted documents come back with an unstable key order. */
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((inner) => sortKeys(inner));
+  if (!value || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(record)
+      .sort()
+      .map((key) => [key, sortKeys(record[key])]),
+  );
 }
 
 function scoring(
@@ -459,6 +474,15 @@ suite(
           await connection.db!.dropCollection(entry.name);
         }
       }
+      // autoIndex is off, and the drop removes indexes. The lease unique
+      // index is what makes a held key a duplicate instead of a second row.
+      await Promise.all([
+        leases.createIndexes(),
+        projections.createIndexes(),
+        events.createIndexes(),
+        states.createIndexes(),
+        jobs.createIndexes(),
+      ]);
     });
 
     afterEach(() => {
@@ -703,7 +727,7 @@ suite(
       );
     });
 
-    it('08 a referral point rebuilds that member only', async () => {
+    it('08 a referral point rebuilds each member from its own rows', async () => {
       await seedUsers();
       await seedQuest();
       await seedUnmatchedScanRows();
@@ -854,9 +878,25 @@ suite(
       );
     });
 
-    it('12 a second scan upserts the projection that the first inserted', async () => {
+    it('12 a second scan changes the projection the first scan wrote', async () => {
       await seedUsers();
       await seedQuest();
+      await projections.collection.insertOne({
+        _id: new Types.ObjectId('64b1000000000000000000f9'),
+        quest_id: QUEST,
+        user_id: MEMBER,
+        projection_version: 1,
+        conversion_points: 0,
+        merchant_bonus_points: 0,
+        threshold_bonus_points: 0,
+        referral_points: 0,
+        social_points: 0,
+        score: 1,
+        active_merchant_ids: [],
+        source_high_water: 'seed',
+        point_source_high_water: 'seed',
+        projected_at: new Date('2026-01-01T00:00:00.000Z'),
+      });
       await seedPoint({
         _id: POINT,
         user_id: MEMBER,
@@ -871,6 +911,10 @@ suite(
         { entry: 'scheduledPointGapScan', passes: 2 },
         async () => {
           await scanner.scheduledPointGapScan();
+          await points.collection.updateOne(
+            { _id: POINT },
+            { $set: { point: 30 } },
+          );
           await scanner.scheduledPointGapScan();
         },
         12,
@@ -907,16 +951,23 @@ suite(
           if (refresh.mock.calls.length === 0 || !beat) {
             throw new Error('the lease heartbeat was never scheduled');
           }
+          jest.setSystemTime(new Date(NOW.getTime() + 5_000));
           beat();
           await new Promise((resolve) => setTimeout(resolve, 50));
+          const renewed = await leases.collection.findOne({
+            lease_key: 'quest-provisional-score:point-gap-scan:v1',
+          });
           release(0);
           await scan;
+          return {
+            renewed_expires_at: renewed?.expires_at ?? null,
+          };
         },
         13,
       );
     });
 
-    it('14 a refused projection write rolls the refresh back and stamps the lease', async () => {
+    it('14 a refused projection write leaves no projection and stamps the lease', async () => {
       await seedUsers();
       await seedQuest();
       await seedPoint({
@@ -992,10 +1043,10 @@ suite(
         },
         {
           _id: new Types.ObjectId('64b1000000000000000000a2'),
-          provisional_scoring: scoring(
-            'shadow',
-            new Date('2026-11-01T00:00:00.000Z'),
-          ),
+          provisional_scoring: {
+            ...scoring('shadow', new Date('2026-11-01T00:00:00.000Z')),
+            window_end_exclusive_at: new Date('2026-10-01T00:00:00.000Z'),
+          },
         },
       ]);
       await seedPoint({
@@ -1073,7 +1124,14 @@ suite(
     });
 
     it('22 prepare closes after the grace', async () => {
-      await seedQuest('shadow', new Date('2026-07-01T00:00:00.000Z'));
+      const grace = new Date('2026-07-10T00:00:00.000Z');
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: {
+          ...scoring('shadow', grace),
+          window_end_exclusive_at: new Date('2026-07-01T00:00:00.000Z'),
+        },
+      });
       const hash = await seedConversion();
       await step(
         '22-prepare-grace-closed',
@@ -1205,6 +1263,16 @@ suite(
         point: 40,
         type: 'add',
         action: 'purchase',
+        conversion_id: stored?.conversion_id,
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d7'),
+        user_id: MEMBER,
+        point: 1,
+        type: 'add',
+        action: 'signup',
         conversion_id: stored?.conversion_id,
         createdAt: POINT_CREATED,
         updatedAt: POINT_UPDATED,
@@ -2521,6 +2589,512 @@ suite(
             ]);
           }),
         68,
+      );
+    });
+
+    async function refuseWrites(
+      collection: string,
+      validator: Record<string, unknown>,
+    ): Promise<void> {
+      const names = await connection
+        .db!.listCollections({ name: collection })
+        .toArray();
+      if (names.length === 0) await connection.db!.createCollection(collection);
+      await connection.db!.command({
+        collMod: collection,
+        validator,
+        validationLevel: 'strict',
+        validationAction: 'error',
+      });
+    }
+
+    it('69 prepare quarantines a policy-valid quest that is not on the env list', async () => {
+      await seedQuest();
+      const hash = await seedConversion();
+      await step(
+        '69-prepare-quest-id-not-allowlisted',
+        { entry: 'prepare', gate: 'quest-id' },
+        () => service.prepare(job(hash)),
+        69,
+        { QUEST_PROVISIONAL_SCORE_QUEST_IDS: '64b1000000000000000000a9' },
+      );
+    });
+
+    it('70 prepare closes when the observation is the grace instant', async () => {
+      const grace = new Date('2026-07-10T00:00:00.000Z');
+      await quests.collection.insertOne({
+        _id: QUEST,
+        provisional_scoring: {
+          ...scoring('shadow', grace),
+          window_end_exclusive_at: new Date('2026-07-01T00:00:00.000Z'),
+        },
+      });
+      const hash = await seedConversion();
+      await step(
+        '70-prepare-grace-boundary',
+        { entry: 'prepare', gate: 'grace-boundary' },
+        () => service.prepare(job(hash, { observed_at: grace })),
+        70,
+      );
+    });
+
+    it('71 a refused state insert rolls the event back', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await seedJob(hash);
+      await refuseWrites('quest_conversion_score_states', {
+        frozen_score: { $type: 'string' },
+      });
+      await step(
+        '71-apply-state-insert-refused',
+        { entry: 'scheduledDrain', store: 'state-insert-refused' },
+        () => worker.scheduledDrain(),
+        71,
+      );
+    });
+
+    it('72 a refused projection write rolls the event and the new state back', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await seedJob(hash);
+      await refuseWrites('quest_user_score_projections', {
+        score: { $type: 'string' },
+      });
+      await step(
+        '72-apply-projection-refused',
+        { entry: 'scheduledDrain', store: 'projection-refused' },
+        () => worker.scheduledDrain(),
+        72,
+      );
+    });
+
+    it('73 a refused projection write rolls a state update back', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 10,
+        epoch: 1,
+        canonical_provider_identity: 'involve:default:640301',
+        status: 'pending',
+        classification: 'eligible',
+        reason: 'eligible',
+      });
+      await seedJob(hash, { source_transition_version: 2 });
+      await refuseWrites('quest_user_score_projections', {
+        score: { $type: 'string' },
+      });
+      await step(
+        '73-apply-state-update-refused',
+        { entry: 'scheduledDrain', store: 'state-update-refused' },
+        () => worker.scheduledDrain(),
+        73,
+      );
+    });
+
+    it('74 a refused job completion rolls the event, the state and the projection back', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await seedJob(hash);
+      await refuseWrites('quest_provisional_score_jobs', {
+        status: { $ne: 'completed' },
+      });
+      await step(
+        '74-apply-job-completion-refused',
+        { entry: 'scheduledDrain', store: 'job-completion-refused' },
+        () => worker.scheduledDrain(),
+        74,
+      );
+    });
+
+    it('75 a projection total keeps the threshold, the offer and every decoy', async () => {
+      await seedUsers();
+      await seedQuest();
+      await projections.collection.insertOne({
+        _id: new Types.ObjectId('64b1000000000000000000f9'),
+        quest_id: QUEST,
+        user_id: MEMBER,
+        projection_version: 1,
+        conversion_points: 0,
+        merchant_bonus_points: 0,
+        threshold_bonus_points: 0,
+        referral_points: 0,
+        social_points: 0,
+        score: 1,
+        active_merchant_ids: [],
+        source_high_water: 'seed',
+        point_source_high_water: 'seed',
+        projected_at: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      await states.collection.insertMany([
+        {
+          _id: DECOY_STATE,
+          quest_id: QUEST,
+          conversion_id: CONVERSION,
+          user_id: MEMBER,
+          projection_version: 1,
+          score_active: true,
+          frozen_score: 300,
+          merchant_id: 9,
+          source_payload_hash: 'a'.repeat(64),
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000f2'),
+          quest_id: QUEST,
+          conversion_id: DECOY_CONVERSION,
+          user_id: MEMBER,
+          projection_version: 1,
+          score_active: false,
+          frozen_score: 999,
+          merchant_id: 9,
+          source_payload_hash: 'b'.repeat(64),
+        },
+      ]);
+      const hidden = new Types.ObjectId('64b100000000000000000086');
+      await quests.collection.updateOne(
+        { _id: QUEST },
+        { $set: { hidden_backup_offer_ids: [hidden.toHexString()] } },
+      );
+      await offers.collection.insertMany([
+        {
+          _id: new Types.ObjectId('64b100000000000000000081'),
+          merchant_id: 9,
+          extra_point: 4,
+          disabled: false,
+          status: 'approved',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000082'),
+          merchant_id: 9,
+          extra_point: 50,
+          disabled: true,
+          status: 'approved',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000083'),
+          merchant_id: 9,
+          extra_point: 40,
+          disabled: false,
+          status: 'pending_review',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000084'),
+          merchant_id: 9,
+          extra_point: 1,
+          disabled: false,
+          status: 'approved',
+        },
+        {
+          _id: new Types.ObjectId('64b100000000000000000085'),
+          merchant_id: 8,
+          extra_point: 90,
+          disabled: false,
+          status: 'approved',
+        },
+        {
+          _id: hidden,
+          merchant_id: 9,
+          extra_point: 80,
+          disabled: false,
+          status: 'approved',
+        },
+      ]);
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await seedPoint({
+        _id: DECOY_POINT,
+        user_id: DECOY,
+        point: 80,
+        type: 'add',
+        action: 'reward_quest_social:follow',
+        createdAt: POINT_CREATED,
+        updatedAt: new Date('2026-07-20T00:00:00.000Z'),
+      });
+      await step(
+        '75-projection-threshold-and-offer-bonus',
+        { entry: 'scheduledPointGapScan', gate: 'projection-total' },
+        () => scanner.scheduledPointGapScan(),
+        75,
+      );
+    });
+
+    it('76 a version-2 projection is not the row a version-1 rebuild writes', async () => {
+      await seedUsers();
+      await seedQuest();
+      await projections.collection.insertOne({
+        _id: new Types.ObjectId('64b1000000000000000000fa'),
+        quest_id: QUEST,
+        user_id: MEMBER,
+        projection_version: 2,
+        conversion_points: 0,
+        merchant_bonus_points: 0,
+        threshold_bonus_points: 0,
+        referral_points: 0,
+        social_points: 0,
+        score: 7,
+        active_merchant_ids: [],
+        source_high_water: 'seed',
+        point_source_high_water: 'seed',
+        projected_at: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await step(
+        '76-projection-version-decoy',
+        { entry: 'scheduledPointGapScan', gate: 'projection-version' },
+        () => scanner.scheduledPointGapScan(),
+        76,
+      );
+    });
+
+    it('77 refresh without an observed time uses the point clock', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await seedPoint({
+        _id: DECOY_POINT,
+        user_id: DECOY,
+        point: 3,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+      });
+      await step(
+        '77-refresh-accepted-at-fallback',
+        { entry: 'refreshPointDerivedProjection', gate: 'accepted-at' },
+        async () => {
+          await service.refreshPointDerivedProjection(POINT);
+          await service.refreshPointDerivedProjection(DECOY_POINT);
+        },
+        77,
+      );
+    });
+
+    it('78 a negative stored score refuses the projection', async () => {
+      await seedUsers();
+      await seedQuest();
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        score_active: true,
+        frozen_score: -30,
+        merchant_id: 9,
+        source_payload_hash: 'a'.repeat(64),
+      });
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await step(
+        '78-projection-invalid',
+        { entry: 'scheduledPointGapScan', gate: 'invalid-projection' },
+        () => scanner.scheduledPointGapScan(),
+        78,
+      );
+    });
+
+    it('79 the worker writes a replay event after an operator compensation', async () => {
+      await seedUsers();
+      await seedQuest();
+      const hash = await seedConversion();
+      await states.collection.insertOne({
+        _id: DECOY_STATE,
+        quest_id: QUEST,
+        conversion_id: CONVERSION,
+        user_id: MEMBER,
+        projection_version: 1,
+        source_payload_hash: 'a'.repeat(64),
+        source_transition_version: 1,
+        score_active: true,
+        frozen_score: 100,
+        epoch: 1,
+        canonical_provider_identity: 'involve:default:640301',
+        status: 'pending',
+        classification: 'eligible',
+        reason: 'eligible',
+        fx_currency: 'THB',
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERTED,
+        score_input_hash: 'b'.repeat(64),
+        score_conversion_at: new Date('2026-08-01T00:00:00.000Z'),
+      });
+      const prepared = await service.prepare(
+        job(hash, { source_transition_version: 2 }),
+      );
+      if (prepared.outcome !== 'apply') {
+        throw new Error(`prepare returned ${prepared.outcome}`);
+      }
+      const transition = deriveQuestScoreTransition(
+        {
+          score_active: true,
+          frozen_score: 100,
+          epoch: 1,
+          source_payload_hash: 'a'.repeat(64),
+        },
+        prepared.score_active,
+        prepared.score,
+      );
+      const preimage = {
+        quest_id: String(prepared.quest_id),
+        conversion_id: String(prepared.conversion_id),
+        source_payload_hash: prepared.source_payload_hash,
+        epoch: transition.epoch,
+        delta: transition.delta,
+      };
+      await events.collection.insertMany([
+        {
+          _id: new Types.ObjectId('64b1000000000000000000e2'),
+          event_key: questScoreTransitionEventKey(preimage),
+          quest_id: QUEST,
+          conversion_id: CONVERSION,
+          projection_version: 1,
+          source_payload_hash: prepared.source_payload_hash,
+        },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000e3'),
+          event_key: 'compensation-1',
+          quest_id: QUEST,
+          conversion_id: CONVERSION,
+          projection_version: prepared.projection_version,
+          source_payload_hash: prepared.source_payload_hash,
+          event_kind: 'operator_compensation',
+        },
+      ]);
+      await seedJob(hash, { source_transition_version: 2 });
+      await step(
+        '79-apply-replay-event',
+        { entry: 'scheduledDrain', gate: 'replay' },
+        () => worker.scheduledDrain(),
+        79,
+      );
+    });
+
+    it('80 a quest outside shadow and live is not refreshed', async () => {
+      await seedUsers();
+      await quests.collection.insertMany([
+        { _id: QUEST, provisional_scoring: scoring('shadow') },
+        {
+          _id: new Types.ObjectId('64b1000000000000000000a6'),
+          provisional_scoring: {
+            ...scoring('shadow'),
+            state: 'paused',
+          },
+        },
+      ]);
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'referral',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await step(
+        '80-refresh-state-filter',
+        { entry: 'refreshPointDerivedProjection', gate: 'state-filter' },
+        () => service.refreshPointDerivedProjection(POINT, NOW),
+        80,
+        {
+          QUEST_PROVISIONAL_SCORE_QUEST_IDS: [
+            QUEST.toHexString(),
+            '64b1000000000000000000a6',
+          ].join(','),
+        },
+      );
+    });
+
+    it('81 a refunded quest-task row is the only scan match', async () => {
+      await seedUsers();
+      await seedQuest();
+      const key = `quest:${QUEST.toHexString()}:task:t1:referrer:${DECOY.toHexString()}`;
+      await seedPoint({
+        _id: new Types.ObjectId('64b1000000000000000000d8'),
+        user_id: MEMBER,
+        point: 20,
+        type: 'add',
+        action: 'quest_task_v2',
+        idempotency_key: key,
+        createdAt: POINT_CREATED,
+        updatedAt: new Date('2026-08-01T00:00:00.000Z'),
+      });
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 5,
+        type: 'remove',
+        action: 'quest_task_v2',
+        idempotency_key: key,
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await step(
+        '81-scan-task-remove',
+        { entry: 'scheduledPointGapScan', branch: 'quest-task-remove' },
+        () => scanner.scheduledPointGapScan(),
+        81,
+      );
+    });
+
+    it('82 a social removal is not a scan match', async () => {
+      await seedUsers();
+      await seedQuest();
+      await seedPoint({
+        _id: POINT,
+        user_id: MEMBER,
+        point: 5,
+        type: 'remove',
+        action: 'reward_quest_social:follow',
+        createdAt: POINT_CREATED,
+        updatedAt: POINT_UPDATED,
+      });
+      await step(
+        '82-scan-social-remove',
+        { entry: 'scheduledPointGapScan', branch: 'social-remove' },
+        () => scanner.scheduledPointGapScan(),
+        82,
       );
     });
   },
