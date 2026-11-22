@@ -188,4 +188,3 @@ export function createInMemorySpendPorts(offerNames: string[] = []): {
     state: { txs, wallets, categories },
   };
 }
-
