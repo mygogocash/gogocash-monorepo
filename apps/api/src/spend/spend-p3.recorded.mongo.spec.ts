@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ObjectId } from 'bson';
 import { Types, type Connection } from 'mongoose';
 
 import { CountriesService } from 'src/countries/countries.service';
@@ -112,7 +111,7 @@ const listTxs = (month = MONTH) => get(`/spend/txs?month=${month}`);
 const addTx = (body: unknown) => post('/spend/txs', body);
 
 function resetMintedObjectIds(): void {
-  for (const Cls of [Types.ObjectId, ObjectId]) {
+  for (const Cls of [Types.ObjectId]) {
     const objectId = Cls as unknown as {
       PROCESS_UNIQUE: Uint8Array | null;
       index: number;
