@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/gototrack/timeline"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "241",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f1-gVduWuWXxsvPsOywze+jrxvplso\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "detections": [],
+      "activations": [
+        {
+          "_id": "64b000000000000000000900",
+          "user_id": "64b000000000000000000001",
+          "source": "shop_detail_manual",
+          "merchant_id": "manual-offer",
+          "offer_id": 1,
+          "network_merchant_id": 1,
+          "expires_at": "2026-12-01T05:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 50,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {
+          "user_id": "64b000000000000000000001"
+        },
+        "limit": 50,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}

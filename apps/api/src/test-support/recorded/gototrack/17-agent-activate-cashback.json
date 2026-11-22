@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/agent/v1/gototrack/activate-cashback",
+    "body": {
+      "merchantId": "merchant-shopee",
+      "source": "gototrack_agent",
+      "detectionEventId": "64b000000000000000000501"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "291",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"123-WxmfteuJIJQmlBjv5H/FhoGiJV4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "property source should not exist, offerId must be a number conforming to the specified constraints, networkMerchantId must be a number conforming to the specified constraints",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/agent/v1/gototrack/activate-cashback"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "gogosense_user_settings",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_detection_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_activation_events",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "gogosense_screenshot_jobs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      }
+    ],
+    "AnalyticsService.capture": [],
+    "TrackingTapService": [],
+    "rows:gogosense_user_settings": [],
+    "rows:gogosense_detection_events": [],
+    "rows:gogosense_activation_events": [],
+    "rows:gogosense_screenshot_jobs": []
+  }
+}
