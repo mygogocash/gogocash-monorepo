@@ -1,0 +1,34 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/flash-sales",
+    "body": {
+      "market": "SG",
+      "title": "bad\ntitle"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "430",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1ae-r+Zu9n1pzYTxxqfg0XlwULFEmCo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "title must be a single line of text, startsAt must be shorter than or equal to 40 characters, startsAt must be a string, endsAt must be shorter than or equal to 40 characters, endsAt must be a string, enabled must be a boolean value, items must contain at most 12 entries, items must contain at least 1 entry, items must be an array",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/flash-sales"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "warnings": [],
+    "tables": {
+      "campaigns": [],
+      "locks": [],
+      "activity": []
+    }
+  }
+}
