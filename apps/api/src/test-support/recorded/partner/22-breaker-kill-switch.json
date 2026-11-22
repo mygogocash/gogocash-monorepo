@@ -8,7 +8,7 @@
     "value": {
       "outcome": "quarantine",
       "reason": "kill_switch",
-      "breaker_event_id": "6b027bf80908070605000069"
+      "breaker_event_id": "6b027bf8090807060500089b"
     }
   },
   "effects": {
@@ -43,15 +43,22 @@
     "partnerReceipts": [],
     "breakerEvents": [
       {
-        "partner_key": "minipay",
-        "action_key": null,
-        "reason": "kill_switch",
-        "day_utc": null,
-        "attempted_points": 0,
-        "cap_points": null,
-        "detail": null,
-        "created_at": "2026-11-22T05:22:00.000Z",
-        "__v": 0
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6b027bf8090807060500089b"
+          },
+          "partner_key": "minipay",
+          "action_key": null,
+          "reason": "kill_switch",
+          "day_utc": null,
+          "attempted_points": 0,
+          "cap_points": null,
+          "detail": null,
+          "created_at": {
+            "$date": "2026-11-22T05:22:00.000Z"
+          }
+        }
       }
     ]
   }
