@@ -98,7 +98,11 @@ function pinObjectIds(step: number): void {
     index: number;
   };
   objectId.PROCESS_UNIQUE = Uint8Array.from([
-    0x46, 0x53, 0x50, 0x36, step & 0xff,
+    0x46,
+    0x53,
+    0x50,
+    0x36,
+    step & 0xff,
   ]);
   objectId.index = 0;
 }
@@ -222,14 +226,9 @@ async function seed(connection: Connection): Promise<void> {
       UPCOMING_END,
       [{ kind: 'offer', ref: OFFER_AGODA, position: 0 }],
     ),
-    campaignRow(
-      CAMPAIGN_PH,
-      'PH',
-      'Live Without Items',
-      LIVE_START,
-      LIVE_END,
-      [{ kind: 'coupon', ref: COUPON_ARCHIVED, position: 0 }],
-    ),
+    campaignRow(CAMPAIGN_PH, 'PH', 'Live Without Items', LIVE_START, LIVE_END, [
+      { kind: 'coupon', ref: COUPON_ARCHIVED, position: 0 },
+    ]),
     campaignRow(CAMPAIGN_ID, 'ID', 'Already Ended', ENDED_START, ENDED_END, [
       { kind: 'offer', ref: OFFER_AGODA, position: 0 },
     ]),
