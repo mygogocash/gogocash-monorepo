@@ -400,7 +400,10 @@ const members = { world: { users: MEMBERS } };
  * are linked to members that are read by THEIR id (the fallback). The VN
  * member is stored FIRST and links the twin (1), so an owner read that lost its
  * link filter would find the wrong member. Accounts 3 to 11 are the credential
- * cases of `toPublicMyCashbackRow`.
+ * cases of `toPublicMyCashbackRow`. Account 27 is linked to no one and holds
+ * member 12's mobile and email, stored before member 12's own account (26):
+ * the fallback reads by link only, and a read by contact again (the heuristic
+ * #810 removed) would answer it too.
  */
 const DETAIL_WORLD: MyCashbackWorld = {
   users: [
@@ -470,6 +473,10 @@ const DETAIL_WORLD: MyCashbackWorld = {
     cashbackRow(23),
     cashbackRow(24),
     cashbackRow(25),
+    cashbackRow(27, {
+      phoneNumber: userRow(12).mobile,
+      email: userRow(12).email,
+    }),
     cashbackRow(26),
   ],
 };
@@ -1160,6 +1167,21 @@ describeLocalMongo(
         '152-padded-stored-address-is-the-own-address',
         updateUser(member(15), mobile('0800000015')),
         own('own-padded@example.invalid'),
+      );
+      // Two refusals true at once: the earlier check answers, so the order is
+      // pinned. A changed mobile (member 3 stores +84900000003, member 8
+      // 0800000008) still answers the scope and the own-address 403: with the
+      // mobile read first, 400 against 403 would tell a country team whether a
+      // guessed number is the stored mobile of a member outside its markets.
+      step(
+        '153-country-admin-is-refused-a-member-of-another-market-whatever-the-mobile',
+        updateUser(member(3), mobile('0800000099')),
+        on(THAILAND),
+      );
+      step(
+        '154-own-address-is-refused-whatever-the-mobile',
+        updateUser(member(8), mobile('0800000099')),
+        own('own-admin@example.invalid'),
       );
       // The role: Super Admin only (`@Roles('superadmin')`, read by the
       // class-level RolesGuard; the method's own `@UseGuards(AuthAdminGuard)`
