@@ -151,14 +151,14 @@
       {
         "op": "inserted",
         "row": {
-          "step": "phone_verified",
-          "day": "2026-11-16",
           "consent_granted": true,
-          "device": "iphone",
           "count": 1,
           "createdAt": {
             "$date": "2026-11-16T05:00:00.000Z"
           },
+          "day": "2026-11-16",
+          "device": "iphone",
+          "step": "phone_verified",
           "updatedAt": {
             "$date": "2026-11-16T05:00:00.000Z"
           }
@@ -169,8 +169,6 @@
       {
         "op": "inserted",
         "row": {
-          "source_type": "account_registration",
-          "source_event_id": "account:639907a00000000000000001:phone_verified:v1",
           "aggregate_id": "639907a00000000000000001",
           "attempts": 0,
           "available_at": {
@@ -184,10 +182,12 @@
             "$date": "2026-11-16T05:00:00.000Z"
           },
           "payload": {
-            "user_id": "639907a00000000000000001",
+            "base_referral_reconciliation_required": true,
             "referrer_id": "639907a00000000000000002",
-            "base_referral_reconciliation_required": true
+            "user_id": "639907a00000000000000001"
           },
+          "source_event_id": "account:639907a00000000000000001:phone_verified:v1",
+          "source_type": "account_registration",
           "status": "pending",
           "transition_version": 2,
           "updatedAt": {

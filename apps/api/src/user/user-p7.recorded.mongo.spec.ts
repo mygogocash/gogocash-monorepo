@@ -142,7 +142,9 @@ function plain(value: unknown): unknown {
       const hex = bson.toHexString();
       // An upsert that does not send `_id` gets one from the server. The
       // machine part changes every process, so a fixture id stays and any
-      // other id is recorded as assigned by the server.
+      // other id is recorded as assigned by the server. Every seeded row
+      // uses a fixture id, so a write that lands on the wrong seeded row
+      // still prints that row's id.
       return {
         $oid: FIXTURE_IDS.has(hex) ? hex : 'assigned-by-the-server',
       };
@@ -308,6 +310,36 @@ function thrownAnswer(error: unknown): unknown {
   };
 }
 
+function outboxDownModel(): Model<QuestOutbox> {
+  return {
+    updateOne: () =>
+      Promise.reject(
+        Object.assign(new Error('outbox store is down'), {
+          name: 'MongoServerError',
+        }),
+      ),
+  } as never;
+}
+
+/** Upserted rows lay their keys out differently each run. Sort them. */
+function withSortedKeys(inner: EffectSource): EffectSource {
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([key, inside]) => [key, sorted(inside)]),
+      );
+    }
+    return value;
+  };
+  return {
+    begin: () => inner.begin(),
+    end: async () => sorted(await inner.end()),
+  };
+}
+
 async function settled(run: () => Promise<unknown>): Promise<unknown> {
   try {
     return { result: plain(await run()) };
@@ -329,6 +361,7 @@ describeLocalMongo(
     let down: UserService;
     let retiredDown: UserService;
     let avatarDown: UserService;
+    let phoneOutboxDown: UserService;
 
     const conn = () => connection;
     const replay = recordedServiceCalls(
@@ -338,8 +371,12 @@ describeLocalMongo(
           warnings: loggerWarningLog(),
           users: changedRowsIn(conn, USERS, { omitInsertedId: true }),
           visits: changedRowsIn(conn, VISITS),
-          funnels: changedRowsIn(conn, FUNNELS, { omitInsertedId: true }),
-          outbox: changedRowsIn(conn, OUTBOX, { omitInsertedId: true }),
+          funnels: withSortedKeys(
+            changedRowsIn(conn, FUNNELS, { omitInsertedId: true }),
+          ),
+          outbox: withSortedKeys(
+            changedRowsIn(conn, OUTBOX, { omitInsertedId: true }),
+          ),
           commands: commandLog(conn, [
             USERS,
             VISITS,
@@ -351,7 +388,10 @@ describeLocalMongo(
       },
     );
 
-    async function buildService(userModel: Model<User>): Promise<UserService> {
+    async function buildService(
+      userModel: Model<User>,
+      outboxModel: Model<QuestOutbox> = outbox,
+    ): Promise<UserService> {
       const moduleRef = await Test.createTestingModule({
         providers: [
           UserService,
@@ -393,10 +433,10 @@ describeLocalMongo(
             provide: getModelToken(ReferralFunnelDay.name),
             useValue: funnels,
           },
-          { provide: getModelToken(QuestOutbox.name), useValue: outbox },
+          { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
           {
             provide: QuestOutboxPort,
-            useValue: new MongoQuestOutboxAdapter(outbox as never),
+            useValue: new MongoQuestOutboxAdapter(outboxModel as never),
           },
         ],
       }).compile();
@@ -454,6 +494,7 @@ describeLocalMongo(
       down = await buildService(downModel());
       retiredDown = await buildService(retiredLookupDownModel());
       avatarDown = await buildService(avatarUpdateDown(users));
+      phoneOutboxDown = await buildService(users, outboxDownModel());
     });
 
     afterAll(async () => {
@@ -488,19 +529,20 @@ describeLocalMongo(
       member: Record<string, unknown> = {},
       other: Record<string, unknown> = {},
     ): Promise<void> {
-      await users.create({
-        _id: MEMBER,
-        id_firebase: 'firebase-member',
-        email: 'member@example.test',
-        username: 'member',
-        ...member,
-      });
+      // The decoy goes in first. A dropped `_id` filter then hits this row.
       await users.create({
         _id: OTHER,
         id_firebase: 'firebase-other',
         email: 'other@example.test',
         username: 'other',
         ...other,
+      });
+      await users.create({
+        _id: MEMBER,
+        id_firebase: 'firebase-member',
+        email: 'member@example.test',
+        username: 'member',
+        ...member,
       });
     }
 
@@ -705,7 +747,7 @@ describeLocalMongo(
 
     itStep(
       '14-claim-email-success',
-      'claims a free verified email and clears an undeliverable mark',
+      "re-claims this member's own address and clears an undeliverable mark",
       'claimVerifiedEmail',
       { id: MEMBER.toHexString(), email: '  Member@Example.Test ' },
       () => service.claimVerifiedEmail(MEMBER, '  Member@Example.Test '),
@@ -1147,17 +1189,17 @@ describeLocalMongo(
       { id: MEMBER.toHexString(), revokedAt: REVOKED_AT.toISOString() },
       () => service.incrementSessionVersion(MEMBER, REVOKED_AT),
       async () => {
-        await connection.collection(USERS).insertOne({
-          _id: MEMBER,
-          id_firebase: 'firebase-legacy',
-          email: 'legacy@example.test',
-        });
         await users.create({
           _id: OTHER,
           id_firebase: 'firebase-other',
           email: 'other@example.test',
           username: 'other',
           session_version: 9,
+        });
+        await connection.collection(USERS).insertOne({
+          _id: MEMBER,
+          id_firebase: 'firebase-legacy',
+          email: 'legacy@example.test',
         });
       },
     );
@@ -1498,6 +1540,163 @@ describeLocalMongo(
           originalname: 'a.jpg',
         } as never),
       () => seedUsers({ avatar_url: 'https://cdn.example.test/not-ours.jpg' }),
+    );
+
+    itStep(
+      '79-update-profile-missing',
+      'a missing member keeps every profile row',
+      'updateProfile',
+      { id: '639907a00000000000000099', username: 'ghost-name' },
+      () =>
+        service.updateProfile(new Types.ObjectId('639907a00000000000000099'), {
+          username: 'ghost-name',
+        }),
+      () => seedUsers(),
+    );
+
+    itStep(
+      '80-avatar-stream-held-by-other',
+      'a ref held only by the other member is not this member avatar',
+      'streamProfileAvatar',
+      { id: MEMBER.toHexString(), ref: 'local-media:avatar-other.jpg' },
+      () => service.streamProfileAvatar(MEMBER, 'local-media:avatar-other.jpg'),
+      () =>
+        seedUsers(
+          { avatar_url: 'local-media:avatar-member.jpg' },
+          { avatar_url: 'local-media:avatar-other.jpg' },
+        ),
+    );
+
+    itStep(
+      '81-firebase-any-only-facebook',
+      'any account counts a uid held only in id_facebook',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-facebook' },
+      () => service.firebaseLoginHeldByAnyAccount('uid-facebook'),
+      () => seedUsers({}, { id_facebook: 'uid-facebook' }),
+    );
+
+    itStep(
+      '82-firebase-any-only-firebase-field',
+      'any account counts a uid held only in id_firebase',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-only-firebase' },
+      () => service.firebaseLoginHeldByAnyAccount('uid-only-firebase'),
+      () => seedUsers({}, { id_firebase: 'uid-only-firebase' }),
+    );
+
+    itStep(
+      '83-firebase-retired-self',
+      'a uid this member retired does not count as another account',
+      'firebaseLoginHeldByAnotherAccount',
+      { userId: MEMBER.toHexString(), uid: 'uid-self-retired', ready: true },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: 'true' }, () =>
+          service.firebaseLoginHeldByAnotherAccount(MEMBER, 'uid-self-retired'),
+        ),
+      () => seedUsers({ retired_password_uids: ['uid-self-retired'] }),
+    );
+
+    itStep(
+      '84-firebase-retired-flag-not-exactly-true',
+      'a truthy flag that is not the string true does not ask the retired list',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-retired', ready: '1' },
+      () =>
+        withEnv({ RETIRED_PASSWORD_UIDS_INDEX_READY: '1' }, () =>
+          service.firebaseLoginHeldByAnyAccount('uid-retired'),
+        ),
+      () => seedUsers({}, { retired_password_uids: ['uid-retired'] }),
+    );
+
+    itStep(
+      '85-count-default-limit',
+      'omitting the limit counts two matches, which is the production default',
+      'countBy',
+      { username: 'twin' },
+      () => service.countBy({ username: 'twin' }),
+      async () => {
+        await seedUsers({ username: 'member' }, { username: 'twin' });
+        await users.create({
+          _id: THIRD,
+          id_firebase: 'firebase-third',
+          email: 'third@example.test',
+          username: 'twin',
+        });
+      },
+    );
+
+    itStep(
+      '86-release-line-keeps-google',
+      'releasing LINE leaves the Google login on the same member',
+      'releaseSocialIdentity',
+      { id: MEMBER.toHexString(), field: 'id_line' },
+      () => service.releaseSocialIdentity(MEMBER, 'id_line'),
+      () => seedUsers({ id_line: 'U-line-mine', id_google: 'google-kept' }),
+    );
+
+    itStep(
+      '87-claim-phone-outbox-down',
+      'a failed recovery outbox is logged and the phone claim still lands',
+      'claimVerifiedPhone',
+      {
+        id: MEMBER.toHexString(),
+        phone: '+66810000006',
+        referredBy: OTHER.toHexString(),
+      },
+      () => phoneOutboxDown.claimVerifiedPhone(MEMBER, '+66810000006'),
+      async () => {
+        await seedUsers({ referred_by: OTHER.toHexString() });
+        await seedVisits(true);
+      },
+    );
+
+    itStep(
+      '88-firebase-any-store-down',
+      'a down user store rejects the any-account lookup',
+      'firebaseLoginHeldByAnyAccount',
+      { uid: 'uid-shared' },
+      () => down.firebaseLoginHeldByAnyAccount('uid-shared'),
+    );
+
+    itStep(
+      '89-release-store-down',
+      'a down user store rejects releasing a login',
+      'releaseSocialIdentity',
+      { id: MEMBER.toHexString(), field: 'id_line' },
+      () => down.releaseSocialIdentity(MEMBER, 'id_line'),
+    );
+
+    itStep(
+      '90-session-store-down',
+      'a down user store rejects the session bump',
+      'incrementSessionVersion',
+      { id: MEMBER.toHexString(), revokedAt: REVOKED_AT.toISOString() },
+      () => down.incrementSessionVersion(MEMBER, REVOKED_AT),
+    );
+
+    itStep(
+      '91-update-store-down',
+      'a down user store rejects the account update',
+      'update',
+      { id: MEMBER.toHexString(), username: 'member-handle' },
+      () => down.update(MEMBER, { username: 'member-handle' }),
+    );
+
+    itStep(
+      '92-update-profile-store-down',
+      'a down user store rejects the profile update',
+      'updateProfile',
+      { id: MEMBER.toHexString(), username: 'member-self' },
+      () => down.updateProfile(MEMBER, { username: 'member-self' }),
+    );
+
+    itStep(
+      '93-stream-store-down',
+      'a down user store rejects the avatar stream',
+      'streamProfileAvatar',
+      { id: MEMBER.toHexString(), ref: 'local-media:avatar-p7a.jpg' },
+      () => down.streamProfileAvatar(MEMBER, 'local-media:avatar-p7a.jpg'),
     );
   },
 );
