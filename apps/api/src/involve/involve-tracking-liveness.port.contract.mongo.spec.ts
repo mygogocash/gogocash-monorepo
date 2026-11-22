@@ -25,6 +25,12 @@ maybe(
     let dbName: string;
     let offers: string;
     let runs: string;
+    const failingViews = {
+      offerRead: 'offers_fail_read',
+      offerWrite: 'offers_fail_write',
+      runRead: 'runs_fail_read',
+      runWrite: 'runs_fail_write',
+    };
 
     beforeAll(async () => {
       connection = await createConnection(process.env.MONGO_TEST_URI!, {
@@ -34,21 +40,22 @@ maybe(
       dbName = `involve_liveness_p4_${Date.now()}`;
       offers = `offers_${Date.now()}`;
       runs = `involve_tracking_liveness_runs_${Date.now()}`;
-      await connection.useDb(dbName).createCollection(offers);
-      await connection.useDb(dbName).createCollection(runs);
-      const runModel = connection
-        .useDb(dbName)
-        .model(
-          'InvolveTrackingLivenessRun',
-          InvolveTrackingLivenessRunSchema,
-          runs,
-        );
+      const db = connection.useDb(dbName);
+      await db.createCollection(offers);
+      await db.createCollection(runs);
+      const runModel = db.model(
+        'InvolveTrackingLivenessRun',
+        InvolveTrackingLivenessRunSchema,
+        runs,
+      );
       await runModel.createCollection();
       await runModel.createIndexes();
-      const offerModel = connection
-        .useDb(dbName)
-        .model('Offer', OfferSchema, offers);
+      const offerModel = db.model('Offer', OfferSchema, offers);
       await offerModel.createCollection();
+      await createFailingView(db, offers, failingViews.offerRead);
+      await createFailingView(db, offers, failingViews.offerWrite);
+      await createFailingView(db, runs, failingViews.runRead);
+      await createFailingView(db, runs, failingViews.runWrite);
     });
 
     afterAll(async () => {
@@ -105,17 +112,46 @@ maybe(
             .find({}, { projection: { _id: 1, kind: 1, status: 1 } })
             .toArray(),
         broken: (fault: TrackingLivenessStoreFault) => {
-          if (fault === 'offer-read') {
-            return new MongoInvolveTrackingLivenessAdapter(
-              db.model(
-                'OfferBroken',
-                OfferSchema,
-                `broken_offer_read_${Date.now()}`,
-              ) as never,
-              runModel as never,
-            );
+          switch (fault) {
+            case 'offer-read':
+              return new MongoInvolveTrackingLivenessAdapter(
+                db.model(
+                  'OfferFailRead',
+                  OfferSchema,
+                  failingViews.offerRead,
+                ) as never,
+                runModel as never,
+              );
+            case 'offer-write':
+              return new MongoInvolveTrackingLivenessAdapter(
+                db.model(
+                  'OfferFailWrite',
+                  OfferSchema,
+                  failingViews.offerWrite,
+                ) as never,
+                runModel as never,
+              );
+            case 'run-read':
+              return new MongoInvolveTrackingLivenessAdapter(
+                offerModel as never,
+                db.model(
+                  'InvolveTrackingLivenessRunFailRead',
+                  InvolveTrackingLivenessRunSchema,
+                  failingViews.runRead,
+                ) as never,
+              );
+            case 'run-write':
+              return new MongoInvolveTrackingLivenessAdapter(
+                offerModel as never,
+                db.model(
+                  'InvolveTrackingLivenessRunFailWrite',
+                  InvolveTrackingLivenessRunSchema,
+                  failingViews.runWrite,
+                ) as never,
+              );
+            default:
+              return port;
           }
-          return port;
         },
       };
     };
