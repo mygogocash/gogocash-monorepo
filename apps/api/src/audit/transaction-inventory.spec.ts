@@ -190,12 +190,23 @@ describe('transaction inventory', () => {
     const wrappers = inventory.wrappers.filter(
       (w) => w.file === 'policy/policy-media-write.service.ts',
     );
-    expect(wrappers.map((w) => w.name).sort()).toEqual(['commit', 'execute']);
+    // `executeWithTx` hands its owner commit the run's token, `execute` the
+    // session: both run the caller's work (#6402 Part 43).
+    expect(wrappers.map((w) => w.name).sort()).toEqual([
+      'commit',
+      'execute',
+      'executeWithTx',
+    ]);
     expect(
       inventory.sites
         .filter((s) => s.kind === 'wrapper-caller' && s.via === 'execute')
         .map((s) => s.file),
     ).toEqual(expect.arrayContaining(['brand/brand.service.ts']));
+    expect(
+      inventory.sites
+        .filter((s) => s.kind === 'wrapper-caller' && s.via === 'executeWithTx')
+        .map((s) => s.enclosing),
+    ).toEqual(['AdminService.updateOfferWithIntegrity']);
   });
 
   it('finds a wrapper that is an arrow a method returns, by the method name', () => {
@@ -343,6 +354,42 @@ describe('transaction inventory', () => {
            withHook({ beforeWrite: async (session) => session, id: 1 }, conn);`,
       );
       expect(scanCallers()).toEqual(['a/destructured.ts withHook']);
+    });
+
+    // #6402 Part 43: a hook handed the run's token (`input.commit(assets,
+    // tx)`) is the caller's work, as one handed the session is.
+    it('finds a wrapper that hands its hook the run token, and its callers', () => {
+      write(
+        'a/token-hook.ts',
+        `export class Writer {
+           async writeWithTx(input) {
+             return this.commitRun((assets, tx) => input.commit(assets, tx));
+           }
+           async commitRun(owner) {
+             const session = await this.conn.startSession();
+             return session.withTransaction(() => owner({}, session));
+           }
+           go() { return this.writeWithTx({ commit: async (assets, tx) => tx }); }
+         }`,
+      );
+      expect(scanCallers()).toEqual(['a/token-hook.ts writeWithTx']);
+    });
+
+    it('does not take a member handed only plain data of the run for a hook', () => {
+      write(
+        'a/data-hook.ts',
+        `export class Writer {
+           async write(input) {
+             return this.commitRun((assets, tx) => input.log(assets));
+           }
+           async commitRun(owner) {
+             const session = await this.conn.startSession();
+             return session.withTransaction(() => owner({}, session));
+           }
+           go() { return this.write({ log: (assets) => assets }); }
+         }`,
+      );
+      expect(scanCallers()).toEqual(['a/data-hook.ts commitRun']);
     });
 
     it('finds a wrapper that is an arrow on a class property', () => {
