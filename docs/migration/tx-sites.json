@@ -9,7 +9,7 @@
     "opening": 58,
     "wrapper": 46,
     "wrapper-caller": 92,
-    "unresolved": 69
+    "unresolved": 70
   },
   "wrappers": [
     {
@@ -603,14 +603,14 @@
       "kind": "wrapper-caller",
       "file": "admin/brand-pages/brand-pages.service.ts",
       "enclosing": "BrandPagesService.writeInfo > enforced",
-      "via": "withIntegrityMutation",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.port.writeBrandInfo"
+      ],
+      "unresolved": true
     },
     {
       "kind": "opening",

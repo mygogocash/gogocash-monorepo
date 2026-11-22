@@ -140,6 +140,7 @@ import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
+import { BRAND_PAGES_PORT_PROVIDER } from './brand-pages/brand-pages.mongo.adapter';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { ProgramTakeoverService } from './brand-pages/program-takeover';
 import { MainLinkAutoPickCron } from './brand-pages/main-link-auto-pick.cron';
@@ -651,6 +652,9 @@ import {
     // Brand models).
     ADMIN_TOP_BRANDS_PORT_PROVIDER,
     BrandPagesService,
+    // #6402 Part 40a: the brand pages' port (the Offer, Brand, Coupon and
+    // FeeRate models).
+    BRAND_PAGES_PORT_PROVIDER,
     // #4537: writes the system's line when a takeover happens.
     ProgramTakeoverService,
     // #3883: the daily auto-pick of a Primary where none is chosen.

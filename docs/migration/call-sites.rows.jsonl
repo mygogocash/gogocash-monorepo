@@ -10,7 +10,7 @@
 
 {"module":"admin/brand-match","calls":3,"inTransaction":0}
 
-{"module":"admin/brand-pages","calls":23,"inTransaction":1}
+{"module":"admin/brand-pages","calls":21,"inTransaction":1}
 
 {"module":"admin/category-order","calls":2,"inTransaction":0}
 
