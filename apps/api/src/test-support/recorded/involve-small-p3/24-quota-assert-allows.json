@@ -11,14 +11,6 @@
     }
   },
   "effects": {
-    "warnings": [],
-    "unmapped_rejection_notes": [],
-    "rejection_reason_note_maps": [],
-    "affiliate_mint_reservations": [],
-    "users": [],
-    "offers": [],
-    "conversions": [],
-    "deeplinks": [],
     "commands": [
       {
         "op": "aggregate",
@@ -69,100 +61,26 @@
       },
       {
         "op": "distinct",
-        "collection": "deeplinks"
-      },
-      {
-        "op": "find",
-        "collection": "unmapped_rejection_notes",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "rejection_reason_note_maps",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "affiliate_mint_reservations",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "users",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "offers",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "conversions",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
         "collection": "deeplinks",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
+        "key": "merchant_id",
+        "query": {
+          "user_id": {
+            "$oid": "6398a1000000000000000005"
+          },
+          "source": {
+            "$ne": "involve_xtra_click"
+          }
+        }
       }
     ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
     "opsAlertCalls": []
   }
 }

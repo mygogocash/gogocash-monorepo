@@ -28,6 +28,10 @@ import {
 } from 'src/admin/brand-grouping/testing/recording-kit';
 import { useAdminSlice } from 'src/test-support/admin-slice';
 import {
+  checkEveryStepReplayed,
+  jestRunFilter,
+} from 'src/test-support/recorded-boot';
+import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
@@ -59,7 +63,11 @@ import {
   AffiliateMintReservation,
   AffiliateMintReservationSchema,
 } from './schemas/affiliate-mint-reservation.schema';
-import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
+import {
+  Deeplink,
+  DeeplinkSchema,
+  XTRA_CLICK_SOURCE,
+} from './schemas/deeplink.schema';
 import {
   REJECTION_REASON_NOTE_MAP_COLLECTION,
   RejectionReasonNoteMap,
@@ -91,7 +99,6 @@ const ERASED = oid('a1', 3);
 const DELETING = oid('a1', 4);
 const QUOTA_USER = oid('a1', 5);
 
-const MAP_OPEN = oid('b1', 1);
 const UNMAPPED_OPEN = oid('b2', 1);
 const UNMAPPED_CLOSED = oid('b2', 2);
 
@@ -103,7 +110,6 @@ const RES_TRUNC_A = oid('c1', 5);
 const RES_TRUNC_B = oid('c1', 6);
 const RES_TRUNC_C = oid('c1', 7);
 const RES_RELINK = oid('c1', 8);
-const RES_DECOY = oid('c1', 9);
 
 const ADMIN_ID = oid('d1', 1);
 
@@ -186,6 +192,16 @@ function summarize(commandName: string, command: Record<string, unknown>) {
       return row;
     });
   }
+  if (commandName === 'distinct') {
+    return [
+      {
+        op: 'distinct',
+        collection: command.distinct,
+        key: command.key,
+        query: plain(command.query ?? null),
+      },
+    ];
+  }
   if (commandName === 'insert' && Array.isArray(command.documents)) {
     return command.documents.map((doc) => {
       const copy = { ...(doc as Row) };
@@ -204,6 +220,23 @@ function summarize(commandName: string, command: Record<string, unknown>) {
     : [];
 }
 
+function isHarnessRowScan(row: Row): boolean {
+  if (row.op !== 'find') return false;
+  const filter = row.filter;
+  const sort = row.sort;
+  const emptyFilter =
+    filter === undefined ||
+    (typeof filter === 'object' &&
+      filter !== null &&
+      Object.keys(filter as object).length === 0);
+  const idSort =
+    Array.isArray(sort) &&
+    sort.length === 1 &&
+    sort[0][0] === '_id' &&
+    sort[0][1] === 1;
+  return emptyFilter && idSort;
+}
+
 function mongoCommandLog(conn: () => Connection): EffectSource {
   const seen: unknown[] = [];
   const names = new Set(WATCHED);
@@ -216,7 +249,9 @@ function mongoCommandLog(conn: () => Connection): EffectSource {
       seen.length = 0;
       if (listener) client().off('commandStarted', listener);
       listener = (event) => {
-        for (const row of summarize(event.commandName, event.command)) {
+        const wire = event.command;
+        for (const row of summarize(event.commandName, wire)) {
+          if (isHarnessRowScan(row as Row)) continue;
           const collection = (row as { collection?: unknown }).collection;
           if (typeof collection === 'string' && names.has(collection)) {
             seen.push(row);
@@ -311,6 +346,7 @@ describeLocalMongo(
     const conn = () => connection;
     const serviceReplay = recordedServiceCalls(RECORDINGS, {
       effects: {
+        commands: mongoCommandLog(conn),
         warnings: loggerWarningLog(),
         [UNMAPPED]: changedRowsIn(conn, UNMAPPED, { omitInsertedId: true }),
         [MAPS]: changedRowsIn(conn, MAPS, { omitInsertedId: true }),
@@ -319,7 +355,6 @@ describeLocalMongo(
         [OFFERS]: changedRowsIn(conn, OFFERS),
         [CONVERSIONS]: changedRowsIn(conn, CONVERSIONS),
         [DEEPLINKS]: changedRowsIn(conn, DEEPLINKS, { omitInsertedId: true }),
-        commands: mongoCommandLog(conn),
         opsAlertCalls: {
           begin() {
             opsAlertCalls.length = 0;
@@ -417,12 +452,14 @@ describeLocalMongo(
 
     afterAll(async () => {
       jest.restoreAllMocks();
+      jest.useRealTimers();
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
-      const orphans = serviceReplay.unreplayed();
-      if (orphans.length > 0) {
-        throw new Error(`No service step replayed ${orphans.join(', ')}`);
-      }
+      checkEveryStepReplayed(
+        serviceReplay.unreplayed(),
+        RECORDINGS,
+        jestRunFilter(),
+      );
     });
 
     beforeEach(async () => {
@@ -433,6 +470,11 @@ describeLocalMongo(
       delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
       opsAlertStub.dispatch.mockClear();
       rejection = new RejectionReasonService(unmapped as never, maps as never);
+    });
+
+    afterEach(() => {
+      delete process.env.INVOLVE_MINT_QUOTA_CAP;
+      delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
     });
 
     const step = async (
@@ -459,12 +501,20 @@ describeLocalMongo(
         call('RejectionReasonService', 'loadOverrides', {}),
         () => rejection.loadOverrides(),
         async () => {
-          await maps.collection.insertOne({
-            note_key: 'weird partner wording',
-            type: 'item_no_earn',
-            mapped_by: 'admin-1',
-            mapped_at: at(-10),
-          });
+          await maps.collection.insertMany([
+            {
+              note_key: 'weird partner wording',
+              type: 'item_no_earn',
+              mapped_by: 'admin-1',
+              mapped_at: at(-10),
+            },
+            {
+              note_key: 'invalid stored type',
+              type: 'not_a_real_type',
+              mapped_by: 'admin-1',
+              mapped_at: at(-11),
+            },
+          ]);
         },
       ));
 
@@ -640,30 +690,34 @@ describeLocalMongo(
         call('RejectionReasonService', 'listOpen', { limit: 10 }),
         () => rejection.listOpen(10),
         async () => {
-          await unmapped.collection.insertMany([
-            {
-              _id: UNMAPPED_OPEN,
-              note_key: 'open newest',
-              sample_note: 'Open newest',
+          const openRows = Array.from({ length: 11 }, (_, i) => {
+            const n = i + 1;
+            const last = at(-n);
+            const first = at(-(n + 10));
+            return {
+              _id: n === 1 ? UNMAPPED_OPEN : oid('b2', n),
+              note_key: `open note ${n}`,
+              sample_note: `Open note ${n}`,
               source: 'involve',
-              sightings: 1,
-              first_seen_at: at(-2),
-              last_seen_at: at(-1),
+              sightings: n,
+              first_seen_at: n === 2 ? at(-1) : first,
+              last_seen_at: last,
               open: true,
-              example_conversion_ids: [1],
-            },
-            {
-              _id: oid('b2', 9),
-              note_key: 'open older',
-              sample_note: 'Open older',
-              source: 'involve',
-              sightings: 3,
-              first_seen_at: at(-20),
-              last_seen_at: at(-10),
-              open: true,
-              example_conversion_ids: [2, 3],
-            },
-          ]);
+              example_conversion_ids: [n],
+            };
+          });
+          await unmapped.collection.insertMany(openRows);
+          await unmapped.collection.insertOne({
+            _id: oid('b2', 20),
+            note_key: 'closed decoy',
+            sample_note: 'Closed decoy',
+            source: 'involve',
+            sightings: 1,
+            first_seen_at: at(-1),
+            last_seen_at: at(0),
+            open: false,
+            example_conversion_ids: [],
+          });
         },
       ));
 
@@ -673,27 +727,18 @@ describeLocalMongo(
         call('RejectionReasonService', 'listMapped', { limit: 50 }),
         () => rejection.listMapped(50),
         async () => {
+          const mappedRows = Array.from({ length: 51 }, (_, i) => ({
+            note_key: `mapped note ${i + 1}`,
+            type: i % 2 === 0 ? 'item_no_earn' : 'other',
+            mapped_by: `admin-${i}`,
+            mapped_at: at(-(i + 1)),
+          }));
+          await maps.collection.insertMany(mappedRows);
           await maps.collection.insertOne({
-            _id: MAP_OPEN,
-            note_key: 'weird partner wording',
-            type: 'item_no_earn',
-            mapped_by: ADMIN_ID.toHexString(),
-            mapped_at: at(-3),
-          });
-          await unmapped.collection.insertOne({
-            note_key: 'weird partner wording',
-            sample_note: 'Weird partner wording',
-            source: 'involve',
-            open: false,
-            sightings: 4,
-            first_seen_at: at(-30),
-            last_seen_at: at(-4),
-          });
-          await maps.collection.insertOne({
-            note_key: 'typed before list',
-            type: 'other',
-            mapped_by: 'admin-2',
-            mapped_at: at(-40),
+            note_key: 'invalid type decoy',
+            type: 'not_a_real_type',
+            mapped_by: 'admin-bad',
+            mapped_at: at(-60),
           });
         },
       ));
@@ -773,22 +818,120 @@ describeLocalMongo(
       ]);
     }
 
+    const RES_DEST = 'https://recorded.example.test/involve-small-p3';
+
     function reservation(
       id: Types.ObjectId,
       userId: Types.ObjectId,
       over: Row = {},
     ): Row {
       return {
-        _id: id,
+        _id: id.toHexString(),
         source: 'involve',
         status: 'committed',
         user_id: userId,
         offer_id: 5116,
         merchant_id: 77,
+        destination_url: RES_DEST,
+        destination_hash: id.toHexString(),
+        owner_token: 'recorded-owner',
+        attempt_token: 'recorded-attempt',
+        lease_expires_at: at(2),
         created_at: at(-88),
+        updated_at: at(-88),
         expires_at: at(1),
         ...over,
       };
+    }
+
+    async function seedSweepFilterDecoys() {
+      await reservations.collection.insertMany([
+        reservation(oid('c1', 90), MEMBER, { status: 'reserved' }),
+        reservation(oid('c1', 91), MEMBER, { status: 'pre_mint_failed' }),
+        reservation(oid('c1', 92), MEMBER, {
+          status: 'committed',
+          expires_at: at(-1),
+        }),
+        reservation(oid('c1', 93), MEMBER, {
+          status: 'committed',
+          expires_at: at(10),
+        }),
+        reservation(oid('c1', 94), OTHER, {
+          offer_id: 5116,
+          merchant_id: 77,
+        }),
+      ] as never);
+      await offers.collection.insertMany([
+        {
+          offer_id: 5116,
+          merchant_id: 77,
+          source: 'involve',
+          provider_offer_id: 5116,
+          provider_merchant_id: 77,
+        },
+        {
+          offer_id: 8001,
+          merchant_id: 1,
+          source: 'optimise',
+          provider_offer_id: 1,
+          provider_merchant_id: 1,
+        },
+        {
+          offer_id: 8002,
+          merchant_id: 1,
+          source: 'accesstrade',
+          provider_offer_id: 2,
+          provider_merchant_id: 2,
+        },
+        {
+          offer_id: 8003,
+          merchant_id: 1,
+          source: null,
+          provider_offer_id: 3,
+          provider_merchant_id: 3,
+        },
+      ] as never);
+      await conversions.collection.insertMany([
+        {
+          user_id: MEMBER,
+          offer_id: 5116,
+          merchant_id: 77,
+          source: 'impact',
+          conversion_status: 'pending',
+          datetime_conversion: at(-80),
+        },
+        {
+          user_id: MEMBER,
+          offer_id: 5116,
+          merchant_id: 77,
+          source: 'accesstrade',
+          conversion_status: 'pending',
+          datetime_conversion: at(-79),
+        },
+        {
+          user_id: OTHER,
+          offer_id: 5116,
+          merchant_id: 77,
+          source: 'involve',
+          conversion_status: 'pending',
+          datetime_conversion: at(-78),
+        },
+        {
+          user_id: MEMBER,
+          offer_id: 5116,
+          merchant_id: 77,
+          source: 'involve',
+          conversion_status: 'pending',
+          datetime_conversion: at(-200),
+        },
+        {
+          user_id: MEMBER,
+          offer_id: 8001,
+          source: 'optimise',
+          conversion_status: 'pending',
+          datetime_conversion: at(-77),
+        },
+      ] as never);
     }
 
     it('15-sweep-apply-extends', () =>
@@ -798,6 +941,7 @@ describeLocalMongo(
         () => retention.sweep({ apply: true, now: RECORDED_AT }),
         async () => {
           await seedLiveUsers();
+          await seedSweepFilterDecoys();
           await reservations.collection.insertOne(
             reservation(RES_EXTEND, MEMBER) as never,
           );
@@ -805,19 +949,6 @@ describeLocalMongo(
             user_id: MEMBER,
             offer_id: 5116,
             merchant_id: 77,
-            source: 'involve',
-            conversion_status: 'pending',
-            datetime_conversion: at(-80),
-          });
-          await reservations.collection.insertOne(
-            reservation(RES_DECOY, OTHER, {
-              offer_id: 9999,
-              expires_at: at(1),
-            }),
-          );
-          await conversions.collection.insertOne({
-            user_id: OTHER,
-            offer_id: 9999,
             source: 'involve',
             conversion_status: 'pending',
             datetime_conversion: at(-80),
@@ -976,6 +1107,22 @@ describeLocalMongo(
         '23-quota-snapshot-empty',
         call('InvolveMintQuotaService', 'snapshot', {}),
         () => quota.snapshot(),
+        async () => {
+          await deeplinks.collection.insertMany([
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 1,
+              source: XTRA_CLICK_SOURCE,
+              createdAt: at(-2),
+            },
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 2,
+              source: 'involve',
+              createdAt: at(-40),
+            },
+          ]);
+        },
       ));
 
     it('24-quota-assert-allows', () =>
@@ -990,12 +1137,26 @@ describeLocalMongo(
           return { ok: true };
         },
         async () => {
-          await deeplinks.collection.insertOne({
-            user_id: QUOTA_USER,
-            merchant_id: 1,
-            source: 'involve',
-            createdAt: at(-5),
-          });
+          await deeplinks.collection.insertMany([
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 1,
+              source: 'involve',
+              createdAt: at(-5),
+            },
+            {
+              user_id: OTHER,
+              merchant_id: 90,
+              source: 'involve',
+              createdAt: at(-5),
+            },
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 99,
+              source: XTRA_CLICK_SOURCE,
+              createdAt: at(-5),
+            },
+          ]);
         },
       ));
 
@@ -1007,6 +1168,8 @@ describeLocalMongo(
           merchantId: 99,
         }),
         async () => {
+          const prevCap = process.env.INVOLVE_MINT_QUOTA_CAP;
+          const prevHigh = process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
           process.env.INVOLVE_MINT_QUOTA_CAP = '10';
           process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = '80';
           try {
@@ -1015,6 +1178,13 @@ describeLocalMongo(
           } catch (error) {
             const response = (error as { response?: Row }).response;
             return { code: response?.code ?? null };
+          } finally {
+            if (prevCap === undefined)
+              delete process.env.INVOLVE_MINT_QUOTA_CAP;
+            else process.env.INVOLVE_MINT_QUOTA_CAP = prevCap;
+            if (prevHigh === undefined) {
+              delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+            } else process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT = prevHigh;
           }
         },
         async () => {
@@ -1030,6 +1200,195 @@ describeLocalMongo(
             merchant_id: 50,
             source: 'involve',
             createdAt: at(-2),
+          });
+          await deeplinks.collection.insertOne({
+            user_id: QUOTA_USER,
+            merchant_id: 77,
+            source: XTRA_CLICK_SOURCE,
+            createdAt: at(-2),
+          });
+        },
+      ));
+
+    it('26-map-note-first-insert', () =>
+      step(
+        '26-map-note-first-insert',
+        call('RejectionReasonService', 'mapNote', {
+          note: 'First mapping ever',
+          type: 'other',
+        }),
+        () =>
+          rejection.mapNote({
+            note: 'First mapping ever',
+            type: 'other',
+            actorId: ADMIN_ID.toHexString(),
+          }),
+        async () => {
+          await unmapped.collection.insertOne({
+            note_key: 'first mapping ever',
+            sample_note: 'First mapping ever',
+            source: 'involve',
+            open: true,
+            sightings: 1,
+            first_seen_at: at(-1),
+            last_seen_at: at(-1),
+            example_conversion_ids: [77],
+          });
+        },
+      ));
+
+    it('27-queue-unmapped-no-conversion-id', () =>
+      step(
+        '27-queue-unmapped-no-conversion-id',
+        call('RejectionReasonService', 'queueUnmapped', { conversionId: null }),
+        async () => {
+          await rejection.queueUnmapped({
+            noteKey: 'no id note',
+            sampleNote: 'No conversion id',
+            source: 'involve',
+            conversionId: undefined,
+          });
+          const row = await unmapped.findOne({ note_key: 'no id note' }).lean();
+          return {
+            sightings: row?.sightings,
+            example_conversion_ids: row?.example_conversion_ids,
+          };
+        },
+      ));
+
+    it('28-list-open-limit-zero', () =>
+      step(
+        '28-list-open-limit-zero',
+        call('RejectionReasonService', 'listOpen', { limit: 0 }),
+        () => rejection.listOpen(0),
+        async () => {
+          await unmapped.collection.insertMany([
+            {
+              note_key: 'only open',
+              sample_note: 'Only open',
+              source: 'involve',
+              sightings: 1,
+              first_seen_at: at(-2),
+              last_seen_at: at(-1),
+              open: true,
+              example_conversion_ids: [1],
+            },
+            {
+              note_key: 'closed only',
+              sample_note: 'Closed only',
+              source: 'involve',
+              sightings: 1,
+              first_seen_at: at(-2),
+              last_seen_at: at(-1),
+              open: false,
+              example_conversion_ids: [],
+            },
+          ]);
+        },
+      ));
+
+    it('29-list-open-limit-above-max', () =>
+      step(
+        '29-list-open-limit-above-max',
+        call('RejectionReasonService', 'listOpen', { limit: 501 }),
+        async () => {
+          const rows = Array.from({ length: 501 }, (_, i) => ({
+            note_key: `max open ${i}`,
+            sample_note: `Max open ${i}`,
+            source: 'involve',
+            sightings: 1,
+            first_seen_at: at(-(501 - i)),
+            last_seen_at: at(-(500 - i)),
+            open: true,
+            example_conversion_ids: [i],
+          }));
+          await unmapped.collection.insertMany(rows);
+          const listed = await rejection.listOpen(501);
+          return { count: listed.length, first: listed[0]?.note_key };
+        },
+      ));
+
+    it('30-list-mapped-limit-above-max', () =>
+      step(
+        '30-list-mapped-limit-above-max',
+        call('RejectionReasonService', 'listMapped', { limit: 501 }),
+        async () => {
+          const rows = Array.from({ length: 501 }, (_, i) => ({
+            note_key: `max mapped ${i}`,
+            type: 'other',
+            mapped_by: 'admin',
+            mapped_at: at(-(501 - i)),
+          }));
+          await maps.collection.insertMany(rows);
+          const listed = await rejection.listMapped(501);
+          return { count: listed.length, first: listed[0]?.note_key };
+        },
+      ));
+
+    it('31-quota-assert-held-brand', () =>
+      step(
+        '31-quota-assert-held-brand',
+        call('InvolveMintQuotaService', 'assertAllows', {
+          userId: QUOTA_USER.toHexString(),
+          merchantId: 42,
+        }),
+        async () => {
+          await quota.assertAllows(QUOTA_USER.toHexString(), 42);
+          return { ok: true };
+        },
+        async () => {
+          await deeplinks.collection.insertMany([
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 40,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 41,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 42,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: QUOTA_USER,
+              merchant_id: 43,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+            {
+              user_id: OTHER,
+              merchant_id: 99,
+              source: 'involve',
+              createdAt: at(-2),
+            },
+          ]);
+        },
+      ));
+
+    it('32-sweep-confirmed-unchanged', () =>
+      step(
+        '32-sweep-confirmed-unchanged',
+        call('MintLedgerRetentionService', 'sweep', { apply: true }),
+        () => retention.sweep({ apply: true, now: RECORDED_AT }),
+        async () => {
+          await seedLiveUsers();
+          await reservations.collection.insertOne(
+            reservation(RES_UNCHANGED, MEMBER, { expires_at: at(60) }) as never,
+          );
+          await conversions.collection.insertOne({
+            user_id: MEMBER,
+            offer_id: 5116,
+            merchant_id: 77,
+            source: 'involve',
+            conversion_status: 'confirmed',
+            datetime_conversion: at(-5),
           });
         },
       ));
@@ -1130,14 +1489,20 @@ describeLocalMongo(
       });
     }
 
-    beforeEach(async () => {
-      pinObjectIds();
-      await seedAdminData();
+    beforeEach(() => {
+      delete process.env.INVOLVE_MINT_QUOTA_CAP;
+      delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
     });
 
-    const httpStep = (name: string, req: RecordedRequest) => {
+    afterEach(() => {
+      delete process.env.INVOLVE_MINT_QUOTA_CAP;
+      delete process.env.INVOLVE_MINT_QUOTA_HIGH_WATER_PCT;
+    });
+
+    const httpStep = async (name: string, req: RecordedRequest) => {
       pinObjectIds();
       setStepClock(name, RECORDED_AT);
+      await seedAdminData();
       return replay(name, req);
     };
 

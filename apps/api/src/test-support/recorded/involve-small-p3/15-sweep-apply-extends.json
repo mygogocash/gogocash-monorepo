@@ -14,14 +14,6 @@
     }
   },
   "effects": {
-    "warnings": [],
-    "unmapped_rejection_notes": [],
-    "rejection_reason_note_maps": [],
-    "affiliate_mint_reservations": [],
-    "users": [],
-    "offers": [],
-    "conversions": [],
-    "deeplinks": [],
     "commands": [
       {
         "op": "find",
@@ -59,10 +51,10 @@
           "_id": {
             "$in": [
               {
-                "$oid": "6398a1000000000000000001"
+                "$oid": "6398a1000000000000000002"
               },
               {
-                "$oid": "6398a1000000000000000002"
+                "$oid": "6398a1000000000000000001"
               }
             ]
           },
@@ -87,8 +79,7 @@
           },
           "offer_id": {
             "$in": [
-              5116,
-              9999
+              5116
             ]
           }
         },
@@ -108,17 +99,17 @@
           "user_id": {
             "$in": [
               {
-                "$oid": "6398a1000000000000000001"
+                "$oid": "6398a1000000000000000002"
               },
               {
-                "$oid": "6398a1000000000000000002"
+                "$oid": "6398a1000000000000000001"
               }
             ]
           },
           "offer_id": {
             "$in": [
               5116,
-              9999
+              77
             ]
           },
           "source": {
@@ -159,7 +150,7 @@
         "op": "update",
         "collection": "affiliate_mint_reservations",
         "filter": {
-          "_id": "6398c1000000000000000001",
+          "_id": "6398c1000000000000000094",
           "status": "committed",
           "expires_at": {
             "$gt": {
@@ -181,7 +172,7 @@
         "op": "update",
         "collection": "affiliate_mint_reservations",
         "filter": {
-          "_id": "6398c1000000000000000009",
+          "_id": "6398c1000000000000000001",
           "status": "committed",
           "expires_at": {
             "$gt": {
@@ -198,99 +189,75 @@
         },
         "upsert": false,
         "multi": false
-      },
-      {
-        "op": "find",
-        "collection": "unmapped_rejection_notes",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "rejection_reason_note_maps",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "affiliate_mint_reservations",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "users",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "offers",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "conversions",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "deeplinks",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
       }
     ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": "6398c1000000000000000001",
+          "source": "involve",
+          "status": "committed",
+          "user_id": {
+            "$oid": "6398a1000000000000000001"
+          },
+          "offer_id": 5116,
+          "merchant_id": 77,
+          "destination_url": "https://recorded.example.test/involve-small-p3",
+          "destination_hash": "6398c1000000000000000001",
+          "owner_token": "recorded-owner",
+          "attempt_token": "recorded-attempt",
+          "lease_expires_at": {
+            "$date": "2026-11-24T05:00:00.000Z"
+          },
+          "created_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": "6398c1000000000000000094",
+          "source": "involve",
+          "status": "committed",
+          "user_id": {
+            "$oid": "6398a1000000000000000002"
+          },
+          "offer_id": 5116,
+          "merchant_id": 77,
+          "destination_url": "https://recorded.example.test/involve-small-p3",
+          "destination_hash": "6398c1000000000000000094",
+          "owner_token": "recorded-owner",
+          "attempt_token": "recorded-attempt",
+          "lease_expires_at": {
+            "$date": "2026-11-24T05:00:00.000Z"
+          },
+          "created_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "updated_at": {
+            "$date": "2026-08-26T05:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2026-11-29T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
     "opsAlertCalls": []
   }
 }

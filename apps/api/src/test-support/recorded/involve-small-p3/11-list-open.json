@@ -7,39 +7,118 @@
   "output": {
     "result": [
       {
-        "note_key": "open newest",
-        "sample_note": "Open newest",
+        "note_key": "open note 1",
+        "sample_note": "Open note 1",
         "source": "involve",
         "sightings": 1,
-        "first_seen_at": "2026-11-20T05:00:00.000Z",
+        "first_seen_at": "2026-11-11T05:00:00.000Z",
         "last_seen_at": "2026-11-21T05:00:00.000Z",
         "example_conversion_ids": [
           1
         ]
       },
       {
-        "note_key": "open older",
-        "sample_note": "Open older",
+        "note_key": "open note 2",
+        "sample_note": "Open note 2",
+        "source": "involve",
+        "sightings": 2,
+        "first_seen_at": "2026-11-21T05:00:00.000Z",
+        "last_seen_at": "2026-11-20T05:00:00.000Z",
+        "example_conversion_ids": [
+          2
+        ]
+      },
+      {
+        "note_key": "open note 3",
+        "sample_note": "Open note 3",
         "source": "involve",
         "sightings": 3,
+        "first_seen_at": "2026-11-09T05:00:00.000Z",
+        "last_seen_at": "2026-11-19T05:00:00.000Z",
+        "example_conversion_ids": [
+          3
+        ]
+      },
+      {
+        "note_key": "open note 4",
+        "sample_note": "Open note 4",
+        "source": "involve",
+        "sightings": 4,
+        "first_seen_at": "2026-11-08T05:00:00.000Z",
+        "last_seen_at": "2026-11-18T05:00:00.000Z",
+        "example_conversion_ids": [
+          4
+        ]
+      },
+      {
+        "note_key": "open note 5",
+        "sample_note": "Open note 5",
+        "source": "involve",
+        "sightings": 5,
+        "first_seen_at": "2026-11-07T05:00:00.000Z",
+        "last_seen_at": "2026-11-17T05:00:00.000Z",
+        "example_conversion_ids": [
+          5
+        ]
+      },
+      {
+        "note_key": "open note 6",
+        "sample_note": "Open note 6",
+        "source": "involve",
+        "sightings": 6,
+        "first_seen_at": "2026-11-06T05:00:00.000Z",
+        "last_seen_at": "2026-11-16T05:00:00.000Z",
+        "example_conversion_ids": [
+          6
+        ]
+      },
+      {
+        "note_key": "open note 7",
+        "sample_note": "Open note 7",
+        "source": "involve",
+        "sightings": 7,
+        "first_seen_at": "2026-11-05T05:00:00.000Z",
+        "last_seen_at": "2026-11-15T05:00:00.000Z",
+        "example_conversion_ids": [
+          7
+        ]
+      },
+      {
+        "note_key": "open note 8",
+        "sample_note": "Open note 8",
+        "source": "involve",
+        "sightings": 8,
+        "first_seen_at": "2026-11-04T05:00:00.000Z",
+        "last_seen_at": "2026-11-14T05:00:00.000Z",
+        "example_conversion_ids": [
+          8
+        ]
+      },
+      {
+        "note_key": "open note 9",
+        "sample_note": "Open note 9",
+        "source": "involve",
+        "sightings": 9,
+        "first_seen_at": "2026-11-03T05:00:00.000Z",
+        "last_seen_at": "2026-11-13T05:00:00.000Z",
+        "example_conversion_ids": [
+          9
+        ]
+      },
+      {
+        "note_key": "open note 10",
+        "sample_note": "Open note 10",
+        "source": "involve",
+        "sightings": 10,
         "first_seen_at": "2026-11-02T05:00:00.000Z",
         "last_seen_at": "2026-11-12T05:00:00.000Z",
         "example_conversion_ids": [
-          2,
-          3
+          10
         ]
       }
     ]
   },
   "effects": {
-    "warnings": [],
-    "unmapped_rejection_notes": [],
-    "rejection_reason_note_maps": [],
-    "affiliate_mint_reservations": [],
-    "users": [],
-    "offers": [],
-    "conversions": [],
-    "deeplinks": [],
     "commands": [
       {
         "op": "find",
@@ -55,99 +134,16 @@
           ]
         ],
         "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "unmapped_rejection_notes",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "rejection_reason_note_maps",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "affiliate_mint_reservations",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "users",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "offers",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "conversions",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
-      },
-      {
-        "op": "find",
-        "collection": "deeplinks",
-        "filter": {},
-        "limit": null,
-        "sort": [
-          [
-            "_id",
-            1
-          ]
-        ],
-        "projection": null
       }
     ],
+    "warnings": [],
+    "unmapped_rejection_notes": [],
+    "rejection_reason_note_maps": [],
+    "affiliate_mint_reservations": [],
+    "users": [],
+    "offers": [],
+    "conversions": [],
+    "deeplinks": [],
     "opsAlertCalls": []
   }
 }

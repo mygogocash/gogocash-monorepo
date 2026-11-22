@@ -6,17 +6,17 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "189",
+      "content-length": "192",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"bd-44/EnRx/iCqCf+19RNmgrLwb+0o\"",
+      "etag": "W/\"c0-654MfFSY/U2YVGhgYm+HTtPS21M\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "cap": 10,
+      "cap": 1000,
       "used": 1,
-      "used_pct": 10,
+      "used_pct": 0.1,
       "warn_pct": 70,
-      "high_water_pct": 80,
+      "high_water_pct": 85,
       "rationing": false,
       "window_days": 30,
       "floors": {
