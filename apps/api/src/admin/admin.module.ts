@@ -79,6 +79,7 @@ import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
+import { MISSING_ORDERS_PORT_PROVIDER } from './missing-orders/missing-orders.mongo.adapter';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
@@ -709,6 +710,10 @@ import {
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
     MissingOrdersService,
+    // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
+    // User, Conversion and FeeRate models). Each hand-off and note runs in
+    // TRANSACTION_PORT_PROVIDER, listed below.
+    MISSING_ORDERS_PORT_PROVIDER,
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,

@@ -103,7 +103,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
-import { SpendImportService } from 'src/spend/spend-import.service';
+import { SpendDataErasureService } from './spend-data-erasure.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -418,7 +418,15 @@ export class UserService {
     @Optional()
     @Inject(QuestOutboxPort)
     private readonly questOutboxPort: QuestOutboxPort | null = null,
-    @Optional() private readonly spendImport?: SpendImportService,
+    /**
+     * #6834 step 2: the member's GoGoSpend rows and Salt Edge customer,
+     * erased with the account. The Spend routes are gone but the data stays,
+     * so this still runs. Optional only so the specs that build this service
+     * by hand keep compiling; the module graph always supplies it (pinned by
+     * spend-data-erasure.wiring.spec.ts), and the erasure sweep refuses to
+     * erase an account without it rather than skip the Spend rows.
+     */
+    @Optional() private readonly spendDataErasure?: SpendDataErasureService,
     @Optional()
     private readonly pdpaExportRetention?: PdpaExportRetentionService,
     @Optional() private readonly productAccess?: ProductAccessService,
@@ -3235,7 +3243,13 @@ export class UserService {
       }
 
       try {
-        await this.spendImport?.purgeForUser(user._id);
+        // #6834 step 2: never skipped. Without the Spend erasure the account
+        // is retried next run, not erased with its Spend rows and Salt Edge
+        // customer left behind.
+        if (!this.spendDataErasure) {
+          throw new Error('SpendDataErasureService is not provided');
+        }
+        await this.spendDataErasure.purgeForUser(user._id);
       } catch (error) {
         this.deletionLogger.error(
           `Spend diary purge failed for user ${userIdHex} — retrying next run`,
