@@ -27,10 +27,48 @@ import {
   REFERRAL_PURCHASE_WINDOW_DAYS,
   referralJoinedAlreadyPaid,
 } from './quest-task-progress.service';
+import { MongoQuestTaskAwardsAdapter } from './quest-task-awards.mongo.adapter';
 import {
   buildReferralAttributionRepairedOutboxDoc,
   buildReferralPhoneVerifiedOutboxDoc,
 } from './referral-phone-verified-recovery';
+
+/** The spec still lists models in the old constructor order. */
+function progressServiceFromModels(
+  quest: unknown,
+  user: unknown,
+  membership: unknown,
+  point: unknown,
+  ingestion: unknown,
+  progress: unknown,
+  contribution: unknown,
+  conversion: unknown,
+  fx: unknown,
+  hook: unknown,
+  revenueCat: unknown,
+  claims?: unknown,
+  v2StartLine?: unknown,
+  brand?: unknown,
+) {
+  return new QuestTaskProgressService(
+    new MongoQuestTaskAwardsAdapter(
+      quest as never,
+      user as never,
+      membership as never,
+      point as never,
+      ingestion as never,
+      progress as never,
+      contribution as never,
+      conversion as never,
+      claims as never,
+      brand as never,
+    ),
+    fx as never,
+    hook as never,
+    revenueCat as never,
+    v2StartLine as never,
+  );
+}
 
 describe('QuestTaskProgressService pure contracts', () => {
   describe('membership audience validity at immutable event time', () => {
@@ -753,7 +791,7 @@ describe('QuestTaskProgressService pure contracts', () => {
     const brandModel = {
       find: jest.fn(() => ({ select: () => ({ lean: brandLean }) })),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       { find: jest.fn().mockReturnValue(chain) } as never,
       {} as never,
       {} as never,
@@ -992,7 +1030,7 @@ describe('QuestTaskProgressService pure contracts', () => {
       }),
     };
     const progressModel = { find: jest.fn().mockResolvedValue([]) };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       questModel as never,
       {} as never,
       membershipModel as never,
@@ -1134,7 +1172,7 @@ describe('friend_referral pays in two halves (#2352)', () => {
       create: jest.fn().mockResolvedValue([{}]),
     };
     const failureHook = { afterStage: jest.fn().mockResolvedValue(undefined) };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       questModel as never,
       userModel as never,
       membershipModel as never,
@@ -1632,7 +1670,7 @@ function memoryEngine(
     // The per-inviter lock (acquireAwardCapacity).
     updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
   };
-  const service = new QuestTaskProgressService(
+  const service = progressServiceFromModels(
     {
       find: jest.fn().mockResolvedValue(Array.isArray(quest) ? quest : [quest]),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
@@ -2972,19 +3010,22 @@ describe('reversing a plain task award pays back its ad double (#4012)', () => {
     expect(engine.points.findOne).toHaveBeenCalledWith(
       pointLedgerKeyFilter(`ad_double:v1:${identity}`),
       null,
-      { session: SESSION },
+      undefined,
     );
     // The award's compensation keeps the service's existing bare filter; the
-    // double's reversal is written through the indexed key filter.
+    // double's reversal is written through the indexed key filter. This
+    // stand-in session has no open transaction, so the helper sees no session
+    // and omits the option. A real session is the recording's inTransaction
+    // flag and the rollback spec.
     expect(engine.points.updateOne).toHaveBeenCalledWith(
       { idempotency_key: `${identity}:epoch:0:compensation` },
       expect.anything(),
-      expect.objectContaining({ session: SESSION }),
+      expect.objectContaining({ session: undefined }),
     );
     expect(engine.points.updateOne).toHaveBeenCalledWith(
       pointLedgerKeyFilter(`ad_double:v1:${identity}:compensation`),
       expect.anything(),
-      expect.objectContaining({ session: SESSION }),
+      { upsert: true },
     );
     const net = engine.points.rows
       .filter((row) => String(row.idempotency_key).includes(identity))
@@ -3318,7 +3359,7 @@ describe('the purchased half looks up quests by the friend join date (#2352)', (
       find: jest.fn().mockResolvedValue([]),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       questModel as never,
       {
         findById: jest.fn().mockResolvedValue({
@@ -3433,7 +3474,7 @@ describe('customer referral progress counts friends, not rows (#2349)', () => {
       sort: () => chain,
       populate: () => Promise.resolve([quest]),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       { find: jest.fn().mockReturnValue(chain) } as never,
       {} as never,
       {} as never,
@@ -3552,7 +3593,7 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
         })),
       ),
     };
-    const service = new QuestTaskProgressService(
+    const service = progressServiceFromModels(
       { find: jest.fn().mockReturnValue(questQuery) } as never,
       {} as never,
       {} as never,

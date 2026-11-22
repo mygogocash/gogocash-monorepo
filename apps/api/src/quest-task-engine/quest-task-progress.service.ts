@@ -1,36 +1,30 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, isValidObjectId, Model, Types } from 'mongoose';
+import { ClientSession, isValidObjectId, Types } from 'mongoose';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import {
   CanonicalQuestTask,
   canonicalizeStoredQuestTask,
   QuestTaskProgressResponse,
 } from 'src/point/quest-task.contract';
-import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
 import { parseQuestTaskAwardKey } from 'src/ads/rewarded-ads-double';
 import { displayOnlyLedgerPrefix } from 'src/partner/partner-program.contract';
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { isPositiveReferralCap } from 'src/point/quest-revision-readiness';
-import { Point } from 'src/point/schemas/point.schema';
-import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { Quest } from 'src/point/schemas/quest.schema';
 import {
   customerOfferName,
-  loadLinkedBrandNames,
   type LinkedBrandNames,
 } from 'src/offer/customer-offer-names';
-import { User } from 'src/user/schemas/user.schema';
 import {
   MERGE_FAMILY_LINK_PROJECTION,
   MERGED_LIST_PROJECTION,
   MergedAccountUnresolvedError,
   mergeFamilyIds,
-  rawMergeLinkLoader,
   resolveMergedUserId,
+  type MergeLinkLoader,
   type MergeLinkRow,
   type MergedListRow,
 } from 'src/user/merged-account';
-import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
 import {
   friendHasVerifiedPhone,
@@ -39,7 +33,6 @@ import {
   referralV2AppliesToFriend,
   type ReferralV2StartLineProvider,
 } from './referral-v2';
-import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { resolveGoGoPassQuestBonusLedger } from 'src/customer-billing/gogopass-benefits';
 import {
   revenueCatHistoricalBenefitMembershipFilter,
@@ -49,7 +42,8 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
+import { NOT_MERGED } from 'src/user/merged-account-lock';
+import { QuestTaskAwardsPort, type AwardTx } from './quest-task-awards.port';
 
 import { QuestEngineFailureInjectionHook } from './quest-engine-failure-injection.hook';
 import { canonicalConversionIdentity } from './conversion-provider-identity';
@@ -63,23 +57,7 @@ import {
   transitionQuestProgress,
   QuestProgressState,
 } from './quest-progress-state';
-import {
-  QuestContribution,
-  QuestContributionDocument,
-} from './schemas/quest-contribution.schema';
-import {
-  QuestConversionState,
-  QuestConversionStateDocument,
-} from './schemas/quest-conversion-state.schema';
-import {
-  QuestEventIngestion,
-  QuestEventIngestionDocument,
-} from './schemas/quest-event-ingestion.schema';
 import { QuestOutboxDocument } from './schemas/quest-outbox.schema';
-import {
-  QuestTaskProgress,
-  QuestTaskProgressDocument,
-} from './schemas/quest-task-progress.schema';
 
 type ConversionEventPayload = {
   event_type: string;
@@ -777,32 +755,12 @@ function referralFriendKey(row: {
 @Injectable()
 export class QuestTaskProgressService {
   constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<QuestDocument>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
-    @InjectModel(QuestEventIngestion.name)
-    private readonly ingestionModel: Model<QuestEventIngestionDocument>,
-    @InjectModel(QuestTaskProgress.name)
-    private readonly progressModel: Model<QuestTaskProgressDocument>,
-    @InjectModel(QuestContribution.name)
-    private readonly contributionModel: Model<QuestContributionDocument>,
-    @InjectModel(QuestConversionState.name)
-    private readonly conversionStateModel: Model<QuestConversionStateDocument>,
+    private readonly awards: QuestTaskAwardsPort,
     @Inject(QUEST_FX_RATE_PROVIDER)
     private readonly fx: QuestFxRateProvider,
     private readonly failureHook: QuestEngineFailureInjectionHook,
     @Inject(REVENUECAT_OPTIONS)
     private readonly revenueCatOptions: RevenueCatOptions,
-    /**
-     * #2819 C2 — the record of how an inviter was established after sign-up.
-     * Optional so a module that does not register it keeps paying exactly as
-     * before (see `restsOnInviterWord`).
-     */
-    @Optional()
-    @InjectModel(ReferralClaim.name)
-    private readonly referralClaimModel?: Model<ReferralClaim>,
     /**
      * #2586 — when REFERRAL_V2_ENABLED was first seen on. Optional: without it
      * there is no line, and every friend stays on the old rules.
@@ -810,15 +768,22 @@ export class QuestTaskProgressService {
     @Optional()
     @Inject(REFERRAL_V2_START_LINE_PROVIDER)
     private readonly referralV2StartLine?: ReferralV2StartLineProvider,
-    /**
-     * #2839 (#2872): names a task's shop after its linked Brand on the customer
-     * progress read. Optional: without it names are only stripped of programme
-     * text. quest-task-engine.brand-model.module.spec pins it.
-     */
-    @Optional()
-    @InjectModel(Brand.name)
-    private readonly brandModel?: Model<Brand>,
   ) {}
+
+  /**
+   * A token for a transaction the caller already opened. A missing session,
+   * or a stand-in that has no open transaction, stays `null`: the adapter
+   * then passes `{ session: undefined }`, which is what those calls sent
+   * before the move.
+   */
+  private awardTx(session?: ClientSession): AwardTx {
+    if (!session) return null;
+    const probe = session as { inTransaction?: () => boolean };
+    if (typeof probe.inTransaction === 'function' && probe.inTransaction()) {
+      return mongoTokenFor(session);
+    }
+    return null;
+  }
 
   /** Cached once drawn: the line is written once and never moves. */
   private referralV2Line: Date | null = null;
@@ -863,9 +828,12 @@ export class QuestTaskProgressService {
     if (!isReferralV2Enabled()) return null;
     const friendId = objectId(payload.user_id);
     if (!friendId || !objectId(payload.referrer_id)) return null;
-    const friend = (await this.userModel.findById(friendId, null, {
-      session,
-    })) as unknown as { createdAt?: unknown } | null;
+    const friend = (await this.awards.userFindById(
+      friendId,
+      null,
+      this.awardTx(session),
+      false,
+    )) as unknown as { createdAt?: unknown } | null;
     const joinedAt = validDate(friend?.createdAt);
     return (await this.referralV2Applies(joinedAt)) ? joinedAt : null;
   }
@@ -895,10 +863,9 @@ export class QuestTaskProgressService {
     const sourceType = String(outbox.source_type);
     const sourceEventId = String(outbox.source_event_id);
     const payload = (outbox.payload ?? {}) as Record<string, unknown>;
-    const existing = await this.ingestionModel.findOne(
+    const existing = await this.awards.ingestionFindOne(
       { source_type: sourceType, source_event_id: sourceEventId },
-      null,
-      { session },
+      this.awardTx(session),
     );
     if (
       existing &&
@@ -907,21 +874,19 @@ export class QuestTaskProgressService {
       return { duplicate: true, ...(existing.outcome ?? {}) };
     }
     if (!existing) {
-      await this.ingestionModel.create(
-        [
-          {
-            source_type: sourceType,
-            source_event_id: sourceEventId,
-            status: 'processing',
-          },
-        ],
-        { session },
+      await this.awards.ingestionCreate(
+        {
+          source_type: sourceType,
+          source_event_id: sourceEventId,
+          status: 'processing',
+        },
+        this.awardTx(session),
       );
     } else {
-      await this.ingestionModel.updateOne(
+      await this.awards.ingestionUpdateOne(
         { _id: existing._id },
         { $set: { status: 'processing' }, $unset: { error_code: 1 } },
-        { session },
+        this.awardTx(session),
       );
     }
     await this.failureHook.afterStage('after_ingestion_claim');
@@ -952,7 +917,7 @@ export class QuestTaskProgressService {
     // `close` removes a quest from customer-facing discovery but is not an
     // economic cutoff. A conversion purchased inside the immutable campaign
     // window may approve, reverse, or correct after the campaign is closed.
-    const candidates = await this.questModel.find(
+    const candidates = (await this.awards.questFind(
       {
         reward_model: 'task_v2',
         publication_status: { $ne: 'draft' },
@@ -961,9 +926,8 @@ export class QuestTaskProgressService {
           end_date: { $gte: anchor },
         })),
       },
-      null,
-      { session },
-    );
+      this.awardTx(session),
+    )) as Array<Quest & { _id: Types.ObjectId }>;
     const outcomes: Array<Record<string, unknown>> = [];
     for (const candidate of candidates) {
       const quest = await this.adoptQuestRevision(candidate, session);
@@ -1010,7 +974,7 @@ export class QuestTaskProgressService {
         ) {
           continue;
         }
-        const audienceEligible = await this.isAudienceEligible(
+        const audienceEligible = await this.isAudienceEligibleInSession(
           quest,
           effect.beneficiaryId,
           selectionAt,
@@ -1035,24 +999,24 @@ export class QuestTaskProgressService {
 
     const status = outcomes.length > 0 ? 'completed' : 'ignored';
     const outcome = { effects: outcomes, effect_count: outcomes.length };
-    await this.ingestionModel.updateOne(
+    await this.awards.ingestionUpdateOne(
       { source_type: sourceType, source_event_id: sourceEventId },
       { $set: { status, outcome, completed_at: new Date() } },
-      { session },
+      this.awardTx(session),
     );
     await this.failureHook.afterStage('after_outcome_update');
     return outcome;
   }
 
   private async adoptQuestRevision(
-    candidate: QuestDocument,
+    candidate: Quest & { _id: Types.ObjectId },
     session: ClientSession,
-  ): Promise<QuestDocument> {
+  ): Promise<Quest & { _id: Types.ObjectId }> {
     let quest = candidate;
     for (let attempts = 0; attempts < 5; attempts += 1) {
       if (quest.task_v2_state_frozen_at) return quest;
       const revision = Number(quest.config_revision ?? 0);
-      const adopted = await this.questModel.updateOne(
+      const adopted = await this.awards.questUpdateOne(
         {
           _id: quest._id,
           reward_model: 'task_v2',
@@ -1071,7 +1035,7 @@ export class QuestTaskProgressService {
             task_v2_state_frozen_reason: 'outbox',
           },
         },
-        { session },
+        this.awardTx(session),
       );
       if (adopted.matchedCount === 1) {
         quest.task_v2_state_frozen_at = new Date();
@@ -1079,9 +1043,10 @@ export class QuestTaskProgressService {
         quest.task_v2_state_frozen_reason = 'outbox';
         return quest;
       }
-      const current = await this.questModel.findById(quest._id, null, {
-        session,
-      });
+      const current = (await this.awards.questFindById(
+        quest._id,
+        this.awardTx(session),
+      )) as (Quest & { _id: Types.ObjectId }) | null;
       if (!current) throw new Error(`Quest ${String(quest._id)} disappeared.`);
       quest = current;
     }
@@ -1105,9 +1070,12 @@ export class QuestTaskProgressService {
     const current = (payload.current ?? {}) as Record<string, unknown>;
     const userId = objectId(current.user_id);
     if (!userId) return null;
-    const buyer = (await this.userModel.findById(userId, null, {
-      session,
-    })) as unknown as { referred_by?: string; createdAt?: unknown } | null;
+    const buyer = (await this.awards.userFindById(
+      userId,
+      null,
+      this.awardTx(session),
+      false,
+    )) as unknown as { referred_by?: string; createdAt?: unknown } | null;
     if (!buyer?.referred_by) return null;
     return validDate(buyer.createdAt);
   }
@@ -1169,14 +1137,14 @@ export class QuestTaskProgressService {
       // row this quest's own cap refused, or one refused in an overlapping
       // quest (at its cap, or with none configured), paid nothing, so it must
       // not stand in for a payment here (#2819 C6).
-      const priorAward = await this.progressModel.findOne(
+      const priorAward = await this.awards.progressFindOne(
         {
           progress_scope_key: scopeKey,
           quest_id: { $ne: quest._id },
           ...this.everAwardedFilter(),
         },
         null,
-        { session },
+        this.awardTx(session),
       );
       if (referralJoinedAlreadyPaid(priorAward, quest._id)) return null;
       if (
@@ -1287,9 +1255,12 @@ export class QuestTaskProgressService {
     const pinnedFriend = pin == null ? null : objectId(pin);
     if (pin != null && !pinnedFriend) return null;
     const friendId = pinnedFriend ?? userId;
-    const referee = (await this.userModel.findById(friendId, null, {
-      session,
-    })) as unknown as {
+    const referee = (await this.awards.userFindById(
+      friendId,
+      null,
+      this.awardTx(session),
+      false,
+    )) as unknown as {
       referred_by?: string;
       createdAt?: unknown;
       referral_window_days?: number;
@@ -1308,10 +1279,11 @@ export class QuestTaskProgressService {
     const inviterRows = new Map<string, MergeLinkRow>();
     try {
       beneficiaryId = await resolveMergedUserId(inviterId, async (id) => {
-        const row = (await this.userModel.findById(
+        const row = (await this.awards.userFindById(
           id,
           MERGE_FAMILY_LINK_PROJECTION,
-          { lean: true, session },
+          this.awardTx(session),
+          true,
         )) as unknown as MergeLinkRow | null;
         if (row) inviterRows.set(id.toHexString(), row);
         return row;
@@ -1319,7 +1291,9 @@ export class QuestTaskProgressService {
       if (pinnedFriend) {
         friendKeptId = await resolveMergedUserId(
           pinnedFriend,
-          rawMergeLinkLoader(this.userModel, session),
+          this.awards.mergeLinkLoader(
+            this.awardTx(session),
+          ) as MergeLinkLoader<MergeLinkRow>,
         );
       }
     } catch (error) {
@@ -1372,14 +1346,14 @@ export class QuestTaskProgressService {
     if (
       (((await this.referralV2Applies(joinedAt)) &&
         referralJoinedAlreadyPaid(
-          await this.progressModel.findOne(
+          await this.awards.progressFindOne(
             {
               progress_scope_key: scopeKey,
               quest_id: { $ne: quest._id },
               ...this.everAwardedFilter(),
             },
             null,
-            { session },
+            this.awardTx(session),
           ),
           quest._id,
         )) ||
@@ -1437,9 +1411,12 @@ export class QuestTaskProgressService {
     session: ClientSession,
   ): Promise<boolean> {
     if (!isReferralV2Enabled()) return true;
-    const friend = (await this.userModel.findById(refereeId, null, {
-      session,
-    })) as unknown as {
+    const friend = (await this.awards.userFindById(
+      refereeId,
+      null,
+      this.awardTx(session),
+      false,
+    )) as unknown as {
       createdAt?: unknown;
       verified_phone_e164?: unknown;
     } | null;
@@ -1476,9 +1453,12 @@ export class QuestTaskProgressService {
     session: ClientSession,
     family: readonly Types.ObjectId[] = [referrerId],
   ): Promise<boolean> {
-    const friend = (await this.userModel.findById(refereeId, null, {
-      session,
-    })) as unknown as { referred_by?: unknown; createdAt?: unknown } | null;
+    const friend = (await this.awards.userFindById(
+      refereeId,
+      null,
+      this.awardTx(session),
+      false,
+    )) as unknown as { referred_by?: unknown; createdAt?: unknown } | null;
     if (!objectId(friend?.referred_by)?.equals(referrerId)) return false;
     const joinedAt = validDate(friend?.createdAt);
     const questStart = validDate(quest.start_date);
@@ -1501,17 +1481,21 @@ export class QuestTaskProgressService {
   ): Promise<Types.ObjectId[]> {
     const own =
       row ??
-      ((await this.userModel.findById(inviterId, MERGE_FAMILY_LINK_PROJECTION, {
-        lean: true,
-        session,
-      })) as unknown as MergeLinkRow | null);
+      ((await this.awards.userFindById(
+        inviterId,
+        MERGE_FAMILY_LINK_PROJECTION,
+        this.awardTx(session),
+        true,
+      )) as unknown as MergeLinkRow | null);
     if (!own) return [inviterId];
     const family = await mergeFamilyIds(
       { ...own, _id: inviterId },
       async (ids) =>
-        (await this.userModel
-          .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { session })
-          .lean()) as unknown as MergedListRow[],
+        (await this.awards.userFindLean(
+          { _id: { $in: ids } },
+          MERGED_LIST_PROJECTION,
+          this.awardTx(session),
+        )) as unknown as MergedListRow[],
     );
     return family.length > 0 ? family : [inviterId];
   }
@@ -1533,10 +1517,10 @@ export class QuestTaskProgressService {
       .slice(1)
       .map((id) => referralScopeKey(id, refereeId, stage));
     if (keys.length === 0) return false;
-    const paid = await this.progressModel.findOne(
+    const paid = await this.awards.progressFindOne(
       { progress_scope_key: { $in: keys }, ...this.everAwardedFilter() },
       null,
-      { session },
+      this.awardTx(session),
     );
     return Boolean(paid);
   }
@@ -1562,14 +1546,11 @@ export class QuestTaskProgressService {
     inviters: readonly Types.ObjectId[],
     session: ClientSession,
   ): Promise<boolean> {
-    if (!this.referralClaimModel) return false;
-    const claims = await this.referralClaimModel
-      .find(
-        { claimant_id: friendId, status: 'approved' },
-        'decided_by evidence inviter_id status',
-        { session },
-      )
-      .lean();
+    const claims = await this.awards.approvedClaims(
+      friendId,
+      this.awardTx(session),
+    );
+    if (!claims) return false;
     return attributionRestsOnInviterWord(
       claims as unknown as Record<string, unknown>[],
       inviters.map((id) => id.toHexString()),
@@ -1589,7 +1570,7 @@ export class QuestTaskProgressService {
     scopeKey: string,
     session: ClientSession,
   ): Promise<boolean> {
-    const row = await this.progressModel.findOne(
+    const row = await this.awards.progressFindOne(
       {
         quest_id: questId,
         task_key: taskKey,
@@ -1597,7 +1578,7 @@ export class QuestTaskProgressService {
         active_award: true,
       },
       { _id: 1 },
-      { session },
+      this.awardTx(session),
     );
     return Boolean(row);
   }
@@ -1615,13 +1596,13 @@ export class QuestTaskProgressService {
   ): Promise<AwardRefusal | null> {
     // #4336 (#5199 review M2): a merged beneficiary is not locked, so its
     // award is refused (the transaction aborts), never written to it.
-    const locked = await this.userModel.updateOne(
+    const locked = await this.awards.userUpdateOne(
       { _id: beneficiaryId, ...NOT_MERGED },
       { $inc: { quest_task_award_lock_seq: 1 } },
-      { session },
+      this.awardTx(session),
     );
     if (locked.matchedCount !== 1) {
-      await refuseIfMerged(this.userModel, beneficiaryId, session);
+      await this.awards.refuseMerged(beneficiaryId, this.awardTx(session));
       throw new Error('Quest award-cap beneficiary lock was not acquired.');
     }
 
@@ -1631,14 +1612,14 @@ export class QuestTaskProgressService {
 
     const awardCap = quest.reward_caps?.max_awards_per_user;
     if (awardCap !== null && awardCap !== undefined) {
-      const awards = await this.progressModel.countDocuments(
+      const awards = await this.awards.progressCount(
         {
           quest_id: quest._id,
           beneficiary_user_id: beneficiaryId,
           task_type: { $ne: 'brand_purchase' },
           ...this.everAwardedFilter(),
         },
-        { session },
+        this.awardTx(session),
       );
       if (awards >= awardCap) return 'max_awards_per_user';
     }
@@ -1688,7 +1669,7 @@ export class QuestTaskProgressService {
     const cap = quest.reward_caps?.max_referrals_per_user;
     if (!isPositiveReferralCap(cap)) return 'max_referrals_per_user_missing';
     if (!refereeId) return 'max_referrals_per_user';
-    const counted = await this.progressModel.distinct(
+    const counted = await this.awards.progressDistinct(
       'referee_user_id',
       {
         quest_id: quest._id,
@@ -1697,7 +1678,7 @@ export class QuestTaskProgressService {
         referee_user_id: { $exists: true },
         ...this.everAwardedFilter(),
       },
-      { session },
+      this.awardTx(session),
     );
     if (counted.some((friend) => String(friend) === refereeId.toHexString())) {
       return null;
@@ -1709,18 +1690,35 @@ export class QuestTaskProgressService {
     quest: Quest & { _id: Types.ObjectId },
     userId: Types.ObjectId,
     at: Date,
-    session?: ClientSession,
+  ) {
+    return this.audienceEligible(quest, userId, at, null);
+  }
+
+  private async isAudienceEligibleInSession(
+    quest: Quest & { _id: Types.ObjectId },
+    userId: Types.ObjectId,
+    at: Date,
+    session: ClientSession,
+  ) {
+    return this.audienceEligible(quest, userId, at, this.awardTx(session));
+  }
+
+  private async audienceEligible(
+    quest: Quest & { _id: Types.ObjectId },
+    userId: Types.ObjectId,
+    at: Date,
+    tx: AwardTx,
   ) {
     if (quest.audience?.kind !== 'membership_tiers') return true;
     const tierIds = canonicalAudienceTierIds(quest.audience.tier_ids);
     if (!tierIds) return false;
-    const membership = (await this.membershipModel.findOne(
+    const membership = (await this.awards.membershipFindOne(
       {
         user_id: userId,
         tier_id: { $in: tierIds.map((tierId) => new Types.ObjectId(tierId)) },
       },
-      null,
-      session ? { session } : {},
+      tx,
+      'empty',
     )) as unknown as MembershipAudienceRecord | null;
     return membershipQualifiesAt(membership, tierIds, at);
   }
@@ -1749,9 +1747,20 @@ export class QuestTaskProgressService {
       task_key: task.task_key,
       progress_scope_key: scopeKey,
     };
-    const previousProgress = await this.progressModel.findOne(identity, null, {
-      session,
-    });
+    const previousProgress = (await this.awards.progressFindOne(
+      identity,
+      null,
+      this.awardTx(session),
+    )) as {
+      _id?: unknown;
+      current_value?: number;
+      target_value?: number;
+      completed?: boolean;
+      active_award?: boolean;
+      award_epoch: number;
+      active_awarded_points?: unknown;
+      active_gogopass_bonus_points?: unknown;
+    } | null;
     // Non-conversion events (account_registration, partner_action) each move
     // progress by exactly 1 unit per event — every downstream branch that used
     // to hardcode `account_registration ? 1 : 0` needs partner_action here or
@@ -1772,11 +1781,17 @@ export class QuestTaskProgressService {
         ...identity,
         conversion_identity: conversionIdentity,
       };
-      const priorState = await this.conversionStateModel.findOne(
+      const priorState = (await this.awards.conversionFindOne(
         stateIdentity,
         null,
-        { session },
-      );
+        this.awardTx(session),
+      )) as {
+        _id?: unknown;
+        high_water_version?: unknown;
+        active_thb_minor?: unknown;
+        active_value?: unknown;
+        ever_audience_qualified?: unknown;
+      } | null;
       if (
         priorState &&
         transitionVersion <= Number(priorState.high_water_version)
@@ -1791,7 +1806,7 @@ export class QuestTaskProgressService {
         priorState &&
         priorState.ever_audience_qualified !== true &&
         previousActiveValue <= 0
-          ? await this.contributionModel.findOne(
+          ? await this.awards.contributionFindOne(
               {
                 ...identity,
                 source_type: 'affiliate_conversion',
@@ -1799,7 +1814,7 @@ export class QuestTaskProgressService {
                 delta_value: { $gt: 0 },
               },
               { _id: 1 },
-              { session },
+              this.awardTx(session),
             )
           : null;
       // Active value and historical positive contribution are compatibility
@@ -1863,7 +1878,7 @@ export class QuestTaskProgressService {
             : {}),
         };
       }
-      const conversionStateWrite = await this.conversionStateModel.updateOne(
+      const conversionStateWrite = await this.awards.conversionUpdateOne(
         priorState
           ? {
               _id: priorState._id,
@@ -1883,7 +1898,8 @@ export class QuestTaskProgressService {
               : {}),
           },
         },
-        { upsert: !priorState, session },
+        this.awardTx(session),
+        !priorState,
       );
       if (
         conversionStateWrite.matchedCount !== 1 &&
@@ -1896,20 +1912,18 @@ export class QuestTaskProgressService {
       await this.failureHook.afterStage('after_high_water');
     }
 
-    await this.contributionModel.create(
-      [
-        {
-          ...identity,
-          source_type: sourceType,
-          source_aggregate_id: context.sourceAggregateId,
-          source_transition_version: transitionVersion,
-          source_event_id: sourceEventId,
-          delta_value: delta,
-          ...contributionSnapshot,
-          snapshot: contributionSnapshot,
-        },
-      ],
-      { session },
+    await this.awards.contributionCreate(
+      {
+        ...identity,
+        source_type: sourceType,
+        source_aggregate_id: context.sourceAggregateId,
+        source_transition_version: transitionVersion,
+        source_event_id: sourceEventId,
+        delta_value: delta,
+        ...contributionSnapshot,
+        snapshot: contributionSnapshot,
+      },
+      this.awardTx(session),
     );
     await this.failureHook.afterStage('after_contribution');
 
@@ -1931,12 +1945,12 @@ export class QuestTaskProgressService {
         };
     let currentValue: number;
     if (conversion && task.task_type !== 'spend_target') {
-      const activeConversions = await this.conversionStateModel.countDocuments(
+      const activeConversions = await this.awards.conversionCount(
         {
           ...identity,
           active_value: 1,
         },
-        { session },
+        this.awardTx(session),
       );
       currentValue = Math.min(1, activeConversions);
     } else {
@@ -2009,18 +2023,19 @@ export class QuestTaskProgressService {
         action: 'quest_task_v2',
         idempotency_key: decision.ledger.idempotency_key,
       };
-      await this.pointModel.updateOne(
+      await this.awards.pointUpdateOne(
         { idempotency_key: decision.ledger.idempotency_key },
         {
           $setOnInsert: expected,
         },
-        { upsert: true, session },
+        this.awardTx(session),
+        true,
       );
-      const winner = await this.pointModel.findOne(
+      const winner = (await this.awards.pointFindOne(
         { idempotency_key: decision.ledger.idempotency_key },
         null,
-        { session },
-      );
+        this.awardTx(session),
+      )) as { point?: unknown } | null;
       if (!winner) {
         throw new Error('Quest task-v2 point write produced no ledger row.');
       }
@@ -2030,7 +2045,7 @@ export class QuestTaskProgressService {
       let originalBonusPoints = 0;
       if (decision.ledger.type === 'add') {
         const verifiedAt = new Date();
-        const membership = (await this.membershipModel.findOne(
+        const membership = (await this.awards.membershipFindOne(
           {
             user_id: beneficiaryId,
             ...revenueCatHistoricalBenefitMembershipFilter(
@@ -2038,8 +2053,8 @@ export class QuestTaskProgressService {
               verifiedAt,
             ),
           },
-          null,
-          { session },
+          this.awardTx(session),
+          'undefined',
         )) as unknown as
           | (MembershipAudienceRecord & {
               source?: unknown;
@@ -2071,11 +2086,10 @@ export class QuestTaskProgressService {
             beneficiaryId.toHexString(),
           ) !== null
         ) {
-          await reverseQuestTaskAdDouble({
-            pointModel: this.pointModel,
+          await this.awards.reverseAdDouble(
             awardIdentity,
-            session,
-          });
+            this.awardTx(session),
+          );
         }
       }
       const bonusLedger = resolveGoGoPassQuestBonusLedger({
@@ -2095,16 +2109,17 @@ export class QuestTaskProgressService {
           action: 'quest_task_v2_gogopass_bonus',
           idempotency_key: bonusLedger.bonusLedgerKey,
         };
-        await this.pointModel.updateOne(
+        await this.awards.pointUpdateOne(
           { idempotency_key: bonusLedger.bonusLedgerKey },
           { $setOnInsert: expectedBonus },
-          { upsert: true, session },
+          this.awardTx(session),
+          true,
         );
-        const bonusWinner = await this.pointModel.findOne(
+        const bonusWinner = (await this.awards.pointFindOne(
           { idempotency_key: bonusLedger.bonusLedgerKey },
           null,
-          { session },
-        );
+          this.awardTx(session),
+        )) as { point?: unknown } | null;
         if (!bonusWinner) {
           throw new Error('GoGoPass Quest bonus write produced no ledger row.');
         }
@@ -2139,7 +2154,7 @@ export class QuestTaskProgressService {
             : 0;
 
     const now = new Date();
-    await this.progressModel.updateOne(
+    await this.awards.progressUpdateOne(
       previousProgress ? { _id: previousProgress._id } : identity,
       {
         $set: {
@@ -2163,7 +2178,8 @@ export class QuestTaskProgressService {
             : {}),
         },
       },
-      { upsert: !previousProgress, session },
+      this.awardTx(session),
+      !previousProgress,
     );
     await this.failureHook.afterStage('after_progress');
     return {
@@ -2210,10 +2226,10 @@ export class QuestTaskProgressService {
     const bonusUnder = async (baseKey: string) =>
       Number(
         (
-          await this.pointModel.findOne(
+          await this.awards.pointFindOne(
             { idempotency_key: `${baseKey}:gogopass:v1`, type: 'add' },
             null,
-            { session },
+            this.awardTx(session),
           )
         )?.point ?? 0,
       );
@@ -2247,7 +2263,7 @@ export class QuestTaskProgressService {
     const questObjectId = objectId(questId);
     const beneficiaryId = objectId(beneficiaryUserId);
     if (!questObjectId || !beneficiaryId) return null;
-    const quest = await this.questModel.findById(questObjectId).lean();
+    const quest = await this.awards.questLeanById(questObjectId);
     if (!quest) return null;
     const enabledTasks = ((quest as Quest).tasks ?? [])
       .map((raw) =>
@@ -2257,12 +2273,10 @@ export class QuestTaskProgressService {
     if (enabledTasks.length === 0) {
       return { complete: false, tasks_completed: 0, points_awarded: 0 };
     }
-    const rows = await this.progressModel
-      .find({
-        quest_id: questObjectId,
-        beneficiary_user_id: beneficiaryId,
-      })
-      .lean();
+    const rows = (await this.awards.progressFindLean({
+      quest_id: questObjectId,
+      beneficiary_user_id: beneficiaryId,
+    })) as Array<Record<string, unknown>>;
     let tasksCompleted = 0;
     let pointsAwarded = 0;
     for (const task of enabledTasks) {
@@ -2297,23 +2311,15 @@ export class QuestTaskProgressService {
   ): Promise<QuestTaskProgressResponse[]> {
     const id = objectId(userId);
     if (!id) return [];
-    const quests = await this.questModel
-      .find({
-        reward_model: 'task_v2',
-        publication_status: { $ne: 'draft' },
-        status: { $ne: 'close' },
-        start_date: { $lte: at },
-        end_date: { $gte: at },
-      })
-      .sort({ start_date: 1 })
-      .populate({
-        path: 'tasks.offer',
-        select:
-          'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status brand_id',
-      });
+    const quests = (await this.awards.customerQuests({
+      reward_model: 'task_v2',
+      publication_status: { $ne: 'draft' },
+      status: { $ne: 'close' },
+      start_date: { $lte: at },
+      end_date: { $gte: at },
+    })) as Array<Quest & { _id: Types.ObjectId; tasks?: unknown[] }>;
     // #2839 (#2872): one Brand read for every task shop in these quests.
-    const brandNames = await loadLinkedBrandNames(
-      this.brandModel,
+    const brandNames = await this.awards.brandNames(
       quests.flatMap((quest) =>
         (quest.tasks ?? []).map(
           (task) => (task as unknown as { offer?: unknown }).offer,
@@ -2323,10 +2329,28 @@ export class QuestTaskProgressService {
     const response: QuestTaskProgressResponse[] = [];
     for (const quest of quests) {
       if (!(await this.isAudienceEligible(quest, id, at))) continue;
-      const rows = await this.progressModel.find({
+      const rows = (await this.awards.progressFind({
         quest_id: quest._id,
         beneficiary_user_id: id,
-      });
+      })) as Array<{
+        task_key?: string;
+        active_award?: boolean;
+        completed?: boolean;
+        compensated_at?: unknown;
+        completed_at?: Date;
+        cap_reached?: unknown;
+        cap_reason?:
+          | 'max_awards_per_user'
+          | 'max_referrals_per_user'
+          | 'max_referrals_per_user_missing'
+          | null;
+        current_value?: unknown;
+        award_epoch?: number;
+        active_awarded_points?: unknown;
+        referee_user_id?: unknown;
+        progress_scope_key?: unknown;
+        _id?: unknown;
+      }>;
       const tasks = (quest.tasks ?? [])
         .map((raw) => canonicalTaskForQuest(quest, raw))
         .filter((task) => task.enabled)
