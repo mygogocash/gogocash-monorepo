@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "deleteContent",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "expected_revision": 3
+      }
+    ]
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "The request_key you provided is not valid.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [],
+    "states": [],
+    "commands": []
+  }
+}

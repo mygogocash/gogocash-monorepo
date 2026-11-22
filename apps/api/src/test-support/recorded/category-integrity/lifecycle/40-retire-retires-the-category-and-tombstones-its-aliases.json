@@ -1,0 +1,452 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "retire",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "rt-40-retire-retires-the-category-and-tombstones-its-aliases",
+        "expected_revision": 3
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "request_key": "rt-40-retire-retires-the-category-and-tombstones-its-aliases",
+      "operation": "retire",
+      "category": {
+        "_id": "646210000000000000000011",
+        "name": "Travel Deals",
+        "name_normalized": "travel deals",
+        "lifecycle_status": "retired",
+        "revision": 4,
+        "icon_key": "travel",
+        "retired_at": "2026-11-21T05:00:00.000Z",
+        "purge_after": "2026-12-21T05:00:00.000Z"
+      },
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "banner": "https://media.example/categories/travel-banner.png",
+          "banner_asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/recorded/banner/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.png",
+            "original_name": "travel-banner.png",
+            "owner_attempt_token": "recorded-attempt",
+            "owner_key": "category-aggregate:recorded:banner",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "url": "https://media.example/categories/travel-banner.png"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "icon_key": "travel",
+          "image": "https://media.example/categories/travel-icon.png",
+          "image_asset": {
+            "bucket": "media",
+            "content_type": "image/png",
+            "object_key": "categories/recorded/icon/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.png",
+            "original_name": "travel-icon.png",
+            "owner_attempt_token": "recorded-attempt",
+            "owner_key": "category-aggregate:recorded:icon",
+            "ownership": "command-owned",
+            "provider": "r2",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "url": "https://media.example/categories/travel-icon.png"
+          },
+          "lifecycle_status": "retired",
+          "name": "Travel Deals",
+          "name_normalized": "travel deals",
+          "purge_after": {
+            "$date": "2026-12-21T05:00:00.000Z"
+          },
+          "retired_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "revision": 4,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000031"
+          },
+          "active": false,
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "request_key": "seeded-source-31",
+          "retired_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "revision": 2,
+          "source": "legacy",
+          "source_key": "travel deals",
+          "tombstoned": true,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000032"
+          },
+          "active": false,
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "request_key": "seeded-source-32",
+          "retired_at": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "revision": 3,
+          "source": "involve",
+          "source_key": "trips",
+          "tombstoned": true,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "operation": "retire",
+          "payload_hash": "407bb47d16ff9e21bd5eabda630fdf2f4f3457761db91c524e8a545ba7eaa5f0",
+          "request_key": "rt-40-retire-retires-the-category-and-tombstones-its-aliases",
+          "response": {
+            "category": {
+              "_id": "646210000000000000000011",
+              "icon_key": "travel",
+              "lifecycle_status": "retired",
+              "name": "Travel Deals",
+              "name_normalized": "travel deals",
+              "purge_after": {
+                "$date": "2026-12-21T05:00:00.000Z"
+              },
+              "retired_at": {
+                "$date": "2026-11-21T05:00:00.000Z"
+              },
+              "revision": 4
+            },
+            "operation": "retire",
+            "reference_counts": {
+              "offer_categories_normalized": 0,
+              "offer_policy_category_id": 0,
+              "unique_offers": 0
+            },
+            "request_key": "rt-40-retire-retires-the-category-and-tombstones-its-aliases"
+          },
+          "status": "committed",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-40-retire-retires-the-category-and-tombstones-its-aliases"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-40-retire-retires-the-category-and-tombstones-its-aliases"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "rt-40-retire-retires-the-category-and-tombstones-its-aliases",
+          "payload_hash": "407bb47d16ff9e21bd5eabda630fdf2f4f3457761db91c524e8a545ba7eaa5f0",
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "operation": "retire",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "policy_category_sources",
+        "key": "source_key",
+        "query": {
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "policy_category_id": "646210000000000000000011"
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "categories_normalized": {
+            "$in": [
+              "travel deals",
+              "trips"
+            ]
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "lifecycle_status": "retired",
+            "retired_at": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "purge_after": {
+              "$date": "2026-12-21T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "policy_category_sources",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "active": false,
+            "tombstoned": true,
+            "retired_at": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-40-retire-retires-the-category-and-tombstones-its-aliases"
+          },
+          "payload_hash": {
+            "$eq": "407bb47d16ff9e21bd5eabda630fdf2f4f3457761db91c524e8a545ba7eaa5f0"
+          },
+          "operation": "retire",
+          "status": "processing",
+          "attempt_token": "<random uuid>"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "response": {
+              "request_key": "rt-40-retire-retires-the-category-and-tombstones-its-aliases",
+              "operation": "retire",
+              "category": {
+                "_id": "646210000000000000000011",
+                "name": "Travel Deals",
+                "name_normalized": "travel deals",
+                "lifecycle_status": "retired",
+                "revision": 4,
+                "icon_key": "travel",
+                "retired_at": {
+                  "$date": "2026-11-21T05:00:00.000Z"
+                },
+                "purge_after": {
+                  "$date": "2026-12-21T05:00:00.000Z"
+                }
+              },
+              "reference_counts": {
+                "offer_policy_category_id": 0,
+                "offer_categories_normalized": 0,
+                "unique_offers": 0
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

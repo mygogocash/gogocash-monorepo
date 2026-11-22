@@ -1,0 +1,5 @@
+# Show an extended port's new contract tests RED with a Proxy over the real adapter
+
+- Lesson: When a Part adds methods to a port whose contract is already green, run the contract once from a temporary spec that wraps the real adapter (and its broken twin) in a `Proxy` whose new methods throw synchronously and whose other members pass through. Exactly the new tests must fail, on the fake and on MongoDB, and every older test must stay green; group the failures by `describe` to show each new method carries its own tests. Delete the temporary spec after the run and keep its output for the PR body.
+- Why: #6462 Part 10 added 11 methods to `CategoryIntegrityPort`. A stub that throws for every method would also turn the 114 Part 8 and Part 9 tests red and hide which tests the new methods carry; the Proxy run failed 73 of 187 tests on both stores, all 73 in the 11 new `describe` blocks. Rerun it on the contract you commit: a first run made before two more tests were added quoted 71 of 185, which the pre-push review caught.
+- Source: #6462 (Part 10, `category-integrity.port.contract.ts`)

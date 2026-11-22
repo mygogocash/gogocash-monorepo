@@ -1,0 +1,192 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "retire",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "rt-refused",
+        "expected_revision": 3
+      }
+    ],
+    "refused": "categories {\"lifecycle_status\":{\"$ne\":\"retired\"}}"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 121
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [],
+    "states": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-refused"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "rt-refused"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "rt-refused",
+          "payload_hash": "407bb47d16ff9e21bd5eabda630fdf2f4f3457761db91c524e8a545ba7eaa5f0",
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          },
+          "operation": "retire",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "policy_category_sources",
+        "key": "source_key",
+        "query": {
+          "category_id": {
+            "$oid": "646210000000000000000011"
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "policy_category_id": "646210000000000000000011"
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "categories_normalized": {
+            "$in": [
+              "travel deals",
+              "trips"
+            ]
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000011"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 3
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "lifecycle_status": "retired",
+            "retired_at": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "purge_after": {
+              "$date": "2026-12-21T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ]
+  }
+}

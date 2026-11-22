@@ -39,7 +39,9 @@ import { Policy } from './schemas/policy.schema';
  * service's constructor, and the query chain of each method, which CI sees
  * without a replica set. Every other spec builds the adapter by hand, so a
  * token exchanged would pass them all. Each query is pinned with its keys in
- * main's order (`JSON.stringify` keeps the order; `toEqual` does not).
+ * main's order (`JSON.stringify` keeps the order; `toEqual` does not). #6462
+ * Part 10 adds the policy and lifecycle command models and the lifecycle
+ * run's queries, and the service asks Nest for no model at all.
  */
 
 /** The tokens a class asks for with an `@Inject*` decorator, in parameter order. */
@@ -95,6 +97,8 @@ function recordingModel(
     findOneAndUpdate: (...args: unknown[]) => chained('findOneAndUpdate', args),
     updateMany: (...args: unknown[]) => chained('updateMany', args),
     distinct: (...args: unknown[]) => chained('distinct', args),
+    deleteOne: (...args: unknown[]) => chained('deleteOne', args),
+    deleteMany: (...args: unknown[]) => chained('deleteMany', args),
     create: async (...args: unknown[]) => {
       calls.push({ method: 'create', args });
       if (failure !== undefined) throw failure;
@@ -120,24 +124,30 @@ function adapterOn(models: {
   offers?: Record<string, unknown>;
   sources?: Record<string, unknown>;
   states?: Record<string, unknown>;
+  policies?: Record<string, unknown>;
+  commands?: Record<string, unknown>;
 }) {
   return new MongoCategoryIntegrityAdapter(
     (models.categories ?? {}) as never,
     (models.offers ?? {}) as never,
     (models.sources ?? {}) as never,
     (models.states ?? {}) as never,
+    (models.policies ?? {}) as never,
+    (models.commands ?? {}) as never,
   );
 }
 
 const CATEGORY_ID = new Types.ObjectId('646280000000000000090011');
 
 describe('MongoCategoryIntegrityAdapter wiring (#6462 Part 8)', () => {
-  it('asks for the category, offer, category source and integrity state models, in that order, and nothing else', () => {
+  it('asks for the category, offer, category source, integrity state, policy and lifecycle command models, in that order, and nothing else', () => {
     expect(injectedTokensOf(MongoCategoryIntegrityAdapter)).toEqual([
       getModelToken(Category.name),
       getModelToken(Offer.name),
       getModelToken(PolicyCategorySource.name),
       getModelToken(PolicyIntegrityState.name),
+      getModelToken(Policy.name),
+      getModelToken(PolicyLifecycleCommand.name),
     ]);
   });
 
@@ -156,7 +166,7 @@ describe('MongoCategoryIntegrityAdapter wiring (#6462 Part 8)', () => {
     );
   });
 
-  it('Nest gives the adapter each of its four models, behind the port and the caller session', async () => {
+  it('Nest gives the adapter each of its six models, behind the port and the caller session', async () => {
     // One stand-in per model name, so a field holding another model can be
     // told apart.
     const names = [
@@ -188,32 +198,33 @@ describe('MongoCategoryIntegrityAdapter wiring (#6462 Part 8)', () => {
       offerModel: fields.offerModel,
       sourceModel: fields.sourceModel,
       stateModel: fields.stateModel,
+      policyModel: fields.policyModel,
+      commandModel: fields.commandModel,
     }).toEqual({
       categoryModel: { __model: Category.name },
       offerModel: { __model: Offer.name },
       sourceModel: { __model: PolicyCategorySource.name },
       stateModel: { __model: PolicyIntegrityState.name },
+      policyModel: { __model: Policy.name },
+      commandModel: { __model: PolicyLifecycleCommand.name },
     });
   });
 });
 
-describe('CategoryIntegrityService wiring (#6462 Part 8)', () => {
-  it('asks for the connection and four models, no longer the offer or integrity state model', () => {
-    expect(injectedTokensOf(CategoryIntegrityService)).toEqual([
+describe('CategoryIntegrityService wiring (#6462 Parts 8 and 10)', () => {
+  it('asks Nest for no connection and no model since #6462 Part 10', () => {
+    expect(injectedTokensOf(CategoryIntegrityService)).toEqual([]);
+    expect(injectedTokensOf(CategoryIntegrityService)).not.toContain(
       getConnectionToken(),
-      getModelToken(Category.name),
-      getModelToken(Policy.name),
-      getModelToken(PolicyCategorySource.name),
-      getModelToken(PolicyLifecycleCommand.name),
-    ]);
+    );
   });
 
-  it('then the three policy services, the port, the caller session and the transaction port', () => {
+  it('only the three policy services, the port, the caller session and the transaction port', () => {
     const types = Reflect.getMetadata(
       'design:paramtypes',
       CategoryIntegrityService,
     ) as unknown[];
-    expect(types.slice(5)).toEqual([
+    expect(types).toEqual([
       PolicyMediaCleanupService,
       PolicyMediaAssetRegistryService,
       PolicyIntegrityFenceService,
@@ -268,9 +279,8 @@ describe('MongoCategoryIntegrityAdapter queries (#6462 Part 8)', () => {
     ]);
   });
 
-  it("each reference-count read with a token, or with the caller's session, reads in that session", async () => {
+  it("each reference-count read with a token reads in the run's session", async () => {
     const { session, tx } = openRun();
-    const caller = { name: 'the caller session' };
     const categories = recordingModel();
     const sources = recordingModel([]);
     const offers = recordingModel([]);
@@ -281,27 +291,26 @@ describe('MongoCategoryIntegrityAdapter queries (#6462 Part 8)', () => {
     });
 
     await adapter.categoryNames(CATEGORY_ID, tx);
-    await adapter.categoryNamesInSession(CATEGORY_ID, caller as never);
     await adapter.aliasKeys(CATEGORY_ID, tx);
-    await adapter.aliasKeysInSession(CATEGORY_ID, caller as never);
     await adapter.offerIdsByPolicyCategory('text', tx);
-    await adapter.offerIdsByPolicyCategoryInSession('text', caller as never);
     await adapter.offerIdsByNormalizedCategory(['k'], tx);
-    await adapter.offerIdsByNormalizedCategoryInSession(['k'], caller as never);
 
     const sessions = [...categories.calls, ...sources.calls, ...offers.calls]
       .filter((call) => call.method === '.session')
       .map((call) => call.args[0]);
-    expect(sessions).toEqual([
-      session,
-      caller,
-      session,
-      caller,
-      session,
-      caller,
-      session,
-      caller,
-    ]);
+    expect(sessions).toEqual([session, session, session, session]);
+  });
+
+  it('the four reference-count caller-session twins are gone (#6462 Part 10)', () => {
+    const adapter = adapterOn({}) as unknown as Record<string, unknown>;
+    for (const twin of [
+      'categoryNamesInSession',
+      'aliasKeysInSession',
+      'offerIdsByPolicyCategoryInSession',
+      'offerIdsByNormalizedCategoryInSession',
+    ]) {
+      expect(adapter[twin]).toBeUndefined();
+    }
   });
 
   it('the legacy create sends the name only, with no session, and answers a plain row', async () => {
@@ -747,5 +756,271 @@ describe('MongoCategoryIntegrityAdapter queries (#6462 Part 9)', () => {
         write(adapterOn({ categories: model, sources: model })),
       ).rejects.toBe(duplicate);
     }
+  });
+});
+
+describe('MongoCategoryIntegrityAdapter queries (#6462 Part 10)', () => {
+  const id = CATEGORY_ID.toHexString();
+  const at = new Date('2026-11-21T05:00:00.000Z');
+  const later = new Date('2026-12-21T05:00:00.000Z');
+  const hash = 'b'.repeat(64);
+
+  it("the command read sends main's query with no session outside a run, and in the run's session inside one", async () => {
+    const { session, tx } = openRun();
+    const commands = recordingModel();
+    const adapter = adapterOn({ commands: commands.model });
+
+    await adapter.lifecycleCommand('the-key');
+    await adapter.lifecycleCommand('the-key', tx);
+
+    expect(asJson(commands.calls)).toEqual([
+      'findOne [{"request_key":{"$eq":"the-key"}}]',
+      '.lean []',
+      'findOne [{"request_key":{"$eq":"the-key"}}]',
+      `.session [${JSON.stringify(session)}]`,
+      '.lean []',
+    ]);
+  });
+
+  it("the run's category reads, command insert and commit send main's queries in the run's session, in main order", async () => {
+    const { session, tx } = openRun();
+    const categories = recordingModel();
+    const commands = recordingModel({ _id: 'committed' });
+    const adapter = adapterOn({
+      categories: categories.model,
+      commands: commands.model,
+    });
+    const sessionJson = JSON.stringify(session);
+
+    await adapter.categoryAtRevision(CATEGORY_ID, 'active', 3, tx);
+    await adapter.categoryAtRevision(CATEGORY_ID, 'retired', 4, tx);
+    await adapter.categoryById(CATEGORY_ID, tx);
+    await adapter.insertLifecycleCommand(
+      {
+        request_key: 'the-key',
+        payload_hash: hash,
+        category_id: CATEGORY_ID,
+        operation: 'retire',
+        status: 'processing',
+        attempt_token: 'the-attempt',
+        attempts: 1,
+      },
+      tx,
+    );
+    const committed = await adapter.commitLifecycleCommand(
+      {
+        request_key: 'the-key',
+        payload_hash: hash,
+        operation: 'retire',
+        attempt_token: 'the-attempt',
+      },
+      { request_key: 'the-key', operation: 'retire' },
+      tx,
+    );
+
+    expect(asJson(categories.calls)).toEqual([
+      `findOne [{"_id":{"$eq":"${id}"},"lifecycle_status":"active","revision":{"$eq":3}}]`,
+      `.session [${sessionJson}]`,
+      '.lean []',
+      `findOne [{"_id":{"$eq":"${id}"},"lifecycle_status":"retired","revision":{"$eq":4}}]`,
+      `.session [${sessionJson}]`,
+      '.lean []',
+      `findOne [{"_id":{"$eq":"${id}"}}]`,
+      `.session [${sessionJson}]`,
+      '.lean []',
+    ]);
+    expect(asJson(commands.calls)).toEqual([
+      `create [[{"request_key":"the-key","payload_hash":"${hash}","category_id":"${id}","operation":"retire","status":"processing","attempt_token":"the-attempt","attempts":1}],{"session":${sessionJson}}]`,
+      `findOneAndUpdate [{"request_key":{"$eq":"the-key"},"payload_hash":{"$eq":"${hash}"},"operation":"retire","status":"processing","attempt_token":"the-attempt"},{"$set":{"status":"committed","response":{"request_key":"the-key","operation":"retire"}}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+    ]);
+    expect(commands.calls[0].args[1]).toEqual({ session });
+    expect(committed).toEqual({ _id: 'committed' });
+  });
+
+  it("the content delete's, the retire's and the purge's writes send main's queries in the run's session, in main order", async () => {
+    const { session, tx } = openRun();
+    const categories = recordingModel(null);
+    const policies = recordingModel({ deletedCount: 1 });
+    const sources = recordingModel({ matchedCount: 2 });
+    const adapter = adapterOn({
+      categories: categories.model,
+      policies: policies.model,
+      sources: sources.model,
+    });
+    const sessionJson = JSON.stringify(session);
+
+    await adapter.clearCategoryContent(CATEGORY_ID, 3, tx);
+    await expect(adapter.deleteCategoryPolicy(CATEGORY_ID, tx)).resolves.toBe(
+      1,
+    );
+    await adapter.retireCategory(
+      CATEGORY_ID,
+      3,
+      { retired_at: at, purge_after: later },
+      tx,
+    );
+    await adapter.retireCategoryAliases(CATEGORY_ID, at, tx);
+    await adapter.deleteCategoryPolicies(CATEGORY_ID, tx);
+    await adapter.purgeCategoryAliases(CATEGORY_ID, at, tx);
+
+    expect(asJson(categories.calls)).toEqual([
+      `findOneAndUpdate [{"_id":{"$eq":"${id}"},"lifecycle_status":"active","revision":{"$eq":3}},{"$unset":{"banner":1,"banner_asset":1},"$inc":{"revision":1}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+      `findOneAndUpdate [{"_id":{"$eq":"${id}"},"lifecycle_status":"active","revision":{"$eq":3}},{"$set":{"lifecycle_status":"retired","retired_at":"${at.toISOString()}","purge_after":"${later.toISOString()}"},"$inc":{"revision":1}},{"returnDocument":"after","session":${sessionJson}}]`,
+      '.lean []',
+    ]);
+    expect(asJson(policies.calls)).toEqual([
+      `deleteOne [{"category_id":"${id}"},{"session":${sessionJson}}]`,
+      `deleteMany [{"category_id":"${id}"},{"session":${sessionJson}}]`,
+    ]);
+    expect(asJson(sources.calls)).toEqual([
+      `updateMany [{"category_id":"${id}"},{"$set":{"active":false,"tombstoned":true,"retired_at":"${at.toISOString()}"},"$inc":{"revision":1}},{"session":${sessionJson}}]`,
+      `updateMany [{"category_id":"${id}"},{"$set":{"active":false,"tombstoned":true,"purged_at":"${at.toISOString()}"},"$inc":{"revision":1}},{"session":${sessionJson}}]`,
+    ]);
+  });
+
+  it("the purge's category delete sends main's filter with the retention bound, and answers the count", async () => {
+    const { session, tx } = openRun();
+    const categories = recordingModel({ deletedCount: 0 });
+    const adapter = adapterOn({ categories: categories.model });
+
+    await expect(
+      adapter.purgeRetiredCategory(CATEGORY_ID, 4, at, tx),
+    ).resolves.toBe(0);
+
+    expect(asJson(categories.calls)).toEqual([
+      `deleteOne [{"_id":{"$eq":"${id}"},"lifecycle_status":"retired","revision":{"$eq":4},"purge_after":{"$lte":"${at.toISOString()}"}},{"session":${JSON.stringify(session)}}]`,
+    ]);
+  });
+
+  const writes: Array<
+    [string, (a: MongoCategoryIntegrityAdapter, tx: never) => Promise<unknown>]
+  > = [
+    [
+      'insertLifecycleCommand',
+      (a, tx) =>
+        a.insertLifecycleCommand(
+          {
+            request_key: 'the-key',
+            payload_hash: hash,
+            category_id: CATEGORY_ID,
+            operation: 'purge',
+            status: 'processing',
+            attempt_token: 'the-attempt',
+            attempts: 1,
+          },
+          tx,
+        ),
+    ],
+    [
+      'commitLifecycleCommand',
+      (a, tx) =>
+        a.commitLifecycleCommand(
+          {
+            request_key: 'the-key',
+            payload_hash: hash,
+            operation: 'purge',
+            attempt_token: 'the-attempt',
+          },
+          {},
+          tx,
+        ),
+    ],
+    [
+      'clearCategoryContent',
+      (a, tx) => a.clearCategoryContent(CATEGORY_ID, 3, tx),
+    ],
+    [
+      'deleteCategoryPolicy',
+      (a, tx) => a.deleteCategoryPolicy(CATEGORY_ID, tx),
+    ],
+    [
+      'retireCategory',
+      (a, tx) =>
+        a.retireCategory(
+          CATEGORY_ID,
+          3,
+          { retired_at: at, purge_after: later },
+          tx,
+        ),
+    ],
+    [
+      'deleteCategoryPolicies',
+      (a, tx) => a.deleteCategoryPolicies(CATEGORY_ID, tx),
+    ],
+    [
+      'purgeRetiredCategory',
+      (a, tx) => a.purgeRetiredCategory(CATEGORY_ID, 4, at, tx),
+    ],
+    [
+      'purgeCategoryAliases',
+      (a, tx) => a.purgeCategoryAliases(CATEGORY_ID, at, tx),
+    ],
+  ];
+
+  const onEveryModel = (model: Record<string, unknown>) =>
+    adapterOn({
+      categories: model,
+      sources: model,
+      policies: model,
+      commands: model,
+    });
+
+  it.each(writes)(
+    '%s: a duplicate inside a run ends it with DuplicateKeyError, keeping the store error as its cause',
+    async (_name, write) => {
+      for (const duplicate of [
+        Object.assign(new Error('E11000'), { code: 11000 }),
+        Object.assign(new Error('E11001'), { code: 11001 }),
+        Object.assign(new Error('bulk'), { writeErrors: [{ code: 11000 }] }),
+      ]) {
+        const { tx } = openRun();
+        const { model } = recordingModel(null, duplicate);
+        const caught = await write(onEveryModel(model), tx as never).catch(
+          (error: unknown) => error,
+        );
+        expect(caught).toBeInstanceOf(DuplicateKeyError);
+        expect((caught as DuplicateKeyError).cause).toBe(duplicate);
+        // The token is spent: any further use throws the same duplicate.
+        expect(() => mongoSessionOf(tx)).toThrow(caught as Error);
+      }
+    },
+  );
+
+  it.each(writes)(
+    '%s: any other store error leaves as the store threw it, and the token lives on',
+    async (_name, write) => {
+      const refused = Object.assign(new Error('Document failed validation'), {
+        code: 121,
+      });
+      const { tx } = openRun();
+      const { model } = recordingModel(null, refused);
+
+      await expect(write(onEveryModel(model), tx as never)).rejects.toBe(
+        refused,
+      );
+      expect(mongoSessionOf(tx)).toEqual({ name: 'the run session' });
+    },
+  );
+
+  it('the reads let any store error, a duplicate code included, leave as the store threw it', async () => {
+    const { tx } = openRun();
+    for (const failure of [
+      Object.assign(new Error('E11000'), { code: 11000 }),
+      Object.assign(new Error('down'), { code: 91 }),
+    ]) {
+      const { model } = recordingModel(null, failure);
+      const adapter = onEveryModel(model);
+      for (const read of [
+        () => adapter.lifecycleCommand('the-key'),
+        () => adapter.lifecycleCommand('the-key', tx),
+        () => adapter.categoryAtRevision(CATEGORY_ID, 'active', 3, tx),
+        () => adapter.categoryById(CATEGORY_ID, tx),
+      ]) {
+        await expect(read()).rejects.toBe(failure);
+      }
+    }
+    expect(mongoSessionOf(tx)).toEqual({ name: 'the run session' });
   });
 });

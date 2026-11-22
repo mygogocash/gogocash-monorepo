@@ -1,7 +1,8 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { ClientSession, Model } from 'mongoose';
+import type { ClientSession, Model, Types } from 'mongoose';
 
+import { mongoEq } from 'src/common/mongo-query';
 import {
   duplicateIn,
   isMongoDuplicateKey,
@@ -17,17 +18,23 @@ import {
   type CategoryIntegrityLatchRow,
   type CategoryMetadataChange,
   type CategoryNamesRow,
+  type CategoryRetirement,
   type CategoryRow,
   type CategorySourceRow,
   type InvolveAliasReservation,
   type InvolveTombstoneReservation,
   type LegacyAliasReservation,
   type LegacyCategoryCreate,
+  type LifecycleCommandInsert,
+  type LifecycleCommandOwner,
+  type LifecycleCommandRow,
 } from './category-integrity.port';
 import { CategoryIntegrityCallerSession } from './category-integrity.session';
 import { CATEGORY_INTEGRITY_STATE_KEY } from './policy-integrity-fence.service';
 import { PolicyCategorySource } from './schemas/policy-category-source.schema';
 import { PolicyIntegrityState } from './schemas/policy-integrity-state.schema';
+import { PolicyLifecycleCommand } from './schemas/policy-lifecycle-command.schema';
+import { Policy } from './schemas/policy.schema';
 
 /** A write inside a run that a unique key refused ends the run. */
 function rethrowInRun(tx: TransactionToken, error: unknown): never {
@@ -72,6 +79,23 @@ function revisionBump() {
   return { $inc: { revision: 1 } };
 }
 
+/**
+ * The lifecycle run's category at a status and a revision (#6462 Part 10):
+ * its read, the content delete's and the retire's compare-and-set, and the
+ * purge's delete all send this filter, as the service did.
+ */
+function revisionFilter(
+  categoryId: unknown,
+  lifecycleStatus: 'active' | 'retired',
+  expectedRevision: number,
+) {
+  return {
+    _id: mongoEq(categoryId as Types.ObjectId),
+    lifecycle_status: lifecycleStatus,
+    revision: mongoEq(expectedRevision),
+  };
+}
+
 function legacyAliasFilter(reservation: LegacyAliasReservation) {
   return { source: 'legacy' as const, source_key: reservation.source_key };
 }
@@ -98,11 +122,14 @@ function legacyAliasInsert(reservation: LegacyAliasReservation) {
  * create's and the legacy metadata update's reads and writes. #6462 Part 9
  * adds the policy-category assignment's touches and alias reads, the policy
  * content mutation's revision read and compare-and-set, and the Involve
- * category assignment's alias tombstones and Involve alias and tombstone. It
- * also serves `CategoryIntegrityCallerSession`, the reads and writes of a
- * caller that still owns its MongoDB session: each twin sends the very query
- * of its port method (one builder for both), in that session, and lets a
- * store error leave as the store threw it.
+ * category assignment's alias tombstones and Involve alias and tombstone.
+ * #6462 Part 10 adds the lifecycle run's command read, insert and commit, its
+ * category reads, and the content delete's, the retire's and the purge's
+ * writes on categories, policies and aliases. It also serves
+ * `CategoryIntegrityCallerSession`, the reads and writes of a caller that
+ * still owns its MongoDB session: each twin sends the very query of its port
+ * method (one builder for both), in that session, and lets a store error
+ * leave as the store threw it.
  */
 @Injectable()
 export class MongoCategoryIntegrityAdapter
@@ -117,6 +144,9 @@ export class MongoCategoryIntegrityAdapter
     private readonly sourceModel: Model<PolicyCategorySource>,
     @InjectModel(PolicyIntegrityState.name)
     private readonly stateModel: Model<PolicyIntegrityState>,
+    @InjectModel(Policy.name) private readonly policyModel: Model<Policy>,
+    @InjectModel(PolicyLifecycleCommand.name)
+    private readonly commandModel: Model<PolicyLifecycleCommand>,
   ) {
     super();
   }
@@ -129,7 +159,9 @@ export class MongoCategoryIntegrityAdapter
     return latch as unknown as CategoryIntegrityLatchRow | null;
   }
 
-  // The reference counts, with a token or with the caller's own session.
+  // The reference counts, outside a run or with a token (#6462 Part 10
+  // dropped the caller-session twins: the retire and the purge read them in
+  // their own run).
 
   async categoryNames(
     categoryId: unknown,
@@ -138,25 +170,11 @@ export class MongoCategoryIntegrityAdapter
     return this.namesRead(categoryId, tx && mongoSessionOf(tx));
   }
 
-  async categoryNamesInSession(
-    categoryId: unknown,
-    session: ClientSession,
-  ): Promise<CategoryNamesRow | null> {
-    return this.namesRead(categoryId, session);
-  }
-
   async aliasKeys(
     categoryId: unknown,
     tx?: TransactionToken,
   ): Promise<unknown[]> {
     return this.aliasKeysRead(categoryId, tx && mongoSessionOf(tx));
-  }
-
-  async aliasKeysInSession(
-    categoryId: unknown,
-    session: ClientSession,
-  ): Promise<unknown[]> {
-    return this.aliasKeysRead(categoryId, session);
   }
 
   async offerIdsByPolicyCategory(
@@ -169,13 +187,6 @@ export class MongoCategoryIntegrityAdapter
     );
   }
 
-  async offerIdsByPolicyCategoryInSession(
-    categoryIdText: string,
-    session: ClientSession,
-  ): Promise<unknown[]> {
-    return this.offerIdsRead({ policy_category_id: categoryIdText }, session);
-  }
-
   async offerIdsByNormalizedCategory(
     keys: string[],
     tx?: TransactionToken,
@@ -184,13 +195,6 @@ export class MongoCategoryIntegrityAdapter
       { categories_normalized: { $in: keys } },
       tx && mongoSessionOf(tx),
     );
-  }
-
-  async offerIdsByNormalizedCategoryInSession(
-    keys: string[],
-    session: ClientSession,
-  ): Promise<unknown[]> {
-    return this.offerIdsRead({ categories_normalized: { $in: keys } }, session);
   }
 
   private async namesRead(
@@ -631,6 +635,205 @@ export class MongoCategoryIntegrityAdapter
           },
         },
         { upsert: true, returnDocument: 'after', session: mongoSessionOf(tx) },
+      );
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  // #6462 Part 10: the lifecycle commands. Each sends the query the service
+  // sent itself, call for call, in the run's session.
+
+  async lifecycleCommand(
+    requestKey: string,
+    tx?: TransactionToken,
+  ): Promise<LifecycleCommandRow | null> {
+    let query = this.commandModel.findOne({ request_key: mongoEq(requestKey) });
+    if (tx) query = query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as LifecycleCommandRow | null;
+  }
+
+  async categoryAtRevision(
+    categoryId: unknown,
+    lifecycleStatus: 'active' | 'retired',
+    expectedRevision: number,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null> {
+    const category = await this.categoryModel
+      .findOne(revisionFilter(categoryId, lifecycleStatus, expectedRevision))
+      .session(mongoSessionOf(tx))
+      .lean();
+    return category as unknown as CategoryRow | null;
+  }
+
+  async categoryById(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null> {
+    const category = await this.categoryModel
+      .findOne({ _id: mongoEq(categoryId as Types.ObjectId) })
+      .session(mongoSessionOf(tx))
+      .lean();
+    return category as unknown as CategoryRow | null;
+  }
+
+  async insertLifecycleCommand(
+    command: LifecycleCommandInsert,
+    tx: TransactionToken,
+  ): Promise<void> {
+    try {
+      // An array, so `create` uses the session (the transaction port's rule).
+      await this.commandModel.create(
+        [command as unknown as PolicyLifecycleCommand],
+        { session: mongoSessionOf(tx) },
+      );
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async commitLifecycleCommand(
+    owner: LifecycleCommandOwner,
+    response: Record<string, unknown>,
+    tx: TransactionToken,
+  ): Promise<LifecycleCommandRow | null> {
+    try {
+      const committed = await this.commandModel
+        .findOneAndUpdate(
+          {
+            request_key: mongoEq(owner.request_key),
+            payload_hash: mongoEq(owner.payload_hash),
+            operation: owner.operation,
+            status: 'processing',
+            attempt_token: owner.attempt_token,
+          },
+          { $set: { status: 'committed', response } },
+          { returnDocument: 'after', session: mongoSessionOf(tx) },
+        )
+        .lean();
+      return committed as unknown as LifecycleCommandRow | null;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async clearCategoryContent(
+    categoryId: unknown,
+    expectedRevision: number,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null> {
+    try {
+      const category = await this.categoryModel
+        .findOneAndUpdate(
+          revisionFilter(categoryId, 'active', expectedRevision),
+          {
+            $unset: {
+              banner: 1,
+              banner_asset: 1,
+            },
+            $inc: { revision: 1 },
+          },
+          { returnDocument: 'after', session: mongoSessionOf(tx) },
+        )
+        .lean();
+      return category as unknown as CategoryRow | null;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async deleteCategoryPolicy(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<number> {
+    try {
+      const deleted = await this.policyModel.deleteOne(
+        { category_id: categoryId } as never,
+        { session: mongoSessionOf(tx) },
+      );
+      return deleted.deletedCount;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async retireCategory(
+    categoryId: unknown,
+    expectedRevision: number,
+    retirement: CategoryRetirement,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null> {
+    try {
+      const category = await this.categoryModel
+        .findOneAndUpdate(
+          revisionFilter(categoryId, 'active', expectedRevision),
+          {
+            $set: {
+              lifecycle_status: 'retired',
+              retired_at: retirement.retired_at,
+              purge_after: retirement.purge_after,
+            },
+            $inc: { revision: 1 },
+          },
+          { returnDocument: 'after', session: mongoSessionOf(tx) },
+        )
+        .lean();
+      return category as unknown as CategoryRow | null;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async deleteCategoryPolicies(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<void> {
+    try {
+      await this.policyModel.deleteMany({ category_id: categoryId } as never, {
+        session: mongoSessionOf(tx),
+      });
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async purgeRetiredCategory(
+    categoryId: unknown,
+    expectedRevision: number,
+    purgeBy: Date,
+    tx: TransactionToken,
+  ): Promise<number> {
+    try {
+      const deleted = await this.categoryModel.deleteOne(
+        {
+          ...revisionFilter(categoryId, 'retired', expectedRevision),
+          purge_after: { $lte: purgeBy },
+        },
+        { session: mongoSessionOf(tx) },
+      );
+      return deleted.deletedCount;
+    } catch (error) {
+      rethrowInRun(tx, error);
+    }
+  }
+
+  async purgeCategoryAliases(
+    categoryId: unknown,
+    purgedAt: Date,
+    tx: TransactionToken,
+  ): Promise<void> {
+    try {
+      await this.sourceModel.updateMany(
+        { category_id: categoryId } as never,
+        {
+          $set: {
+            active: false,
+            tombstoned: true,
+            purged_at: purgedAt,
+          },
+          $inc: { revision: 1 },
+        },
+        { session: mongoSessionOf(tx) },
       );
     } catch (error) {
       rethrowInRun(tx, error);

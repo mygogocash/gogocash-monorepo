@@ -1,0 +1,287 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "deleteContent",
+    "args": [
+      "646210000000000000000012",
+      {
+        "request_key": "dc-food",
+        "expected_revision": 2
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "request_key": "dc-food",
+      "operation": "delete-content",
+      "category": {
+        "_id": "646210000000000000000012",
+        "name": "Food",
+        "name_normalized": "food",
+        "lifecycle_status": "active",
+        "revision": 3
+      },
+      "policy_deleted": false,
+      "cleanup_scheduled": 0
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000012"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "lifecycle_status": "active",
+          "name": "Food",
+          "name_normalized": "food",
+          "revision": 3,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646210000000000000000012"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "operation": "delete-content",
+          "payload_hash": "f3fa6fbbf1cbbe9a28d9fdb2b48067c0771da9bb606fc71132aea359f59c79b6",
+          "request_key": "dc-food",
+          "response": {
+            "category": {
+              "_id": "646210000000000000000012",
+              "lifecycle_status": "active",
+              "name": "Food",
+              "name_normalized": "food",
+              "revision": 3
+            },
+            "cleanup_scheduled": 0,
+            "operation": "delete-content",
+            "policy_deleted": false,
+            "request_key": "dc-food"
+          },
+          "status": "committed",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-food"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-food"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000012"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 2
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "dc-food",
+          "payload_hash": "f3fa6fbbf1cbbe9a28d9fdb2b48067c0771da9bb606fc71132aea359f59c79b6",
+          "category_id": {
+            "$oid": "646210000000000000000012"
+          },
+          "operation": "delete-content",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000012"
+            }
+          },
+          "lifecycle_status": "active",
+          "revision": {
+            "$eq": 2
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "revision": 1
+          },
+          "$unset": {
+            "banner": 1,
+            "banner_asset": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "policies",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000012"
+          }
+        },
+        "limit": 1,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "dc-food"
+          },
+          "payload_hash": {
+            "$eq": "f3fa6fbbf1cbbe9a28d9fdb2b48067c0771da9bb606fc71132aea359f59c79b6"
+          },
+          "operation": "delete-content",
+          "status": "processing",
+          "attempt_token": "<random uuid>"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "response": {
+              "request_key": "dc-food",
+              "operation": "delete-content",
+              "category": {
+                "_id": "646210000000000000000012",
+                "name": "Food",
+                "name_normalized": "food",
+                "lifecycle_status": "active",
+                "revision": 3
+              },
+              "policy_deleted": false,
+              "cleanup_scheduled": 0
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}

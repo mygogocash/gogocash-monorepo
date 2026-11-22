@@ -16,11 +16,18 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
  * revision read and compare-and-set, and the Involve category assignment
  * (the alias tombstones and the Involve alias and tombstone).
  *
- * The enforced create's, the metadata update's and the Part 9 runs' reads and
- * writes run only inside `TransactionPort.run` and take `tx: TransactionToken`.
- * The latch read and the legacy create run outside one. The reference-count
- * reads and `activeCategory` take an optional `tx`, and with one they read
- * inside that transaction.
+ * Since #6462 Part 10 it also serves the lifecycle commands (`deleteContent`,
+ * `retire`, `purge`): the command's reads, insert and commit, the category's
+ * reads at a revision, and the content delete's, the retire's and the purge's
+ * writes on the category, its policies and its aliases. The service no longer
+ * holds a model or a connection.
+ *
+ * The enforced create's, the metadata update's, the Part 9 runs' and the
+ * lifecycle run's reads and writes run only inside `TransactionPort.run` and
+ * take `tx: TransactionToken`. The latch read and the legacy create run
+ * outside one. The reference-count reads, `activeCategory` and
+ * `lifecycleCommand` take an optional `tx`, and with one they read inside that
+ * transaction.
  *
  * Rows are plain objects. Ids are the values the caller stored, passed
  * through unchanged. A missing row is `null` or an empty list, an update that
@@ -127,6 +134,47 @@ export type InvolveAliasReservation = {
  */
 export type InvolveTombstoneReservation = InvolveAliasReservation & {
   retired_at: Date;
+};
+
+/** A lifecycle command as stored (#6462 Part 10). */
+export type LifecycleCommandRow = {
+  _id: unknown;
+  request_key?: unknown;
+  payload_hash?: unknown;
+  category_id?: unknown;
+  operation?: unknown;
+  status?: unknown;
+  attempt_token?: unknown;
+  response?: unknown;
+  [field: string]: unknown;
+};
+
+/** The operations a lifecycle command carries out. */
+export type LifecycleOperation = 'delete-content' | 'retire' | 'purge';
+
+/** The command a lifecycle run inserts before its writes, its fields in this order. */
+export type LifecycleCommandInsert = {
+  request_key: string;
+  payload_hash: string;
+  category_id: unknown;
+  operation: LifecycleOperation;
+  status: 'processing';
+  attempt_token: string;
+  attempts: 1;
+};
+
+/** The attempt that owns a processing command: its key, hash, operation and token. */
+export type LifecycleCommandOwner = {
+  request_key: string;
+  payload_hash: string;
+  operation: LifecycleOperation;
+  attempt_token: string;
+};
+
+/** What a retire stamps on the category. */
+export type CategoryRetirement = {
+  retired_at: Date;
+  purge_after: Date;
 };
 
 export abstract class CategoryIntegrityPort {
@@ -297,6 +345,113 @@ export abstract class CategoryIntegrityPort {
   /** Stores the Involve tombstone unless an Involve alias holds its key. */
   abstract reserveInvolveTombstone(
     reservation: InvolveTombstoneReservation,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  // #6462 Part 10: the lifecycle commands. The command read takes an
+  // optional `tx`; the rest run only inside the lifecycle run.
+
+  /**
+   * The lifecycle command that holds this request key, or `null`. Without
+   * `tx` it reads outside any transaction (the replay read before the run,
+   * and again after a duplicate ends it).
+   */
+  abstract lifecycleCommand(
+    requestKey: string,
+    tx?: TransactionToken,
+  ): Promise<LifecycleCommandRow | null>;
+
+  /**
+   * The category in `lifecycleStatus` and still at `expectedRevision`, or
+   * `null`.
+   */
+  abstract categoryAtRevision(
+    categoryId: unknown,
+    lifecycleStatus: 'active' | 'retired',
+    expectedRevision: number,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null>;
+
+  /** The category in any state, or `null` when it is missing. */
+  abstract categoryById(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null>;
+
+  /**
+   * Inserts the processing command. A request key another command holds is
+   * a unique key: it throws `DuplicateKeyError` and ends the run.
+   */
+  abstract insertLifecycleCommand(
+    command: LifecycleCommandInsert,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  /**
+   * Marks the processing command the attempt owns committed, with its
+   * response. Answers the command after the update, or `null` when nothing
+   * matched (another attempt took it over).
+   */
+  abstract commitLifecycleCommand(
+    owner: LifecycleCommandOwner,
+    response: Record<string, unknown>,
+    tx: TransactionToken,
+  ): Promise<LifecycleCommandRow | null>;
+
+  /**
+   * Clears the banner and its asset and bumps the revision, only while the
+   * category is active and still at `expectedRevision`. Answers the category
+   * after the update, or `null` when nothing matched.
+   */
+  abstract clearCategoryContent(
+    categoryId: unknown,
+    expectedRevision: number,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null>;
+
+  /** Deletes the category's policy and answers how many were deleted. */
+  abstract deleteCategoryPolicy(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<number>;
+
+  /**
+   * Retires the category, stamping both times, and bumps the revision, only
+   * while it is active and still at `expectedRevision`. Answers the category
+   * after the update, or `null` when nothing matched.
+   */
+  abstract retireCategory(
+    categoryId: unknown,
+    expectedRevision: number,
+    retirement: CategoryRetirement,
+    tx: TransactionToken,
+  ): Promise<CategoryRow | null>;
+
+  /** Deletes every policy of the category. */
+  abstract deleteCategoryPolicies(
+    categoryId: unknown,
+    tx: TransactionToken,
+  ): Promise<void>;
+
+  /**
+   * Deletes the category only while it is retired, still at
+   * `expectedRevision`, and its retention ended at or before `purgeBy`.
+   * Answers how many were deleted.
+   */
+  abstract purgeRetiredCategory(
+    categoryId: unknown,
+    expectedRevision: number,
+    purgeBy: Date,
+    tx: TransactionToken,
+  ): Promise<number>;
+
+  /**
+   * Marks every alias of the category inactive and tombstoned, purged at
+   * `purgedAt`, and bumps each one's revision.
+   */
+  abstract purgeCategoryAliases(
+    categoryId: unknown,
+    purgedAt: Date,
     tx: TransactionToken,
   ): Promise<void>;
 }

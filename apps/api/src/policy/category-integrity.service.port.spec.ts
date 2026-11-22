@@ -87,12 +87,8 @@ function makeHarness(
       return original ? original(...args) : undefined;
     });
   }
-  const callerSessions = {
-    categoryNamesInSession: jest.fn().mockResolvedValue(null),
-    aliasKeysInSession: jest.fn().mockResolvedValue([]),
-    offerIdsByPolicyCategoryInSession: jest.fn().mockResolvedValue([]),
-    offerIdsByNormalizedCategoryInSession: jest.fn().mockResolvedValue([]),
-  };
+  // Since #6462 Part 10 no method here reads through the caller session.
+  const callerSessions = {};
   const fence = {
     assertReady: jest.fn().mockResolvedValue(undefined),
     fenceReady: jest.fn(async () => {
@@ -117,11 +113,6 @@ function makeHarness(
     }),
   };
   const service = new CategoryIntegrityService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     mediaCleanup as never,
     mediaRegistry as never,
     fence as never,
@@ -197,7 +188,7 @@ describe('CategoryIntegrityService on its ports (#6462 Part 8)', () => {
   });
 
   describe('referenceCounts', () => {
-    it('reads through the port with no session, and through the caller session with one', async () => {
+    it('reads through the port with no token, and inside the run of the token it is given', async () => {
       const h = makeHarness();
       h.port.categoryNames.mockResolvedValueOnce({ name: 'Travel Deals' });
       h.port.aliasKeys.mockResolvedValueOnce(['Trips  Abroad', 'travel deals']);
@@ -209,50 +200,48 @@ describe('CategoryIntegrityService on its ports (#6462 Part 8)', () => {
         offer_categories_normalized: 2,
         unique_offers: 3,
       });
-      expect(h.port.categoryNames).toHaveBeenCalledWith(CATEGORY_ID);
+      expect(h.port.categoryNames).toHaveBeenCalledWith(CATEGORY_ID, undefined);
       expect(h.port.offerIdsByPolicyCategory).toHaveBeenCalledWith(
         CATEGORY_ID.toHexString(),
+        undefined,
       );
-      expect(h.port.offerIdsByNormalizedCategory).toHaveBeenCalledWith([
-        'travel deals',
-        'trips abroad',
-      ]);
+      expect(h.port.offerIdsByNormalizedCategory).toHaveBeenCalledWith(
+        ['travel deals', 'trips abroad'],
+        undefined,
+      );
 
-      const session = { id: 'caller session' };
-      h.callerSessions.categoryNamesInSession.mockResolvedValueOnce({
+      const tx = { kind: 'transaction-token' } as TransactionToken;
+      h.port.categoryNames.mockResolvedValueOnce({
         name_normalized: 'travel deals',
       });
-      await h.service.referenceCounts(CATEGORY_ID, session as never);
-      expect(h.callerSessions.categoryNamesInSession).toHaveBeenCalledWith(
-        CATEGORY_ID,
-        session,
+      await h.service.referenceCounts(CATEGORY_ID, tx);
+      expect(h.port.categoryNames).toHaveBeenLastCalledWith(CATEGORY_ID, tx);
+      expect(h.port.aliasKeys).toHaveBeenLastCalledWith(CATEGORY_ID, tx);
+      expect(h.port.offerIdsByPolicyCategory).toHaveBeenLastCalledWith(
+        CATEGORY_ID.toHexString(),
+        tx,
       );
-      expect(h.callerSessions.aliasKeysInSession).toHaveBeenCalledWith(
-        CATEGORY_ID,
-        session,
+      expect(h.port.offerIdsByNormalizedCategory).toHaveBeenLastCalledWith(
+        ['travel deals'],
+        tx,
       );
-      expect(
-        h.callerSessions.offerIdsByPolicyCategoryInSession,
-      ).toHaveBeenCalledWith(CATEGORY_ID.toHexString(), session);
-      expect(
-        h.callerSessions.offerIdsByNormalizedCategoryInSession,
-      ).toHaveBeenCalledWith(['travel deals'], session);
-      expect(h.port.categoryNames).toHaveBeenCalledTimes(1);
     });
 
     it('sends the missing-identity value when no key is left, and skips the names read for a given name', async () => {
       const h = makeHarness();
 
       await h.service.referenceCounts(CATEGORY_ID);
-      expect(h.port.offerIdsByNormalizedCategory).toHaveBeenLastCalledWith([
-        '__missing-category-identity__',
-      ]);
+      expect(h.port.offerIdsByNormalizedCategory).toHaveBeenLastCalledWith(
+        ['__missing-category-identity__'],
+        undefined,
+      );
 
       await h.service.referenceCounts(CATEGORY_ID, undefined, 'old name');
       expect(h.port.categoryNames).toHaveBeenCalledTimes(1);
-      expect(h.port.offerIdsByNormalizedCategory).toHaveBeenLastCalledWith([
-        'old name',
-      ]);
+      expect(h.port.offerIdsByNormalizedCategory).toHaveBeenLastCalledWith(
+        ['old name'],
+        undefined,
+      );
     });
   });
 

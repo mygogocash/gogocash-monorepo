@@ -1,0 +1,33 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "deleteContent",
+    "args": [
+      "646210000000000000000011",
+      {
+        "request_key": "dc-revision-nan",
+        "expected_revision": "three"
+      }
+    ]
+  },
+  "output": {
+    "ok": false,
+    "name": "BadRequestException",
+    "status": 400,
+    "response": {
+      "message": "The expected_revision you provided is not valid.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [],
+    "states": [],
+    "commands": []
+  }
+}

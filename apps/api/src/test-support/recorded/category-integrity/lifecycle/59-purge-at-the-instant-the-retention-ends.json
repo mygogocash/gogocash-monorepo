@@ -1,0 +1,340 @@
+{
+  "call": {
+    "service": "CategoryIntegrityService",
+    "method": "purge",
+    "args": [
+      "646210000000000000000021",
+      {
+        "request_key": "pg-59-purge-at-the-instant-the-retention-ends",
+        "expected_revision": 5
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "request_key": "pg-59-purge-at-the-instant-the-retention-ends",
+      "operation": "purge",
+      "category_id": "646210000000000000000021",
+      "purged": true,
+      "cleanup_scheduled": 0,
+      "reference_counts": {
+        "offer_policy_category_id": 0,
+        "offer_categories_normalized": 0,
+        "unique_offers": 0
+      }
+    }
+  },
+  "effects": {
+    "logs": [],
+    "categories": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000021"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "lifecycle_status": "retired",
+          "name": "Edge",
+          "name_normalized": "edge",
+          "purge_after": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "retired_at": {
+            "$date": "2026-10-21T05:00:00.000Z"
+          },
+          "revision": 5,
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "sources": [],
+    "policies": [],
+    "cleanups": [],
+    "lifecycleCommands": [
+      {
+        "op": "inserted",
+        "row": {
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "category_id": {
+            "$oid": "646210000000000000000021"
+          },
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "operation": "purge",
+          "payload_hash": "e3103891f9c917e9a371bffbf51f25031bb705973e02fb26fc9e2a56771be113",
+          "request_key": "pg-59-purge-at-the-instant-the-retention-ends",
+          "response": {
+            "category_id": "646210000000000000000021",
+            "cleanup_scheduled": 0,
+            "operation": "purge",
+            "purged": true,
+            "reference_counts": {
+              "offer_categories_normalized": 0,
+              "offer_policy_category_id": 0,
+              "unique_offers": 0
+            },
+            "request_key": "pg-59-purge-at-the-instant-the-retention-ends"
+          },
+          "status": "committed",
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "states": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "646210000000000000000001"
+          },
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2,
+          "write_epoch": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-59-purge-at-the-instant-the-retention-ends"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_integrity_states",
+        "filter": {
+          "key": "category-integrity",
+          "status": "ready",
+          "migration_version": 2
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "write_epoch": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-59-purge-at-the-instant-the-retention-ends"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000021"
+            }
+          },
+          "lifecycle_status": "retired",
+          "revision": {
+            "$eq": 5
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "policy_lifecycle_commands",
+        "document": {
+          "request_key": "pg-59-purge-at-the-instant-the-retention-ends",
+          "payload_hash": "e3103891f9c917e9a371bffbf51f25031bb705973e02fb26fc9e2a56771be113",
+          "category_id": {
+            "$oid": "646210000000000000000021"
+          },
+          "operation": "purge",
+          "status": "processing",
+          "attempt_token": "<random uuid>",
+          "attempts": 1,
+          "createdAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-21T05:00:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "policy_category_sources",
+        "key": "source_key",
+        "query": {
+          "category_id": {
+            "$oid": "646210000000000000000021"
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "policy_category_id": "646210000000000000000021"
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "distinct",
+        "collection": "offers",
+        "key": "_id",
+        "query": {
+          "categories_normalized": {
+            "$in": [
+              "edge"
+            ]
+          }
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "policies",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000021"
+          }
+        },
+        "limit": 0,
+        "session": "in the transaction"
+      },
+      {
+        "op": "delete",
+        "collection": "categories",
+        "filter": {
+          "_id": {
+            "$eq": {
+              "$oid": "646210000000000000000021"
+            }
+          },
+          "lifecycle_status": "retired",
+          "revision": {
+            "$eq": 5
+          },
+          "purge_after": {
+            "$lte": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "limit": 1,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "policy_category_sources",
+        "filter": {
+          "category_id": {
+            "$oid": "646210000000000000000021"
+          }
+        },
+        "update": {
+          "$inc": {
+            "revision": 1
+          },
+          "$set": {
+            "active": false,
+            "tombstoned": true,
+            "purged_at": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "policy_lifecycle_commands",
+        "filter": {
+          "request_key": {
+            "$eq": "pg-59-purge-at-the-instant-the-retention-ends"
+          },
+          "payload_hash": {
+            "$eq": "e3103891f9c917e9a371bffbf51f25031bb705973e02fb26fc9e2a56771be113"
+          },
+          "operation": "purge",
+          "status": "processing",
+          "attempt_token": "<random uuid>"
+        },
+        "update": {
+          "$set": {
+            "status": "committed",
+            "response": {
+              "request_key": "pg-59-purge-at-the-instant-the-retention-ends",
+              "operation": "purge",
+              "category_id": "646210000000000000000021",
+              "purged": true,
+              "cleanup_scheduled": 0,
+              "reference_counts": {
+                "offer_policy_category_id": 0,
+                "offer_categories_normalized": 0,
+                "unique_offers": 0
+              }
+            },
+            "updatedAt": {
+              "$date": "2026-11-21T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ]
+  }
+}
