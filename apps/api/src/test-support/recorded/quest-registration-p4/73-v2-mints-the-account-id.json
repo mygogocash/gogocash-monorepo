@@ -6,7 +6,7 @@
   "output": {
     "ok": true,
     "created": true,
-    "source_event_id": "account:6b0125500604000301000003:created:v1",
+    "source_event_id": "account:6b01366c0604000301000008:created:v1",
     "user": {
       "withdraw_lock_seq": 0,
       "quest_task_award_lock_seq": 0,
@@ -38,9 +38,9 @@
       "deletion_requested_at": null,
       "deletion_scheduled_for": null,
       "anonymized_at": null,
-      "_id": "6b0125500604000301000003",
-      "createdAt": "2026-11-21T05:00:00.000Z",
-      "updatedAt": "2026-11-21T05:00:00.000Z",
+      "_id": "6b01366c0604000301000008",
+      "createdAt": "2026-11-21T06:13:00.000Z",
+      "updatedAt": "2026-11-21T06:13:00.000Z",
       "__v": 0
     }
   },
@@ -95,13 +95,13 @@
           "deletion_scheduled_for": null,
           "anonymized_at": null,
           "_id": {
-            "$oid": "6b0125500604000301000003"
+            "$oid": "6b01366c0604000301000008"
           },
           "createdAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:13:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:13:00.000Z"
           },
           "__v": 0
         },
@@ -112,7 +112,7 @@
         "collection": "terms_acceptances",
         "filter": {
           "user_id": {
-            "$oid": "6b0125500604000301000003"
+            "$oid": "6b01366c0604000301000008"
           },
           "version": "2.2",
           "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -135,7 +135,7 @@
         "collection": "terms_decisions",
         "document": {
           "user_id": {
-            "$oid": "6b0125500604000301000003"
+            "$oid": "6b01366c0604000301000008"
           },
           "version": "2.2",
           "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -145,7 +145,7 @@
           },
           "source": "registration",
           "_id": {
-            "$oid": "6b0125500604000301000005"
+            "$oid": "6b01366c060400030100000a"
           }
         },
         "session": "in the transaction"
@@ -154,24 +154,24 @@
         "op": "insert",
         "collection": "quest_account_transitions",
         "document": {
-          "transition_id": "account:6b0125500604000301000003:created:v1",
+          "transition_id": "account:6b01366c0604000301000008:created:v1",
           "user_id": {
-            "$oid": "6b0125500604000301000003"
+            "$oid": "6b01366c0604000301000008"
           },
           "version": 1,
           "registration_source": "firebase_google",
           "occurred_at": {
             "$date": "2026-11-21T05:00:00.000Z"
           },
-          "payload_hash": "9d6a3221a6e77e85b7ae31fb8f5cab13739bd46a264ac16dfe44228f2540c056",
+          "payload_hash": "3ce2578cad5298b44bc209af3fe6c987d5c2b3646a4a9d5ca0b98d52bc7f4a88",
           "_id": {
-            "$oid": "6b0125500604000301000006"
+            "$oid": "6b01366c060400030100000b"
           },
           "createdAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:13:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:13:00.000Z"
           },
           "__v": 0
         },
@@ -182,15 +182,15 @@
         "collection": "quest_outbox",
         "document": {
           "source_type": "account_registration",
-          "source_event_id": "account:6b0125500604000301000003:created:v1",
-          "aggregate_id": "6b0125500604000301000003",
+          "source_event_id": "account:6b01366c0604000301000008:created:v1",
+          "aggregate_id": "6b01366c0604000301000008",
           "event_type": "account_created",
           "transition_version": 1,
           "occurred_at": {
             "$date": "2026-11-21T05:00:00.000Z"
           },
           "payload": {
-            "user_id": "6b0125500604000301000003",
+            "user_id": "6b01366c0604000301000008",
             "registration_source": "firebase_google",
             "referrer_id": null
           },
@@ -200,13 +200,13 @@
             "$date": "2026-11-21T05:00:00.000Z"
           },
           "_id": {
-            "$oid": "6b0125500604000301000007"
+            "$oid": "6b01366c060400030100000c"
           },
           "createdAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:13:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:13:00.000Z"
           },
           "__v": 0
         },
@@ -233,14 +233,14 @@
             }
           ],
           "_id": {
-            "$oid": "6b0125500604000301000003"
+            "$oid": "6b01366c0604000301000008"
           }
         },
         "update": {
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:13:00.000Z"
             }
           }
         },
@@ -255,7 +255,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000003"
+              "$oid": "6b01366c0604000301000008"
             },
             "withdraw_lock_seq": 0,
             "quest_task_award_lock_seq": 0,
@@ -290,10 +290,10 @@
             "deletion_scheduled_for": null,
             "anonymized_at": null,
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:13:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:13:00.000Z"
             },
             "referral_code": "PINNED"
           }
@@ -309,7 +309,7 @@
             "version": "2.2",
             "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "user_id": {
-              "$oid": "6b0125500604000301000003"
+              "$oid": "6b01366c0604000301000008"
             },
             "accepted_at": {
               "$date": "2026-08-02T00:00:00.000Z"
@@ -323,10 +323,10 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000005"
+              "$oid": "6b01366c060400030100000a"
             },
             "user_id": {
-              "$oid": "6b0125500604000301000003"
+              "$oid": "6b01366c0604000301000008"
             },
             "version": "2.2",
             "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -343,23 +343,23 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000006"
+              "$oid": "6b01366c060400030100000b"
             },
-            "transition_id": "account:6b0125500604000301000003:created:v1",
+            "transition_id": "account:6b01366c0604000301000008:created:v1",
             "user_id": {
-              "$oid": "6b0125500604000301000003"
+              "$oid": "6b01366c0604000301000008"
             },
             "version": 1,
             "registration_source": "firebase_google",
             "occurred_at": {
               "$date": "2026-11-21T05:00:00.000Z"
             },
-            "payload_hash": "9d6a3221a6e77e85b7ae31fb8f5cab13739bd46a264ac16dfe44228f2540c056",
+            "payload_hash": "3ce2578cad5298b44bc209af3fe6c987d5c2b3646a4a9d5ca0b98d52bc7f4a88",
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:13:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:13:00.000Z"
             }
           }
         }
@@ -369,18 +369,18 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000007"
+              "$oid": "6b01366c060400030100000c"
             },
             "source_type": "account_registration",
-            "source_event_id": "account:6b0125500604000301000003:created:v1",
-            "aggregate_id": "6b0125500604000301000003",
+            "source_event_id": "account:6b01366c0604000301000008:created:v1",
+            "aggregate_id": "6b01366c0604000301000008",
             "event_type": "account_created",
             "transition_version": 1,
             "occurred_at": {
               "$date": "2026-11-21T05:00:00.000Z"
             },
             "payload": {
-              "user_id": "6b0125500604000301000003",
+              "user_id": "6b01366c0604000301000008",
               "registration_source": "firebase_google",
               "referrer_id": null
             },
@@ -390,10 +390,10 @@
               "$date": "2026-11-21T05:00:00.000Z"
             },
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:13:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:13:00.000Z"
             }
           }
         }

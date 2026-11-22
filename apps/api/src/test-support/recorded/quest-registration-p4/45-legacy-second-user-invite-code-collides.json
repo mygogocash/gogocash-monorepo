@@ -17,7 +17,7 @@
         "avatar_url": "",
         "city": "",
         "country": "TH",
-        "createdAt": "2026-11-21T05:00:00.000Z",
+        "createdAt": "2026-11-21T05:45:00.000Z",
         "credit_score": 0,
         "credit_tier": "none",
         "deletion_requested_at": null,
@@ -39,7 +39,7 @@
         "terms_accepted_at": "2026-08-02T00:00:00.000Z",
         "terms_content_sha256_accepted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "terms_version_accepted": "2.2",
-        "updatedAt": "2026-11-21T05:00:00.000Z",
+        "updatedAt": "2026-11-21T05:45:00.000Z",
         "wallet_frozen": false,
         "withdraw_lock_seq": 0,
         "zip": ""
@@ -58,7 +58,7 @@
         "avatar_url": "",
         "city": "",
         "country": "TH",
-        "createdAt": "2026-11-21T05:00:00.000Z",
+        "createdAt": "2026-11-21T05:45:00.000Z",
         "credit_score": 0,
         "credit_tier": "none",
         "deletion_requested_at": null,
@@ -80,7 +80,7 @@
         "terms_accepted_at": "2026-08-02T00:00:00.000Z",
         "terms_content_sha256_accepted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "terms_version_accepted": "2.2",
-        "updatedAt": "2026-11-21T05:00:00.000Z",
+        "updatedAt": "2026-11-21T05:45:00.000Z",
         "wallet_frozen": false,
         "withdraw_lock_seq": 0,
         "zip": ""
@@ -110,7 +110,7 @@
         "update": {
           "$setOnInsert": {
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "__v": 0,
             "withdraw_lock_seq": 0,
@@ -137,7 +137,7 @@
           },
           "$set": {
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "terms_accepted_at": {
               "$date": "2026-08-02T00:00:00.000Z"
@@ -197,7 +197,7 @@
           },
           "source": "registration",
           "_id": {
-            "$oid": "6b0125500604000301000003"
+            "$oid": "6b012fdc0604000301000008"
           }
         },
         "session": "in the transaction"
@@ -230,7 +230,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             }
           }
         },
@@ -258,7 +258,7 @@
         "update": {
           "$setOnInsert": {
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "__v": 0,
             "withdraw_lock_seq": 0,
@@ -285,7 +285,7 @@
           },
           "$set": {
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "terms_accepted_at": {
               "$date": "2026-08-02T00:00:00.000Z"
@@ -345,7 +345,7 @@
           },
           "source": "registration",
           "_id": {
-            "$oid": "6b0125500604000301000004"
+            "$oid": "6b012fdc0604000301000009"
           }
         },
         "session": "in the transaction"
@@ -378,7 +378,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             }
           }
         },
@@ -411,7 +411,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             }
           }
         },
@@ -444,7 +444,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             }
           }
         },
@@ -477,7 +477,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             }
           }
         },
@@ -510,7 +510,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             }
           }
         },
@@ -534,7 +534,7 @@
             "city": "",
             "country": "TH",
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "credit_score": 0,
             "credit_tier": "none",
@@ -560,7 +560,7 @@
             "terms_content_sha256_accepted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "terms_version_accepted": "2.2",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "wallet_frozen": false,
             "withdraw_lock_seq": 0,
@@ -581,7 +581,7 @@
             "city": "",
             "country": "TH",
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "credit_score": 0,
             "credit_tier": "none",
@@ -607,7 +607,7 @@
             "terms_content_sha256_accepted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "terms_version_accepted": "2.2",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:45:00.000Z"
             },
             "wallet_frozen": false,
             "withdraw_lock_seq": 0,
@@ -656,7 +656,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000003"
+              "$oid": "6b012fdc0604000301000008"
             },
             "user_id": {
               "$oid": "6403000000000000000000a1"
@@ -674,7 +674,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000004"
+              "$oid": "6b012fdc0604000301000009"
             },
             "user_id": {
               "$oid": "6403000000000000000000a5"

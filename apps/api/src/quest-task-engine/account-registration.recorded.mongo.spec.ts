@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { HttpException, Logger } from '@nestjs/common';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
@@ -99,6 +102,8 @@ const IDS = {
   emailOwner: new Types.ObjectId('6403000000000000000000a3'),
   mobileOwner: new Types.ObjectId('6403000000000000000000a4'),
   second: new Types.ObjectId('6403000000000000000000a5'),
+  /** A second member. No step writes this id. */
+  stranger: new Types.ObjectId('6403000000000000000000b1'),
 };
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -376,33 +381,92 @@ describeLocalMongo(
     ): Model<T> {
       const cloned = schema.clone();
       cloned.set('collection', view);
-      return connection.model(name, cloned, view) as Model<T>;
+      return connection.model(name, cloned, view) as unknown as Model<T>;
     }
 
     async function seedDecoy(): Promise<void> {
-      await connection.collection(USERS).insertOne({
-        _id: IDS.decoy,
-        id_firebase: 'decoy-firebase',
-        email: 'decoy@example.com',
-        mobile: '+66800000000',
-        country: 'TH',
-        market: 'TH',
-      });
-      await connection.collection(TERMS).insertOne({
-        user_id: IDS.decoy,
-        version: '9.9',
-        content_sha256: SHA_OTHER,
+      // `_id`, `user_id` and `merged_into_user_id` are ObjectIds on the schema.
+      // `id_firebase`, `referral_code`, `version` and `content_sha256` are strings.
+      await connection.collection(USERS).insertMany([
+        {
+          _id: IDS.decoy,
+          id_firebase: 'decoy-firebase',
+          email: 'decoy@example.com',
+          mobile: '+66800000000',
+          country: 'TH',
+          market: 'TH',
+          referral_code: 'OTHER1',
+        },
+        {
+          _id: IDS.stranger,
+          id_firebase: 'stranger-firebase',
+          email: 'stranger@example.com',
+          mobile: '+66800000002',
+          country: 'TH',
+          market: 'TH',
+        },
+      ]);
+      // One terms row per predicate of `{ user_id, version, content_sha256 }`.
+      // Each differs from the registration key (member, 2.2, SHA) in that
+      // field alone, so dropping one predicate matches exactly one row.
+      // `source` is not in the unique key, so a same-key other source cannot
+      // sit beside the registration row. That case is its own step.
+      const accepted = {
         accepted_at: ACCEPTED,
-        source: 'registration',
-      });
-      await connection.collection(DECISIONS).insertOne({
-        user_id: IDS.decoy,
-        version: '9.9',
-        content_sha256: SHA_OTHER,
-        decision: 'accepted',
-        decided_at: ACCEPTED,
-        source: 'registration',
-      });
+        source: 'registration' as const,
+      };
+      await connection.collection(TERMS).insertMany([
+        {
+          user_id: IDS.stranger,
+          version: '2.2',
+          content_sha256: SHA,
+          ...accepted,
+        },
+        {
+          user_id: IDS.member,
+          version: '9.9',
+          content_sha256: SHA,
+          ...accepted,
+        },
+        {
+          user_id: IDS.member,
+          version: '2.2',
+          content_sha256: SHA_OTHER,
+          ...accepted,
+        },
+        {
+          user_id: IDS.decoy,
+          version: '1.0',
+          content_sha256: SHA_OTHER,
+          ...accepted,
+        },
+      ]);
+      await connection.collection(DECISIONS).insertMany([
+        {
+          user_id: IDS.stranger,
+          version: '2.2',
+          content_sha256: SHA,
+          decision: 'accepted',
+          decided_at: ACCEPTED,
+          source: 'registration',
+        },
+        {
+          user_id: IDS.member,
+          version: '9.9',
+          content_sha256: SHA,
+          decision: 'accepted',
+          decided_at: ACCEPTED,
+          source: 'registration',
+        },
+        {
+          user_id: IDS.decoy,
+          version: '1.0',
+          content_sha256: SHA_OTHER,
+          decision: 'accepted',
+          decided_at: ACCEPTED,
+          source: 'registration',
+        },
+      ]);
     }
 
     async function empty(): Promise<void> {
@@ -429,7 +493,10 @@ describeLocalMongo(
     }
 
     function input(
-      over: Partial<VerifiedRegistrationInput> & {
+      over: {
+        source?: string;
+        referral_id?: string;
+        occurred_at?: Date;
         user?: Record<string, unknown>;
       } = {},
     ): VerifiedRegistrationInput {
@@ -634,7 +701,7 @@ describeLocalMongo(
       }) as Model<User>;
     }
 
-    function unsupportedConnection(): Connection {
+    function unsupportedConnection(message?: string): Connection {
       return new Proxy(connection, {
         get(target, prop, receiver) {
           if (prop === 'startSession') {
@@ -642,7 +709,8 @@ describeLocalMongo(
               withTransaction: async () => {
                 throw Object.assign(
                   new Error(
-                    'Transaction numbers are only allowed on a replica set member or mongos',
+                    message ??
+                      'Transaction numbers are only allowed on a replica set member or mongos',
                   ),
                   { code: 20, codeName: 'IllegalOperation' },
                 );
@@ -668,12 +736,50 @@ describeLocalMongo(
         call,
         async () => redact(await run()),
         async () => {
+          // The step's own clock, before any seed, so a step does not depend
+          // on which steps ran before it. The prefix is the minute offset.
+          const minutes = Number.parseInt(name, 10);
+          jest.setSystemTime(
+            new Date(
+              FROZEN.getTime() +
+                (Number.isFinite(minutes) ? minutes : 0) * 60_000,
+            ),
+          );
           pinObjectIds();
           sortCommands = options.sortCommands === true;
           await seedDecoy();
           if (prepare) await prepare();
         },
       );
+    }
+
+    /** One step, one test, so `jest -t <name>` runs that step alone. */
+    function step(
+      name: string,
+      call: unknown,
+      run: () => Promise<unknown>,
+      prepare?: () => Promise<void>,
+      options: { sortCommands?: boolean } = {},
+    ): void {
+      it(name, async () => {
+        await play(name, call, run, prepare, options);
+      });
+    }
+
+    async function withEnv(
+      vars: Record<string, string | undefined>,
+      run: () => Promise<unknown>,
+    ): Promise<unknown> {
+      const before = { ...process.env };
+      for (const [key, value] of Object.entries(vars)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      try {
+        return await run();
+      } finally {
+        process.env = before;
+      }
     }
 
     beforeAll(async () => {
@@ -769,788 +875,839 @@ describeLocalMongo(
       );
     });
 
+    const originalEnv = { ...process.env };
+
     beforeEach(async () => {
+      process.env = { ...originalEnv };
+      jest.setSystemTime(FROZEN);
       pinObjectIds();
       await empty();
     });
 
     afterAll(async () => {
+      process.env = { ...originalEnv };
       jest.useRealTimers();
       await connection?.close();
     });
 
-    it('refuses invalid terms evidence before any write', async () => {
-      const cases: Array<[string, Record<string, unknown>]> = [
-        ['01-invalid-terms-version', { terms_version_accepted: 'v2' }],
-        ['02-invalid-terms-sha', { terms_content_sha256_accepted: 'zz' }],
-        ['03-invalid-terms-date', { terms_accepted_at: '2026-08-02' }],
-        [
-          '04-missing-terms',
-          {
-            terms_version_accepted: undefined,
-            terms_content_sha256_accepted: undefined,
-            terms_accepted_at: undefined,
-          },
-        ],
-      ];
-      for (const [name, user] of cases) {
-        await play(name, { case: name }, () =>
-          answer(build(), input({ user: { ...input().user, ...user } })),
-        );
-        await empty();
-      }
-    });
+    const termsCases: Array<[string, Record<string, unknown>]> = [
+      ['01-invalid-terms-version', { terms_version_accepted: 'v2' }],
+      ['02-invalid-terms-sha', { terms_content_sha256_accepted: 'zz' }],
+      ['03-invalid-terms-date', { terms_accepted_at: '2026-08-02' }],
+      [
+        '04-missing-terms',
+        {
+          terms_version_accepted: undefined,
+          terms_content_sha256_accepted: undefined,
+          terms_accepted_at: undefined,
+        },
+      ],
+    ];
+    for (const [name, user] of termsCases) {
+      step(name, { case: name }, () =>
+        answer(build(), input({ user: { ...input().user, ...user } })),
+      );
+    }
 
-    it('refuses a missing identity and a disabled source', async () => {
-      const cases: Array<[string, VerifiedRegistrationInput]> = [
-        [
-          '05-missing-firebase-id',
-          input({ user: { id_firebase: undefined as never } }),
-        ],
-        ['06-blank-firebase-id', input({ user: { id_firebase: '   ' } })],
-        ['07-source-disabled-email-otp', input({ source: 'email_otp' })],
-        ['08-source-disabled-crossmint', input({ source: 'crossmint' })],
-        ['09-source-disabled-direct', input({ source: 'direct_user_create' })],
-        [
-          '10-source-disabled-firebase-unknown',
-          input({ source: 'firebase:unknown' }),
-        ],
-        ['11-source-disabled-unlisted', input({ source: 'not-a-source' })],
-        ['12-source-alias-email-link', input({ source: 'firebase:emaillink' })],
-        [
-          '13-source-alias-microsoft-oidc',
-          input({ source: 'firebase:oidc.microsoft' }),
-        ],
-      ];
-      for (const [name, body] of cases) {
-        const journal = name.startsWith('12') || name.startsWith('13');
-        await play(
-          name,
-          { source: body.source, firebase: body.user.id_firebase },
-          () => answer(build({ journal }), body),
-        );
-        await empty();
-      }
-    });
+    const sourceCases: Array<[string, VerifiedRegistrationInput]> = [
+      [
+        '05-missing-firebase-id',
+        input({ user: { id_firebase: undefined as never } }),
+      ],
+      ['06-blank-firebase-id', input({ user: { id_firebase: '   ' } })],
+      ['07-source-disabled-email-otp', input({ source: 'email_otp' })],
+      ['08-source-disabled-crossmint', input({ source: 'crossmint' })],
+      ['09-source-disabled-direct', input({ source: 'direct_user_create' })],
+      [
+        '10-source-disabled-firebase-unknown',
+        input({ source: 'firebase:unknown' }),
+      ],
+      ['11-source-disabled-unlisted', input({ source: 'not-a-source' })],
+      ['12-source-alias-email-link', input({ source: 'firebase:emaillink' })],
+      [
+        '13-source-alias-microsoft-oidc',
+        input({ source: 'firebase:oidc.microsoft' }),
+      ],
+    ];
+    for (const [name, body] of sourceCases) {
+      const journal = name.startsWith('12') || name.startsWith('13');
+      step(name, { source: body.source, firebase: body.user.id_firebase }, () =>
+        answer(build({ journal }), body),
+      );
+    }
 
-    it('refuses when the market list or the v2 gate cannot be read', async () => {
-      await play('14-availability-read-fails', { case: 'availability' }, () =>
-        answer(
-          build({ availability: new Error('availability down') }),
-          input(),
-        ),
-      );
-      await empty();
-      await play('15-v2-assert-ready-fails', { case: 'ready' }, () =>
-        answer(
-          build({ journal: true, ready: new Error('readiness down') }),
-          input(),
-        ),
-      );
-    });
+    step('14-availability-read-fails', { case: 'availability' }, () =>
+      answer(build({ availability: new Error('availability down') }), input()),
+    );
+    step('15-v2-assert-ready-fails', { case: 'ready' }, () =>
+      answer(
+        build({ journal: true, ready: new Error('readiness down') }),
+        input(),
+      ),
+    );
 
-    it('records the legacy transaction commits', async () => {
-      await play('20-legacy-creates-new-user', { path: 'legacy' }, () =>
-        answer(build(), input()),
-      );
-      await empty();
-      await play(
-        '21-legacy-existing-user',
-        { path: 'legacy', found: true },
-        () => answer(build(), input()),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.other, 'firebase-new', {
-              email: 'stored@example.com',
-              mobile: '+66899999999',
-            }),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '22-legacy-existing-user-without-terms',
-        { path: 'legacy', found: 'no-terms' },
-        () => answer(build(), input()),
-        async () => {
-          await connection.collection(USERS).insertOne({
-            _id: IDS.other,
-            id_firebase: 'firebase-new',
-          });
-        },
-      );
-      await empty();
-      await play(
-        '23-legacy-second-acceptance-same-key',
-        { path: 'legacy', upsert: 'terms' },
-        () => answer(build(), input()),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.other, 'firebase-new', {
-              email: 'stored@example.com',
-            }),
-          );
-          await connection.collection(TERMS).insertOne({
-            user_id: IDS.other,
-            version: '2.2',
-            content_sha256: SHA,
-            accepted_at: new Date('2026-01-01T00:00:00.000Z'),
-            source: 'registration',
-          });
-        },
-      );
-      await empty();
-      await play(
-        '24-legacy-blank-email-and-mobile',
-        { path: 'legacy', blank: true },
-        () =>
-          answer(
-            build(),
-            input({
-              user: { email: '  ', mobile: '', country: '' },
-            }),
-          ),
-      );
-      await empty();
-      await play(
-        '25-legacy-market-from-phone',
-        { path: 'legacy', market: 'VN' },
-        () =>
-          answer(
-            build({ launched: ['TH', 'VN'] }),
-            input({
-              user: {
-                country: 'Vietnam',
-                mobile: '+84900000000',
-                market: 'TH',
-              },
-            }),
-          ),
-      );
-      await empty();
-      await play(
-        '26-legacy-market-from-browse-without-phone',
-        { path: 'legacy', market: 'browse' },
-        () =>
-          answer(
-            build({ launched: ['TH', 'VN'] }),
-            input({
-              user: { mobile: '  ', country: 'TH', market: 'VN' },
-            }),
-          ),
-      );
-      await empty();
-      await play(
-        '27-legacy-unlaunched-market-lands-on-th',
-        { path: 'legacy', market: 'unlaunched' },
-        () =>
-          answer(
-            build({ launched: ['TH'] }),
-            input({
-              user: { mobile: undefined, country: undefined, market: 'VN' },
-            }),
-          ),
-      );
-    });
-
-    it('records legacy referral answers', async () => {
-      await play(
-        '28-legacy-referral-by-id',
-        { path: 'legacy', referral: 'id' },
-        () =>
-          answer(
-            build({ notify: true, bonus: true, window: 30 }),
-            input({ referral_id: IDS.kept.toHexString() }),
-          ),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.kept, 'kept-firebase', {
-              email: 'kept@example.com',
-            }),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '29-legacy-self-referral',
-        { path: 'legacy', referral: 'self' },
-        () =>
-          answer(
-            build({ notify: true }),
-            input({ referral_id: IDS.member.toHexString() }),
-          ),
-      );
-      await empty();
-      await play(
-        '30-legacy-missing-referrer',
-        { path: 'legacy', referral: 'missing' },
-        () =>
-          answer(
-            build({ notify: true }),
-            input({ referral_id: IDS.kept.toHexString() }),
-          ),
-      );
-      await empty();
-      await play(
-        '31-legacy-junk-referral',
-        { path: 'legacy', referral: 'junk' },
-        () => answer(build(), input({ referral_id: 'undefined' })),
-      );
-      await empty();
-      await play(
-        '32-legacy-referral-code',
-        { path: 'legacy', referral: 'code' },
-        () => answer(build({ notify: true }), input({ referral_id: 'k7m2qx' })),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.kept, 'kept-firebase', {
-              email: 'kept@example.com',
-              referral_code: 'K7M2QX',
-            }),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '33-legacy-unknown-referral-code',
-        { path: 'legacy', referral: 'unknown-code' },
-        () => answer(build(), input({ referral_id: 'ZZZZZZ' })),
-      );
-      await empty();
-      await play(
-        '34-legacy-merged-referrer',
-        { path: 'legacy', referral: 'merged' },
-        () =>
-          answer(
-            build({ notify: true }),
-            input({ referral_id: IDS.closed.toHexString() }),
-          ),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.kept, 'kept-firebase', {
-              email: 'kept@example.com',
-            }),
-          );
-          await connection.collection(USERS).insertOne({
-            _id: IDS.closed,
-            id_firebase: 'closed-firebase',
-            email: 'closed@example.com',
-            merged_into_user_id: IDS.kept,
-          });
-        },
-      );
-      await empty();
-      await play(
-        '35-legacy-malformed-merge-pointer',
-        { path: 'legacy', referral: 'malformed' },
-        () => answer(build(), input({ referral_id: IDS.closed.toHexString() })),
-        async () => {
-          await connection.collection(USERS).insertOne({
-            _id: IDS.closed,
-            id_firebase: 'closed-firebase',
-            email: 'closed@example.com',
-            merged_into_user_id: 'not-an-id',
-          });
-        },
-      );
-    });
-
-    it('records the bonus stamp and the window', async () => {
-      const cases: Array<[string, Parameters<typeof build>[0]]> = [
-        ['36-legacy-bonus-true', { bonus: true }],
-        ['37-legacy-bonus-false', { bonus: false }],
-        ['38-legacy-bonus-read-fails', { bonus: new Error('bonus down') }],
-        ['39-legacy-bonus-absent', { bonus: 'absent' }],
-        ['40-legacy-window-days', { bonus: true, window: 45 }],
-        ['41-legacy-window-invalid', { window: 0 }],
-        ['42-legacy-window-read-fails', { window: new Error('window down') }],
-      ];
-      for (const [name, options] of cases) {
-        await play(
-          name,
-          { case: name },
-          () =>
-            answer(
-              build(options),
-              input({
-                referral_id:
-                  name.startsWith('40') ||
-                  name.startsWith('41') ||
-                  name.startsWith('42')
-                    ? IDS.kept.toHexString()
-                    : undefined,
-              }),
-            ),
-          name.startsWith('40') ||
-            name.startsWith('41') ||
-            name.startsWith('42')
-            ? async () => {
-                await connection.collection(USERS).insertOne(
-                  userDocument(IDS.kept, 'kept-firebase', {
-                    email: 'kept@example.com',
-                  }),
-                );
-              }
-            : undefined,
-        );
-        await empty();
-      }
-    });
-
-    it('records unique-index refusals on the legacy path', async () => {
-      await play(
-        '43-legacy-duplicate-email',
-        { path: 'legacy', unique: 'email' },
-        () => answer(build(), input()),
-        async () => {
-          await connection.collection(USERS).insertOne({
-            _id: IDS.emailOwner,
-            id_firebase: 'email-owner',
-            email: 'new@example.com',
-          });
-        },
-      );
-      await empty();
-      await play(
-        '44-legacy-duplicate-mobile',
-        { path: 'legacy', unique: 'mobile' },
-        () => answer(build(), input({ user: { email: 'other@example.com' } })),
-        async () => {
-          await connection.collection(USERS).insertOne({
-            _id: IDS.mobileOwner,
-            id_firebase: 'mobile-owner',
-            mobile: '+66812345678',
-          });
-        },
-      );
-      await empty();
-      await play(
-        '45-legacy-second-user-referral-code-collides',
-        { path: 'legacy', unique: 'referral_code' },
-        async () => {
-          const service = build();
-          const first = await answer(service, input());
-          const second = await answer(
-            service,
-            input({
-              user: {
-                _id: IDS.second,
-                id_firebase: 'firebase-second',
-                email: 'second@example.com',
-                mobile: '+66822222222',
-              },
-            }),
-          );
-          return [first, second];
-        },
-      );
-    });
-
-    it('records legacy store failures and the compensating path', async () => {
-      await play(
-        '46-legacy-user-read-fails',
-        { path: 'legacy', fail: 'read' },
-        () => answer(build({ userModel: usersDown }), input()),
-      );
-      await empty();
-      await play(
-        '47-legacy-user-upsert-fails',
-        { path: 'legacy', fail: 'upsert' },
-        () =>
-          answer(build({ userModel: failWrite('findOneAndUpdate') }), input()),
-      );
-      await empty();
-      await play(
-        '48-legacy-terms-upsert-fails',
-        { path: 'legacy', fail: 'terms' },
-        () => answer(build({ termsModel: termsDown }), input()),
-      );
-      await empty();
-      await play(
-        '49-legacy-decision-write-fails',
-        { path: 'legacy', fail: 'decision' },
-        () => answer(build({ decisionModel: decisionsDown }), input()),
-      );
-      await empty();
-      await play(
-        '50-legacy-upsert-returns-no-account',
-        { path: 'legacy', fail: 'empty-upsert' },
-        () => {
-          const real = users;
-          const wrapped = new Proxy(real, {
-            get(target, prop, receiver) {
-              if (prop === 'findOneAndUpdate') {
-                return async (...args: unknown[]) => {
-                  await target.findOneAndUpdate(...(args as never[]));
-                  return null;
-                };
-              }
-              const value = Reflect.get(target, prop, receiver);
-              return typeof value === 'function' ? value.bind(target) : value;
-            },
-          });
-          return answer(build({ userModel: wrapped as never }), input());
-        },
-      );
-      await empty();
-      await play(
-        '51-compensating-creates-user',
-        { path: 'compensating', created: true },
-        () => answer(build({ connection: unsupportedConnection() }), input()),
-      );
-      await empty();
-      await play(
-        '52-compensating-existing-user',
-        { path: 'compensating', found: true },
-        () => answer(build({ connection: unsupportedConnection() }), input()),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.other, 'firebase-new', {
-              email: 'stored@example.com',
-            }),
-          );
-        },
-      );
-      await empty();
-      const previousEnv = process.env.NODE_ENV;
-      await play(
-        '53-compensating-refused-in-production',
-        { path: 'compensating', production: true },
-        async () => {
-          process.env.NODE_ENV = 'production';
-          try {
-            return await answer(
-              build({ connection: unsupportedConnection() }),
-              input(),
-            );
-          } finally {
-            process.env.NODE_ENV = previousEnv;
-          }
-        },
-      );
-      await empty();
-      await play(
-        '54-compensating-duplicate-email-rethrows',
-        { path: 'compensating', unique: 'email' },
-        () => answer(build({ connection: unsupportedConnection() }), input()),
-        async () => {
-          await connection.collection(USERS).insertOne({
-            _id: IDS.emailOwner,
-            id_firebase: 'email-owner',
-            email: 'new@example.com',
-          });
-        },
-      );
-      await empty();
-      await play(
-        '55-compensating-create-refused-deletes-acceptance',
-        { path: 'compensating', fail: 'create' },
-        () =>
-          answer(
-            build({
-              connection: unsupportedConnection(),
-              userModel: failWrite('create'),
-            }),
-            input(),
-          ),
-      );
-      await empty();
-      await play(
-        '56-compensating-create-committed-then-errors',
-        { path: 'compensating', fail: 'acknowledged' },
-        () => {
-          const wrapped = new Proxy(users, {
-            get(target, prop, receiver) {
-              if (prop === 'create') {
-                return async (...args: unknown[]) => {
-                  await target.create(...(args as never[]));
-                  throw Object.assign(new Error('E11000 duplicate key'), {
-                    code: 11000,
-                    codeName: 'DuplicateKey',
-                  });
-                };
-              }
-              const value = Reflect.get(target, prop, receiver);
-              return typeof value === 'function' ? value.bind(target) : value;
-            },
-          });
-          return answer(
-            build({
-              connection: unsupportedConnection(),
-              userModel: wrapped as never,
-            }),
-            input(),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '57-compensating-create-returns-no-account',
-        { path: 'compensating', fail: 'empty-create' },
-        () => {
-          const wrapped = new Proxy(users, {
-            get(target, prop, receiver) {
-              if (prop === 'create') return async () => [];
-              const value = Reflect.get(target, prop, receiver);
-              return typeof value === 'function' ? value.bind(target) : value;
-            },
-          });
-          return answer(
-            build({
-              connection: unsupportedConnection(),
-              userModel: wrapped as never,
-            }),
-            input(),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '58-legacy-row-without-version',
-        { path: 'legacy', legacy: 'no __v' },
-        () => answer(build(), input()),
-        async () => {
-          await connection.collection(USERS).insertOne({
-            _id: IDS.other,
-            id_firebase: 'firebase-new',
+    step('20-legacy-creates-new-user', { path: 'legacy' }, () =>
+      answer(build(), input()),
+    );
+    step(
+      '21-legacy-existing-user',
+      { path: 'legacy', found: true },
+      () => answer(build(), input()),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.other, 'firebase-new', {
             email: 'stored@example.com',
-            terms_version_accepted: '2.2',
-            terms_content_sha256_accepted: SHA,
-            terms_accepted_at: ACCEPTED,
-          });
-        },
-      );
-    });
+            mobile: '+66899999999',
+          }),
+        );
+      },
+    );
+    step(
+      '22-legacy-existing-user-without-terms',
+      { path: 'legacy', found: 'no-terms' },
+      () => answer(build(), input()),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: IDS.other,
+          id_firebase: 'firebase-new',
+        });
+      },
+    );
+    step(
+      '23-legacy-second-acceptance-same-key',
+      { path: 'legacy', upsert: 'terms' },
+      () => answer(build(), input()),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.other, 'firebase-new', {
+            email: 'stored@example.com',
+          }),
+        );
+        await connection.collection(TERMS).insertOne({
+          user_id: IDS.other,
+          version: '2.2',
+          content_sha256: SHA,
+          accepted_at: new Date('2026-01-01T00:00:00.000Z'),
+          source: 'registration',
+        });
+      },
+    );
+    step(
+      '24-legacy-blank-email-and-mobile',
+      { path: 'legacy', blank: true },
+      () =>
+        answer(
+          build(),
+          input({
+            user: { email: '  ', mobile: '', country: '' },
+          }),
+        ),
+    );
+    step('25-legacy-market-from-phone', { path: 'legacy', market: 'VN' }, () =>
+      answer(
+        build({ launched: ['TH', 'VN'] }),
+        input({
+          user: {
+            country: 'Vietnam',
+            mobile: '+84900000000',
+            market: 'TH',
+          },
+        }),
+      ),
+    );
+    step(
+      '26-legacy-market-from-browse-without-phone',
+      { path: 'legacy', market: 'browse' },
+      () =>
+        answer(
+          build({ launched: ['TH', 'VN'] }),
+          input({
+            user: { mobile: '  ', country: 'TH', market: 'VN' },
+          }),
+        ),
+    );
+    step(
+      '27-legacy-unlaunched-market-lands-on-th',
+      { path: 'legacy', market: 'unlaunched' },
+      () =>
+        answer(
+          build({ launched: ['TH'] }),
+          input({
+            user: { mobile: undefined, country: undefined, market: 'VN' },
+          }),
+        ),
+    );
 
-    it('records two legacy registrations at once', async () => {
-      await play(
-        '59-legacy-two-at-once',
-        { path: 'legacy', race: true },
-        async () => {
-          const service = build();
-          const body = input({ user: { email: undefined, mobile: undefined } });
-          const answers = await Promise.all([
-            answer(service, body),
-            answer(service, {
-              ...body,
-              user: { ...body.user },
-            }),
-          ]);
-          return raceOutcome(answers);
-        },
-        undefined,
-        { sortCommands: true },
-      );
-    });
+    step(
+      '28-legacy-inviter-by-id',
+      { path: 'legacy', referral: 'id' },
+      () =>
+        answer(
+          build({ notify: true, bonus: true, window: 30 }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+          }),
+        );
+      },
+    );
+    step('29-legacy-self-inviter', { path: 'legacy', referral: 'self' }, () =>
+      answer(
+        build({ notify: true }),
+        input({ referral_id: IDS.member.toHexString() }),
+      ),
+    );
+    step(
+      '30-legacy-missing-referrer',
+      { path: 'legacy', referral: 'missing' },
+      () =>
+        answer(
+          build({ notify: true }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+    );
+    step('31-legacy-junk-inviter', { path: 'legacy', referral: 'junk' }, () =>
+      answer(build(), input({ referral_id: 'undefined' })),
+    );
+    step(
+      '32-legacy-invite-code',
+      { path: 'legacy', referral: 'code' },
+      () => answer(build({ notify: true }), input({ referral_id: 'k7m2qx' })),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+            referral_code: 'K7M2QX',
+          }),
+        );
+      },
+    );
+    step(
+      '33-legacy-unknown-invite-code',
+      { path: 'legacy', referral: 'unknown-code' },
+      () => answer(build(), input({ referral_id: 'ZZZZZZ' })),
+    );
+    step(
+      '34-legacy-merged-referrer',
+      { path: 'legacy', referral: 'merged' },
+      () =>
+        answer(
+          build({ notify: true }),
+          input({ referral_id: IDS.closed.toHexString() }),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+          }),
+        );
+        await connection.collection(USERS).insertOne({
+          _id: IDS.closed,
+          id_firebase: 'closed-firebase',
+          email: 'closed@example.com',
+          merged_into_user_id: IDS.kept,
+        });
+      },
+    );
+    step(
+      '35-legacy-malformed-merge-pointer',
+      { path: 'legacy', referral: 'malformed' },
+      () => answer(build(), input({ referral_id: IDS.closed.toHexString() })),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: IDS.closed,
+          id_firebase: 'closed-firebase',
+          email: 'closed@example.com',
+          merged_into_user_id: 'not-an-id',
+        });
+      },
+    );
 
-    it('records the task-v2 transaction', async () => {
-      const enabled = [
-        'firebase:phone',
-        'firebase:password',
-        'firebase:google.com',
-        'firebase:facebook.com',
-        'firebase:apple.com',
-        'firebase:twitter.com',
-        'firebase:microsoft.com',
-        'line',
-        'telegram',
-        'telegram_bot',
-        'minipay_siwe',
-      ];
-      for (const source of enabled) {
-        const slug = source.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
-        await play(`60-v2-source-${slug}`, { path: 'v2', source }, () =>
+    const bonusCases: Array<[string, Parameters<typeof build>[0]]> = [
+      ['36-legacy-bonus-true', { bonus: true }],
+      ['37-legacy-bonus-false', { bonus: false }],
+      ['38-legacy-bonus-read-fails', { bonus: new Error('bonus down') }],
+      ['39-legacy-bonus-absent', { bonus: 'absent' }],
+      ['40-legacy-window-days', { bonus: true, window: 45 }],
+      ['41-legacy-window-invalid', { window: 0 }],
+      ['42-legacy-window-read-fails', { window: new Error('window down') }],
+    ];
+    for (const [name, options] of bonusCases) {
+      step(
+        name,
+        { case: name },
+        () =>
           answer(
-            build({ journal: true, notify: true }),
+            build(options),
             input({
-              source,
-              user: {
-                id_firebase: `firebase-${slug}`,
-                email: `${slug}@example.com`,
-                mobile: undefined,
-              },
+              referral_id:
+                name.startsWith('40') ||
+                name.startsWith('41') ||
+                name.startsWith('42')
+                  ? IDS.kept.toHexString()
+                  : undefined,
             }),
           ),
+        name.startsWith('40') || name.startsWith('41') || name.startsWith('42')
+          ? async () => {
+              await connection.collection(USERS).insertOne(
+                userDocument(IDS.kept, 'kept-firebase', {
+                  email: 'kept@example.com',
+                }),
+              );
+            }
+          : undefined,
+      );
+    }
+
+    step(
+      '43-legacy-duplicate-email',
+      { path: 'legacy', unique: 'email' },
+      () => answer(build(), input()),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: IDS.emailOwner,
+          id_firebase: 'email-owner',
+          email: 'new@example.com',
+        });
+      },
+    );
+    step(
+      '44-legacy-duplicate-mobile',
+      { path: 'legacy', unique: 'mobile' },
+      () => answer(build(), input({ user: { email: 'other@example.com' } })),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: IDS.mobileOwner,
+          id_firebase: 'mobile-owner',
+          mobile: '+66812345678',
+        });
+      },
+    );
+    step(
+      '45-legacy-second-user-invite-code-collides',
+      { path: 'legacy', unique: 'referral_code' },
+      async () => {
+        const service = build();
+        const first = await answer(service, input());
+        const second = await answer(
+          service,
+          input({
+            user: {
+              _id: IDS.second,
+              id_firebase: 'firebase-second',
+              email: 'second@example.com',
+              mobile: '+66822222222',
+            },
+          }),
         );
-        await empty();
-      }
-      await play(
-        '61-v2-existing-user',
-        { path: 'v2', found: true },
-        () => answer(build({ journal: true }), input()),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.other, 'firebase-new', {
-              email: 'stored@example.com',
-            }),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '62-v2-with-referral',
-        { path: 'v2', referral: true },
-        () =>
-          answer(
-            build({ journal: true, notify: true, bonus: true, window: 30 }),
-            input({ referral_id: IDS.kept.toHexString() }),
-          ),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.kept, 'kept-firebase', {
-              email: 'kept@example.com',
-            }),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '63-v2-occurred-at-defaults-to-now',
-        { path: 'v2', occurred_at: 'default' },
-        () => {
-          const body = input();
-          delete (body as { occurred_at?: Date }).occurred_at;
-          return answer(build({ journal: true }), body);
-        },
-      );
-    });
+        return [first, second];
+      },
+    );
 
-    it('records a task-v2 rollback for each write', async () => {
-      const cases: Array<[string, Parameters<typeof build>[0]]> = [
-        ['64-v2-user-read-fails', { userModel: usersDown }],
-        ['65-v2-user-create-fails', { userModel: failWrite('create') }],
-        ['66-v2-terms-fails', { termsModel: termsDown }],
-        ['67-v2-decision-fails', { decisionModel: decisionsDown }],
-        ['68-v2-transition-fails', { transitionModel: transitionsDown }],
-        ['69-v2-outbox-fails', { outboxModel: outboxDown }],
-      ];
-      for (const [name, models] of cases) {
-        await play(name, { path: 'v2', fail: name }, () =>
-          answer(build({ journal: true, ...models }), input()),
+    step('46-legacy-user-read-fails', { path: 'legacy', fail: 'read' }, () =>
+      answer(build({ userModel: usersDown }), input()),
+    );
+    step(
+      '47-legacy-user-upsert-fails',
+      { path: 'legacy', fail: 'upsert' },
+      () =>
+        answer(build({ userModel: failWrite('findOneAndUpdate') }), input()),
+    );
+    step(
+      '48-legacy-terms-upsert-fails',
+      { path: 'legacy', fail: 'terms' },
+      () => answer(build({ termsModel: termsDown }), input()),
+    );
+    step(
+      '49-legacy-decision-write-fails',
+      { path: 'legacy', fail: 'decision' },
+      () => answer(build({ decisionModel: decisionsDown }), input()),
+    );
+    step(
+      '50-legacy-upsert-returns-no-account',
+      { path: 'legacy', fail: 'empty-upsert' },
+      () => {
+        const real = users;
+        const wrapped = new Proxy(real, {
+          get(target, prop, receiver) {
+            if (prop === 'findOneAndUpdate') {
+              return async (...args: unknown[]) => {
+                await target.findOneAndUpdate(...(args as never[]));
+                return null;
+              };
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return answer(build({ userModel: wrapped as never }), input());
+      },
+    );
+    step(
+      '51-compensating-creates-user',
+      { path: 'compensating', created: true },
+      () => answer(build({ connection: unsupportedConnection() }), input()),
+    );
+    step(
+      '52-compensating-existing-user',
+      { path: 'compensating', found: true },
+      () => answer(build({ connection: unsupportedConnection() }), input()),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.other, 'firebase-new', {
+            email: 'stored@example.com',
+          }),
         );
-        await empty();
+      },
+    );
+    step(
+      '53-compensating-refused-in-production',
+      { path: 'compensating', production: true },
+      () =>
+        withEnv({ NODE_ENV: 'production' }, () =>
+          answer(build({ connection: unsupportedConnection() }), input()),
+        ),
+    );
+    step(
+      '54-compensating-duplicate-email-rethrows',
+      { path: 'compensating', unique: 'email' },
+      () => answer(build({ connection: unsupportedConnection() }), input()),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: IDS.emailOwner,
+          id_firebase: 'email-owner',
+          email: 'new@example.com',
+        });
+      },
+    );
+    step(
+      '55-compensating-create-refused-deletes-acceptance',
+      { path: 'compensating', fail: 'create' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: failWrite('create'),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '56-compensating-create-committed-then-errors',
+      { path: 'compensating', fail: 'acknowledged' },
+      () => {
+        const wrapped = new Proxy(users, {
+          get(target, prop, receiver) {
+            if (prop === 'create') {
+              return async (...args: unknown[]) => {
+                await target.create(...(args as never[]));
+                throw Object.assign(new Error('E11000 duplicate key'), {
+                  code: 11000,
+                  codeName: 'DuplicateKey',
+                });
+              };
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: wrapped as never,
+          }),
+          input(),
+        );
+      },
+    );
+    step(
+      '57-compensating-create-returns-no-account',
+      { path: 'compensating', fail: 'empty-create' },
+      () => {
+        const wrapped = new Proxy(users, {
+          get(target, prop, receiver) {
+            if (prop === 'create') return async () => [];
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: wrapped as never,
+          }),
+          input(),
+        );
+      },
+    );
+    step(
+      '58-legacy-row-without-version',
+      { path: 'legacy', legacy: 'no __v' },
+      () => answer(build(), input()),
+      async () => {
+        await connection.collection(USERS).insertOne({
+          _id: IDS.other,
+          id_firebase: 'firebase-new',
+          email: 'stored@example.com',
+          terms_version_accepted: '2.2',
+          terms_content_sha256_accepted: SHA,
+          terms_accepted_at: ACCEPTED,
+        });
+      },
+    );
+
+    step(
+      '59-legacy-two-at-once',
+      { path: 'legacy', race: true },
+      async () => {
+        const service = build();
+        const body = input({ user: { email: undefined, mobile: undefined } });
+        const answers = await Promise.all([
+          answer(service, body),
+          answer(service, {
+            ...body,
+            user: { ...body.user },
+          }),
+        ]);
+        return raceOutcome(answers);
+      },
+      undefined,
+      { sortCommands: true },
+    );
+
+    const enabled = [
+      'firebase:phone',
+      'firebase:password',
+      'firebase:google.com',
+      'firebase:facebook.com',
+      'firebase:apple.com',
+      'firebase:twitter.com',
+      'firebase:microsoft.com',
+      'line',
+      'telegram',
+      'telegram_bot',
+      'minipay_siwe',
+    ];
+    for (const source of enabled) {
+      const slug = source.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+      step(`60-v2-source-${slug}`, { path: 'v2', source }, () =>
+        answer(
+          build({ journal: true, notify: true }),
+          input({
+            source,
+            user: {
+              id_firebase: `firebase-${slug}`,
+              email: `${slug}@example.com`,
+              mobile: undefined,
+            },
+          }),
+        ),
+      );
+    }
+    step(
+      '61-v2-existing-user',
+      { path: 'v2', found: true },
+      () => answer(build({ journal: true }), input()),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.other, 'firebase-new', {
+            email: 'stored@example.com',
+          }),
+        );
+      },
+    );
+    step(
+      '62-v2-with-inviter',
+      { path: 'v2', referral: true },
+      () =>
+        answer(
+          build({ journal: true, notify: true, bonus: true, window: 30 }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+          }),
+        );
+      },
+    );
+    step(
+      '63-v2-occurred-at-defaults-to-now',
+      { path: 'v2', occurred_at: 'default' },
+      () => {
+        const body = input();
+        delete (body as { occurred_at?: Date }).occurred_at;
+        return answer(build({ journal: true }), body);
+      },
+    );
+
+    const rollbackCases: Array<[string, () => Parameters<typeof build>[0]]> = [
+      ['64-v2-user-read-fails', () => ({ userModel: usersDown })],
+      ['65-v2-user-create-fails', () => ({ userModel: failWrite('create') })],
+      ['66-v2-terms-fails', () => ({ termsModel: termsDown })],
+      ['67-v2-decision-fails', () => ({ decisionModel: decisionsDown })],
+      ['68-v2-transition-fails', () => ({ transitionModel: transitionsDown })],
+      ['69-v2-outbox-fails', () => ({ outboxModel: outboxDown })],
+    ];
+    for (const [name, models] of rollbackCases) {
+      step(name, { path: 'v2', fail: name }, () =>
+        answer(build({ journal: true, ...models() }), input()),
+      );
+    }
+    step(
+      '70-v2-duplicate-transition',
+      { path: 'v2', unique: 'transition' },
+      () => answer(build({ journal: true }), input()),
+      async () => {
+        await connection.collection(TRANSITIONS).insertOne({
+          transition_id: `account:${IDS.member.toHexString()}:created:v1`,
+          user_id: IDS.member,
+          version: 1,
+          registration_source: 'firebase_google',
+          occurred_at: OCCURRED,
+          payload_hash: 'already',
+        });
+      },
+    );
+    step(
+      '71-v2-duplicate-outbox',
+      { path: 'v2', unique: 'outbox' },
+      () => answer(build({ journal: true }), input()),
+      async () => {
+        await connection.collection(OUTBOX).insertOne({
+          source_type: 'account_registration',
+          source_event_id: `account:${IDS.member.toHexString()}:created:v1`,
+          aggregate_id: IDS.member.toHexString(),
+          event_type: 'account_created',
+          transition_version: 1,
+          occurred_at: OCCURRED,
+          payload: { user_id: IDS.member.toHexString() },
+          status: 'pending',
+          attempts: 0,
+        });
+      },
+    );
+
+    step(
+      '72-v2-two-at-once',
+      { path: 'v2', race: true },
+      async () => {
+        const service = build({ journal: true });
+        const body = input({ user: { email: undefined, mobile: undefined } });
+        const answers = await Promise.all([
+          answer(service, body),
+          answer(service, { ...body, user: { ...body.user } }),
+        ]);
+        return raceOutcome(answers);
+      },
+      undefined,
+      { sortCommands: true },
+    );
+
+    const minted = (): VerifiedRegistrationInput => {
+      const body = input();
+      delete body.user._id;
+      return body;
+    };
+    step('73-v2-mints-the-account-id', { path: 'v2', id: 'minted' }, () =>
+      answer(build({ journal: true, notify: true }), minted()),
+    );
+    step(
+      '74-legacy-mints-the-account-id',
+      { path: 'legacy', id: 'minted' },
+      () => answer(build(), minted()),
+    );
+    step(
+      '75-compensating-duplicate-firebase-keeps-the-winner',
+      { path: 'compensating', unique: 'id_firebase' },
+      () => answer(build({ connection: unsupportedConnection() }), input()),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.other, 'firebase-new', {
+            email: 'stored@example.com',
+          }),
+        );
+      },
+    );
+    step(
+      '76-v2-inviter-without-a-notify-hook',
+      { path: 'v2', referral: 'kept', notify: false },
+      () =>
+        answer(
+          build({ journal: true, bonus: true, window: 30 }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+          }),
+        );
+      },
+    );
+    step(
+      '77-v2-bonus-read-throws-a-non-error',
+      { path: 'v2', bonus: 'not-an-error' },
+      () =>
+        answer(
+          build({
+            journal: true,
+            bonus: 'not-an-error',
+            notify: true,
+          }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+          }),
+        );
+      },
+    );
+
+    step(
+      '78-compensating-mints-the-account-id',
+      { path: 'compensating', id: 'minted' },
+      () => answer(build({ connection: unsupportedConnection() }), minted()),
+    );
+    step(
+      '79-v2-inviter-bonus-absent',
+      { path: 'v2', referral: 'kept', bonus: 'absent' },
+      () =>
+        answer(
+          build({ journal: true, bonus: 'absent', notify: true, window: 30 }),
+          input({ referral_id: IDS.kept.toHexString() }),
+        ),
+      async () => {
+        await connection.collection(USERS).insertOne(
+          userDocument(IDS.kept, 'kept-firebase', {
+            email: 'kept@example.com',
+          }),
+        );
+      },
+    );
+    step(
+      '80-compensating-transactions-unsupported',
+      { path: 'compensating', gate: 'transactions unsupported' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection('Transactions unsupported'),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '81-illegal-operation-another-message-is-not-compensated',
+      { path: 'transaction', gate: 'other message' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection('not a transaction problem'),
+          }),
+          input(),
+        ),
+    );
+    step(
+      '82-compensating-other-source-is-not-deleted',
+      { path: 'compensating', terms: 'other-source' },
+      () =>
+        answer(
+          build({
+            connection: unsupportedConnection(),
+            userModel: failWrite('create'),
+          }),
+          input(),
+        ),
+      async () => {
+        // Same user, version and sha as the registration write. The unique
+        // key has no source, so this row is the one the upsert matches.
+        // The delete that follows filters on source 'registration'.
+        await connection.collection(TERMS).insertOne({
+          user_id: IDS.member,
+          version: '2.2',
+          content_sha256: SHA,
+          accepted_at: ACCEPTED,
+          source: 'reauthenticated_acceptance',
+        });
+      },
+    );
+    step(
+      '83-illegal-operation-without-a-message-is-not-compensated',
+      { path: 'transaction', gate: 'blank message' },
+      () => {
+        const blank = new Proxy(connection, {
+          get(target, prop, receiver) {
+            if (prop === 'startSession') {
+              return async () => ({
+                withTransaction: async () => {
+                  const error = Object.assign(new Error('placeholder'), {
+                    code: 20,
+                    codeName: 'IllegalOperation',
+                  });
+                  Object.defineProperty(error, 'message', { value: undefined });
+                  throw error;
+                },
+                endSession: async () => undefined,
+              });
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        return answer(build({ connection: blank }), input());
+      },
+    );
+
+    it('seeds ids in the type the schema declares', async () => {
+      await seedDecoy();
+      const user = await connection.collection(USERS).findOne({
+        _id: IDS.stranger,
+      });
+      expect(user?._id).toBeInstanceOf(Types.ObjectId);
+      expect(typeof user?.id_firebase).toBe('string');
+      const terms = await connection
+        .collection(TERMS)
+        .findOne({ user_id: IDS.member, version: '9.9' });
+      expect(terms?.user_id).toBeInstanceOf(Types.ObjectId);
+      expect(typeof terms?.content_sha256).toBe('string');
+      expect(terms?.source).toBe('registration');
+    });
+
+    it('a committed write shows the row it changed', () => {
+      const createdAccount = (output: unknown): boolean => {
+        if (Array.isArray(output)) return output.some(createdAccount);
+        if (output === null || typeof output !== 'object') return false;
+        return (output as { created?: unknown }).created === true;
+      };
+      const dir = `${__dirname}/../test-support/recorded/quest-registration-p4`;
+      const files = readdirSync(dir).filter((file) => file.endsWith('.json'));
+      expect(files.length).toBeGreaterThan(0);
+      const missing: string[] = [];
+      for (const file of files) {
+        const saved = JSON.parse(readFileSync(join(dir, file), 'utf8')) as {
+          output: unknown;
+          effects: { rows: Record<string, Array<{ op: string }>> };
+        };
+        if (!createdAccount(saved.output)) continue;
+        const inserted = (saved.effects.rows.users ?? []).filter(
+          (row) => row.op === 'inserted',
+        );
+        if (inserted.length === 0) missing.push(file);
       }
-      await play(
-        '70-v2-duplicate-transition',
-        { path: 'v2', unique: 'transition' },
-        () => answer(build({ journal: true }), input()),
-        async () => {
-          await connection.collection(TRANSITIONS).insertOne({
-            transition_id: `account:${IDS.member.toHexString()}:created:v1`,
-            user_id: IDS.member,
-            version: 1,
-            registration_source: 'firebase_google',
-            occurred_at: OCCURRED,
-            payload_hash: 'already',
-          });
-        },
-      );
-      await empty();
-      await play(
-        '71-v2-duplicate-outbox',
-        { path: 'v2', unique: 'outbox' },
-        () => answer(build({ journal: true }), input()),
-        async () => {
-          await connection.collection(OUTBOX).insertOne({
-            source_type: 'account_registration',
-            source_event_id: `account:${IDS.member.toHexString()}:created:v1`,
-            aggregate_id: IDS.member.toHexString(),
-            event_type: 'account_created',
-            transition_version: 1,
-            occurred_at: OCCURRED,
-            payload: { user_id: IDS.member.toHexString() },
-            status: 'pending',
-            attempts: 0,
-          });
-        },
-      );
-    });
-
-    it('records two task-v2 registrations at once', async () => {
-      await play(
-        '72-v2-two-at-once',
-        { path: 'v2', race: true },
-        async () => {
-          const service = build({ journal: true });
-          const body = input({ user: { email: undefined, mobile: undefined } });
-          const answers = await Promise.all([
-            answer(service, body),
-            answer(service, { ...body, user: { ...body.user } }),
-          ]);
-          return raceOutcome(answers);
-        },
-        undefined,
-        { sortCommands: true },
-      );
-    });
-
-    it('records a minted id, a duplicate winner, and the quiet notify arms', async () => {
-      const minted = { user: { _id: undefined } };
-      await play(
-        '73-v2-mints-the-account-id',
-        { path: 'v2', id: 'minted' },
-        () => answer(build({ journal: true, notify: true }), input(minted)),
-      );
-      await empty();
-      await play(
-        '74-legacy-mints-the-account-id',
-        { path: 'legacy', id: 'minted' },
-        () => answer(build(), input(minted)),
-      );
-      await empty();
-      await play(
-        '75-compensating-duplicate-firebase-keeps-the-winner',
-        { path: 'compensating', unique: 'id_firebase' },
-        () => answer(build({ connection: unsupportedConnection() }), input()),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.other, 'firebase-new', {
-              email: 'stored@example.com',
-            }),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '76-v2-referral-without-a-notify-hook',
-        { path: 'v2', referral: 'kept', notify: false },
-        () =>
-          answer(
-            build({ journal: true, bonus: true, window: 30 }),
-            input({ referral_id: IDS.kept.toHexString() }),
-          ),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.kept, 'kept-firebase', {
-              email: 'kept@example.com',
-            }),
-          );
-        },
-      );
-      await empty();
-      await play(
-        '77-v2-bonus-read-throws-a-non-error',
-        { path: 'v2', bonus: 'not-an-error' },
-        () =>
-          answer(
-            build({
-              journal: true,
-              bonus: 'not-an-error',
-              notify: true,
-            }),
-            input({ referral_id: IDS.kept.toHexString() }),
-          ),
-        async () => {
-          await connection.collection(USERS).insertOne(
-            userDocument(IDS.kept, 'kept-firebase', {
-              email: 'kept@example.com',
-            }),
-          );
-        },
-      );
+      expect(missing).toEqual([]);
     });
 
     it('replayed every recording', () => {
+      // A single `jest -t <step>` replays that step only. The full suite is
+      // what has to touch every file. STEP_ALONE is set by that proof run.
+      if (process.env.STEP_ALONE === '1') return;
       expect(replay.unreplayed()).toEqual([]);
     });
   },

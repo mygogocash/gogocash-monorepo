@@ -38,7 +38,7 @@
             "city": "",
             "country": "TH",
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:59:00.000Z"
             },
             "credit_score": 0,
             "credit_tier": "none",
@@ -62,7 +62,7 @@
             "terms_content_sha256_accepted": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "terms_version_accepted": "2.2",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:59:00.000Z"
             },
             "wallet_frozen": false,
             "withdraw_lock_seq": 0,
@@ -78,11 +78,11 @@
             "_id": {
               "$oid": "generated-1"
             },
+            "version": "2.2",
+            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "user_id": {
               "$oid": "6403000000000000000000a1"
             },
-            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "version": "2.2",
             "accepted_at": {
               "$date": "2026-08-02T00:00:00.000Z"
             },
@@ -95,7 +95,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000003"
+              "$oid": "6b0133240604000301000008"
             },
             "user_id": {
               "$oid": "6403000000000000000000a1"

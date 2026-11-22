@@ -39,8 +39,8 @@
       "deletion_requested_at": null,
       "deletion_scheduled_for": null,
       "anonymized_at": null,
-      "createdAt": "2026-11-21T05:00:00.000Z",
-      "updatedAt": "2026-11-21T05:00:00.000Z",
+      "createdAt": "2026-11-21T05:56:00.000Z",
+      "updatedAt": "2026-11-21T05:56:00.000Z",
       "__v": 0
     }
   },
@@ -121,10 +121,10 @@
             "$oid": "6403000000000000000000a1"
           },
           "createdAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T05:56:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T05:56:00.000Z"
           },
           "__v": 0
         },
@@ -158,7 +158,7 @@
           },
           "source": "registration",
           "_id": {
-            "$oid": "6b0125500604000301000004"
+            "$oid": "6b0132700604000301000009"
           }
         },
         "session": "no transaction"
@@ -188,7 +188,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:56:00.000Z"
             }
           }
         },
@@ -238,10 +238,10 @@
             "deletion_scheduled_for": null,
             "anonymized_at": null,
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:56:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T05:56:00.000Z"
             },
             "referral_code": "PINNED"
           }
@@ -271,7 +271,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000004"
+              "$oid": "6b0132700604000301000009"
             },
             "user_id": {
               "$oid": "6403000000000000000000a1"

@@ -62,10 +62,10 @@
             "deletion_scheduled_for": null,
             "anonymized_at": null,
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:12:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:12:00.000Z"
             },
             "referral_code": "PINNED"
           }
@@ -78,11 +78,11 @@
             "_id": {
               "$oid": "generated-1"
             },
-            "version": "2.2",
-            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "user_id": {
               "$oid": "6403000000000000000000a1"
             },
+            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "2.2",
             "accepted_at": {
               "$date": "2026-08-02T00:00:00.000Z"
             },
@@ -95,7 +95,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000005"
+              "$oid": "6b013630060400030100000a"
             },
             "user_id": {
               "$oid": "6403000000000000000000a1"
@@ -115,7 +115,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000006"
+              "$oid": "6b013630060400030100000b"
             },
             "transition_id": "account:6403000000000000000000a1:created:v1",
             "user_id": {
@@ -128,10 +128,10 @@
             },
             "payload_hash": "f7e388911f452caa8ab75fb67579768bcb0990d12daef27f4cf82804d422687f",
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:12:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:12:00.000Z"
             }
           }
         }
@@ -141,7 +141,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000007"
+              "$oid": "6b013630060400030100000c"
             },
             "source_type": "account_registration",
             "source_event_id": "account:6403000000000000000000a1:created:v1",
@@ -162,10 +162,10 @@
               "$date": "2026-11-21T05:00:00.000Z"
             },
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:12:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:12:00.000Z"
             }
           }
         }

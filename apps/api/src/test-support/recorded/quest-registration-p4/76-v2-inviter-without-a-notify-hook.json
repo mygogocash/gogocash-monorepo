@@ -1,7 +1,8 @@
 {
   "call": {
     "path": "v2",
-    "referral": true
+    "referral": "kept",
+    "notify": false
   },
   "output": {
     "ok": true,
@@ -42,8 +43,8 @@
       "deletion_scheduled_for": null,
       "anonymized_at": null,
       "_id": "6403000000000000000000a1",
-      "createdAt": "2026-11-21T05:00:00.000Z",
-      "updatedAt": "2026-11-21T05:00:00.000Z",
+      "createdAt": "2026-11-21T06:16:00.000Z",
+      "updatedAt": "2026-11-21T06:16:00.000Z",
       "__v": 0
     }
   },
@@ -120,10 +121,10 @@
             "$oid": "6403000000000000000000a1"
           },
           "createdAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:16:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:16:00.000Z"
           },
           "__v": 0
         },
@@ -167,7 +168,7 @@
           },
           "source": "registration",
           "_id": {
-            "$oid": "6b0125500604000301000004"
+            "$oid": "6b0137200604000301000009"
           }
         },
         "session": "in the transaction"
@@ -190,13 +191,13 @@
           },
           "payload_hash": "ed009bcad98c83babe3144863870b385d2a85e614a1f671134f62ceda186d4c7",
           "_id": {
-            "$oid": "6b0125500604000301000005"
+            "$oid": "6b013720060400030100000a"
           },
           "createdAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:16:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:16:00.000Z"
           },
           "__v": 0
         },
@@ -225,13 +226,13 @@
             "$date": "2026-11-21T05:00:00.000Z"
           },
           "_id": {
-            "$oid": "6b0125500604000301000006"
+            "$oid": "6b013720060400030100000b"
           },
           "createdAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:16:00.000Z"
           },
           "updatedAt": {
-            "$date": "2026-11-21T05:00:00.000Z"
+            "$date": "2026-11-21T06:16:00.000Z"
           },
           "__v": 0
         },
@@ -265,7 +266,7 @@
           "$set": {
             "referral_code": "PINNED",
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:16:00.000Z"
             }
           }
         },
@@ -318,10 +319,10 @@
             "deletion_scheduled_for": null,
             "anonymized_at": null,
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:16:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:16:00.000Z"
             },
             "referral_code": "PINNED"
           }
@@ -351,7 +352,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000004"
+              "$oid": "6b0137200604000301000009"
             },
             "user_id": {
               "$oid": "6403000000000000000000a1"
@@ -371,7 +372,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000005"
+              "$oid": "6b013720060400030100000a"
             },
             "transition_id": "account:6403000000000000000000a1:created:v1",
             "user_id": {
@@ -387,10 +388,10 @@
             },
             "payload_hash": "ed009bcad98c83babe3144863870b385d2a85e614a1f671134f62ceda186d4c7",
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:16:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:16:00.000Z"
             }
           }
         }
@@ -400,7 +401,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b0125500604000301000006"
+              "$oid": "6b013720060400030100000b"
             },
             "source_type": "account_registration",
             "source_event_id": "account:6403000000000000000000a1:created:v1",
@@ -421,10 +422,10 @@
               "$date": "2026-11-21T05:00:00.000Z"
             },
             "createdAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:16:00.000Z"
             },
             "updatedAt": {
-              "$date": "2026-11-21T05:00:00.000Z"
+              "$date": "2026-11-21T06:16:00.000Z"
             }
           }
         }
@@ -432,19 +433,8 @@
       "points": []
     },
     "hooks": {
-      "notify": [
-        {
-          "userId": "6403000000000000000000d2",
-          "idempotencyKey": "referral:base:v1:referrer:6403000000000000000000d2:referee:6403000000000000000000a1",
-          "friendBonusEligible": true
-        }
-      ],
-      "analytics": [
-        {
-          "referrerId": "6403000000000000000000d2",
-          "signupSource": "firebase_google"
-        }
-      ],
+      "notify": [],
+      "analytics": [],
       "fence": [
         "2026-11-21T05:00:00.000Z"
       ]
