@@ -31,6 +31,7 @@ import {
 import {
   type CapCurrencyPlan,
   type HeldCapCurrency,
+  capCurrencyMismatchFor,
   planCapCurrencyWrite,
   reportHeldCapCurrencies,
   settleCapCurrency,
@@ -42,6 +43,7 @@ import {
   readFeedBaseline,
   recordFeedVerdict,
   type CatalogueActor,
+  type CatalogueVisibilityRow,
 } from './catalogue-visibility';
 
 /**
@@ -83,6 +85,12 @@ const HELD_ROW = '65e10000000000000000000b';
 const RACE_ROW = '65e10000000000000000000c';
 const UPSERT_CAP = '65e10000000000000000000d';
 const UPSERT_NEW = '65e10000000000000000000e';
+const OPT_DISPLAY = '65e100000000000000000014';
+const OPT_NOCB = '65e100000000000000000015';
+const OPT_PENDING = '65e100000000000000000016';
+const MISMATCH_ROW = '65e100000000000000000017';
+const MISMATCH_OPT = '65e100000000000000000018';
+const OPT_REJECTED = '65e100000000000000000019';
 const BRAND_LIVE = '65e200000000000000000099';
 
 const FIXED_OFFERS = new Set([
@@ -100,6 +108,12 @@ const FIXED_OFFERS = new Set([
   RACE_ROW,
   UPSERT_CAP,
   UPSERT_NEW,
+  OPT_DISPLAY,
+  OPT_NOCB,
+  OPT_PENDING,
+  MISMATCH_ROW,
+  MISMATCH_OPT,
+  OPT_REJECTED,
 ]);
 
 const ACTOR: CatalogueActor = {
@@ -122,6 +136,13 @@ const BASELINE_DOWN = {
   why: 'baseline_unavailable' as const,
   feedCount: 1,
   baselineCount: null,
+  minimumCount: null,
+};
+const FEED_INCOMPLETE = {
+  hide: false as const,
+  why: 'feed_incomplete' as const,
+  feedCount: 3,
+  baselineCount: 4,
   minimumCount: null,
 };
 
@@ -162,6 +183,9 @@ describeLocalMongo(
     const activityCalls: unknown[] = [];
     const alertCalls: unknown[] = [];
     let updateManySpies: jest.SpyInstance[] = [];
+    let offerUpdateMany: (
+      ...args: Parameters<Model<Offer>['updateMany']>
+    ) => ReturnType<Model<Offer>['updateMany']>;
     const OLD_ENV = { ...process.env };
 
     const replay = recordedServiceCalls(RECORDINGS_DIR, {
@@ -250,6 +274,7 @@ describeLocalMongo(
       const hello = await connection.db!.admin().command({ hello: 1 });
       transactions = Boolean(hello.setName);
       offers = connection.model(Offer.name, OfferSchema);
+      offerUpdateMany = offers.updateMany.bind(offers);
       baselines = connection.model(
         PartnerFeedBaseline.name,
         PartnerFeedBaselineSchema,
@@ -286,7 +311,36 @@ describeLocalMongo(
       );
     });
 
+    function pinnedHiddenRows(rows: CatalogueVisibilityRow[]) {
+      return rows.map((row) => ({
+        _id: String(row._id),
+        offer_id: row.offer_id,
+        source: row.source ?? null,
+        brand_id: row.brand_id ?? null,
+        name: row.name,
+        live: row.live,
+        ...(row.unreviewed === true ? { unreviewed: true as const } : {}),
+      }));
+    }
+
+    async function withEnv(
+      vars: Record<string, string | null>,
+      run: () => Promise<unknown>,
+    ) {
+      const before = { ...process.env };
+      for (const [key, value] of Object.entries(vars)) {
+        if (value === null) delete process.env[key];
+        else process.env[key] = value;
+      }
+      try {
+        return await run();
+      } finally {
+        process.env = before;
+      }
+    }
+
     async function seedHideWorld() {
+      for (const spy of updateManySpies.splice(0)) spy.mockRestore();
       await offers.deleteMany({});
       await offers.insertMany([
         {
@@ -380,6 +434,52 @@ describeLocalMongo(
           disabled: false,
           partner_availability: 'unavailable',
           partner_hidden_reason: 'link_paused',
+        },
+        {
+          _id: oid(OPT_DISPLAY),
+          source: 'optimise',
+          offer_id: 2005,
+          merchant_id: 20050,
+          offer_name: 'Hidden Back',
+          offer_name_display: '  Pretty Display  ',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          brand_id: oid(BRAND_LIVE),
+        },
+        {
+          _id: oid(OPT_NOCB),
+          source: 'optimise',
+          offer_id: 2006,
+          merchant_id: 20060,
+          offer_name: 'No Cashback',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: false,
+        },
+        {
+          _id: oid(OPT_PENDING),
+          source: 'optimise',
+          offer_id: 2007,
+          merchant_id: 20070,
+          offer_name: 'Pending Live',
+          status: 'pending_review',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+        },
+        {
+          _id: oid(OPT_REJECTED),
+          source: 'optimise',
+          offer_id: 2008,
+          merchant_id: 20080,
+          offer_name: 'Rejected Live',
+          status: 'rejected',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
         },
       ] as never);
     }
@@ -573,12 +673,7 @@ describeLocalMongo(
           now: new Date(),
         });
         return {
-          hidden: hidden.map((row) => ({
-            _id: String(row._id),
-            offer_id: row.offer_id,
-            live: row.live,
-            name: row.name,
-          })),
+          hidden: pinnedHiddenRows(hidden),
           live: await readOffer(OPT_LIVE),
           draft: await readOffer(OPT_DRAFT),
           old: await readOffer(OPT_OLD),
@@ -594,16 +689,20 @@ describeLocalMongo(
       { fn: 'hideProgrammesMissingFromFeed', alreadyHidden: true },
       async () => {
         const patch = unavailableAffiliateSyncPatch(new Date());
-        return hideProgrammesMissingFromFeed({
+        const hidden = await hideProgrammesMissingFromFeed({
           offerModel: offers,
           filter: {
             source: 'optimise',
-            offer_id: { $nin: [3001, 2002, 2003] },
+            offer_id: { $nin: [3001, 2003] },
           },
           patch,
           actor: ACTOR,
           now: new Date(),
         });
+        return {
+          hidden: pinnedHiddenRows(hidden),
+          row: await readOffer(OPT_LIVE),
+        };
       },
       async () => {
         await offers.deleteMany({});
@@ -639,7 +738,12 @@ describeLocalMongo(
               session,
             });
           });
-          return { hidden, row: await readOffer(INVOLVE) };
+          return {
+            hidden: Array.isArray(hidden)
+              ? pinnedHiddenRows(hidden as CatalogueVisibilityRow[])
+              : hidden,
+            row: await readOffer(INVOLVE),
+          };
         } finally {
           await session.endSession();
         }
@@ -715,13 +819,12 @@ describeLocalMongo(
       },
       async () => {
         await seedHideWorld();
-        const real = offers.updateMany.bind(offers);
         updateManySpies.push(
           jest
             .spyOn(offers, 'updateMany')
-            .mockImplementationOnce((...args: unknown[]) =>
-              real(...(args as Parameters<typeof real>)),
-            )
+            .mockImplementationOnce(function (this: Model<Offer>, ...args) {
+              return offerUpdateMany.apply(this, args);
+            })
             .mockRejectedValueOnce(new Error('hide-2 down')),
         );
       },
@@ -752,16 +855,15 @@ describeLocalMongo(
       },
       async () => {
         await seedHideWorld();
-        const real = offers.updateMany.bind(offers);
         updateManySpies.push(
           jest
             .spyOn(offers, 'updateMany')
-            .mockImplementationOnce((...args: unknown[]) =>
-              real(...(args as Parameters<typeof real>)),
-            )
-            .mockImplementationOnce((...args: unknown[]) =>
-              real(...(args as Parameters<typeof real>)),
-            )
+            .mockImplementationOnce(function (this: Model<Offer>, ...args) {
+              return offerUpdateMany.apply(this, args);
+            })
+            .mockImplementationOnce(function (this: Model<Offer>, ...args) {
+              return offerUpdateMany.apply(this, args);
+            })
             .mockRejectedValueOnce(new Error('hide-3 down')),
         );
       },
@@ -1089,6 +1191,339 @@ describeLocalMongo(
           offer_name: 'Session Row',
           currency: 'THB',
           max_cap: 0,
+        }),
+    );
+
+    recordStep(
+      '27-plan-write-without-currency',
+      { fn: 'planCapCurrencyWrite', gate: 'B18' },
+      async () => {
+        const before = (await offers
+          .findById(PLAIN)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('on', before, {
+          commissions: [{ Commission: '5%' }],
+        });
+        const held: HeldCapCurrency[] = [];
+        const patch = await settleCapCurrency(offers, plan, before, held);
+        return { plan, patch, held };
+      },
+      () =>
+        seedOffer({
+          _id: oid(PLAIN),
+          source: 'optimise',
+          offer_id: 5101,
+          merchant_id: 51010,
+          offer_name: 'Plain Shop',
+          currency: 'THB',
+          max_cap: 0,
+        }),
+    );
+
+    recordStep(
+      '28-guard-mode-off-writes-currency',
+      { fn: 'settleCapCurrency', mode: 'off', gate: 'B19' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(PLAIN)
+          .lean()) as unknown as Record<string, unknown>;
+        return withEnv(
+          { PROGRAM_CAP_CURRENCY_GUARD_ENABLED: null },
+          async () => {
+            const plan = planCapCurrencyWrite('off', before, {
+              currency: 'SGD',
+            });
+            const patch = await settleCapCurrency(offers, plan, before, held);
+            return {
+              plan,
+              patch,
+              held,
+              after: await readOffer(PLAIN),
+            };
+          },
+        );
+      },
+      () =>
+        seedOffer({
+          _id: oid(PLAIN),
+          source: 'optimise',
+          offer_id: 5101,
+          merchant_id: 51010,
+          offer_name: 'Plain Shop',
+          currency: 'THB',
+          max_cap: 0,
+        }),
+    );
+
+    recordStep(
+      '29-cap-currency-same-class-no-switch',
+      { fn: 'planCapCurrencyWrite', gate: 'B17' },
+      async () => {
+        const before = (await offers
+          .findById(CAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('on', before, { currency: 'SGD' });
+        const held: HeldCapCurrency[] = [];
+        await settleCapCurrency(offers, plan, before, held);
+        return { plan, held, after: await readOffer(CAPPED) };
+      },
+      () =>
+        seedOffer({
+          _id: oid(CAPPED),
+          source: 'optimise',
+          offer_id: 5102,
+          merchant_id: 51020,
+          offer_name: 'Capped Shop',
+          currency: 'VND',
+          max_cap: 250,
+        }),
+    );
+
+    recordStep(
+      '30-cap-mismatch-involve-null-source',
+      { fn: 'capCurrencyMismatchFor', branch: 'involve-null' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+          offer_id: 5200,
+          currency: 'USD',
+        }),
+      }),
+      () =>
+        seedOffer({
+          _id: oid(MISMATCH_ROW),
+          offer_id: 5200,
+          merchant_id: 52001,
+          offer_name: 'Legacy No Source',
+          currency: 'THB',
+          max_cap: 400,
+          cap_currency: 'THB',
+        }),
+    );
+
+    recordStep(
+      '31-cap-mismatch-optimise-program',
+      { fn: 'capCurrencyMismatchFor', branch: 'mismatch' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(offers, 'optimise', {
+          offer_id: 5201,
+          currency: 'USD',
+        }),
+      }),
+      () =>
+        seedOffer({
+          _id: oid(MISMATCH_OPT),
+          source: 'optimise',
+          offer_id: 5201,
+          merchant_id: 52011,
+          offer_name: 'Optimise Cap THB',
+          currency: 'THB',
+          max_cap: 300,
+          cap_currency: 'THB',
+        }),
+    );
+
+    recordStep(
+      '32-cap-mismatch-manual-purchase-skips',
+      { fn: 'capCurrencyMismatchFor', branch: 'manual' },
+      async () => ({
+        mismatch: await capCurrencyMismatchFor(offers, 'involve', {
+          offer_id: 5202,
+          currency: 'USD',
+          catalog_offer_source: 'manual',
+        }),
+      }),
+    );
+
+    recordStep(
+      '35-dry-run-no-cap-would-hold-false',
+      { fn: 'planCapCurrencyWrite', gate: 'B14' },
+      async () => {
+        const before = (await offers
+          .findById(PLAIN)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('dry-run', before, {
+          currency: 'SGD',
+        });
+        return { plan, hasCap: before.max_cap ?? before.upsize_max_cap };
+      },
+      () =>
+        seedOffer({
+          _id: oid(PLAIN),
+          source: 'optimise',
+          offer_id: 5101,
+          merchant_id: 51010,
+          offer_name: 'Plain Shop',
+          currency: 'THB',
+          max_cap: 0,
+        }),
+    );
+
+    recordStep(
+      '36-settle-from-equals-to-no-held-write',
+      { fn: 'settleCapCurrency', gate: 'B23' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(CAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        const plan = planCapCurrencyWrite('on', before, { currency: 'THB' });
+        const patch = await settleCapCurrency(offers, plan, before, held);
+        return { patch, held };
+      },
+      () =>
+        seedOffer({
+          _id: oid(CAPPED),
+          source: 'optimise',
+          offer_id: 5102,
+          merchant_id: 51020,
+          offer_name: 'Capped Shop',
+          currency: 'THB',
+          upsize_max_cap: 250,
+        }),
+    );
+
+    recordStep(
+      '37-record-feed-refused-feed-incomplete',
+      { fn: 'recordFeedVerdict', why: 'feed_incomplete' },
+      async () => {
+        await recordFeedVerdict(
+          baselines,
+          'optimise',
+          FEED_INCOMPLETE,
+          new Date(),
+        );
+        return baselines.findById('optimise').lean();
+      },
+      async () => {
+        await baselines.deleteMany({});
+        await baselines.create({
+          _id: 'optimise',
+          last_good_count: 4,
+          last_good_at: OLD_AT,
+        });
+      },
+    );
+
+    recordStep(
+      '38-record-feed-verdict-upsert-insert',
+      { fn: 'recordFeedVerdict', upsert: 'insert' },
+      async () => {
+        await recordFeedVerdict(
+          baselines,
+          'involve',
+          { hide: true, feedCount: 9, baselineCount: null },
+          new Date(),
+        );
+        return baselines.findById('involve').lean();
+      },
+    );
+
+    recordStep(
+      '33-report-held-accesstrade-partner-name',
+      { fn: 'reportHeldCapCurrencies', gate: 'B37' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(CAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        await reportHeldCapCurrencies(
+          {
+            append: async (entry: unknown) => {
+              activityCalls.push(entry);
+            },
+          },
+          {
+            dispatch: async (input: unknown) => {
+              alertCalls.push(input);
+              return { status: 'sent' };
+            },
+          } as never,
+          {
+            source: 'accesstrade',
+            actor: ACTOR,
+            held,
+            now: new Date(),
+            offers,
+          },
+        );
+        const alert = alertCalls[0] as
+          { vars?: { partner?: string } } | undefined;
+        return {
+          partnerInAlert: alert?.vars?.partner === 'AccessTrade',
+          activityCalls: activityCalls.length,
+        };
+      },
+      () =>
+        seedOffer({
+          _id: oid(CAPPED),
+          source: 'accesstrade',
+          offer_id: 5102,
+          merchant_id: 51020,
+          offer_name: 'Capped Shop',
+          currency: 'THB',
+          upsize_max_cap: 250,
+        }),
+    );
+
+    recordStep(
+      '34-report-held-activity-fails-releases-claim',
+      { fn: 'reportHeldCapCurrencies', gate: 'heldMarks.release' },
+      async () => {
+        const held: HeldCapCurrency[] = [];
+        const before = (await offers
+          .findById(CAPPED)
+          .lean()) as unknown as Record<string, unknown>;
+        await settleCapCurrency(
+          offers,
+          planCapCurrencyWrite('on', before, { currency: 'SGD' }),
+          before,
+          held,
+        );
+        try {
+          await reportHeldCapCurrencies(
+            {
+              append: async () => {
+                throw new Error('activity down');
+              },
+            },
+            {
+              dispatch: async (input: unknown) => {
+                alertCalls.push(input);
+                return { status: 'sent' };
+              },
+            } as never,
+            {
+              source: 'optimise',
+              actor: ACTOR,
+              held,
+              now: new Date(),
+              offers,
+            },
+          );
+          return { ok: true };
+        } catch (error) {
+          return {
+            ok: false,
+            message: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+      () =>
+        seedOffer({
+          _id: oid(CAPPED),
+          source: 'optimise',
+          offer_id: 5102,
+          merchant_id: 51020,
+          offer_name: 'Capped Shop',
+          currency: 'THB',
+          upsize_max_cap: 250,
         }),
     );
   },
