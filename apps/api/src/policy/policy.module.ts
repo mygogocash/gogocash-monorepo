@@ -11,6 +11,10 @@ import { MediaModule } from 'src/media/media.module';
 import { PolicyController } from './policy.controller';
 import { PolicyAggregateService } from './policy-aggregate.service';
 import { PolicyService } from './policy.service';
+import {
+  MongoPolicyAdapter,
+  POLICY_PORT_PROVIDER,
+} from './policy.mongo.adapter';
 import { PolicyTransactionCapabilityGuard } from './policy-transaction-capability.guard';
 import {
   PolicyCategorySource,
@@ -63,6 +67,8 @@ import { PolicyQaFailureInjectionHook } from './policy-qa-failure-injection.hook
   ],
   controllers: [PolicyController, PolicyQaFailureInjectionController],
   providers: [
+    MongoPolicyAdapter,
+    POLICY_PORT_PROVIDER,
     PolicyService,
     PolicyAggregateService,
     PolicyTransactionCapabilityGuard,
