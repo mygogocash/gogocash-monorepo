@@ -143,6 +143,10 @@ paths = [
   # (idem-6397-*). generic-api-key matches because the field name contains "key".
   # The values are test ids, not credentials.
   '''(^|/)apps/api/src/test-support/recorded/sponsor-a/.*\.json$''',
+  # #6403 Part 6. Recorded score events store event_key, a sha256 of the
+  # transition. generic-api-key matches that hex because the field name
+  # contains "key". It is not a credential.
+  '''(^|/)apps/api/src/test-support/recorded/quest-provisional-score-p6/.*\.json$''',
 ]
 
 regexes = [

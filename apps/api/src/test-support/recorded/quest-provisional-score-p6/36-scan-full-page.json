@@ -1,0 +1,6174 @@
+{
+  "call": {
+    "entry": "scheduledPointGapScan",
+    "page": "full"
+  },
+  "output": {
+    "status": "resolved"
+  },
+  "effects": {
+    "warnings": [
+      [
+        "log",
+        "quest_provisional_score_point_gap_scan points=500"
+      ]
+    ],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_provisional_score_leases",
+        "filter": {
+          "$or": [
+            {
+              "expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "owner_token": "00000000-0000-4000-8000-000000000036"
+            },
+            {
+              "expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "lease_key": "quest-provisional-score:point-gap-scan:v1"
+        },
+        "update": {
+          "$set": {
+            "owner_token": "00000000-0000-4000-8000-000000000036",
+            "expires_at": {
+              "$date": "2026-11-15T05:00:25.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "lease_key": "quest-provisional-score:point-gap-scan:v1",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0,
+            "backoff_attempts": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "action": "referral",
+                  "type": "add"
+                },
+                {
+                  "action": {
+                    "$regex": "^reward_quest_social"
+                  },
+                  "type": "add"
+                },
+                {
+                  "action": "quest_task_v2",
+                  "type": {
+                    "$in": [
+                      "add",
+                      "remove"
+                    ]
+                  },
+                  "idempotency_key": {
+                    "$regex": ":referrer:"
+                  }
+                }
+              ]
+            },
+            {
+              "updatedAt": {
+                "$gt": {
+                  "$date": "2026-11-15T04:58:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "limit": 500,
+        "sort": {
+          "updatedAt": 1,
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000004"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000006"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000007"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000008"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000000b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000000c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000000d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000000e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000000f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000010"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000011"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000012"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000013"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000014"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000015"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000016"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000017"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000018"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000019"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000001a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000001b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000001c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000001d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000001e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000001f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000020"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000021"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000022"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000023"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000024"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000025"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000026"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000027"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000028"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000029"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000002a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000002b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000002c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000002d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000002e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000002f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000030"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000031"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000032"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000033"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000034"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000035"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000036"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000037"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000038"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000039"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000003a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000003b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000003c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000003d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000003e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000003f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000040"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000041"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000042"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000043"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000044"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000045"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000046"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000047"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000048"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000049"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000004a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000004b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000004c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000004d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000004e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000004f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000050"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000051"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000052"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000053"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000054"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000055"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000056"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000057"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000058"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000059"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000005a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000005b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000005c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000005d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000005e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000005f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000060"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000061"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000062"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000063"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000064"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000065"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000066"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000067"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000068"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000069"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000006a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000006b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000006c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000006d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000006e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000006f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000070"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000071"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000072"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000073"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000074"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000075"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000076"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000077"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000078"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000079"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000007a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000007b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000007c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000007d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000007e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000007f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000080"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000081"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000082"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000083"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000084"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000085"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000086"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000087"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000088"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000089"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000008a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000008b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000008c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000008d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000008e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000008f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000090"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000091"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000092"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000093"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000094"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000095"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000096"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000097"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000098"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000099"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000009a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000009b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000009c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000009d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000009e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000009f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000a9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000aa"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ab"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ac"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ad"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ae"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000af"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000b9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ba"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000bb"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000bc"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000bd"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000be"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000bf"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000c9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ca"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000cb"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000cc"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000cd"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ce"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000cf"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000d9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000da"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000db"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000dc"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000dd"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000de"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000df"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000e9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ea"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000eb"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ec"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ed"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ee"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ef"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000f9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000fa"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000fb"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000fc"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000fd"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000fe"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000000ff"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000100"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000101"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000102"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000103"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000104"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000105"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000106"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000107"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000108"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000109"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000010a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000010b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000010c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000010d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000010e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000010f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000110"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000111"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000112"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000113"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000114"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000115"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000116"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000117"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000118"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000119"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000011a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000011b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000011c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000011d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000011e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000011f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000120"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000121"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000122"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000123"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000124"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000125"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000126"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000127"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000128"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000129"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000012a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000012b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000012c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000012d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000012e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000012f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000130"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000131"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000132"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000133"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000134"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000135"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000136"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000137"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000138"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000139"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000013a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000013b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000013c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000013d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000013e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000013f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000140"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000141"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000142"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000143"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000144"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000145"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000146"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000147"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000148"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000149"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000014a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000014b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000014c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000014d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000014e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000014f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000150"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000151"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000152"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000153"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000154"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000155"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000156"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000157"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000158"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000159"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000015a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000015b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000015c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000015d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000015e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000015f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000160"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000161"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000162"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000163"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000164"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000165"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000166"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000167"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000168"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000169"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000016a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000016b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000016c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000016d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000016e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000016f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000170"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000171"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000172"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000173"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000174"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000175"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000176"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000177"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000178"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000179"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000017a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000017b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000017c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000017d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000017e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000017f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000180"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000181"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000182"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000183"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000184"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000185"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000186"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000187"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000188"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000189"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000018a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000018b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000018c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000018d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000018e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000018f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000190"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000191"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000192"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000193"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000194"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000195"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000196"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000197"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000198"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b164030000000000000199"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000019a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000019b"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000019c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000019d"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000019e"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b16403000000000000019f"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001a9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001aa"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ab"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ac"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ad"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ae"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001af"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001b9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ba"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001bb"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001bc"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001bd"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001be"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001bf"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001c9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ca"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001cb"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001cc"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001cd"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ce"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001cf"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001d9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001da"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001db"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001dc"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001dd"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001de"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001df"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e4"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e5"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e6"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e7"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e8"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001e9"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ea"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001eb"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ec"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ed"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ee"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001ef"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001f0"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001f1"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001f2"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "_id": {
+            "$oid": "64b1640300000000000001f3"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quest_provisional_score_leases",
+        "filter": {
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000036"
+        },
+        "update": {
+          "$unset": {
+            "last_error_code": 1,
+            "point_scan_completed_at": 1
+          },
+          "$set": {
+            "last_completed_at": {
+              "$date": "2026-11-15T04:59:30.000Z"
+            },
+            "last_completed_id": {
+              "$oid": "64b1640300000000000001f3"
+            },
+            "expires_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows:quest_provisional_score_leases": [
+      {
+        "op": "inserted",
+        "row": {
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "backoff_attempts": 0,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "owner_token": "00000000-0000-4000-8000-000000000036",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_completed_at": {
+            "$date": "2026-11-15T04:59:30.000Z"
+          },
+          "last_completed_id": {
+            "$oid": "64b1640300000000000001f3"
+          }
+        }
+      }
+    ],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}

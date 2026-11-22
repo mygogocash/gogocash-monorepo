@@ -1,0 +1,170 @@
+{
+  "call": {
+    "entry": "scheduledPointGapScan",
+    "mode": "live",
+    "points": 0
+  },
+  "output": {
+    "status": "resolved"
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "quest_provisional_score_leases",
+        "filter": {
+          "$or": [
+            {
+              "expires_at": {
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            },
+            {
+              "owner_token": "00000000-0000-4000-8000-000000000003"
+            },
+            {
+              "expires_at": {
+                "$exists": false
+              }
+            }
+          ],
+          "lease_key": "quest-provisional-score:point-gap-scan:v1"
+        },
+        "update": {
+          "$set": {
+            "owner_token": "00000000-0000-4000-8000-000000000003",
+            "expires_at": {
+              "$date": "2026-11-15T05:00:25.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "lease_key": "quest-provisional-score:point-gap-scan:v1",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0,
+            "backoff_attempts": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "action": "referral",
+                  "type": "add"
+                },
+                {
+                  "action": {
+                    "$regex": "^reward_quest_social"
+                  },
+                  "type": "add"
+                },
+                {
+                  "action": "quest_task_v2",
+                  "type": {
+                    "$in": [
+                      "add",
+                      "remove"
+                    ]
+                  },
+                  "idempotency_key": {
+                    "$regex": ":referrer:"
+                  }
+                }
+              ]
+            },
+            {
+              "updatedAt": {
+                "$gt": {
+                  "$date": "2026-11-15T04:58:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-11-15T05:00:00.000Z"
+                }
+              }
+            }
+          ]
+        },
+        "limit": 500,
+        "sort": {
+          "updatedAt": 1,
+          "_id": 1
+        },
+        "projection": null
+      },
+      {
+        "op": "update",
+        "collection": "quest_provisional_score_leases",
+        "filter": {
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "owner_token": "00000000-0000-4000-8000-000000000003"
+        },
+        "update": {
+          "$unset": {
+            "last_error_code": 1,
+            "last_completed_id": 1
+          },
+          "$set": {
+            "last_completed_at": {
+              "$date": "2026-11-15T04:58:00.000Z"
+            },
+            "point_scan_completed_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "expires_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "rows:quest_provisional_score_leases": [
+      {
+        "op": "inserted",
+        "row": {
+          "lease_key": "quest-provisional-score:point-gap-scan:v1",
+          "backoff_attempts": 0,
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "expires_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "owner_token": "00000000-0000-4000-8000-000000000003",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "last_completed_at": {
+            "$date": "2026-11-15T04:58:00.000Z"
+          },
+          "point_scan_completed_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "rows:quest_user_score_projections": [],
+    "rows:quest_conversion_score_events": [],
+    "rows:quest_conversion_score_states": [],
+    "rows:quest_provisional_score_jobs": [],
+    "rows:points": []
+  }
+}
