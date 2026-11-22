@@ -9,10 +9,7 @@ import type { OfferCashbackAllowedPort } from 'src/offer/offer-cashback-allowed.
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { GototrackActivationDuplicateError } from './gototrack-activation-duplicate.error';
-import {
-  GototrackPort,
-  type LeanMerchant,
-} from './gototrack.port';
+import { GototrackPort, type LeanMerchant } from './gototrack.port';
 import type { LiveCatalogOffer } from './public-merchant';
 import {
   GototrackActivationEvent,
@@ -35,9 +32,7 @@ import {
   type GototrackUserSettingsDocument,
 } from './schemas/gototrack-user-settings.schema';
 
-function plainCreatedRow(
-  created: unknown,
-): Record<string, unknown> {
+function plainCreatedRow(created: unknown): Record<string, unknown> {
   if (
     created !== null &&
     typeof created === 'object' &&
@@ -94,7 +89,9 @@ export class MongoGototrackAdapter extends GototrackPort {
       .lean() as Promise<LiveCatalogOffer[]>;
   }
 
-  async readUserSettings(userId: string): Promise<Record<string, unknown> | null> {
+  async readUserSettings(
+    userId: string,
+  ): Promise<Record<string, unknown> | null> {
     return (await this.userSettingsModel
       .findOne({ user_id: userId })
       .lean()) as unknown as Record<string, unknown> | null;
@@ -168,7 +165,9 @@ export class MongoGototrackAdapter extends GototrackPort {
       .lean()) as unknown as Record<string, unknown> | null;
   }
 
-  async listMemberDetections(userId: string): Promise<Record<string, unknown>[]> {
+  async listMemberDetections(
+    userId: string,
+  ): Promise<Record<string, unknown>[]> {
     return (await this.detectionEventModel
       .find({ user_id: userId })
       .sort({ observed_at: -1 })
@@ -176,7 +175,9 @@ export class MongoGototrackAdapter extends GototrackPort {
       .lean()) as unknown as Record<string, unknown>[];
   }
 
-  async listMemberActivations(userId: string): Promise<Record<string, unknown>[]> {
+  async listMemberActivations(
+    userId: string,
+  ): Promise<Record<string, unknown>[]> {
     return (await this.activationEventModel
       .find({ user_id: userId })
       .sort({ createdAt: -1 })

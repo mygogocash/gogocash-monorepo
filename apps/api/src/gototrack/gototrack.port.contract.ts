@@ -158,10 +158,12 @@ export function describeGototrackPortContract(
       });
       it('activation read', async () => {
         await expect(
-          h.broken('activation-read').findActivationByUserAndDetection(
-            MEMBER,
-            new Types.ObjectId().toHexString(),
-          ),
+          h
+            .broken('activation-read')
+            .findActivationByUserAndDetection(
+              MEMBER,
+              new Types.ObjectId().toHexString(),
+            ),
         ).rejects.toThrow();
       });
       it('activation insert', async () => {
@@ -178,17 +180,16 @@ export function describeGototrackPortContract(
       });
       it('activation patch', async () => {
         await expect(
-          h.broken('activation-patch').patchActivationDeeplink(
-            new Types.ObjectId(),
-            'https://x.test/',
-          ),
+          h
+            .broken('activation-patch')
+            .patchActivationDeeplink(new Types.ObjectId(), 'https://x.test/'),
         ).rejects.toThrow();
       });
       it('activation delete', async () => {
         await expect(
-          h.broken('activation-delete').deleteActivationById(
-            new Types.ObjectId(),
-          ),
+          h
+            .broken('activation-delete')
+            .deleteActivationById(new Types.ObjectId()),
         ).rejects.toThrow();
       });
       it('screenshot insert', async () => {
@@ -200,11 +201,9 @@ export function describeGototrackPortContract(
       });
       it('screenshot read', async () => {
         await expect(
-          h.broken('screenshot-read').findActiveScreenshotJob(
-            new Types.ObjectId(),
-            MEMBER,
-            new Date(),
-          ),
+          h
+            .broken('screenshot-read')
+            .findActiveScreenshotJob(new Types.ObjectId(), MEMBER, new Date()),
         ).rejects.toThrow();
       });
     });

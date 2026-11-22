@@ -1,6 +1,4 @@
-import { type Model, Types } from 'mongoose';
-
-import type { Offer } from 'src/offer/schemas/offer.schema';
+import { Types } from 'mongoose';
 
 import { MongoGototrackAdapter } from './gototrack.mongo.adapter';
 import {
@@ -10,7 +8,13 @@ import {
 } from './gototrack.port.contract';
 
 type Doc = Record<string, unknown>;
-type FailOp = 'find' | 'findOne' | 'create' | 'updateOne' | 'findOneAndUpdate' | 'deleteOne';
+type FailOp =
+  | 'find'
+  | 'findOne'
+  | 'create'
+  | 'updateOne'
+  | 'findOneAndUpdate'
+  | 'deleteOne';
 
 class MemoryModel {
   protected readonly docs: Doc[];
@@ -29,18 +33,20 @@ class MemoryModel {
     lean: () => Promise<Doc[]>;
   } {
     const rows = () =>
-      this.docs.filter((doc) => matches(doc, filter)).map((doc) => copyDoc(doc));
-  const read = (sorted: Doc[]) => {
-    if (this.fail === 'find')
-      return Promise.reject(new Error('gototrack find down'));
-    return Promise.resolve(sorted);
-  };
-  const chain = (sorted: Doc[]) => ({
-    limit: (count: number) => ({
-      lean: () => read(sorted.slice(0, count)),
-    }),
-    lean: () => read(sorted),
-  });
+      this.docs
+        .filter((doc) => matches(doc, filter))
+        .map((doc) => copyDoc(doc));
+    const read = (sorted: Doc[]) => {
+      if (this.fail === 'find')
+        return Promise.reject(new Error('gototrack find down'));
+      return Promise.resolve(sorted);
+    };
+    const chain = (sorted: Doc[]) => ({
+      limit: (count: number) => ({
+        lean: () => read(sorted.slice(0, count)),
+      }),
+      lean: () => read(sorted),
+    });
     return {
       sort: (order: Doc) => {
         const key = Object.keys(order)[0];
@@ -64,7 +70,9 @@ class MemoryModel {
     lean: () => Promise<Doc | null>;
   } {
     if (this.fail === 'findOne')
-      return { lean: () => Promise.reject(new Error('gototrack findOne down')) };
+      return {
+        lean: () => Promise.reject(new Error('gototrack findOne down')),
+      };
     const row = this.docs.find((doc) => matches(doc, filter)) ?? null;
     return { lean: () => Promise.resolve(row ? copyDoc(row) : null) };
   }
@@ -101,7 +109,11 @@ class MemoryModel {
     return Promise.resolve();
   }
 
-  findOneAndUpdate(filter: Doc, update: Doc, _options: Doc): {
+  findOneAndUpdate(
+    filter: Doc,
+    update: Doc,
+    _options: Doc,
+  ): {
     lean: () => Promise<Doc | null>;
   } {
     return {
@@ -202,7 +214,14 @@ function brokenHarness(fault: GototrackStoreFault): MongoGototrackAdapter {
     [],
     fail === 'create' || fail === 'findOne' ? fail : null,
   );
-  return adapter(merchants, offers, settings, detections, activations, screenshots);
+  return adapter(
+    merchants,
+    offers,
+    settings,
+    detections,
+    activations,
+    screenshots,
+  );
 }
 
 function harness(): GototrackContractHarness {

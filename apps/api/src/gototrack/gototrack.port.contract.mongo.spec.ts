@@ -61,7 +61,10 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
         autoCreate: false,
       })
       .asPromise();
-    merchants = connection.model(GototrackMerchant.name, GototrackMerchantSchema);
+    merchants = connection.model(
+      GototrackMerchant.name,
+      GototrackMerchantSchema,
+    );
     detections = connection.model(
       GototrackDetectionEvent.name,
       GototrackDetectionEventSchema,
@@ -90,7 +93,11 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
       merchants.collection.name,
       'gogosense_merchants_failing',
     );
-    await createFailingView(connection, offers.collection.name, 'offers_failing');
+    await createFailingView(
+      connection,
+      offers.collection.name,
+      'offers_failing',
+    );
     await createFailingView(
       connection,
       settings.collection.name,
@@ -189,13 +196,25 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
         await settings.create(doc);
       },
       merchants: async () =>
-        (await merchants.find({}).lean()) as unknown as Record<string, unknown>[],
+        (await merchants.find({}).lean()) as unknown as Record<
+          string,
+          unknown
+        >[],
       settings: async () =>
-        (await settings.find({}).lean()) as unknown as Record<string, unknown>[],
+        (await settings.find({}).lean()) as unknown as Record<
+          string,
+          unknown
+        >[],
       detections: async () =>
-        (await detections.find({}).lean()) as unknown as Record<string, unknown>[],
+        (await detections.find({}).lean()) as unknown as Record<
+          string,
+          unknown
+        >[],
       activations: async () =>
-        (await activations.find({}).lean()) as unknown as Record<string, unknown>[],
+        (await activations.find({}).lean()) as unknown as Record<
+          string,
+          unknown
+        >[],
       broken: (fault) =>
         new MongoGototrackAdapter(
           (fault === 'merchant-read' ? brokenMerchants : merchants) as never,
@@ -253,10 +272,14 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
     it('the service save and the port write match on filter and update', async () => {
       const update = { enabled: true, usage_stats_enabled: true };
       const main = await settings
-        .findOneAndUpdate({ user_id: MEMBER }, { $set: update }, {
-          returnDocument: 'after',
-          upsert: true,
-        })
+        .findOneAndUpdate(
+          { user_id: MEMBER },
+          { $set: update },
+          {
+            returnDocument: 'after',
+            upsert: true,
+          },
+        )
         .lean();
       await settings.deleteMany({});
       const moved = await new MongoGototrackAdapter(

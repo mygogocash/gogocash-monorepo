@@ -9,7 +9,6 @@ import { Types } from 'mongoose';
 import {
   requireObjectId,
   requireObjectIdHex,
-  mongoFilter,
   requireFiniteNumber,
   requireTrimmedString,
 } from 'src/common/mongo-query';
@@ -31,7 +30,6 @@ import { assertInvolveCardAllowsCashback } from 'src/offer/cashback-allowed';
 import { GototrackActivationDuplicateError } from './gototrack-activation-duplicate.error';
 import { GototrackPort, type LeanMerchant } from './gototrack.port';
 import {
-  LiveCatalogOffer,
   PublicMerchant,
   catalogOfferKey,
   toOfferCatalogMerchant,
@@ -623,10 +621,11 @@ export class GototrackService {
     );
 
     if (request.detectionEventId) {
-      const existingActivation = await this.port.findActivationByUserAndDetection(
-        validatedUserId,
-        requireObjectIdHex(request.detectionEventId, 'detection event id'),
-      );
+      const existingActivation =
+        await this.port.findActivationByUserAndDetection(
+          validatedUserId,
+          requireObjectIdHex(request.detectionEventId, 'detection event id'),
+        );
 
       if (existingActivation) {
         // F8 — activation is idempotent on (user, detection_event). Retries

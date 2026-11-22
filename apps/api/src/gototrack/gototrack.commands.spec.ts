@@ -22,7 +22,10 @@ describe('Gototrack settings upsert command replay (#6398 Part 6)', () => {
       {} as never,
       { findOneAndUpdate } as never,
       {} as never,
-    ).upsertUserSettings(USER, { enabled: true, background_prompts_enabled: true });
+    ).upsertUserSettings(USER, {
+      enabled: true,
+      background_prompts_enabled: true,
+    });
 
     expect(calls).toEqual([
       [
