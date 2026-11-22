@@ -41,6 +41,9 @@ make_pair() { # make_pair <name> -> sets SRC and WT
   echo 'src lib' > "$SRC/packages/lib/index.js"
   echo 'wt lib' > "$WT/packages/lib/index.js"
   echo 'wt app' > "$WT/apps/app/index.js"
+  # local settings files, which must never be copied: only node_modules trees are
+  echo 'FIXTURE_ONLY=1' > "$SRC/.env"
+  echo 'FIXTURE_ONLY=1' > "$SRC/apps/app/.env.local"
   ln -s ../foo/index.js "$SRC/node_modules/.bin/foo"
   ln -s ../../packages/lib "$SRC/node_modules/@fx/lib"
   ln -s ../apps/app "$SRC/node_modules/fx-app"
@@ -65,14 +68,24 @@ shim() { # shim <dir> <command> <body>: a fake command that wins on PATH
   chmod +x "$1/$2"
 }
 resolves_to() { [ "$(cd -P -- "$1" 2>/dev/null && pwd -P)" = "$(cd -P -- "$2" && pwd -P)" ]; }
+# What the worktree holds outside the two trees the happy path clones.
+outside_clones() { (cd "$1" && find . \( -path ./node_modules -o -path ./apps/app/node_modules \) -prune -o -print | LC_ALL=C sort); }
+# perl -mPOSIX -e "$DEFAULT_SIGNAL" <SIG> <command...> execs the command (same pid) with SIG at its
+# default disposition and no signal blocked. perl is already needed here: /usr/bin/shasum is a perl script.
+DEFAULT_SIGNAL='$SIG{$ARGV[0]} = "DEFAULT"; shift;
+POSIX::sigprocmask(POSIX::SIG_SETMASK(), POSIX::SigSet->new) or die "sigprocmask: $!\n";
+exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n";'
 
 # 1. Happy path.
 make_pair happy
 before=$(snapshot "$SRC")
+wt_before=$(outside_clones "$WT")
 run_setup "$SRC" "$WT"
 after=$(snapshot "$SRC")
 check 'happy: exits 0' rc_is 0
 check 'happy: the source checkout is unchanged' same "$after" "$before"
+check 'happy: only the node_modules clones are added; the source .env files are not copied' \
+  test "$(outside_clones "$WT")" = "$wt_before" -a -z "$(find "$WT" -name '.env*')"
 check 'happy: the clone keeps the source directory mode' same "$(stat -f %Lp "$WT/node_modules")" 750
 check 'happy: the clone keeps the source directory time' same "$(stat -f %m "$WT/node_modules")" "$(stat -f %m "$SRC/node_modules")"
 check 'happy: a workspace clone keeps its mode and time too' same "$(stat -f '%Lp %m' "$WT/apps/app/node_modules")" "$(stat -f '%Lp %m' "$SRC/apps/app/node_modules")"
@@ -210,13 +223,20 @@ shim "$WORK/sh-vanish" find 'rm -f "$FIXTURE_SRC/node_modules/.package-lock.json
 run_setup "$SRC" "$WT" "PATH=$WORK/sh-vanish:$PATH" "FIXTURE_SRC=$SRC"
 check 'install record vanishes mid-run: rolled back, not reported as cloned' contains 'changed while it was being cloned'
 check 'install record vanishes mid-run: nothing is left' tree_has_nothing_new
+# A signal while the clone runs: the shim (the script's cp) clones, leaves a mark and runs 2 s more,
+# and the signal goes to the script alone. bash runs a trap only once the foreground command returns,
+# so here cp is not cut short and undo does not race it; these check the exit code and the rollback.
+# The script starts with the signal at its default disposition and unblocked, whatever this test
+# inherited: nohup and some agent runners start the test with SIGHUP ignored or blocked, children
+# inherit both, and bash never traps a signal that was ignored when it started (the script then
+# rightly carries on, as nohup asks).
 for sig_code in TERM:143 HUP:129; do
   sig=${sig_code%%:*}
   code=${sig_code##*:}
   make_pair "signal$sig"
   mark=$WORK/cloned-$sig
   shim "$WORK/sh-slow-$sig" cp '/bin/cp "$@"; rc=$?; touch "$FIXTURE_MARK"; sleep 2; exit $rc'
-  env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_CP="$WORK/sh-slow-$sig/cp" FIXTURE_MARK="$mark" bash "$SCRIPT" > "$WORK/signal-$sig.out" 2>&1 &
+  perl -mPOSIX -e "$DEFAULT_SIGNAL" "$sig" env ORCA_ROOT_PATH="$SRC" ORCA_WORKTREE_PATH="$WT" ORCA_CLONE_CP="$WORK/sh-slow-$sig/cp" FIXTURE_MARK="$mark" bash "$SCRIPT" > "$WORK/signal-$sig.out" 2>&1 &
   pid=$!
   waited=0
   while [ ! -e "$mark" ] && [ "$waited" -lt 100 ]; do
