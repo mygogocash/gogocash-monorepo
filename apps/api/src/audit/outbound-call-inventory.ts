@@ -352,10 +352,10 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     inTransaction: false,
   },
   'auth/firebase-admin.provider.ts': {
-    hits: { sdkImport: 2, firebaseAdmin: 9 },
+    hits: { sdkImport: 2, firebaseAdmin: 10 },
     kind: 'sign-in provider',
     calls:
-      'Firebase: builds the admin clients and verifies an id token. Callers reach Firebase through `getAdminAuth()` and `getSecondaryAdminAuth()`',
+      'Firebase: builds the admin clients and verifies an id token. Callers reach Firebase through `getAdminAuth()`, `getSecondaryAdminAuth()`, and `resolvePrivilegedSecondaryAdminAuth()`',
     repeatGuard: 'read only: a repeat changes nothing',
     inTransaction: false,
   },
@@ -598,10 +598,10 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     inTransaction: false,
   },
   'user/user.service.ts': {
-    hits: { firebaseAdmin: 6 },
+    hits: { firebaseAdmin: 3 },
     kind: 'sign-in provider',
     calls:
-      'Firebase: deletes a login when an account is deleted, in both projects; reads a user by id and by phone number',
+      'Firebase: deletes a login when an account is deleted (primary + cutover via resolvePrivilegedSecondaryAdminAuth); reads a user by id and by phone number',
     repeatGuard:
       'the other system dedups: deleting a login that is already gone answers "user not found", which the code counts as done',
     inTransaction: false,
