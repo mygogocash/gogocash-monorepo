@@ -685,7 +685,7 @@ suite(
         updatedAt: POINT_UPDATED,
       });
       await step(
-        '08-scan-referral-projects-member',
+        '08-scan-member-points',
         { entry: 'scheduledPointGapScan', branch: 'referral' },
         () => scanner.scheduledPointGapScan(),
         8,
@@ -746,7 +746,7 @@ suite(
         updatedAt: POINT_UPDATED,
       });
       await step(
-        '10-scan-task-referral-branch',
+        '10-scan-task-branch',
         { entry: 'scheduledPointGapScan', branch: 'quest-task-referrer' },
         () => scanner.scheduledPointGapScan(),
         10,
