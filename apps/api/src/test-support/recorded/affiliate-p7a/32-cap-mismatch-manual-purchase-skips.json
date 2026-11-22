@@ -1,0 +1,22 @@
+{
+  "call": {
+    "fn": "capCurrencyMismatchFor",
+    "branch": "manual"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mismatch": null
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [],
+    "activityCalls": [],
+    "alertCalls": [],
+    "offerChanges": [],
+    "baselineChanges": [],
+    "offerRows": [],
+    "baselineRows": []
+  }
+}
