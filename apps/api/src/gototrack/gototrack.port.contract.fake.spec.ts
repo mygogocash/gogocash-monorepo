@@ -154,12 +154,12 @@ function adapter(
   screenshots: MemoryModel,
 ): MongoGototrackAdapter {
   return new MongoGototrackAdapter(
-    merchants as unknown as Model<never>,
-    detections as unknown as Model<never>,
-    activations as unknown as Model<never>,
-    screenshots as unknown as Model<never>,
-    settings as unknown as Model<never>,
-    offers as unknown as Model<Offer>,
+    merchants as never,
+    detections as never,
+    activations as never,
+    screenshots as never,
+    settings as never,
+    offers as never,
   );
 }
 
