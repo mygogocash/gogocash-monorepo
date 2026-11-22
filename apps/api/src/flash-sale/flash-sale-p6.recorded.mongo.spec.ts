@@ -17,6 +17,10 @@ import { CountriesService } from 'src/countries/countries.service';
 import { exact } from 'src/offer/testing/exact-command-log';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import {
+  checkEveryStepReplayed,
+  jestRunFilter,
+} from 'src/test-support/recorded-boot';
+import {
   RECORDED_HQ_ADMIN,
   useRecordedApp,
   type EffectSource,
@@ -29,47 +33,49 @@ import { FlashSaleModule } from './flash-sale.module';
 /**
  * #6396 Part 6, recordings only. What the flash-sale routes answer today,
  * on the code before the move, against a real replica set. There is no cron,
- * job handler or event consumer in this module: the entry points are
- * `GET /flash-sale/current` and the admin CRUD routes. The clock is frozen
- * at 12:00 on 15 Nov 2026 in Bangkok. ObjectIds minted during a step are
- * pinned per step (process unique + counter), never by mocking the
- * constructor. Driver commands drop `lsid`, `txnNumber`, `$db` and
- * `$clusterTime` only.
+ * job handler or event consumer: the entry points are GET /flash-sale/current
+ * and the admin CRUD routes.
  *
- * `RECORD_RESPONSES=1` writes a missing file and never overwrites one.
+ * Each step sets the clock, then seeds its own rows, then calls one route.
+ * Nothing a previous step wrote is still there, so `jest -t` on one name
+ * runs that step alone. A step that changes process.env puts it back before
+ * it returns. Driver commands drop lsid, txnNumber, $db and $clusterTime.
+ * ObjectIds minted by a step are pinned from that step's own number.
+ *
+ * Lock `_id` is the market string the schema declares. Campaign, coupon,
+ * offer and brand `_id` values are ObjectIds. A list seeds limit + 1 rows
+ * and two rows whose starts_at match and whose `_id` does not.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
-const NOW = '2026-11-15T05:00:00.000Z';
+const NOW = new Date('2026-11-15T05:00:00.000Z');
 const LIVE_START = new Date('2026-11-15T04:00:00.000Z');
 const LIVE_END = new Date('2026-11-15T08:00:00.000Z');
+const LATER_START = new Date('2026-11-15T04:30:00.000Z');
+const EARLIER_START = new Date('2026-11-15T03:00:00.000Z');
+const TOO_FAR_START = new Date('2026-11-15T18:00:00.000Z');
+const TOO_FAR_END = new Date('2026-11-15T20:00:00.000Z');
+const ENDED_END = new Date('2026-11-15T04:00:00.000Z');
 const UPCOMING_START = new Date('2026-11-15T10:00:00.000Z');
 const UPCOMING_END = new Date('2026-11-15T13:00:00.000Z');
-const ENDED_START = new Date('2026-11-14T05:00:00.000Z');
-const ENDED_END = new Date('2026-11-15T04:00:00.000Z');
 
-const BRAND = '64d000000000000000000001';
-const OFFER_SHOPEE = '64b000000000000000000001';
-const OFFER_AGODA = '64b000000000000000000003';
-const OFFER_MANUAL = '64b000000000000000000004';
-const OFFER_VN = '64b000000000000000000005';
-const OFFER_DISABLED = '64b000000000000000000006';
-const COUPON = '64c000000000000000000001';
-const COUPON_ARCHIVED = '64c000000000000000000003';
-const COUPON_ORPHAN = '64c000000000000000000004';
-const COUPON_VN_PARENT = '64c000000000000000000005';
-const COUPON_MANUAL_PARENT = '64c000000000000000000006';
-const MISSING = '64eeeeeeeeeeeeeeeeeeeeee';
+const hex = (prefix: string, n: number): string =>
+  `${prefix}${n.toString(16).padStart(24 - prefix.length, '0')}`;
 
-const CAMPAIGN_TH = '65a000000000000000000001';
-const CAMPAIGN_VN = '65a000000000000000000002';
-const CAMPAIGN_PH = '65a000000000000000000003';
-const CAMPAIGN_ID = '65a000000000000000000004';
-const CAMPAIGN_MY = '65a000000000000000000005';
-const CAMPAIGN_EMPTY = '65a000000000000000000006';
+const BRAND = hex('64d0', 1);
+const BRAND_OFF = hex('64d0', 2);
+const BRAND_HTTP = hex('64d0', 3);
+const OFFER = hex('64b0', 1);
+const OFFER_COUNTRY = hex('64b0', 2);
+const COUPON = hex('64c0', 1);
+const COUPON_B = hex('64c0', 2);
+const CAMPAIGN = hex('65a0', 1);
+const CAMPAIGN_B = hex('65a0', 2);
+const CAMPAIGN_C = hex('65a0', 3);
+const LIST_LIMIT = 200;
 
-const WATCHED = [
+const TABLES = [
   'flash_sale_campaigns',
   'flash_sale_market_locks',
   'coupons',
@@ -82,6 +88,10 @@ const EXTRA = path.join(
   __dirname,
   '../test-support/recorded/flash-sale-p6/extra',
 );
+const RECORD_DIR = path.join(
+  __dirname,
+  '../test-support/recorded/flash-sale-p6',
+);
 
 const admin = {
   ...RECORDED_HQ_ADMIN,
@@ -92,6 +102,9 @@ const admin = {
   },
 };
 
+type Row = Record<string, unknown>;
+type Item = { kind: 'coupon' | 'offer'; ref: string };
+
 function pinObjectIds(step: number): void {
   const objectId = Types.ObjectId as unknown as {
     PROCESS_UNIQUE: Uint8Array;
@@ -101,25 +114,31 @@ function pinObjectIds(step: number): void {
     0x46,
     0x53,
     0x50,
-    0x36,
+    (step >> 8) & 0xff,
     step & 0xff,
   ]);
   objectId.index = 0;
 }
 
-function oid(hex: string): Types.ObjectId {
-  return new Types.ObjectId(hex);
+function oid(id: string): Types.ObjectId {
+  return new Types.ObjectId(id);
 }
 
-function offerRow(
-  id: string,
-  name: string,
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
+function brandRow(id: string, name: string, extra: Row = {}): Row {
   return {
     _id: oid(id),
-    offer_id: 1000 + id.charCodeAt(id.length - 1),
-    merchant_id: 2000 + id.charCodeAt(id.length - 1),
+    brand_name: name,
+    disabled: false,
+    logo: `https://media.gogocash.co/brands/${name.toLowerCase().replace(/ /g, '-')}.webp`,
+    ...extra,
+  };
+}
+
+function offerRow(id: string, name: string, extra: Row = {}): Row {
+  return {
+    _id: oid(id),
+    offer_id: 1000 + Number.parseInt(id.slice(-2), 16),
+    merchant_id: 2000 + Number.parseInt(id.slice(-2), 16),
     offer_name: name.toLowerCase(),
     offer_name_display: name,
     source: 'involve',
@@ -129,16 +148,12 @@ function offerRow(
     cashback_allowed: true,
     is_global: true,
     brand_id: oid(BRAND),
-    logo_desktop: `https://media.gogocash.co/offers/${name.toLowerCase()}.webp`,
+    logo_desktop: `https://media.gogocash.co/offers/${id.slice(-4)}.webp`,
     ...extra,
   };
 }
 
-function couponRow(
-  id: string,
-  offerId: string | null,
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
+function couponRow(id: string, offerId: string | null, extra: Row = {}): Row {
   return {
     _id: oid(id),
     name: `Coupon ${id.slice(-4)}`,
@@ -161,9 +176,9 @@ function campaignRow(
   title: string,
   starts: Date,
   ends: Date,
-  items: { kind: 'coupon' | 'offer'; ref: string; position: number }[],
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
+  items: Item[],
+  extra: Row = {},
+): Row {
   return {
     _id: oid(id),
     market,
@@ -172,10 +187,10 @@ function campaignRow(
     starts_at: starts,
     ends_at: ends,
     enabled: true,
-    items: items.map((item) => ({
+    items: items.map((item, position) => ({
       kind: item.kind,
       ref_id: oid(item.ref),
-      position: item.position,
+      position,
     })),
     created_by: 'seed-admin',
     updated_by: 'seed-admin',
@@ -186,63 +201,28 @@ function campaignRow(
   };
 }
 
-async function seed(connection: Connection): Promise<void> {
-  await connection.collection('brands').insertOne({
-    _id: oid(BRAND),
-    brand_name: 'Shopee',
-    disabled: false,
-    logo: 'https://media.gogocash.co/brands/shopee.webp',
-  });
-  await connection.collection('offers').insertMany([
-    offerRow(OFFER_SHOPEE, 'Shopee'),
-    offerRow(OFFER_AGODA, 'Agoda'),
-    offerRow(OFFER_MANUAL, 'Manual Brand', { source: 'manual' }),
-    offerRow(OFFER_VN, 'Vietnam Only', {
-      is_global: false,
-      countries_iso: ['VN'],
-    }),
-    offerRow(OFFER_DISABLED, 'Disabled Brand', { disabled: true }),
-  ]);
-  await connection.collection('coupons').insertMany([
-    couponRow(COUPON, OFFER_SHOPEE),
-    couponRow(COUPON_ARCHIVED, OFFER_SHOPEE, {
-      archived_at: new Date('2026-11-01T00:00:00.000Z'),
-    }),
-    couponRow(COUPON_ORPHAN, null),
-    couponRow(COUPON_VN_PARENT, OFFER_VN),
-    couponRow(COUPON_MANUAL_PARENT, OFFER_MANUAL),
-  ]);
-  const campaigns = connection.collection('flash_sale_campaigns');
-  await campaigns.insertMany([
-    campaignRow(CAMPAIGN_TH, 'TH', 'Live Thailand', LIVE_START, LIVE_END, [
-      { kind: 'coupon', ref: COUPON, position: 0 },
-      { kind: 'offer', ref: OFFER_AGODA, position: 1 },
-    ]),
-    campaignRow(
-      CAMPAIGN_VN,
-      'VN',
-      'Upcoming Vietnam',
-      UPCOMING_START,
-      UPCOMING_END,
-      [{ kind: 'offer', ref: OFFER_AGODA, position: 0 }],
-    ),
-    campaignRow(CAMPAIGN_PH, 'PH', 'Live Without Items', LIVE_START, LIVE_END, [
-      { kind: 'coupon', ref: COUPON_ARCHIVED, position: 0 },
-    ]),
-    campaignRow(CAMPAIGN_ID, 'ID', 'Already Ended', ENDED_START, ENDED_END, [
-      { kind: 'offer', ref: OFFER_AGODA, position: 0 },
-    ]),
-  ]);
-  const legacy = campaignRow(
-    CAMPAIGN_MY,
-    'MY',
-    'Legacy Malaysia',
-    LIVE_START,
-    LIVE_END,
-    [{ kind: 'coupon', ref: COUPON, position: 0 }],
-  );
-  delete legacy.__v;
-  await campaigns.insertOne(legacy);
+/** The market lock's `_id` is the string the schema declares, not an ObjectId. */
+function lockRow(market: string, rev: number): Row {
+  return { _id: market, rev };
+}
+
+const GOOD_ITEMS: Item[] = [
+  { kind: 'coupon', ref: COUPON },
+  { kind: 'offer', ref: OFFER },
+];
+
+function catalog(): { brands: Row[]; offers: Row[]; coupons: Row[] } {
+  return {
+    brands: [brandRow(BRAND, 'Shopee')],
+    offers: [
+      offerRow(OFFER, 'Shopee'),
+      offerRow(OFFER_COUNTRY, 'Country Only', {
+        is_global: false,
+        countries_iso: ['PT'],
+      }),
+    ],
+    coupons: [couponRow(COUPON, OFFER), couponRow(COUPON_B, OFFER)],
+  };
 }
 
 const DROPPED_COMMAND_KEYS = new Set([
@@ -310,9 +290,12 @@ function plainExact(value: unknown, stack: Set<object> = new Set()): unknown {
   }
 }
 
-function commandLog(connection: () => Connection): EffectSource {
+function commandLog(
+  connection: () => Connection,
+  watched: string[],
+): EffectSource {
   const seen: string[] = [];
-  const names = new Set(WATCHED);
+  const names = new Set(watched);
   let listener:
     | ((event: {
         commandName: string;
@@ -408,10 +391,7 @@ function remove(id: string): RecordedRequest {
   return { method: 'DELETE', path: `/admin/flash-sales/${id}` };
 }
 
-/** A 3 hour window that ends after the frozen clock, so an enabled save is allowed. */
-function campaignBody(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+function campaignBody(overrides: Row = {}): Row {
   return {
     market: 'SG',
     title: 'Payday Flash',
@@ -421,7 +401,7 @@ function campaignBody(
     enabled: true,
     items: [
       { kind: 'coupon', refId: COUPON },
-      { kind: 'offer', refId: OFFER_AGODA },
+      { kind: 'offer', refId: OFFER },
     ],
     ...overrides,
   };
@@ -449,233 +429,1168 @@ function replayExtra(name: string, live: unknown): void {
 describeLocalMongo(
   'flash-sale routes, recorded before the data-access move (#6396 Part 6)',
   () => {
-    jest.setTimeout(120_000);
+    jest.setTimeout(180_000);
     let connection: () => Connection = () => {
       throw new Error('recorded app is not started');
     };
-    let step = 0;
     const started = useRecordedApp('flash-sale-p6', baseMongoUri!, {
       modules: [FlashSaleModule],
       guards: [AuthAdminGuard, RolesGuard, RateLimitGuard],
       user: admin,
+      env: { FLASH_SALE_ENABLED: '1', R2_PUBLIC_BASE_URL: undefined },
       mongo: { monitorCommands: true },
       bootstrapWork: [[CountriesService.prototype, 'seedCompiledCountries']],
-      env: { FLASH_SALE_ENABLED: '1', R2_PUBLIC_BASE_URL: undefined },
       effects: {
-        commands: commandLog(() => connection()),
+        commands: commandLog(() => connection(), TABLES),
         warnings: loggerWarningLog(),
         tables: tableSnapshot(() => connection()),
       },
     });
     connection = started.connection;
-    const { replay } = started;
-
-    beforeAll(() => seed(connection()));
 
     beforeEach(() => {
-      step += 1;
-      pinObjectIds(step);
       admin.scope = { kind: 'hq' };
-      process.env.FLASH_SALE_ENABLED = '1';
+      jest.setSystemTime(NOW);
     });
 
     afterAll(() => {
-      if (!existsSync(EXTRA)) return;
-      const missed = readdirSync(EXTRA).filter(
+      const left = readdirSync(EXTRA).filter(
         (file) => file.endsWith('.json') && !replayedExtra.has(file),
       );
-      if (missed.length > 0) {
-        throw new Error(
-          `flash-sale-p6 extra recordings not replayed: ${missed.join(', ')}`,
-        );
-      }
+      checkEveryStepReplayed(left, EXTRA, jestRunFilter());
     });
+
+    function db() {
+      const database = connection().db;
+      if (!database) throw new Error('no database');
+      return database;
+    }
+
+    function lockTable() {
+      return db().collection<{ _id: string; rev: number }>(
+        'flash_sale_market_locks',
+      );
+    }
+
+    async function seed(parts: {
+      brands?: Row[];
+      offers?: Row[];
+      coupons?: Row[];
+      campaigns?: Row[];
+      locks?: Row[];
+    }): Promise<void> {
+      jest.setSystemTime(NOW);
+      const database = db();
+      for (const name of TABLES) {
+        await database.collection(name).deleteMany({});
+      }
+      const insert = async (name: string, rows: Row[] | undefined) => {
+        if (rows && rows.length > 0) {
+          await database.collection(name).insertMany(rows);
+        }
+      };
+      await insert('brands', parts.brands);
+      await insert('offers', parts.offers);
+      await insert('coupons', parts.coupons);
+      await insert('flash_sale_campaigns', parts.campaigns);
+      await insert('flash_sale_market_locks', parts.locks);
+    }
+
+    async function withEnv(
+      vars: Record<string, string | null>,
+      run: () => Promise<void>,
+    ): Promise<void> {
+      const before = { ...process.env };
+      for (const [key, value] of Object.entries(vars)) {
+        if (value === null) delete process.env[key];
+        else process.env[key] = value;
+      }
+      try {
+        await run();
+      } finally {
+        process.env = before;
+      }
+    }
+
+    async function withScope(
+      scope: (typeof admin)['scope'],
+      run: () => Promise<void>,
+    ): Promise<void> {
+      const previous = admin.scope;
+      admin.scope = scope;
+      try {
+        await run();
+      } finally {
+        admin.scope = previous;
+      }
+    }
+
+    async function savedBody(name: string): Promise<Row> {
+      const file = path.join(RECORD_DIR, `${name}.json`);
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
+        response: { body: Row };
+        effects: {
+          tables: { campaigns: Row[]; locks: Row[]; activity: Row[] };
+        };
+      };
+      return parsed as unknown as Row;
+    }
 
     async function withFailingCollection(
       name: string,
       run: () => Promise<void>,
     ): Promise<void> {
-      const db = connection().db;
-      if (!db) throw new Error('no database');
+      const database = db();
       const src = `${name}_recorded_src`;
       const present = new Set(
-        (await db.listCollections().toArray()).map((entry) => entry.name),
+        (await database.listCollections().toArray()).map((entry) => entry.name),
       );
-      if (present.has(src)) await db.collection(src).drop();
-      await db.collection(name).rename(src);
-      await db.createCollection(name, {
+      if (present.has(src)) await database.collection(src).drop();
+      await database.collection(name).rename(src);
+      await database.createCollection(name, {
         viewOn: src,
         pipeline: [{ $project: { failed: { $divide: [1, 0] } } }],
       });
       try {
         await run();
       } finally {
-        await db.collection(name).drop();
-        await db.collection(src).rename(name);
+        await database.collection(name).drop();
+        await database.collection(src).rename(name);
       }
     }
 
-    it('01-public-flag-off', async () => {
-      delete process.env.FLASH_SALE_ENABLED;
-      await replay('01-public-flag-off', current('?country=TH'));
+    function liveCampaign(
+      market: string,
+      title: string,
+      items: Item[],
+      extra: Row = {},
+    ): Row {
+      return campaignRow(
+        CAMPAIGN,
+        market,
+        title,
+        LIVE_START,
+        LIVE_END,
+        items,
+        extra,
+      );
+    }
+
+    async function seedLive(
+      market: string,
+      items: Item[],
+      extra: {
+        offers?: Row[];
+        coupons?: Row[];
+        brands?: Row[];
+        campaigns?: Row[];
+      } = {},
+    ): Promise<void> {
+      const base = catalog();
+      await seed({
+        brands: [...base.brands, ...(extra.brands ?? [])],
+        offers: [...base.offers, ...(extra.offers ?? [])],
+        coupons: [...base.coupons, ...(extra.coupons ?? [])],
+        campaigns: [
+          liveCampaign(market, 'Live', items),
+          ...(extra.campaigns ?? []),
+        ],
+      });
+    }
+
+    it('01-public-flag-unset-is-off', () =>
+      withEnv({ FLASH_SALE_ENABLED: null }, async () => {
+        pinObjectIds(1);
+        await seedLive('TH', GOOD_ITEMS);
+        await started.replay('01-public-flag-unset-is-off', current(''));
+      }));
+
+    it('02-public-flag-true-is-off', () =>
+      withEnv({ FLASH_SALE_ENABLED: 'true' }, async () => {
+        pinObjectIds(2);
+        await seedLive('TH', GOOD_ITEMS);
+        await started.replay('02-public-flag-true-is-off', current(''));
+      }));
+
+    it('03-public-flag-blank-is-off', () =>
+      withEnv({ FLASH_SALE_ENABLED: '' }, async () => {
+        pinObjectIds(3);
+        await seedLive('TH', GOOD_ITEMS);
+        await started.replay('03-public-flag-blank-is-off', current(''));
+      }));
+
+    it('04-public-invalid-country-skips-the-query', async () => {
+      pinObjectIds(4);
+      await seedLive('TH', GOOD_ITEMS);
+      await started.replay(
+        '04-public-invalid-country-skips-the-query',
+        current('?country=Thailand'),
+      );
     });
 
-    it('02-public-flag-true-is-off', async () => {
-      process.env.FLASH_SALE_ENABLED = 'true';
-      await replay('02-public-flag-true-is-off', current('?country=TH'));
+    it('05-public-live-picks-the-earliest-and-drops-decoys', async () => {
+      pinObjectIds(5);
+      const base = catalog();
+      await seed({
+        brands: [
+          ...base.brands,
+          brandRow(BRAND_OFF, 'Disabled Brand', { disabled: true }),
+        ],
+        offers: [
+          ...base.offers,
+          offerRow(hex('64b0', 10), 'Disabled', { disabled: true }),
+          offerRow(hex('64b0', 11), 'Pending', { status: 'pending_review' }),
+          offerRow(hex('64b0', 12), 'Rejected', { status: 'rejected' }),
+          offerRow(hex('64b0', 13), 'Unavailable', {
+            partner_availability: 'unavailable',
+          }),
+          offerRow(hex('64b0', 14), 'No Cashback', { cashback_allowed: false }),
+          offerRow(hex('64b0', 15), 'Manual', { source: 'manual' }),
+          offerRow(hex('64b0', 16), 'Bad Offer Id', { offer_id: 0 }),
+          offerRow(hex('64b0', 17), 'Bad Merchant', { merchant_id: 0 }),
+          offerRow(hex('64b0', 18), 'Vietnam Only', {
+            is_global: false,
+            countries_iso: ['VN'],
+          }),
+        ],
+        coupons: [
+          ...base.coupons,
+          couponRow(hex('64c0', 9), OFFER, {
+            archived_at: new Date('2026-11-01T00:00:00.000Z'),
+          }),
+          couponRow(hex('64c0', 8), null),
+        ],
+        campaigns: [
+          campaignRow(CAMPAIGN, 'PT', 'Earliest', LIVE_START, LIVE_END, [
+            ...GOOD_ITEMS,
+            { kind: 'offer', ref: OFFER_COUNTRY },
+            { kind: 'coupon', ref: hex('64c0', 9) },
+            { kind: 'offer', ref: hex('64b0', 10) },
+            { kind: 'offer', ref: hex('64b0', 15) },
+            { kind: 'offer', ref: hex('64b0', 18) },
+          ]),
+          campaignRow(
+            CAMPAIGN_B,
+            'PT',
+            'Same Start Later Id',
+            LIVE_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+          campaignRow(
+            CAMPAIGN_C,
+            'PT',
+            'Later Start',
+            LATER_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+          campaignRow(
+            hex('65a0', 4),
+            'VN',
+            'Other Market',
+            EARLIER_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+          campaignRow(
+            hex('65a0', 5),
+            'PT',
+            'Disabled',
+            EARLIER_START,
+            LIVE_END,
+            GOOD_ITEMS,
+            { enabled: false },
+          ),
+          campaignRow(
+            hex('65a0', 6),
+            'PT',
+            'Ended',
+            EARLIER_START,
+            ENDED_END,
+            GOOD_ITEMS,
+          ),
+          campaignRow(
+            hex('65a0', 7),
+            'PT',
+            'Too Far',
+            TOO_FAR_START,
+            TOO_FAR_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '05-public-live-picks-the-earliest-and-drops-decoys',
+        current('?country=PT'),
+      );
+      const saved = await savedBody(
+        '05-public-live-picks-the-earliest-and-drops-decoys',
+      );
+      const body = (saved.response as { body: Row }).body;
+      expect(body.status).toBe('live');
+      expect((body.campaign as Row).title).toBe('Earliest');
     });
 
-    it('03-public-invalid-country', () =>
-      replay('03-public-invalid-country', current('?country=Thailand')));
-
-    it('04-public-blank-country-is-thailand-live', () =>
-      replay('04-public-blank-country-is-thailand-live', current('')));
-
-    it('05-public-thailand-cache-hit', () =>
-      replay('05-public-thailand-cache-hit', current('?country=th')));
-
-    it('06-public-vietnam-upcoming', () =>
-      replay('06-public-vietnam-upcoming', current('?country=VN')));
-
-    it('07-public-philippines-live-without-items', () =>
-      replay(
-        '07-public-philippines-live-without-items',
-        current('?country=PH'),
-      ));
-
-    it('08-public-indonesia-ended-is-none', () =>
-      replay('08-public-indonesia-ended-is-none', current('?country=ID')));
-
-    it('09-public-malaysia-legacy-row-without-version', () =>
-      replay(
-        '09-public-malaysia-legacy-row-without-version',
+    it('06-public-cache-hit-sends-no-query', async () => {
+      pinObjectIds(6);
+      await seedLive('MY', GOOD_ITEMS);
+      await request(started.server() as never).get(
+        '/flash-sale/current?country=MY',
+      );
+      await started.replay(
+        '06-public-cache-hit-sends-no-query',
         current('?country=MY'),
-      ));
-
-    it('10-public-singapore-missing', () =>
-      replay('10-public-singapore-missing', current('?country=SG')));
-
-    it('11-public-store-failure', () =>
-      withFailingCollection('flash_sale_campaigns', () =>
-        replay('11-public-store-failure', current('?country=JP')),
-      ));
-
-    it('12-admin-list-found', () => replay('12-admin-list-found', list()));
-
-    it('13-admin-list-one-market', () =>
-      replay('13-admin-list-one-market', list('?market=TH')));
-
-    it('14-admin-list-invalid-market', () =>
-      replay('14-admin-list-invalid-market', list('?market=Thailand')));
-
-    it('15-admin-list-country-scope', async () => {
-      admin.scope = { kind: 'country', countryCodes: ['TH'] };
-      await replay('15-admin-list-country-scope', list());
+      );
     });
 
-    it('16-admin-list-empty-country-scope', async () => {
-      admin.scope = { kind: 'country', countryCodes: [] };
-      await replay('16-admin-list-empty-country-scope', list());
+    it('07-public-blank-country-is-thailand', async () => {
+      pinObjectIds(7);
+      await seedLive('TH', GOOD_ITEMS);
+      await started.replay('07-public-blank-country-is-thailand', current(''));
     });
 
-    it('17-admin-list-region-scope', async () => {
-      admin.scope = { kind: 'region', regionIds: ['sea'] };
-      await replay('17-admin-list-region-scope', list('?market=VN'));
+    it('08-public-upcoming-skips-items', async () => {
+      pinObjectIds(8);
+      const base = catalog();
+      await seed({
+        ...base,
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'VN',
+            'Upcoming',
+            UPCOMING_START,
+            UPCOMING_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '08-public-upcoming-skips-items',
+        current('?country=VN'),
+      );
     });
 
-    it('18-admin-list-store-failure', () =>
-      withFailingCollection('flash_sale_campaigns', () =>
-        replay('18-admin-list-store-failure', list('?market=TH')),
-      ));
+    it('09-public-ended-is-none', async () => {
+      pinObjectIds(9);
+      const base = catalog();
+      await seed({
+        ...base,
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'ID',
+            'Ended',
+            EARLIER_START,
+            ENDED_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay('09-public-ended-is-none', current('?country=ID'));
+    });
 
-    it('19-admin-create-invalid-body', () =>
-      replay(
-        '19-admin-create-invalid-body',
-        create({ market: 'SG', enabled: true }),
-      ));
+    it('10-public-disabled-is-none', async () => {
+      pinObjectIds(10);
+      const base = catalog();
+      await seed({
+        ...base,
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'KH',
+            'Disabled',
+            LIVE_START,
+            LIVE_END,
+            GOOD_ITEMS,
+            {
+              enabled: false,
+            },
+          ),
+        ],
+      });
+      await started.replay(
+        '10-public-disabled-is-none',
+        current('?country=KH'),
+      );
+    });
 
-    it('20-admin-create-unregistered-market', () =>
-      replay(
-        '20-admin-create-unregistered-market',
+    it('11-public-too-far-is-none', async () => {
+      pinObjectIds(11);
+      const base = catalog();
+      await seed({
+        ...base,
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'MM',
+            'Too Far',
+            TOO_FAR_START,
+            TOO_FAR_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay('11-public-too-far-is-none', current('?country=MM'));
+    });
+
+    it('12-public-missing-market-is-none', async () => {
+      pinObjectIds(12);
+      await seedLive('TH', GOOD_ITEMS);
+      await started.replay(
+        '12-public-missing-market-is-none',
+        current('?country=SG'),
+      );
+    });
+
+    it('13-public-blank-title-is-none', async () => {
+      pinObjectIds(13);
+      const base = catalog();
+      await seed({
+        ...base,
+        campaigns: [
+          campaignRow(CAMPAIGN, 'JP', '   ', LIVE_START, LIVE_END, GOOD_ITEMS),
+        ],
+      });
+      await started.replay(
+        '13-public-blank-title-is-none',
+        current('?country=JP'),
+      );
+    });
+
+    it('14-public-legacy-row-without-version', async () => {
+      pinObjectIds(14);
+      const base = catalog();
+      const legacy = campaignRow(
+        CAMPAIGN,
+        'AE',
+        'Legacy',
+        LIVE_START,
+        LIVE_END,
+        GOOD_ITEMS,
+      );
+      delete legacy.__v;
+      await seed({ ...base, campaigns: [legacy] });
+      await started.replay(
+        '14-public-legacy-row-without-version',
+        current('?country=AE'),
+      );
+    });
+
+    it('15-public-archived-coupon-warns', async () => {
+      pinObjectIds(15);
+      const base = catalog();
+      await seed({
+        ...base,
+        coupons: [
+          couponRow(COUPON, OFFER, {
+            archived_at: new Date('2026-11-01T00:00:00.000Z'),
+          }),
+          couponRow(hex('64c0', 9), OFFER),
+        ],
+        campaigns: [
+          liveCampaign('PH', 'Archived', [{ kind: 'coupon', ref: COUPON }]),
+        ],
+      });
+      await started.replay(
+        '15-public-archived-coupon-warns',
+        current('?country=PH'),
+      );
+    });
+
+    it('16-public-empty-items-warns', async () => {
+      pinObjectIds(16);
+      const base = catalog();
+      await seed({
+        ...base,
+        campaigns: [liveCampaign('TW', 'Empty', [])],
+      });
+      await started.replay(
+        '16-public-empty-items-warns',
+        current('?country=TW'),
+      );
+    });
+
+    const couponGates: Array<{
+      name: string;
+      step: number;
+      market: string;
+      extra: Row;
+    }> = [
+      {
+        name: '17-public-coupon-disabled',
+        step: 17,
+        market: 'KR',
+        extra: { disabled: true },
+      },
+      {
+        name: '18-public-coupon-not-started',
+        step: 18,
+        market: 'US',
+        extra: { start_date: '2026-12-01' },
+      },
+      {
+        name: '19-public-coupon-ended',
+        step: 19,
+        market: 'GB',
+        extra: { end_date: '2026-11-01' },
+      },
+      {
+        name: '20-public-coupon-sold-out',
+        step: 20,
+        market: 'HK',
+        extra: {
+          quantity: 1,
+          quantity_used: 1,
+          unlimited_amount_enabled: false,
+        },
+      },
+    ];
+    for (const gate of couponGates) {
+      it(gate.name, async () => {
+        pinObjectIds(gate.step);
+        const base = catalog();
+        await seed({
+          ...base,
+          coupons: [couponRow(COUPON, OFFER, gate.extra)],
+          campaigns: [
+            liveCampaign(gate.market, gate.name, [
+              { kind: 'coupon', ref: COUPON },
+            ]),
+          ],
+        });
+        await started.replay(gate.name, current(`?country=${gate.market}`));
+      });
+    }
+
+    const offerGates: Array<{
+      name: string;
+      step: number;
+      market: string;
+      extra: Row;
+    }> = [
+      {
+        name: '21-public-offer-disabled',
+        step: 21,
+        market: 'AU',
+        extra: { disabled: true },
+      },
+      {
+        name: '22-public-offer-pending-review',
+        step: 22,
+        market: 'NZ',
+        extra: { status: 'pending_review' },
+      },
+      {
+        name: '23-public-offer-rejected',
+        step: 23,
+        market: 'CA',
+        extra: { status: 'rejected' },
+      },
+      {
+        name: '24-public-offer-unavailable',
+        step: 24,
+        market: 'DE',
+        extra: { partner_availability: 'unavailable' },
+      },
+      {
+        name: '25-public-offer-cashback-refused',
+        step: 25,
+        market: 'FR',
+        extra: { cashback_allowed: false },
+      },
+      {
+        name: '26-public-offer-manual-source',
+        step: 26,
+        market: 'IT',
+        extra: { source: 'manual' },
+      },
+      {
+        name: '27-public-offer-id-not-a-number',
+        step: 27,
+        market: 'ES',
+        extra: { offer_id: 0 },
+      },
+      {
+        name: '28-public-merchant-id-not-positive',
+        step: 28,
+        market: 'NL',
+        extra: { merchant_id: -1 },
+      },
+      {
+        name: '29-public-offer-not-in-market',
+        step: 29,
+        market: 'SE',
+        extra: { is_global: false, countries_iso: ['VN'] },
+      },
+    ];
+    for (const gate of offerGates) {
+      it(gate.name, async () => {
+        pinObjectIds(gate.step);
+        await seed({
+          brands: [brandRow(BRAND, 'Shopee')],
+          offers: [offerRow(OFFER, 'Dropped', gate.extra)],
+          campaigns: [
+            liveCampaign(gate.market, gate.name, [
+              { kind: 'offer', ref: OFFER },
+            ]),
+          ],
+        });
+        await started.replay(gate.name, current(`?country=${gate.market}`));
+      });
+    }
+
+    it('30-public-offer-matches-only-through-country', async () => {
+      pinObjectIds(30);
+      await seed({
+        brands: [brandRow(BRAND, 'Shopee')],
+        offers: [
+          offerRow(OFFER, 'Country Arm', {
+            is_global: false,
+            countries_iso: ['BE'],
+          }),
+          offerRow(OFFER_COUNTRY, 'Global Decoy', {
+            is_global: false,
+            countries_iso: ['TH'],
+          }),
+        ],
+        campaigns: [
+          liveCampaign('BE', 'Country Arm', [{ kind: 'offer', ref: OFFER }]),
+        ],
+      });
+      await started.replay(
+        '30-public-offer-matches-only-through-country',
+        current('?country=BE'),
+      );
+    });
+
+    it('31-public-offer-matches-only-through-global', async () => {
+      pinObjectIds(31);
+      await seed({
+        brands: [brandRow(BRAND, 'Shopee')],
+        offers: [
+          offerRow(OFFER, 'Global Arm', {
+            is_global: true,
+            countries_iso: ['VN'],
+          }),
+        ],
+        campaigns: [
+          liveCampaign('DK', 'Global Arm', [{ kind: 'offer', ref: OFFER }]),
+        ],
+      });
+      await started.replay(
+        '31-public-offer-matches-only-through-global',
+        current('?country=DK'),
+      );
+    });
+
+    it('32-public-disabled-brand-keeps-the-offer-name', async () => {
+      pinObjectIds(32);
+      await seed({
+        brands: [
+          brandRow(BRAND_OFF, 'Hidden Brand', {
+            disabled: true,
+            logo: 'https://media.gogocash.co/brands/hidden.webp',
+          }),
+        ],
+        offers: [offerRow(OFFER, 'Shown Offer', { brand_id: oid(BRAND_OFF) })],
+        campaigns: [
+          liveCampaign('AT', 'Brand Off', [{ kind: 'offer', ref: OFFER }]),
+        ],
+      });
+      await started.replay(
+        '32-public-disabled-brand-keeps-the-offer-name',
+        current('?country=AT'),
+      );
+    });
+
+    it('33-public-http-logo-is-dropped', async () => {
+      pinObjectIds(33);
+      await seed({
+        brands: [
+          brandRow(BRAND_HTTP, 'Http Brand', {
+            logo: 'http://media.gogocash.co/brands/http.webp',
+          }),
+        ],
+        offers: [
+          offerRow(OFFER, 'Http Offer', {
+            brand_id: oid(BRAND_HTTP),
+            logo_desktop: 'http://media.gogocash.co/offers/http.webp',
+          }),
+        ],
+        campaigns: [
+          liveCampaign('CH', 'Http Logo', [{ kind: 'offer', ref: OFFER }]),
+        ],
+      });
+      await started.replay(
+        '33-public-http-logo-is-dropped',
+        current('?country=CH'),
+      );
+    });
+
+    it('34-public-two-coupons-one-per-id', async () => {
+      pinObjectIds(34);
+      const base = catalog();
+      await seed({
+        ...base,
+        coupons: [...base.coupons, couponRow(hex('64c0', 9), OFFER)],
+        campaigns: [
+          liveCampaign('IE', 'Two Coupons', [
+            { kind: 'coupon', ref: COUPON },
+            { kind: 'coupon', ref: COUPON_B },
+          ]),
+        ],
+      });
+      await started.replay(
+        '34-public-two-coupons-one-per-id',
+        current('?country=IE'),
+      );
+    });
+
+    it('35-public-store-failure', async () => {
+      pinObjectIds(35);
+      await seedLive('PL', GOOD_ITEMS);
+      await withFailingCollection('flash_sale_campaigns', () =>
+        started.replay('35-public-store-failure', current('?country=PL')),
+      );
+    });
+
+    function listCampaigns(count: number, market: string): Row[] {
+      const rows: Row[] = [];
+      const shared = new Date('2026-11-20T00:00:00.000Z');
+      for (let n = 1; n <= count; n += 1) {
+        const starts =
+          n === count || n === count - 1
+            ? shared
+            : new Date(shared.getTime() - (count - n) * 60_000);
+        rows.push(
+          campaignRow(
+            hex('65c0', n),
+            market,
+            `Row ${String(n).padStart(3, '0')}`,
+            starts,
+            new Date(starts.getTime() + 3 * 60 * 60 * 1000),
+            [],
+          ),
+        );
+      }
+      return rows;
+    }
+
+    async function assertList(
+      name: string,
+      present: string[],
+      absent: string[],
+    ): Promise<void> {
+      const saved = await savedBody(name);
+      const campaigns = (
+        (saved.response as { body: { campaigns: { title: string }[] } }).body
+          .campaigns ?? []
+      ).map((row) => row.title);
+      expect(campaigns).toHaveLength(LIST_LIMIT);
+      for (const title of present) expect(campaigns).toContain(title);
+      for (const title of absent) expect(campaigns).not.toContain(title);
+      const later = campaigns.indexOf(
+        `Row ${String(LIST_LIMIT + 1).padStart(3, '0')}`,
+      );
+      const earlier = campaigns.indexOf(
+        `Row ${String(LIST_LIMIT).padStart(3, '0')}`,
+      );
+      expect(later).toBeGreaterThanOrEqual(0);
+      expect(earlier).toBeGreaterThan(later);
+    }
+
+    it('36-admin-list-stops-at-the-limit', async () => {
+      pinObjectIds(36);
+      await seed({ campaigns: listCampaigns(LIST_LIMIT + 1, 'TH') });
+      await started.replay('36-admin-list-stops-at-the-limit', list());
+      await assertList(
+        '36-admin-list-stops-at-the-limit',
+        ['Row 201', 'Row 200'],
+        ['Row 001'],
+      );
+    });
+
+    it('37-admin-list-one-market-stops-at-the-limit', async () => {
+      pinObjectIds(37);
+      const rows = listCampaigns(LIST_LIMIT + 1, 'TH');
+      rows.push(
+        campaignRow(
+          hex('65a0', 9),
+          'VN',
+          'Other Market',
+          new Date('2026-11-21T00:00:00.000Z'),
+          new Date('2026-11-21T03:00:00.000Z'),
+          [],
+        ),
+      );
+      await seed({ campaigns: rows });
+      await started.replay(
+        '37-admin-list-one-market-stops-at-the-limit',
+        list('?market=TH'),
+      );
+      await assertList(
+        '37-admin-list-one-market-stops-at-the-limit',
+        ['Row 201'],
+        ['Row 001', 'Other Market'],
+      );
+    });
+
+    it('38-admin-list-invalid-market', async () => {
+      pinObjectIds(38);
+      await seed({ campaigns: [] });
+      await started.replay(
+        '38-admin-list-invalid-market',
+        list('?market=Thailand'),
+      );
+    });
+
+    it('39-admin-list-country-scope-stops-at-the-limit', () =>
+      withScope({ kind: 'country', countryCodes: ['TH', 'VN'] }, async () => {
+        pinObjectIds(39);
+        const rows = listCampaigns(LIST_LIMIT, 'TH');
+        rows.push(
+          campaignRow(
+            hex('65c0', LIST_LIMIT + 1),
+            'VN',
+            `Row ${String(LIST_LIMIT + 1).padStart(3, '0')}`,
+            new Date('2026-11-20T00:00:00.000Z'),
+            new Date('2026-11-20T03:00:00.000Z'),
+            [],
+          ),
+        );
+        rows.push(
+          campaignRow(
+            hex('65a0', 8),
+            'PH',
+            'Outside',
+            new Date('2026-11-21T00:00:00.000Z'),
+            new Date('2026-11-21T03:00:00.000Z'),
+            [],
+          ),
+        );
+        await seed({ campaigns: rows });
+        await started.replay(
+          '39-admin-list-country-scope-stops-at-the-limit',
+          list(),
+        );
+        await assertList(
+          '39-admin-list-country-scope-stops-at-the-limit',
+          ['Row 201', 'Row 200'],
+          ['Row 001', 'Outside'],
+        );
+      }));
+
+    it('40-admin-list-country-scope-other-market', () =>
+      withScope({ kind: 'country', countryCodes: ['TH'] }, async () => {
+        pinObjectIds(40);
+        await seed({
+          campaigns: [
+            campaignRow(CAMPAIGN, 'VN', 'Vietnam', LIVE_START, LIVE_END, []),
+          ],
+        });
+        await started.replay(
+          '40-admin-list-country-scope-other-market',
+          list('?market=VN'),
+        );
+      }));
+
+    it('41-admin-list-empty-country-scope', () =>
+      withScope({ kind: 'country', countryCodes: [] }, async () => {
+        pinObjectIds(41);
+        await seed({
+          campaigns: [
+            campaignRow(CAMPAIGN, 'TH', 'Thailand', LIVE_START, LIVE_END, []),
+          ],
+        });
+        await started.replay('41-admin-list-empty-country-scope', list());
+      }));
+
+    it('42-admin-list-region-scope-one-row-per-country', () =>
+      withScope({ kind: 'region', regionIds: ['sea'] }, async () => {
+        pinObjectIds(42);
+        await seed({
+          campaigns: [
+            campaignRow(
+              hex('65a0', 1),
+              'TH',
+              'Thailand',
+              LIVE_START,
+              LIVE_END,
+              [],
+            ),
+            campaignRow(
+              hex('65a0', 2),
+              'VN',
+              'Vietnam',
+              LIVE_START,
+              LIVE_END,
+              [],
+            ),
+            campaignRow(
+              hex('65a0', 3),
+              'PH',
+              'Philippines',
+              LIVE_START,
+              LIVE_END,
+              [],
+            ),
+            campaignRow(hex('65a0', 4), 'LA', 'Laos', LIVE_START, LIVE_END, []),
+            campaignRow(
+              hex('65a0', 5),
+              'BN',
+              'Outside',
+              new Date('2026-11-21T00:00:00.000Z'),
+              new Date('2026-11-21T03:00:00.000Z'),
+              [],
+            ),
+          ],
+        });
+        await started.replay(
+          '42-admin-list-region-scope-one-row-per-country',
+          list(),
+        );
+      }));
+
+    it('43-admin-list-while-the-flag-is-off', () =>
+      withEnv({ FLASH_SALE_ENABLED: null }, async () => {
+        pinObjectIds(43);
+        await seed({
+          campaigns: [
+            campaignRow(
+              CAMPAIGN,
+              'TH',
+              'Still Listed',
+              LIVE_START,
+              LIVE_END,
+              [],
+            ),
+          ],
+        });
+        await started.replay('43-admin-list-while-the-flag-is-off', list());
+      }));
+
+    it('44-admin-list-store-failure', async () => {
+      pinObjectIds(44);
+      await seed({
+        campaigns: [
+          campaignRow(CAMPAIGN, 'TH', 'Listed', LIVE_START, LIVE_END, []),
+        ],
+      });
+      await withFailingCollection('flash_sale_campaigns', () =>
+        started.replay('44-admin-list-store-failure', list()),
+      );
+    });
+
+    it('45-admin-create-invalid-body', async () => {
+      pinObjectIds(45);
+      await seed(catalog());
+      await started.replay(
+        '45-admin-create-invalid-body',
+        create({ market: 'SG', title: 'bad\ntitle' }),
+      );
+    });
+
+    it('46-admin-create-unregistered-market', async () => {
+      pinObjectIds(46);
+      await seed(catalog());
+      await started.replay(
+        '46-admin-create-unregistered-market',
         create(campaignBody({ market: 'ZZ' })),
-      ));
+      );
+    });
 
-    it('21-admin-create-missing-coupon', () =>
-      replay(
-        '21-admin-create-missing-coupon',
+    it('47-admin-create-missing-coupon', async () => {
+      pinObjectIds(47);
+      await seed(catalog());
+      await started.replay(
+        '47-admin-create-missing-coupon',
         create(
           campaignBody({
-            items: [{ kind: 'coupon', refId: MISSING }],
+            items: [{ kind: 'coupon', refId: hex('64ee', 1) }],
           }),
         ),
-      ));
+      );
+    });
 
-    it('22-admin-create-archived-coupon', () =>
-      replay(
-        '22-admin-create-archived-coupon',
-        create(
-          campaignBody({
-            items: [{ kind: 'coupon', refId: COUPON_ARCHIVED }],
+    it('48-admin-create-archived-coupon', async () => {
+      pinObjectIds(48);
+      const base = catalog();
+      await seed({
+        ...base,
+        coupons: [
+          couponRow(COUPON, OFFER, {
+            archived_at: new Date('2026-11-01T00:00:00.000Z'),
           }),
-        ),
-      ));
+        ],
+      });
+      await started.replay(
+        '48-admin-create-archived-coupon',
+        create(campaignBody({ items: [{ kind: 'coupon', refId: COUPON }] })),
+      );
+    });
 
-    it('23-admin-create-orphan-coupon', () =>
-      replay(
-        '23-admin-create-orphan-coupon',
-        create(
-          campaignBody({
-            items: [{ kind: 'coupon', refId: COUPON_ORPHAN }],
+    it('49-admin-create-orphan-coupon', async () => {
+      pinObjectIds(49);
+      const base = catalog();
+      await seed({
+        ...base,
+        coupons: [couponRow(COUPON, null)],
+      });
+      await started.replay(
+        '49-admin-create-orphan-coupon',
+        create(campaignBody({ items: [{ kind: 'coupon', refId: COUPON }] })),
+      );
+    });
+
+    it('50-admin-create-coupon-brand-not-in-market', async () => {
+      pinObjectIds(50);
+      await seed({
+        brands: [brandRow(BRAND, 'Shopee')],
+        offers: [
+          offerRow(OFFER, 'Vietnam', {
+            is_global: false,
+            countries_iso: ['VN'],
           }),
-        ),
-      ));
-
-    it('24-admin-create-manual-brand-no-shop', () =>
-      replay(
-        '24-admin-create-manual-brand-no-shop',
-        create(
-          campaignBody({
-            items: [{ kind: 'offer', refId: OFFER_MANUAL }],
-          }),
-        ),
-      ));
-
-    it('25-admin-create-brand-not-in-market', () =>
-      replay(
-        '25-admin-create-brand-not-in-market',
+        ],
+        coupons: [couponRow(COUPON, OFFER)],
+      });
+      await started.replay(
+        '50-admin-create-coupon-brand-not-in-market',
         create(
           campaignBody({
             market: 'TH',
-            items: [{ kind: 'offer', refId: OFFER_VN }],
+            items: [{ kind: 'coupon', refId: COUPON }],
           }),
         ),
-      ));
+      );
+    });
 
-    it('26-admin-create-window-too-short', () =>
-      replay(
-        '26-admin-create-window-too-short',
+    it('51-admin-create-coupon-brand-no-shop', async () => {
+      pinObjectIds(51);
+      await seed({
+        brands: [brandRow(BRAND, 'Shopee')],
+        offers: [offerRow(OFFER, 'Manual', { source: 'manual' })],
+        coupons: [couponRow(COUPON, OFFER)],
+      });
+      await started.replay(
+        '51-admin-create-coupon-brand-no-shop',
+        create(
+          campaignBody({
+            market: 'TH',
+            items: [{ kind: 'coupon', refId: COUPON }],
+          }),
+        ),
+      );
+    });
+
+    it('52-admin-create-manual-brand', async () => {
+      pinObjectIds(52);
+      await seed({
+        ...catalog(),
+        offers: [offerRow(OFFER, 'Manual', { source: 'manual' })],
+      });
+      await started.replay(
+        '52-admin-create-manual-brand',
+        create(
+          campaignBody({
+            market: 'TH',
+            items: [{ kind: 'offer', refId: OFFER }],
+          }),
+        ),
+      );
+    });
+
+    it('53-admin-create-brand-not-in-market', async () => {
+      pinObjectIds(53);
+      await seed({
+        ...catalog(),
+        offers: [
+          offerRow(OFFER, 'Vietnam', {
+            is_global: false,
+            countries_iso: ['VN'],
+          }),
+        ],
+      });
+      await started.replay(
+        '53-admin-create-brand-not-in-market',
+        create(
+          campaignBody({
+            market: 'TH',
+            items: [{ kind: 'offer', refId: OFFER }],
+          }),
+        ),
+      );
+    });
+
+    it('54-admin-create-window-too-short', async () => {
+      pinObjectIds(54);
+      await seed(catalog());
+      await started.replay(
+        '54-admin-create-window-too-short',
         create(
           campaignBody({
             startsAt: '2026-11-15T13:00:00+07:00',
             endsAt: '2026-11-15T13:10:00+07:00',
           }),
         ),
-      ));
+      );
+    });
 
-    it('27-admin-create-enabled-already-ended', () =>
-      replay(
-        '27-admin-create-enabled-already-ended',
+    it('55-admin-create-enabled-already-ended', async () => {
+      pinObjectIds(55);
+      await seed(catalog());
+      await started.replay(
+        '55-admin-create-enabled-already-ended',
         create(
           campaignBody({
             startsAt: '2026-11-14T13:00:00+07:00',
             endsAt: '2026-11-14T16:00:00+07:00',
           }),
         ),
-      ));
+      );
+    });
 
-    it('28-admin-create-disabled-no-lock', () =>
-      replay(
-        '28-admin-create-disabled-no-lock',
+    it('56-admin-create-invalid-appearance', async () => {
+      pinObjectIds(56);
+      await seed(catalog());
+      await started.replay(
+        '56-admin-create-invalid-appearance',
+        create(campaignBody({ appearance: { preset: 'nope' } })),
+      );
+    });
+
+    it('57-admin-create-country-scope-forbidden', () =>
+      withScope({ kind: 'country', countryCodes: ['TH'] }, async () => {
+        pinObjectIds(57);
+        await seed(catalog());
+        await started.replay(
+          '57-admin-create-country-scope-forbidden',
+          create(campaignBody({ market: 'TH', title: 'Country team' })),
+        );
+      }));
+
+    it('58-admin-create-region-outside-market', () =>
+      withScope({ kind: 'region', regionIds: ['sea'] }, async () => {
+        pinObjectIds(58);
+        await seed(catalog());
+        await started.replay(
+          '58-admin-create-region-outside-market',
+          create(
+            campaignBody({ market: 'BN', title: 'Brunei', enabled: false }),
+          ),
+        );
+      }));
+
+    it('59-admin-create-disabled-does-not-touch-the-lock', async () => {
+      pinObjectIds(59);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('ZZ', 7)],
+      });
+      await started.replay(
+        '59-admin-create-disabled-does-not-touch-the-lock',
         create(
           campaignBody({
             market: 'LA',
@@ -683,238 +1598,417 @@ describeLocalMongo(
             enabled: false,
           }),
         ),
-      ));
+      );
+      expect(await lockTable().findOne({ _id: 'ZZ' })).toMatchObject({
+        rev: 7,
+      });
+      expect(await lockTable().findOne({ _id: 'LA' })).toBeNull();
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Disabled Laos' }),
+      ).toBeTruthy();
+    });
 
-    it('29-admin-create-enabled-commits', () =>
-      replay(
-        '29-admin-create-enabled-commits',
+    it('60-admin-create-enabled-commits', async () => {
+      pinObjectIds(60);
+      await seed({ ...catalog(), locks: [lockRow('ZZ', 7)] });
+      await started.replay(
+        '60-admin-create-enabled-commits',
         create(campaignBody({ market: 'SG', title: 'Payday Singapore' })),
-      ));
+      );
+      const saved = await db().collection('flash_sale_campaigns').findOne({
+        title: 'Payday Singapore',
+      });
+      expect(saved).toBeTruthy();
+      expect(await lockTable().findOne({ _id: 'SG' })).toMatchObject({
+        rev: 1,
+      });
+      expect(await lockTable().findOne({ _id: 'ZZ' })).toMatchObject({
+        rev: 7,
+      });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({
+          action: 'flash_sale.created',
+        }),
+      ).toBe(1);
+    });
 
-    it('30-admin-create-overlap-aborts', () =>
-      replay(
-        '30-admin-create-overlap-aborts',
-        create(
-          campaignBody({
-            market: 'SG',
-            title: 'Overlap Singapore',
-            startsAt: '2026-11-15T14:00:00+07:00',
-            endsAt: '2026-11-15T17:00:00+07:00',
-          }),
-        ),
-      ));
+    it('61-admin-create-overlap-aborts', async () => {
+      pinObjectIds(61);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('SG', 1), lockRow('ZZ', 7)],
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'SG',
+            'Already There',
+            new Date('2026-11-15T06:00:00.000Z'),
+            new Date('2026-11-15T09:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '61-admin-create-overlap-aborts',
+        create(campaignBody({ market: 'SG', title: 'Overlap Singapore' })),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Overlap Singapore' }),
+      ).toBeNull();
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Already There' }),
+      ).toBeTruthy();
+      expect(await lockTable().findOne({ _id: 'SG' })).toMatchObject({
+        rev: 1,
+      });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+    });
 
-    it('31-admin-update-invalid-id', () =>
-      replay(
-        '31-admin-update-invalid-id',
-        update('not-an-id', campaignBody({ title: 'Nope' })),
-      ));
+    it('62-admin-update-invalid-id', async () => {
+      pinObjectIds(62);
+      await seed(catalog());
+      await started.replay(
+        '62-admin-update-invalid-id',
+        update('not-an-id', campaignBody()),
+      );
+    });
 
-    it('32-admin-update-missing', () =>
-      replay(
-        '32-admin-update-missing',
-        update(MISSING, campaignBody({ title: 'Missing' })),
-      ));
+    it('63-admin-update-missing', async () => {
+      pinObjectIds(63);
+      await seed({ ...catalog(), locks: [lockRow('ZZ', 7)] });
+      await started.replay(
+        '63-admin-update-missing',
+        update(hex('64ee', 1), campaignBody({ title: 'Missing' })),
+      );
+      expect(await lockTable().findOne({ _id: 'ZZ' })).toMatchObject({
+        rev: 7,
+      });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+    });
 
-    it('33-admin-update-found', async () => {
-      const row = await connection()
-        .collection('flash_sale_campaigns')
-        .findOne({ market: 'SG', title: 'Payday Singapore' });
-      if (!row) throw new Error('seeded Singapore campaign is missing');
-      await replay(
-        '33-admin-update-found',
+    it('64-admin-update-found', async () => {
+      pinObjectIds(64);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('SG', 1), lockRow('ZZ', 7)],
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'SG',
+            'Payday Singapore',
+            new Date('2026-11-15T06:00:00.000Z'),
+            new Date('2026-11-15T09:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '64-admin-update-found',
         update(
-          String(row._id),
+          CAMPAIGN,
           campaignBody({ market: 'SG', title: 'Payday Singapore renamed' }),
         ),
       );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ title: 'Payday Singapore renamed' });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({
+          action: 'flash_sale.updated',
+        }),
+      ).toBe(1);
     });
 
-    it('34-admin-delete-missing', () =>
-      replay('34-admin-delete-missing', remove(MISSING)));
-
-    it('35-admin-delete-found', async () => {
-      const row = await connection()
-        .collection('flash_sale_campaigns')
-        .findOne({ market: 'SG' });
-      if (!row) throw new Error('Singapore campaign is missing');
-      await replay('35-admin-delete-found', remove(String(row._id)));
-    });
-
-    it('36-admin-create-store-failure', () =>
-      withFailingCollection('flash_sale_campaigns', () =>
-        replay(
-          '36-admin-create-store-failure',
-          create(campaignBody({ market: 'KH', title: 'Store down' })),
-        ),
-      ));
-
-    it('37-admin-update-store-failure', () =>
-      withFailingCollection('flash_sale_campaigns', () =>
-        replay(
-          '37-admin-update-store-failure',
-          update(CAMPAIGN_TH, campaignBody({ market: 'TH', title: 'Down' })),
-        ),
-      ));
-
-    it('38-admin-delete-store-failure', () =>
-      withFailingCollection('flash_sale_campaigns', () =>
-        replay('38-admin-delete-store-failure', remove(CAMPAIGN_TH)),
-      ));
-
-    it('41-admin-list-country-scope-other-market', () => {
-      admin.scope = { kind: 'country', countryCodes: ['TH'] };
-      return replay(
-        '41-admin-list-country-scope-other-market',
-        list('?market=VN'),
-      );
-    });
-
-    it('42-admin-create-country-scope-forbidden', () => {
-      admin.scope = { kind: 'country', countryCodes: ['TH'] };
-      return replay(
-        '42-admin-create-country-scope-forbidden',
-        create(campaignBody({ market: 'TH', title: 'Country team' })),
-      );
-    });
-
-    it('43-admin-create-coupon-brand-not-in-market', () =>
-      replay(
-        '43-admin-create-coupon-brand-not-in-market',
-        create(
-          campaignBody({
-            market: 'TH',
-            title: 'Vietnam coupon',
-            items: [{ kind: 'coupon', refId: COUPON_VN_PARENT }],
-          }),
-        ),
-      ));
-
-    it('44-admin-create-coupon-brand-no-shop', () =>
-      replay(
-        '44-admin-create-coupon-brand-no-shop',
-        create(
-          campaignBody({
-            market: 'TH',
-            title: 'Manual coupon',
-            items: [{ kind: 'coupon', refId: COUPON_MANUAL_PARENT }],
-          }),
-        ),
-      ));
-
-    it('45-public-empty-items-is-none', async () => {
-      await connection()
-        .collection('flash_sale_campaigns')
-        .insertOne(
+    it('65-admin-update-overlap-aborts', async () => {
+      pinObjectIds(65);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('SG', 2), lockRow('ZZ', 7)],
+        campaigns: [
           campaignRow(
-            CAMPAIGN_EMPTY,
-            'TW',
-            'Empty Items',
+            CAMPAIGN,
+            'SG',
+            'Keep',
+            new Date('2026-11-15T06:00:00.000Z'),
+            new Date('2026-11-15T09:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+          campaignRow(
+            CAMPAIGN_B,
+            'SG',
+            'Other',
+            new Date('2026-11-15T12:00:00.000Z'),
+            new Date('2026-11-15T15:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '65-admin-update-overlap-aborts',
+        update(
+          CAMPAIGN_B,
+          campaignBody({ market: 'SG', title: 'Moved Onto Keep' }),
+        ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN_B) }),
+      ).toMatchObject({ title: 'Other' });
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+    });
+
+    it('66-admin-update-disabled-does-not-bump-the-lock', async () => {
+      pinObjectIds(66);
+      await seed({
+        ...catalog(),
+        locks: [lockRow('SG', 4), lockRow('ZZ', 7)],
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'SG',
+            'Will Disable',
+            new Date('2026-11-15T06:00:00.000Z'),
+            new Date('2026-11-15T09:00:00.000Z'),
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await started.replay(
+        '66-admin-update-disabled-does-not-bump-the-lock',
+        update(
+          CAMPAIGN,
+          campaignBody({ market: 'SG', title: 'Now Disabled', enabled: false }),
+        ),
+      );
+      expect(await lockTable().findOne({ _id: 'SG' })).toMatchObject({
+        rev: 4,
+      });
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toMatchObject({ title: 'Now Disabled', enabled: false });
+    });
+
+    it('67-admin-delete-missing', async () => {
+      pinObjectIds(67);
+      await seed(catalog());
+      await started.replay('67-admin-delete-missing', remove(hex('64ee', 1)));
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+    });
+
+    it('68-admin-delete-found', async () => {
+      pinObjectIds(68);
+      await seed({
+        ...catalog(),
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'TH',
+            'Going',
             LIVE_START,
             LIVE_END,
-            [],
+            GOOD_ITEMS,
           ),
-        );
-      await replay('45-public-empty-items-is-none', current('?country=TW'));
+        ],
+      });
+      await started.replay('68-admin-delete-found', remove(CAMPAIGN));
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ _id: oid(CAMPAIGN) }),
+      ).toBeNull();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({
+          action: 'flash_sale.deleted',
+        }),
+      ).toBe(1);
     });
 
-    it('46-admin-create-invalid-appearance', () =>
-      replay(
-        '46-admin-create-invalid-appearance',
-        create(campaignBody({ appearance: { preset: 'nope' } })),
-      ));
-
-    it('47-admin-create-region-scope-commits', () => {
-      admin.scope = { kind: 'region', regionIds: ['sea'] };
-      return replay(
-        '47-admin-create-region-scope-commits',
-        create(
-          campaignBody({
-            market: 'VN',
-            title: 'Region Vietnam',
-            enabled: false,
-          }),
+    it('69-admin-create-store-failure', async () => {
+      pinObjectIds(69);
+      await seed({ ...catalog(), locks: [lockRow('ZZ', 7)] });
+      await withFailingCollection('flash_sale_campaigns', () =>
+        started.replay(
+          '69-admin-create-store-failure',
+          create(campaignBody({ market: 'KH', title: 'Store down' })),
         ),
       );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Store down' }),
+      ).toBeNull();
+      expect(
+        await db().collection('admin_activity_events').countDocuments({}),
+      ).toBe(0);
+      expect(await lockTable().findOne({ _id: 'ZZ' })).toMatchObject({
+        rev: 7,
+      });
     });
 
-    it('39-indexes', async () => {
-      const db = connection();
-      const campaigns = await db.collection('flash_sale_campaigns').indexes();
-      const locks = await db.collection('flash_sale_market_locks').indexes();
+    it('70-admin-update-store-failure', async () => {
+      pinObjectIds(70);
+      await seed({
+        ...catalog(),
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'TH',
+            'Stays',
+            LIVE_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await withFailingCollection('flash_sale_campaigns', () =>
+        started.replay(
+          '70-admin-update-store-failure',
+          update(CAMPAIGN, campaignBody({ market: 'TH', title: 'Down' })),
+        ),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Stays' }),
+      ).toBeTruthy();
+    });
+
+    it('71-admin-delete-store-failure', async () => {
+      pinObjectIds(71);
+      await seed({
+        ...catalog(),
+        campaigns: [
+          campaignRow(
+            CAMPAIGN,
+            'TH',
+            'Stays',
+            LIVE_START,
+            LIVE_END,
+            GOOD_ITEMS,
+          ),
+        ],
+      });
+      await withFailingCollection('flash_sale_campaigns', () =>
+        started.replay('71-admin-delete-store-failure', remove(CAMPAIGN)),
+      );
+      expect(
+        await db()
+          .collection('flash_sale_campaigns')
+          .findOne({ title: 'Stays' }),
+      ).toBeTruthy();
+    });
+
+    it('72-admin-create-region-scope-commits', () =>
+      withScope({ kind: 'region', regionIds: ['sea'] }, async () => {
+        pinObjectIds(72);
+        await seed({ ...catalog(), locks: [lockRow('ZZ', 7)] });
+        await started.replay(
+          '72-admin-create-region-scope-commits',
+          create(
+            campaignBody({
+              market: 'VN',
+              title: 'Region Vietnam',
+              enabled: false,
+            }),
+          ),
+        );
+        expect(
+          await db()
+            .collection('flash_sale_campaigns')
+            .findOne({ title: 'Region Vietnam' }),
+        ).toBeTruthy();
+        expect(await lockTable().findOne({ _id: 'VN' })).toBeNull();
+      }));
+
+    it('73-indexes', async () => {
+      const campaigns = await db().collection('flash_sale_campaigns').indexes();
+      const locks = await lockTable().indexes();
       expect(campaigns.map((index) => index.name)).toEqual(
         expect.arrayContaining(['_id_', 'flash_sale_market_window']),
       );
       expect(locks.map((index) => index.name)).toContain('_id_');
-      replayExtra('39-indexes', exact({ campaigns, locks }));
+      const lockId = locks.find((index) => index.name === '_id_');
+      expect(lockId?.key).toEqual({ _id: 1 });
+      replayExtra('73-indexes', exact({ campaigns, locks }));
     });
 
-    it('40-two-saves-at-once-one-wins', async () => {
+    it('74-two-saves-at-once-one-wins', async () => {
+      pinObjectIds(74);
+      await seed({ ...catalog(), locks: [lockRow('ZZ', 7)] });
       const server = started.server();
-      const left = campaignBody({
-        market: 'MM',
-        title: 'Race Left',
-      });
-      const right = campaignBody({
-        market: 'MM',
-        title: 'Race Right',
-        startsAt: '2026-11-15T14:00:00+07:00',
-        endsAt: '2026-11-15T17:00:00+07:00',
-      });
       const [a, b] = await Promise.all([
-        fetchJson(server, left),
-        fetchJson(server, right),
+        request(server as never)
+          .post('/admin/flash-sales')
+          .send(campaignBody({ market: 'MM', title: 'Race Left' }) as object),
+        request(server as never)
+          .post('/admin/flash-sales')
+          .send(
+            campaignBody({
+              market: 'MM',
+              title: 'Race Right',
+              startsAt: '2026-11-15T14:00:00+07:00',
+              endsAt: '2026-11-15T17:00:00+07:00',
+            }) as object,
+          ),
       ]);
       const statuses = [a.status, b.status].sort((x, y) => x - y);
-      const stored = await connection()
+      const stored = await db()
         .collection('flash_sale_campaigns')
         .find({ market: 'MM' })
+        .toArray();
+      const locks = await lockTable()
+        .find({ _id: { $in: ['MM', 'ZZ'] } })
         .sort({ _id: 1 })
         .toArray();
-      const locks = await connection()
-        .collection('flash_sale_market_locks')
-        .find({ _id: 'MM' })
-        .toArray();
-      const activity = await connection()
+      const activity = await db()
         .collection('admin_activity_events')
         .find({ 'metadata.market': 'MM' })
         .toArray();
       const winner = stored.map((row) => row.title);
       const loser = [a, b].find((res) => res.status === 409);
-      const loserNamesTheWinner =
-        loser !== undefined &&
-        winner.some(
-          (title) =>
-            typeof title === 'string' &&
-            JSON.stringify(loser.body).includes(title),
-        );
       expect(statuses).toEqual([201, 409]);
       expect(winner).toHaveLength(1);
       expect(['Race Left', 'Race Right']).toContain(winner[0]);
-      expect(loserNamesTheWinner).toBe(true);
-      expect(locks.map((row) => row.rev)).toEqual([1]);
-      expect(activity.map((row) => row.action).sort()).toEqual([
-        'flash_sale.created',
+      expect(
+        loser !== undefined &&
+          typeof winner[0] === 'string' &&
+          JSON.stringify(loser.body).includes(winner[0]),
+      ).toBe(true);
+      expect(locks).toEqual([
+        expect.objectContaining({ _id: 'MM', rev: 1 }),
+        expect.objectContaining({ _id: 'ZZ', rev: 7 }),
       ]);
-      // Which request wins is the lock's race. The outcome is not.
-      replayExtra('40-two-saves-at-once', {
+      expect(activity.map((row) => row.action)).toEqual(['flash_sale.created']);
+      replayExtra('74-two-saves-at-once', {
         statuses: [201, 409],
         storedCount: 1,
         winnerIsOneOfTheTwoTitles: true,
         loserNamesTheWinner: true,
-        lockRev: [1],
+        locks: [
+          { _id: 'MM', rev: 1 },
+          { _id: 'ZZ', rev: 7 },
+        ],
         activityActions: ['flash_sale.created'],
       });
     });
   },
 );
-
-async function fetchJson(
-  server: unknown,
-  body: unknown,
-): Promise<{ status: number; body: unknown }> {
-  const res = await request(server as never)
-    .post('/admin/flash-sales')
-    .send(body as object);
-  return { status: res.status, body: res.body };
-}
