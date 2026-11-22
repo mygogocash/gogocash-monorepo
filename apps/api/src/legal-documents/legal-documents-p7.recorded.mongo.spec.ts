@@ -303,7 +303,7 @@ describeLocalMongo(
     let revsDown: LegalDocumentService;
     let activityDown: LegalDocumentService;
     let revisionWritesDown: LegalDocumentService;
-    let documentModel: Model<unknown>;
+    let documentModel: Model<any>;
 
     const readerConn = () => reader;
 
@@ -471,11 +471,7 @@ describeLocalMongo(
         ACTIVITY_DOWN,
       );
       service = app.get(LegalDocumentService);
-      const build = (
-        docs: Model<unknown>,
-        revs: Model<unknown>,
-        activityModel: Model<unknown>,
-      ) =>
+      const build = (docs: any, revs: any, activityModel: any) =>
         new LegalDocumentService(
           docs as never,
           revs as never,
@@ -2937,10 +2933,7 @@ function viewSchema(schema: Schema): Schema {
   return copy;
 }
 
-function refuseWrites(
-  model: Model<unknown>,
-  methods: string[],
-): Model<unknown> {
+function refuseWrites(model: any, methods: string[]): any {
   const refused = new Set(methods);
   return new Proxy(model, {
     get(target, prop, receiver) {
@@ -2963,5 +2956,5 @@ function refuseWrites(
       const value = Reflect.get(target, prop, receiver);
       return typeof value === 'function' ? value.bind(target) : value;
     },
-  }) as Model<unknown>;
+  }) as any;
 }
