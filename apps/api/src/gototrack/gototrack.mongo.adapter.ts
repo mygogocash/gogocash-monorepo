@@ -94,10 +94,10 @@ export class MongoGototrackAdapter extends GototrackPort {
       .lean() as Promise<LiveCatalogOffer[]>;
   }
 
-  readUserSettings(userId: string): Promise<Record<string, unknown> | null> {
-    return this.userSettingsModel
+  async readUserSettings(userId: string): Promise<Record<string, unknown> | null> {
+    return (await this.userSettingsModel
       .findOne({ user_id: userId })
-      .lean() as Promise<Record<string, unknown> | null>;
+      .lean()) as unknown as Record<string, unknown> | null;
   }
 
   async insertDetectionEvent(
@@ -107,18 +107,18 @@ export class MongoGototrackAdapter extends GototrackPort {
     return plainCreatedRow(created);
   }
 
-  findActivationByUserAndDetection(
+  async findActivationByUserAndDetection(
     userId: string,
     detectionEventIdHex: string,
   ): Promise<Record<string, unknown> | null> {
-    return this.activationEventModel
+    return (await this.activationEventModel
       .findOne(
         mongoFilter({
           user_id: userId,
           detection_event_id: detectionEventIdHex,
         }),
       )
-      .lean() as Promise<Record<string, unknown> | null>;
+      .lean()) as unknown as Record<string, unknown> | null;
   }
 
   async insertActivationEvent(
@@ -149,39 +149,39 @@ export class MongoGototrackAdapter extends GototrackPort {
     await this.activationEventModel.deleteOne({ _id: id });
   }
 
-  findEnabledMerchant(merchantId: string): Promise<LeanMerchant | null> {
-    return this.merchantModel
+  async findEnabledMerchant(merchantId: string): Promise<LeanMerchant | null> {
+    return (await this.merchantModel
       .findOne(
         mongoFilter({
           merchant_id: requireTrimmedString(merchantId, 128, 'merchant id'),
           enabled: true,
         }),
       )
-      .lean() as Promise<LeanMerchant | null>;
+      .lean()) as LeanMerchant | null;
   }
 
-  findMatchedDetection(
+  async findMatchedDetection(
     filter: Record<string, unknown>,
   ): Promise<Record<string, unknown> | null> {
-    return this.detectionEventModel
+    return (await this.detectionEventModel
       .findOne(mongoFilter(filter))
-      .lean() as Promise<Record<string, unknown> | null>;
+      .lean()) as unknown as Record<string, unknown> | null;
   }
 
-  listMemberDetections(userId: string): Promise<Record<string, unknown>[]> {
-    return this.detectionEventModel
+  async listMemberDetections(userId: string): Promise<Record<string, unknown>[]> {
+    return (await this.detectionEventModel
       .find({ user_id: userId })
       .sort({ observed_at: -1 })
       .limit(50)
-      .lean() as Promise<Record<string, unknown>[]>;
+      .lean()) as unknown as Record<string, unknown>[];
   }
 
-  listMemberActivations(userId: string): Promise<Record<string, unknown>[]> {
-    return this.activationEventModel
+  async listMemberActivations(userId: string): Promise<Record<string, unknown>[]> {
+    return (await this.activationEventModel
       .find({ user_id: userId })
       .sort({ createdAt: -1 })
       .limit(50)
-      .lean() as Promise<Record<string, unknown>[]>;
+      .lean()) as unknown as Record<string, unknown>[];
   }
 
   async insertScreenshotJob(
@@ -191,31 +191,31 @@ export class MongoGototrackAdapter extends GototrackPort {
     return plainCreatedRow(created);
   }
 
-  findActiveScreenshotJob(
+  async findActiveScreenshotJob(
     jobId: Types.ObjectId,
     userId: string,
     now: Date,
   ): Promise<Record<string, unknown> | null> {
-    return this.screenshotJobModel
+    return (await this.screenshotJobModel
       .findOne({
         _id: jobId,
         user_id: userId,
         expires_at: { $gt: now },
       })
-      .lean() as Promise<Record<string, unknown> | null>;
+      .lean()) as unknown as Record<string, unknown> | null;
   }
 
-  upsertUserSettings(
+  async upsertUserSettings(
     userId: string,
     update: Record<string, boolean>,
   ): Promise<Record<string, unknown>> {
-    return this.userSettingsModel
+    return (await this.userSettingsModel
       .findOneAndUpdate(
         { user_id: userId },
         { $set: update },
         { returnDocument: 'after', upsert: true },
       )
-      .lean() as Promise<Record<string, unknown>>;
+      .lean()) as unknown as Record<string, unknown>;
   }
 
   offerCashbackAllowedReads(): OfferCashbackAllowedPort {

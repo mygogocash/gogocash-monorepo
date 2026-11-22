@@ -13,10 +13,13 @@ type Doc = Record<string, unknown>;
 type FailOp = 'find' | 'findOne' | 'create' | 'updateOne' | 'findOneAndUpdate' | 'deleteOne';
 
 class MemoryModel {
-  constructor(
-    private readonly docs: Doc[],
-    private readonly fail: FailOp | null = null,
-  ) {}
+  protected readonly docs: Doc[];
+  protected readonly fail: FailOp | null;
+
+  constructor(docs: Doc[], fail: FailOp | null = null) {
+    this.docs = docs;
+    this.fail = fail;
+  }
 
   find(filter: Doc = {}): {
     sort: (order: Doc) => {
@@ -118,8 +121,13 @@ class MemoryModel {
   }
 }
 
-class OfferMemoryModel extends MemoryModel {
-  override find(filter: Doc = {}): {
+class OfferMemoryModel {
+  constructor(
+    private readonly docs: Doc[],
+    private readonly fail: FailOp | null = null,
+  ) {}
+
+  find(filter: Doc = {}): {
     select: (fields: string) => { lean: () => Promise<Doc[]> };
   } {
     return {

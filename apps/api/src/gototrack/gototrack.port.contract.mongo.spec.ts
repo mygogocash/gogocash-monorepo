@@ -160,12 +160,12 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
   describeGototrackPortContract('MongoDB', () => {
     const adapter = () =>
       new MongoGototrackAdapter(
-        merchants,
-        detections,
-        activations,
-        screenshots,
-        settings,
-        offers,
+        merchants as never,
+        detections as never,
+        activations as never,
+        screenshots as never,
+        settings as never,
+        offers as never,
       );
     return {
       port: adapter,
@@ -189,35 +189,64 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
         await settings.create(doc);
       },
       merchants: async () =>
-        merchants.find({}).lean() as Promise<Record<string, unknown>[]>,
+        (await merchants.find({}).lean()) as unknown as Record<string, unknown>[],
       settings: async () =>
-        settings.find({}).lean() as Promise<Record<string, unknown>[]>,
+        (await settings.find({}).lean()) as unknown as Record<string, unknown>[],
       detections: async () =>
-        detections.find({}).lean() as Promise<Record<string, unknown>[]>,
+        (await detections.find({}).lean()) as unknown as Record<string, unknown>[],
       activations: async () =>
-        activations.find({}).lean() as Promise<Record<string, unknown>[]>,
+        (await activations.find({}).lean()) as unknown as Record<string, unknown>[],
       broken: (fault) =>
         new MongoGototrackAdapter(
-          fault === 'merchant-read' ? brokenMerchants : merchants,
-          fault === 'detection-insert' || fault === 'detection-read'
+          (fault === 'merchant-read' ? brokenMerchants : merchants) as never,
+          (fault === 'detection-insert' || fault === 'detection-read'
             ? brokenDetections
-            : detections,
-          fault === 'activation-read' ||
+            : detections) as never,
+          (fault === 'activation-read' ||
           fault === 'activation-insert' ||
           fault === 'activation-patch' ||
           fault === 'activation-delete'
             ? brokenActivations
-            : activations,
-          fault === 'screenshot-insert' || fault === 'screenshot-read'
+            : activations) as never,
+          (fault === 'screenshot-insert' || fault === 'screenshot-read'
             ? brokenScreenshots
-            : screenshots,
-          fault === 'settings-read' || fault === 'settings-write'
+            : screenshots) as never,
+          (fault === 'settings-read' || fault === 'settings-write'
             ? brokenSettings
-            : settings,
-          fault === 'offer-read' ? brokenOffers : offers,
+            : settings) as never,
+          (fault === 'offer-read' ? brokenOffers : offers) as never,
         ),
     };
   });
+
+  describe.each(['Asia/Bangkok', 'UTC', 'America/Los_Angeles'])(
+    'timezone replay (%s)',
+    (timezone) => {
+      it('stamps screenshot job expiry from wall clock in this zone', async () => {
+        const prev = process.env.TZ;
+        process.env.TZ = timezone;
+        try {
+          const before = Date.now();
+          const row = await new MongoGototrackAdapter(
+            merchants as never,
+            detections as never,
+            activations as never,
+            screenshots as never,
+            settings as never,
+            offers as never,
+          ).insertScreenshotJob({
+            user_id: '64b000000000000000000088',
+            status: 'pending',
+            expires_at: new Date(before + 3_600_000),
+          });
+          expect(row.expires_at).toBeInstanceOf(Date);
+        } finally {
+          if (prev === undefined) delete process.env.TZ;
+          else process.env.TZ = prev;
+        }
+      });
+    },
+  );
 
   describe("sends main's commands on the settings upsert", () => {
     const MEMBER = '64b000000000000000000042';
@@ -231,12 +260,12 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
         .lean();
       await settings.deleteMany({});
       const moved = await new MongoGototrackAdapter(
-        merchants,
-        detections,
-        activations,
-        screenshots,
-        settings,
-        offers,
+        merchants as never,
+        detections as never,
+        activations as never,
+        screenshots as never,
+        settings as never,
+        offers as never,
       ).upsertUserSettings(MEMBER, update);
       expect(moved).toMatchObject({
         user_id: MEMBER,
