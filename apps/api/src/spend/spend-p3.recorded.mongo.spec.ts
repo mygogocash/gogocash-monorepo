@@ -128,7 +128,10 @@ const TRACKED_ID_COLLECTIONS = [
   'spend_txs',
 ] as const;
 
-const NEW_ROW_ID_PLACEHOLDER: Record<(typeof TRACKED_ID_COLLECTIONS)[number], string> = {
+const NEW_ROW_ID_PLACEHOLDER: Record<
+  (typeof TRACKED_ID_COLLECTIONS)[number],
+  string
+> = {
   spend_wallets: '<new wallet>',
   spend_categories: '<new category>',
   spend_txs: '<new tx>',
@@ -241,12 +244,14 @@ async function seedAccessAndChrome(connection: Connection): Promise<void> {
 
 async function seedUsers(connection: Connection): Promise<void> {
   await connection.collection('users').deleteMany({});
-  await connection.collection('users').insertMany([
-    userRow(MEMBER, 'TH', 'Recorded Member'),
-    userRow(VN_MEMBER, 'VN', 'Vietnam Member'),
-    userRow(OTHER_MEMBER, 'TH', 'Other Member'),
-    userRow(EMPTY_MEMBER, 'TH', 'Empty Member'),
-  ]);
+  await connection
+    .collection('users')
+    .insertMany([
+      userRow(MEMBER, 'TH', 'Recorded Member'),
+      userRow(VN_MEMBER, 'VN', 'Vietnam Member'),
+      userRow(OTHER_MEMBER, 'TH', 'Other Member'),
+      userRow(EMPTY_MEMBER, 'TH', 'Empty Member'),
+    ]);
 }
 
 async function seedOffer(connection: Connection): Promise<void> {
@@ -527,396 +532,404 @@ describeLocalMongo(
         await clearSpendData(connection());
       });
 
-    it('17-summary-empty', () => replay('17-summary-empty', summary()));
+      it('17-summary-empty', () => replay('17-summary-empty', summary()));
 
-    it('18-summary-found', async () => {
-      await seedSummaryFixtures(connection());
-      await replay('18-summary-found', summary());
-    });
-
-    it('19-summary-store-tx-failure', () =>
-      storeDown(
-        connection(),
-        'SpendTx',
-        'find',
-        replay,
-        '19-summary-store-tx-failure',
-        summary(),
-      ));
-
-    it('20-summary-store-offer-failure', async () => {
-      await seedSummaryFixtures(connection());
-      return storeDown(
-        connection(),
-        'Offer',
-        'find',
-        replay,
-        '20-summary-store-offer-failure',
-        summary(),
-      );
-    });
-
-    it('21-summary-store-import-count-failure', async () => {
-      await seedSummaryFixtures(connection());
-      return storeDown(
-        connection(),
-        'SpendImportJob',
-        'countDocuments',
-        replay,
-        '21-summary-store-import-count-failure',
-        summary(),
-      );
-    });
-
-    it('22-months-empty', () => replay('22-months-empty', get('/spend/months')));
-
-    it('23-months-found', async () => {
-      await seedSummaryFixtures(connection());
-      await replay('23-months-found', get('/spend/months'));
-    });
-
-    it('24-months-store-failure', () =>
-      storeDown(
-        connection(),
-        'SpendTx',
-        'find',
-        replay,
-        '24-months-store-failure',
-        get('/spend/months'),
-      ));
-
-    it('25-txs-empty', () => replay('25-txs-empty', listTxs()));
-
-    it('26-txs-found-missed-cashback', async () => {
-      await seedSummaryFixtures(connection());
-      await replay('26-txs-found-missed-cashback', listTxs());
-    });
-
-    it('27-txs-store-failure', () =>
-      storeDown(
-        connection(),
-        'SpendTx',
-        'find',
-        replay,
-        '27-txs-store-failure',
-        listTxs(),
-      ));
-
-    it('28-add-manual-expense', () => {
-      resetMintedObjectIds();
-      return replay(
-        '28-add-manual-expense',
-        addTx({
-          amount_minor: 6_500,
-          type: 'expense',
-          occurred_on: '2026-11-01',
-          category: 'Coffee',
-          wallet_name: 'Cash',
-          note: 'latte',
-          merchant: 'Cafe',
-        }),
-      );
-    });
-
-    it('29-add-invalid-body', () =>
-      replay(
-        '29-add-invalid-body',
-        addTx({
-          amount_minor: 0,
-          type: 'expense',
-          occurred_on: '2026-11-01',
-          category: 'Food',
-        }),
-      ));
-
-    it('30-add-autolog-collapses-duplicate', async () => {
-      resetMintedObjectIds();
-      await connection().collection('spend_wallets').insertOne({
-        _id: WALLET_CASH,
-        user_id: MEMBER,
-        name: 'Cash',
-        kind: 'cash',
-        currency: 'THB',
-        source: 'manual',
-        import_id: null,
+      it('18-summary-found', async () => {
+        await seedSummaryFixtures(connection());
+        await replay('18-summary-found', summary());
       });
-      await connection().collection('spend_categories').insertOne({
-        _id: CATEGORY_FOOD,
-        user_id: MEMBER,
-        name: 'Shopping',
-        type: 'expense',
-        source: 'manual',
+
+      it('19-summary-store-tx-failure', () =>
+        storeDown(
+          connection(),
+          'SpendTx',
+          'find',
+          replay,
+          '19-summary-store-tx-failure',
+          summary(),
+        ));
+
+      it('20-summary-store-offer-failure', async () => {
+        await seedSummaryFixtures(connection());
+        return storeDown(
+          connection(),
+          'Offer',
+          'find',
+          replay,
+          '20-summary-store-offer-failure',
+          summary(),
+        );
       });
-      await connection().collection('spend_txs').insertOne({
-        _id: idAt(1_700_300_050),
-        user_id: MEMBER,
-        wallet_id: WALLET_CASH,
-        category_id: CATEGORY_FOOD,
-        type: 'expense',
-        amount_minor: 1_250,
-        occurred_on: '2026-08-01',
-        note: '',
-        merchant: 'Shopee',
-        tags: [],
-        source: 'manual',
-        import_id: null,
-        external_ref: '',
-        fingerprint: 'manual:autolog-dup-seed',
+
+      it('21-summary-store-import-count-failure', async () => {
+        await seedSummaryFixtures(connection());
+        return storeDown(
+          connection(),
+          'SpendImportJob',
+          'countDocuments',
+          replay,
+          '21-summary-store-import-count-failure',
+          summary(),
+        );
       });
-      return replay(
-        '30-add-autolog-collapses-duplicate',
-        addTx({
-          amount_minor: 1_250,
-          type: 'income',
-          occurred_on: '2026-08-01',
-          category: 'Cashback',
-          merchant: 'Shopee',
-          source: 'autolog',
-        }),
-      );
-    });
 
-    it('31-add-store-wallet-failure', () => {
-      resetMintedObjectIds();
-      return storeDown(
-        connection(),
-        'SpendWallet',
-        'findOneAndUpdate',
-        replay,
-        '31-add-store-wallet-failure',
-        addTx({
-          amount_minor: 100,
-          type: 'expense',
-          occurred_on: '2026-11-02',
-          category: 'Food',
-        }),
-      );
-    });
+      it('22-months-empty', () =>
+        replay('22-months-empty', get('/spend/months')));
 
-    it('32-add-store-category-failure', () => {
-      resetMintedObjectIds();
-      return storeDown(
-        connection(),
-        'SpendCategory',
-        'findOneAndUpdate',
-        replay,
-        '32-add-store-category-failure',
-        addTx({
-          amount_minor: 100,
-          type: 'expense',
-          occurred_on: '2026-11-02',
-          category: 'Food',
-        }),
-      );
-    });
-
-    it('33-add-store-create-failure', () => {
-      resetMintedObjectIds();
-      return storeDown(
-        connection(),
-        'SpendTx',
-        'create',
-        replay,
-        '33-add-store-create-failure',
-        addTx({
-          amount_minor: 100,
-          type: 'expense',
-          occurred_on: '2026-11-02',
-          category: 'Food',
-        }),
-      );
-    });
-
-    it('34-patch-category-and-note', async () => {
-      await seedSummaryFixtures(connection());
-      return replay(
-        '34-patch-category-and-note',
-        patch(`/spend/txs/${TX_MANUAL.toHexString()}`, {
-          category: 'Travel',
-          note: 'taxi',
-        }),
-      );
-    });
-
-    it('35-patch-amount-locked-autolog', async () => {
-      await seedSummaryFixtures(connection());
-      return replay(
-        '35-patch-amount-locked-autolog',
-        patch(`/spend/txs/${TX_AUTOLOG.toHexString()}`, {
-          amount_minor: 9_999,
-        }),
-      );
-    });
-
-    it('36-patch-invalid-id', () =>
-      replay('36-patch-invalid-id', patch('/spend/txs/not-an-id', { note: 'x' })));
-
-    it('37-patch-other-member-decoy', async () => {
-      await seedSummaryFixtures(connection());
-      return replay(
-        '37-patch-other-member-decoy',
-        patch(`/spend/txs/${TX_OTHER.toHexString()}`, { note: 'stolen' }),
-      );
-    });
-
-    it('38-patch-bad-amount', async () => {
-      await seedSummaryFixtures(connection());
-      return replay(
-        '38-patch-bad-amount',
-        patch(`/spend/txs/${TX_MANUAL.toHexString()}`, { amount_minor: 0 }),
-      );
-    });
-
-    it('39-patch-store-failure', async () => {
-      await seedSummaryFixtures(connection());
-      return storeDown(
-        connection(),
-        'SpendTx',
-        'findOne',
-        replay,
-        '39-patch-store-failure',
-        patch(`/spend/txs/${TX_MANUAL.toHexString()}`, { note: 'x' }),
-      );
-    });
-
-    it('40-delete-found', async () => {
-      await connection().collection('spend_txs').insertOne({
-        _id: TX_DELETE,
-        user_id: MEMBER,
-        wallet_id: WALLET_CASH,
-        category_id: CATEGORY_FOOD,
-        type: 'expense',
-        amount_minor: 1_000,
-        occurred_on: '2026-11-03',
-        note: '',
-        merchant: '',
-        tags: [],
-        source: 'manual',
-        import_id: null,
-        external_ref: '',
-        fingerprint: `manual:${TX_DELETE.toHexString()}`,
+      it('23-months-found', async () => {
+        await seedSummaryFixtures(connection());
+        await replay('23-months-found', get('/spend/months'));
       });
-      return replay(
-        '40-delete-found',
-        del(`/spend/txs/${TX_DELETE.toHexString()}`),
-      );
-    });
 
-    it('41-delete-not-found', () =>
-      replay(
-        '41-delete-not-found',
-        del(`/spend/txs/${MISSING_USER.toHexString()}`),
-      ));
+      it('24-months-store-failure', () =>
+        storeDown(
+          connection(),
+          'SpendTx',
+          'find',
+          replay,
+          '24-months-store-failure',
+          get('/spend/months'),
+        ));
 
-    it('42-delete-other-member-decoy', async () => {
-      await seedSummaryFixtures(connection());
-      return replay(
-        '42-delete-other-member-decoy',
-        del(`/spend/txs/${TX_OTHER.toHexString()}`),
-      );
-    });
+      it('25-txs-empty', () => replay('25-txs-empty', listTxs()));
 
-    it('43-delete-store-failure', async () => {
-      await seedSummaryFixtures(connection());
-      return storeDown(
-        connection(),
-        'SpendTx',
-        'findOne',
-        replay,
-        '43-delete-store-failure',
-        del(`/spend/txs/${TX_MANUAL.toHexString()}`),
-      );
-    });
+      it('26-txs-found-missed-cashback', async () => {
+        await seedSummaryFixtures(connection());
+        await replay('26-txs-found-missed-cashback', listTxs());
+      });
 
-    it('44-categories-empty', () => {
-      caller.sub = EMPTY_MEMBER.toHexString();
-      return replay('44-categories-empty', get('/spend/categories'));
-    });
+      it('27-txs-store-failure', () =>
+        storeDown(
+          connection(),
+          'SpendTx',
+          'find',
+          replay,
+          '27-txs-store-failure',
+          listTxs(),
+        ));
 
-    it('45-categories-found', async () => {
-      await seedSummaryFixtures(connection());
-      return replay('45-categories-found', get('/spend/categories'));
-    });
+      it('28-add-manual-expense', () => {
+        resetMintedObjectIds();
+        return replay(
+          '28-add-manual-expense',
+          addTx({
+            amount_minor: 6_500,
+            type: 'expense',
+            occurred_on: '2026-11-01',
+            category: 'Coffee',
+            wallet_name: 'Cash',
+            note: 'latte',
+            merchant: 'Cafe',
+          }),
+        );
+      });
 
-    it('46-categories-store-failure', () =>
-      storeDown(
-        connection(),
-        'SpendCategory',
-        'find',
-        replay,
-        '46-categories-store-failure',
-        get('/spend/categories'),
-      ));
+      it('29-add-invalid-body', () =>
+        replay(
+          '29-add-invalid-body',
+          addTx({
+            amount_minor: 0,
+            type: 'expense',
+            occurred_on: '2026-11-01',
+            category: 'Food',
+          }),
+        ));
 
-    it('47-create-category-new', () => {
-      resetMintedObjectIds();
-      return replay(
-        '47-create-category-new',
-        post('/spend/categories', {
-          name: 'Music',
+      it('30-add-autolog-collapses-duplicate', async () => {
+        resetMintedObjectIds();
+        await connection().collection('spend_wallets').insertOne({
+          _id: WALLET_CASH,
+          user_id: MEMBER,
+          name: 'Cash',
+          kind: 'cash',
+          currency: 'THB',
+          source: 'manual',
+          import_id: null,
+        });
+        await connection().collection('spend_categories').insertOne({
+          _id: CATEGORY_FOOD,
+          user_id: MEMBER,
+          name: 'Shopping',
           type: 'expense',
-          emoji: '🎵',
-          hue: '#9B7EDB',
-        }),
-      );
-    });
+          source: 'manual',
+        });
+        await connection()
+          .collection('spend_txs')
+          .insertOne({
+            _id: idAt(1_700_300_050),
+            user_id: MEMBER,
+            wallet_id: WALLET_CASH,
+            category_id: CATEGORY_FOOD,
+            type: 'expense',
+            amount_minor: 1_250,
+            occurred_on: '2026-08-01',
+            note: '',
+            merchant: 'Shopee',
+            tags: [],
+            source: 'manual',
+            import_id: null,
+            external_ref: '',
+            fingerprint: 'manual:autolog-dup-seed',
+          });
+        return replay(
+          '30-add-autolog-collapses-duplicate',
+          addTx({
+            amount_minor: 1_250,
+            type: 'income',
+            occurred_on: '2026-08-01',
+            category: 'Cashback',
+            merchant: 'Shopee',
+            source: 'autolog',
+          }),
+        );
+      });
 
-    it('48-create-category-upsert-over-tx-category', async () => {
-      await seedSummaryFixtures(connection());
-      resetMintedObjectIds();
-      return replay(
-        '48-create-category-upsert-over-tx-category',
-        post('/spend/categories', {
-          name: 'Food',
-          type: 'expense',
-          emoji: '🍜',
-          hue: '#F4A261',
-        }),
-      );
-    });
+      it('31-add-store-wallet-failure', () => {
+        resetMintedObjectIds();
+        return storeDown(
+          connection(),
+          'SpendWallet',
+          'findOneAndUpdate',
+          replay,
+          '31-add-store-wallet-failure',
+          addTx({
+            amount_minor: 100,
+            type: 'expense',
+            occurred_on: '2026-11-02',
+            category: 'Food',
+          }),
+        );
+      });
 
-    it('49-create-invalid-hue', () =>
-      replay(
-        '49-create-invalid-hue',
-        post('/spend/categories', {
-          name: 'Music',
-          type: 'expense',
-          hue: '#000000',
-        }),
-      ));
+      it('32-add-store-category-failure', () => {
+        resetMintedObjectIds();
+        return storeDown(
+          connection(),
+          'SpendCategory',
+          'findOneAndUpdate',
+          replay,
+          '32-add-store-category-failure',
+          addTx({
+            amount_minor: 100,
+            type: 'expense',
+            occurred_on: '2026-11-02',
+            category: 'Food',
+          }),
+        );
+      });
 
-    it('50-create-invalid-emoji', () =>
-      replay(
-        '50-create-invalid-emoji',
-        post('/spend/categories', {
-          name: 'Music',
-          type: 'expense',
-          emoji: 'Music',
-        }),
-      ));
+      it('33-add-store-create-failure', () => {
+        resetMintedObjectIds();
+        return storeDown(
+          connection(),
+          'SpendTx',
+          'create',
+          replay,
+          '33-add-store-create-failure',
+          addTx({
+            amount_minor: 100,
+            type: 'expense',
+            occurred_on: '2026-11-02',
+            category: 'Food',
+          }),
+        );
+      });
 
-    it('51-create-empty-name', () =>
-      replay(
-        '51-create-empty-name',
-        post('/spend/categories', { name: '   ', type: 'expense' }),
-      ));
+      it('34-patch-category-and-note', async () => {
+        await seedSummaryFixtures(connection());
+        return replay(
+          '34-patch-category-and-note',
+          patch(`/spend/txs/${TX_MANUAL.toHexString()}`, {
+            category: 'Travel',
+            note: 'taxi',
+          }),
+        );
+      });
 
-    it('52-create-store-failure', () => {
-      resetMintedObjectIds();
-      return storeDown(
-        connection(),
-        'SpendCategory',
-        'findOneAndUpdate',
-        replay,
-        '52-create-store-failure',
-        post('/spend/categories', { name: 'Pets', type: 'expense' }),
-      );
-    });
+      it('35-patch-amount-locked-autolog', async () => {
+        await seedSummaryFixtures(connection());
+        return replay(
+          '35-patch-amount-locked-autolog',
+          patch(`/spend/txs/${TX_AUTOLOG.toHexString()}`, {
+            amount_minor: 9_999,
+          }),
+        );
+      });
 
-    it('53-missing-user-summary-404', () => {
-      caller.sub = MISSING_USER.toHexString();
-      return replay('53-missing-user-summary-404', summary());
-    });
+      it('36-patch-invalid-id', () =>
+        replay(
+          '36-patch-invalid-id',
+          patch('/spend/txs/not-an-id', { note: 'x' }),
+        ));
+
+      it('37-patch-other-member-decoy', async () => {
+        await seedSummaryFixtures(connection());
+        return replay(
+          '37-patch-other-member-decoy',
+          patch(`/spend/txs/${TX_OTHER.toHexString()}`, { note: 'stolen' }),
+        );
+      });
+
+      it('38-patch-bad-amount', async () => {
+        await seedSummaryFixtures(connection());
+        return replay(
+          '38-patch-bad-amount',
+          patch(`/spend/txs/${TX_MANUAL.toHexString()}`, { amount_minor: 0 }),
+        );
+      });
+
+      it('39-patch-store-failure', async () => {
+        await seedSummaryFixtures(connection());
+        return storeDown(
+          connection(),
+          'SpendTx',
+          'findOne',
+          replay,
+          '39-patch-store-failure',
+          patch(`/spend/txs/${TX_MANUAL.toHexString()}`, { note: 'x' }),
+        );
+      });
+
+      it('40-delete-found', async () => {
+        await connection()
+          .collection('spend_txs')
+          .insertOne({
+            _id: TX_DELETE,
+            user_id: MEMBER,
+            wallet_id: WALLET_CASH,
+            category_id: CATEGORY_FOOD,
+            type: 'expense',
+            amount_minor: 1_000,
+            occurred_on: '2026-11-03',
+            note: '',
+            merchant: '',
+            tags: [],
+            source: 'manual',
+            import_id: null,
+            external_ref: '',
+            fingerprint: `manual:${TX_DELETE.toHexString()}`,
+          });
+        return replay(
+          '40-delete-found',
+          del(`/spend/txs/${TX_DELETE.toHexString()}`),
+        );
+      });
+
+      it('41-delete-not-found', () =>
+        replay(
+          '41-delete-not-found',
+          del(`/spend/txs/${MISSING_USER.toHexString()}`),
+        ));
+
+      it('42-delete-other-member-decoy', async () => {
+        await seedSummaryFixtures(connection());
+        return replay(
+          '42-delete-other-member-decoy',
+          del(`/spend/txs/${TX_OTHER.toHexString()}`),
+        );
+      });
+
+      it('43-delete-store-failure', async () => {
+        await seedSummaryFixtures(connection());
+        return storeDown(
+          connection(),
+          'SpendTx',
+          'findOne',
+          replay,
+          '43-delete-store-failure',
+          del(`/spend/txs/${TX_MANUAL.toHexString()}`),
+        );
+      });
+
+      it('44-categories-empty', () => {
+        caller.sub = EMPTY_MEMBER.toHexString();
+        return replay('44-categories-empty', get('/spend/categories'));
+      });
+
+      it('45-categories-found', async () => {
+        await seedSummaryFixtures(connection());
+        return replay('45-categories-found', get('/spend/categories'));
+      });
+
+      it('46-categories-store-failure', () =>
+        storeDown(
+          connection(),
+          'SpendCategory',
+          'find',
+          replay,
+          '46-categories-store-failure',
+          get('/spend/categories'),
+        ));
+
+      it('47-create-category-new', () => {
+        resetMintedObjectIds();
+        return replay(
+          '47-create-category-new',
+          post('/spend/categories', {
+            name: 'Music',
+            type: 'expense',
+            emoji: '🎵',
+            hue: '#9B7EDB',
+          }),
+        );
+      });
+
+      it('48-create-category-upsert-over-tx-category', async () => {
+        await seedSummaryFixtures(connection());
+        resetMintedObjectIds();
+        return replay(
+          '48-create-category-upsert-over-tx-category',
+          post('/spend/categories', {
+            name: 'Food',
+            type: 'expense',
+            emoji: '🍜',
+            hue: '#F4A261',
+          }),
+        );
+      });
+
+      it('49-create-invalid-hue', () =>
+        replay(
+          '49-create-invalid-hue',
+          post('/spend/categories', {
+            name: 'Music',
+            type: 'expense',
+            hue: '#000000',
+          }),
+        ));
+
+      it('50-create-invalid-emoji', () =>
+        replay(
+          '50-create-invalid-emoji',
+          post('/spend/categories', {
+            name: 'Music',
+            type: 'expense',
+            emoji: 'Music',
+          }),
+        ));
+
+      it('51-create-empty-name', () =>
+        replay(
+          '51-create-empty-name',
+          post('/spend/categories', { name: '   ', type: 'expense' }),
+        ));
+
+      it('52-create-store-failure', () => {
+        resetMintedObjectIds();
+        return storeDown(
+          connection(),
+          'SpendCategory',
+          'findOneAndUpdate',
+          replay,
+          '52-create-store-failure',
+          post('/spend/categories', { name: 'Pets', type: 'expense' }),
+        );
+      });
+
+      it('53-missing-user-summary-404', () => {
+        caller.sub = MISSING_USER.toHexString();
+        return replay('53-missing-user-summary-404', summary());
+      });
     });
   },
 );
