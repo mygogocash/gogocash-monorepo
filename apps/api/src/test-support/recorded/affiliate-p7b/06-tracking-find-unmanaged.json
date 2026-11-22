@@ -1,0 +1,30 @@
+{
+  "call": {
+    "fn": "mongoTrackingFindUnmanagedOffer"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "65e3000000000000000000e2",
+      "source": "manual"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 9002,
+          "merchant_id": 92
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1
+        }
+      }
+    ]
+  }
+}

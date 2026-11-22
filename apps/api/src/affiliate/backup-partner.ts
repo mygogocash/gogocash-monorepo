@@ -7,12 +7,18 @@ import {
   linkCountries,
 } from 'src/admin/brand-pages/brand-page.util';
 import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import type { NetworkSource } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
+import {
+  mongoBackupCashbackRefusedExists,
+  mongoBackupFindBrandMainLinks,
+  mongoBackupFindCandidateRows,
+  mongoBackupFindPrimaryRow,
+  type BackupLinkRow,
+} from './affiliate-lifecycle.mongo.adapter';
 
 /**
  * #2880 — same-tap backup partner.
@@ -125,9 +131,6 @@ const MINTABLE_SOURCES: readonly NetworkSource[] = [
   'impact',
 ];
 
-/** How many sibling links of one brand are considered. Brands have a handful. */
-const CANDIDATE_LIMIT = 20;
-
 export type BackupMintRequest = {
   source: NetworkSource;
   offer_id: number;
@@ -135,19 +138,7 @@ export type BackupMintRequest = {
   deeplink: string;
 };
 
-type LinkRow = {
-  _id: Types.ObjectId;
-  brand_id?: Types.ObjectId | null;
-  source?: string | null;
-  offer_id?: unknown;
-  merchant_id?: unknown;
-  offer_name?: unknown;
-  countries?: string | null;
-  countries_iso?: string[] | null;
-  is_global?: boolean;
-  tracking_link?: unknown;
-  provider_offer_id?: unknown;
-};
+type LinkRow = BackupLinkRow;
 
 /** Legacy rows with no `source` are Involve (same rule as the mint lookup). */
 function sourceOf(row: { source?: string | null }): string {
@@ -231,21 +222,11 @@ export class BackupPartnerResolver {
     primary: BackupMintRequest,
     maxTimeMs: number,
   ): Promise<BackupMintRequest | null> {
-    const sourceFilter: Record<string, unknown> =
-      primary.source === 'involve'
-        ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
-        : { source: primary.source };
-    const primaryRow = (await this.offerModel
-      .findOne({
-        ...sourceFilter,
-        offer_id: primary.offer_id,
-        merchant_id: primary.merchant_id,
-      })
-      .select(
-        '_id brand_id source countries countries_iso is_global tracking_link provider_offer_id',
-      )
-      .maxTimeMS(maxTimeMs)
-      .lean()) as LinkRow | null;
+    const primaryRow = await mongoBackupFindPrimaryRow(
+      this.offerModel,
+      primary,
+      maxTimeMs,
+    );
     // #2880, decided 27 Oct 2026: never re-route a programme the partner
     // forbids cashback on, whatever made its own link fail. #3118 follow-up:
     // that includes the programme a relinked primary row wraps.
@@ -261,28 +242,13 @@ export class BackupPartnerResolver {
 
     const primarySource = sourceOf(primaryRow);
     const otherSources = MINTABLE_SOURCES.filter((s) => s !== primarySource);
-    const candidateSource: Record<string, unknown> =
-      primarySource === 'involve'
-        ? { source: { $in: otherSources } }
-        : {
-            $or: [
-              { source: { $in: otherSources } },
-              { source: { $exists: false } },
-            ],
-          };
-    const rows = (await this.offerModel
-      .find({
-        brand_id: primaryRow.brand_id,
-        _id: { $ne: primaryRow._id },
-        ...candidateSource,
-        ...ACTIVE_OFFER_FILTER,
-      })
-      .select(
-        '_id source offer_id merchant_id offer_name countries countries_iso is_global',
-      )
-      .limit(CANDIDATE_LIMIT)
-      .maxTimeMS(maxTimeMs)
-      .lean()) as LinkRow[];
+    const rows = await mongoBackupFindCandidateRows(this.offerModel, {
+      brandId: primaryRow.brand_id as Types.ObjectId,
+      primaryId: primaryRow._id,
+      primarySource,
+      otherSources,
+      maxTimeMs,
+    });
 
     const candidates = rows.filter((row) => {
       const source = sourceOf(row);
@@ -298,11 +264,11 @@ export class BackupPartnerResolver {
     });
     if (candidates.length === 0) return null;
 
-    const brand = (await this.brandModel
-      .findById(primaryRow.brand_id)
-      .select('main_links')
-      .maxTimeMS(maxTimeMs)
-      .lean()) as { main_links?: BrandMainLink[] } | null;
+    const brand = await mongoBackupFindBrandMainLinks(
+      this.brandModel,
+      primaryRow.brand_id as Types.ObjectId,
+      maxTimeMs,
+    );
     const picked = pickedMainIds(brand?.main_links, market);
     const rank = (row: LinkRow): number => {
       const pick = picked.indexOf(String(row._id));
@@ -355,19 +321,11 @@ export class BackupPartnerResolver {
     if (wrapped !== null && wrapped !== primary.offer_id) {
       programmeIds.push(wrapped);
     }
-    const flagged = await this.offerModel
-      .exists({
-        source: {
-          $in:
-            primary.source === 'involve' ? ['involve', null] : [primary.source],
-        },
-        cashback_allowed: false,
-        $or: programmeIds.flatMap((id) => [
-          { offer_id: id },
-          { provider_offer_id: id },
-        ]),
-      })
-      .maxTimeMS(maxTimeMs);
-    return flagged !== null;
+    return mongoBackupCashbackRefusedExists(
+      this.offerModel,
+      primary,
+      programmeIds,
+      maxTimeMs,
+    );
   }
 }

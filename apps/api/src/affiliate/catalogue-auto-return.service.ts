@@ -44,6 +44,12 @@ import {
   type CatalogueActor,
   type CatalogueVisibilityRow,
 } from './catalogue-visibility';
+import {
+  mongoAutoReturnCompareSetReturn,
+  mongoAutoReturnFindCandidates,
+  mongoAutoReturnReadReturnLanded,
+  mongoAutoReturnUpdateHopProbe,
+} from './affiliate-lifecycle.mongo.adapter';
 
 /** Networks whose catalogue sync can bring a hidden programme back. */
 export type AutoReturnNetwork = 'involve' | 'optimise';
@@ -304,17 +310,11 @@ export class CatalogueAutoReturnService {
       tracking_link: { $type: 'string' },
       $and: andClauses,
     };
-    const selected = (await this.offerModel
-      .find(filter as never)
-      .select(
-        '_id source offer_id offer_name offer_name_display tracking_link cashback_allowed commission_store product_type partner_hidden_reason partner_hidden_was_live consecutive_mint_failures mint_circuit_last_failure_at',
-      )
-      // Oldest hop probe first, missing first, before the limit: a row kept
-      // every run cannot starve the rest of the list.
-      .sort({ tracking_hop_probed_at: 1, _id: 1 })
-      .limit(AUTO_RETURN_MAX_PER_RUN)
-      .lean()
-      .exec()) as unknown as Candidate[];
+    const selected = (await mongoAutoReturnFindCandidates(
+      this.offerModel,
+      filter,
+      AUTO_RETURN_MAX_PER_RUN,
+    )) as unknown as Candidate[];
     report.candidates = selected.length;
     if (selected.length === 0) return;
     // Involve only: the query already leaves out an open circuit. The same rule
@@ -391,15 +391,15 @@ export class CatalogueAutoReturnService {
       }
       let matched: boolean;
       try {
-        const result = await this.offerModel.updateOne(unchanged as never, {
-          $set: {
-            partner_availability: 'available',
-            ...PARTNER_HIDDEN_CLEARED,
-            ...trackingHopPersistFields(observation, now),
-            ...appliedByFields(actor, now),
-          },
-        });
-        matched = (result?.matchedCount ?? 0) > 0;
+        matched =
+          (await mongoAutoReturnCompareSetReturn(this.offerModel, unchanged, {
+            $set: {
+              partner_availability: 'available',
+              ...PARTNER_HIDDEN_CLEARED,
+              ...trackingHopPersistFields(observation, now),
+              ...appliedByFields(actor, now),
+            },
+          })) > 0;
       } catch (error) {
         this.logger.warn(
           `Catalogue auto-return could not show ${offerId}: ${errorMessage(error)}`,
@@ -466,10 +466,9 @@ export class CatalogueAutoReturnService {
     const offerId = String(row._id);
     if (report.enabled) {
       try {
-        await this.offerModel.updateOne(
-          { _id: row._id },
-          { $set: trackingHopPersistFields(observation, now) },
-        );
+        await mongoAutoReturnUpdateHopProbe(this.offerModel, row._id, {
+          $set: trackingHopPersistFields(observation, now),
+        });
       } catch (error) {
         this.logger.warn(
           `Catalogue auto-return could not save the link check for ${offerId}: ${errorMessage(error)}`,
@@ -533,17 +532,7 @@ export class CatalogueAutoReturnService {
     actor: CatalogueActor,
   ): Promise<boolean> {
     try {
-      const row = (await this.offerModel
-        .findOne({ _id: id })
-        .select(
-          'partner_availability tracking_liveness_applied_by_id tracking_liveness_applied_at',
-        )
-        .lean()
-        .exec()) as unknown as {
-        partner_availability?: unknown;
-        tracking_liveness_applied_by_id?: unknown;
-        tracking_liveness_applied_at?: unknown;
-      } | null;
+      const row = await mongoAutoReturnReadReturnLanded(this.offerModel, id);
       const appliedAt = row?.tracking_liveness_applied_at;
       return (
         row?.partner_availability === 'available' &&

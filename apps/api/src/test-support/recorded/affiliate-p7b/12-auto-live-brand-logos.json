@@ -1,0 +1,48 @@
+{
+  "call": {
+    "fn": "mongoAutoLiveFindBrandLogos"
+  },
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "65e3000000000000000000b1",
+        "logo": "https://example.test/logo.png",
+        "disabled": false
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "i0": 6677248,
+                "i1": 0,
+                "i2": 0,
+                "i3": 177
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "disabled": 1,
+          "logo": 1,
+          "logo_asset": 1,
+          "logo_circle": 1,
+          "logo_circle_asset": 1,
+          "banner": 1,
+          "banner_asset": 1
+        }
+      }
+    ]
+  }
+}

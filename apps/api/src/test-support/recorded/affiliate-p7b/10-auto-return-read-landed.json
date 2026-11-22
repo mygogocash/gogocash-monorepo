@@ -1,0 +1,38 @@
+{
+  "call": {
+    "fn": "mongoAutoReturnReadReturnLanded"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "65e3000000000000000000d1",
+      "partner_availability": "available",
+      "tracking_liveness_applied_by_id": "auto-return:test",
+      "tracking_liveness_applied_at": "2026-11-17T06:00:00.000Z"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "i0": 6677248,
+            "i1": 0,
+            "i2": 0,
+            "i3": 209
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "partner_availability": 1,
+          "tracking_liveness_applied_by_id": 1,
+          "tracking_liveness_applied_at": 1
+        }
+      }
+    ]
+  }
+}

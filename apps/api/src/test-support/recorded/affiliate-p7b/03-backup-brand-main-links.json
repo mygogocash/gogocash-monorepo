@@ -1,0 +1,39 @@
+{
+  "call": {
+    "fn": "mongoBackupFindBrandMainLinks"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "65e3000000000000000000b1",
+      "main_links": [
+        {
+          "country": "TH",
+          "offer_id": "65e3000000000000000000a2"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "brands",
+        "filter": {
+          "_id": {
+            "i0": 6677248,
+            "i1": 0,
+            "i2": 0,
+            "i3": 177
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "main_links": 1
+        }
+      }
+    ]
+  }
+}

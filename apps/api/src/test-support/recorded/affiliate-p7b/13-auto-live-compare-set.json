@@ -1,0 +1,40 @@
+{
+  "call": {
+    "fn": "mongoAutoLiveCompareSetLive"
+  },
+  "output": {
+    "ok": true,
+    "value": 1
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "i0": 6677248,
+            "i1": 0,
+            "i2": 0,
+            "i3": 193
+          },
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null
+        },
+        "update": {
+          "$set": {
+            "status": "approved",
+            "disabled": false,
+            "updatedAt": {}
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

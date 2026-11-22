@@ -1,0 +1,53 @@
+{
+  "call": {
+    "fn": "mongoBackupFindPrimaryRow"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "_id": "65e3000000000000000000a1",
+      "countries_iso": [
+        "TH"
+      ],
+      "tracking_link": "https://invol.co/lazada",
+      "source": "involve",
+      "brand_id": "65e3000000000000000000b1",
+      "is_global": false
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "source": "involve"
+            },
+            {
+              "source": {
+                "$exists": false
+              }
+            }
+          ],
+          "offer_id": 4648,
+          "merchant_id": 11
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "brand_id": 1,
+          "source": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1,
+          "tracking_link": 1,
+          "provider_offer_id": 1
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "call": {
+    "fn": "mongoAutoReturnUpdateHopProbe"
+  },
+  "output": {
+    "ok": true,
+    "value": null
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "i0": 6677248,
+            "i1": 0,
+            "i2": 0,
+            "i3": 209
+          }
+        },
+        "update": {
+          "$set": {
+            "tracking_hop_probed_at": {},
+            "updatedAt": {}
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ]
+  }
+}

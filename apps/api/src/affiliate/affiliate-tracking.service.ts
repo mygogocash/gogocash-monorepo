@@ -9,7 +9,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import {
+  mongoTrackingFindActiveOffer,
+  mongoTrackingFindUnmanagedOffer,
+} from './affiliate-lifecycle.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
@@ -830,23 +833,7 @@ export class AffiliateTrackingService {
         'deeplink must be empty or a safe HTTP(S) URL',
       );
     }
-    const sourceFilter: Record<string, unknown> =
-      request.source === 'involve'
-        ? {
-            $or: [{ source: 'involve' }, { source: { $exists: false } }],
-          }
-        : { source: request.source };
-    const offer = await this.offerModel
-      .findOne({
-        ...sourceFilter,
-        offer_id: request.offer_id,
-        merchant_id: request.merchant_id,
-        ...ACTIVE_OFFER_FILTER,
-      })
-      .select(
-        'source offer_id merchant_id preview_url tracking_link merchant_domains shop_now_url',
-      )
-      .lean();
+    const offer = await mongoTrackingFindActiveOffer(this.offerModel, request);
     if (!offer) {
       // A brand created through admin's "Paste tracking URL" mode is stored as
       // `source: 'manual'` with `sync_mode: 'manual'` (brand.service.ts —
@@ -861,13 +848,10 @@ export class AffiliateTrackingService {
       // the unique `{source, offer_id}` index (source is the prefix and is
       // exactly what we must not constrain here), but the offer catalogue is
       // operator-curated and bounded in the low thousands, not user-scale.
-      const unmanaged = await this.offerModel
-        .findOne({
-          offer_id: request.offer_id,
-          merchant_id: request.merchant_id,
-        })
-        .select('source')
-        .lean();
+      const unmanaged = await mongoTrackingFindUnmanagedOffer(
+        this.offerModel,
+        request,
+      );
       if (
         unmanaged &&
         !this.providers.providerFor(String(unmanaged.source ?? ''))

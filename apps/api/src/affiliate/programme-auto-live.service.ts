@@ -15,6 +15,11 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 
 import { involveTermsAllowCashback } from './programme-intake-rules';
+import {
+  mongoAutoLiveCompareSetLive,
+  mongoAutoLiveFindBrandLogos,
+  mongoAutoLiveFindWaitingCandidates,
+} from './affiliate-lifecycle.mongo.adapter';
 
 const PROGRAMME_AUTO_LIVE_ENV = 'PROGRAMME_AUTO_LIVE_ENABLED';
 export type ProgrammeAutoLiveMode = 'off' | 'dry-run' | 'apply';
@@ -154,12 +159,12 @@ export class ProgrammeAutoLiveService {
   ): Promise<void> {
     const feed = feedById(feedRows);
     if (feed.size === 0) return;
-    const rows = (await this.offerModel
-      .find({ ...WAITING_ROW, offer_id: { $in: [...feed.keys()] } } as never)
-      .select(CANDIDATE_FIELDS)
-      .sort({ _id: 1 })
-      .lean()
-      .exec()) as unknown as Candidate[];
+    const rows = (await mongoAutoLiveFindWaitingCandidates(
+      this.offerModel,
+      [...feed.keys()],
+      WAITING_ROW,
+      CANDIDATE_FIELDS,
+    )) as unknown as Candidate[];
     report.candidates = rows.length;
     if (rows.length === 0) return;
     const brands = await this.loadBrands(rows);
@@ -206,11 +211,12 @@ export class ProgrammeAutoLiveService {
   ): Promise<string | null> {
     let matched = false;
     try {
-      const result = await this.offerModel.updateOne(
-        { _id: row._id, ...WAITING_ROW } as never,
-        { $set: { status: 'approved', disabled: false } },
-      );
-      matched = (result?.matchedCount ?? 0) > 0;
+      matched =
+        (await mongoAutoLiveCompareSetLive(
+          this.offerModel,
+          row._id,
+          WAITING_ROW,
+        )) > 0;
     } catch (error) {
       this.logger.warn(
         `Programme auto-live could not take ${offerId} live: ${errorMessage(error)}`,
@@ -319,11 +325,11 @@ export class ProgrammeAutoLiveService {
       ),
     ];
     if (ids.length === 0) return brands;
-    const found = (await this.brandModel
-      .find({ _id: { $in: ids } } as never)
-      .select(BRAND_LOGO_FIELDS)
-      .lean()
-      .exec()) as unknown as BrandLogoRow[];
+    const found = (await mongoAutoLiveFindBrandLogos(
+      this.brandModel,
+      ids.map((id) => new Types.ObjectId(id)),
+      BRAND_LOGO_FIELDS,
+    )) as unknown as BrandLogoRow[];
     for (const brand of found) brands.set(String(brand._id), brand);
     return brands;
   }

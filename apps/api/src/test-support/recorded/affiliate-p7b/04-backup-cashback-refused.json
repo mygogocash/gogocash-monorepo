@@ -1,0 +1,40 @@
+{
+  "call": {
+    "fn": "mongoBackupCashbackRefusedExists"
+  },
+  "output": {
+    "ok": true,
+    "value": true
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$or": [
+            {
+              "offer_id": 4648
+            },
+            {
+              "provider_offer_id": 4648
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "cashback_allowed": false
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ]
+  }
+}

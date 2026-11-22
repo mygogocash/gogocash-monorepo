@@ -1,0 +1,80 @@
+{
+  "call": {
+    "fn": "mongoBackupFindCandidateRows"
+  },
+  "output": {
+    "ok": true,
+    "value": [
+      {
+        "_id": "65e3000000000000000000a2",
+        "offer_id": 520,
+        "merchant_id": 22,
+        "offer_name": "Backup",
+        "countries_iso": [
+          "TH"
+        ],
+        "source": "accesstrade",
+        "is_global": false
+      }
+    ]
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "brand_id": {
+            "i0": 6677248,
+            "i1": 0,
+            "i2": 0,
+            "i3": 177
+          },
+          "_id": {
+            "$ne": {
+              "i0": 6677248,
+              "i1": 0,
+              "i2": 0,
+              "i3": 161
+            }
+          },
+          "source": {
+            "$in": [
+              "optimise",
+              "accesstrade",
+              "impact"
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 20,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "countries": 1,
+          "countries_iso": 1,
+          "is_global": 1
+        }
+      }
+    ]
+  }
+}
