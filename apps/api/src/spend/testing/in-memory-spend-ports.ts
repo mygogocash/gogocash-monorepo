@@ -189,6 +189,3 @@ export function createInMemorySpendPorts(offerNames: string[] = []): {
   };
 }
 
-export type InMemorySpendServiceBundle = ReturnType<
-  typeof createInMemorySpendPorts
->;
