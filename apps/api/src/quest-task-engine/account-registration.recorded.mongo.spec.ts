@@ -92,6 +92,8 @@ const FIXED_PREFIX = '6403000000000000000000';
 /** Bytes of `Types.ObjectId.PROCESS_UNIQUE` below, so a client-minted id stays. */
 const PINNED_UNIQUE = '0604000301';
 const generatedLabels = new Map<string, string>();
+/** A two-at-once step names pinned ids, because a retry moves the counter. */
+let labelPinnedIds = false;
 
 const IDS = {
   decoy: new Types.ObjectId('6403000000000000000000d1'),
@@ -123,6 +125,7 @@ function pinObjectIds(): void {
   objectId.PROCESS_UNIQUE = new Uint8Array([6, 4, 0, 3, 1]);
   objectId.index = 0;
   generatedLabels.clear();
+  labelPinnedIds = false;
 }
 
 /**
@@ -131,10 +134,15 @@ function pinObjectIds(): void {
  * An id this spec chose, or one minted from the pinned counter, stays.
  */
 function labelOid(hex: string): string {
-  if (hex.startsWith(FIXED_PREFIX) || hex.includes(PINNED_UNIQUE)) return hex;
+  if (hex.startsWith(FIXED_PREFIX)) return hex;
+  // A two-at-once retry mints an extra id, so the winner's counter moves.
+  // Name those pinned ids in first-seen order. A step that runs alone keeps
+  // the hex, because nothing else consumes the counter.
+  if (hex.includes(PINNED_UNIQUE) && !labelPinnedIds) return hex;
   let label = generatedLabels.get(hex);
   if (!label) {
-    label = `generated-${generatedLabels.size + 1}`;
+    const kind = hex.includes(PINNED_UNIQUE) ? 'pinned' : 'generated';
+    label = `${kind}-${generatedLabels.size + 1}`;
     generatedLabels.set(hex, label);
   }
   return label;
@@ -747,6 +755,7 @@ describeLocalMongo(
           );
           pinObjectIds();
           sortCommands = options.sortCommands === true;
+          labelPinnedIds = sortCommands;
           await seedDecoy();
           if (prepare) await prepare();
         },

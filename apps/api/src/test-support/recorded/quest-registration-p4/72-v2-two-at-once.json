@@ -78,11 +78,11 @@
             "_id": {
               "$oid": "generated-1"
             },
+            "version": "2.2",
+            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "user_id": {
               "$oid": "6403000000000000000000a1"
             },
-            "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "version": "2.2",
             "accepted_at": {
               "$date": "2026-08-02T00:00:00.000Z"
             },
@@ -95,7 +95,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b013630060400030100000a"
+              "$oid": "pinned-2"
             },
             "user_id": {
               "$oid": "6403000000000000000000a1"
@@ -115,7 +115,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b013630060400030100000b"
+              "$oid": "pinned-3"
             },
             "transition_id": "account:6403000000000000000000a1:created:v1",
             "user_id": {
@@ -141,7 +141,7 @@
           "op": "inserted",
           "row": {
             "_id": {
-              "$oid": "6b013630060400030100000c"
+              "$oid": "pinned-4"
             },
             "source_type": "account_registration",
             "source_event_id": "account:6403000000000000000000a1:created:v1",
