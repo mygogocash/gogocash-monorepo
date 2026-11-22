@@ -1,0 +1,70 @@
+{
+  "call": {
+    "method": "update",
+    "partnerKey": "missing"
+  },
+  "output": {
+    "ok": false,
+    "name": "NotFoundException",
+    "message": "Partner \"missing\" not found.",
+    "status": 404,
+    "response": {
+      "message": "Partner \"missing\" not found.",
+      "error": "Not Found",
+      "statusCode": 404
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "partner_apps",
+        "filter": {
+          "partner_key": "missing"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "partnerApps": [
+      {
+        "partner_key": "demoapp",
+        "status": "draft",
+        "display_name": "Demo Updated",
+        "identity": {
+          "primary": "wallet_address"
+        },
+        "auth_mode": "hmac",
+        "actions": [
+          {
+            "action_key": "ping",
+            "verification_mode": "first_party",
+            "rank_bearing": false,
+            "value_kind": "count",
+            "settlement_hold_hours": 0,
+            "per_user_cap": null,
+            "enabled": true
+          }
+        ],
+        "chain_config": null,
+        "ingest_limits": {
+          "max_batch": 100,
+          "max_body_bytes": 262144,
+          "replay_window_hours": 24
+        },
+        "deeplink_key": "demoapp",
+        "daily_point_cap": 50,
+        "config_revision": 1,
+        "createdAt": "2026-11-22T05:03:00.000Z",
+        "updatedAt": "2026-11-22T05:07:00.000Z",
+        "__v": 0
+      }
+    ],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": []
+  }
+}

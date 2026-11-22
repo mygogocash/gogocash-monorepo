@@ -1,0 +1,21 @@
+{
+  "call": {
+    "method": "evaluate",
+    "partner_key": "minipay"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "outcome": "accept"
+    }
+  },
+  "effects": {
+    "flushAsync": null,
+    "logs": [],
+    "commands": [],
+    "partnerApps": [],
+    "partnerCredentials": [],
+    "partnerReceipts": [],
+    "breakerEvents": []
+  }
+}
