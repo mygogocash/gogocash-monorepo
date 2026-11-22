@@ -172,7 +172,7 @@
 
 {"module":"quest-provisional-score","calls":63,"inTransaction":23}
 
-{"module":"quest-task-engine","calls":110,"inTransaction":66}
+{"module":"quest-task-engine","calls":111,"inTransaction":67}
 
 {"module":"saved","calls":9,"inTransaction":0}
 

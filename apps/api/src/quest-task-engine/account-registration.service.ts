@@ -16,7 +16,8 @@ import {
   Model,
   Types,
 } from 'mongoose';
-import { Point } from 'src/point/schemas/point.schema';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
 import { rawMergeLinkLoader } from 'src/user/merged-account';
 import {
@@ -29,9 +30,9 @@ import type { MarketAvailability } from '@gogocash/contracts';
 
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { toLaunchedMarket } from 'src/utils/market';
-import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
-import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
 
+import { AccountRegistrationPort } from './account-registration.port';
+import type { RegistrationUserWrite } from './account-registration.port';
 import {
   assertRegistrationSourceEnabled,
   RegistrationSource,
@@ -107,14 +108,6 @@ export type ReferralSignupAttachedAnalyticsHook = (input: {
 export const REFERRAL_SIGNUP_ATTACHED_ANALYTICS = Symbol(
   'REFERRAL_SIGNUP_ATTACHED_ANALYTICS',
 );
-import {
-  QuestAccountTransition,
-  QuestAccountTransitionDocument,
-} from './schemas/quest-account-transition.schema';
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from './schemas/quest-outbox.schema';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 
@@ -235,15 +228,7 @@ export class AccountRegistrationService {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
-    @InjectModel(QuestAccountTransition.name)
-    private readonly accountTransitionModel: Model<QuestAccountTransitionDocument>,
-    @InjectModel(QuestOutbox.name)
-    private readonly outboxModel: Model<QuestOutboxDocument>,
-    @InjectModel(TermsAcceptance.name)
-    private readonly termsAcceptanceModel: Model<TermsAcceptance>,
-    @InjectModel(TermsDecision.name)
-    private readonly termsDecisionModel: Model<TermsDecision>,
+    private readonly registration: AccountRegistrationPort,
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
     private readonly marketAvailability: MarketAvailabilityService,
@@ -391,16 +376,16 @@ export class AccountRegistrationService {
     let joinedPair: JoinedReferralPair | null = null;
     try {
       await session.withTransaction(async () => {
-        const existing = await this.userModel.findOne(
-          { id_firebase: input.user.id_firebase },
-          null,
-          { session },
+        const tx = mongoTokenFor(session);
+        const existing = await this.registration.findUserByFirebase(
+          input.user.id_firebase,
+          tx,
         );
         if (existing) {
           await this.recordRegistrationTermsAcceptance(
-            existing._id,
-            existing.toObject() as unknown as Record<string, unknown>,
-            session,
+            String(existing._id),
+            existing,
+            tx,
             false,
           );
           result = { user: existing, created: false };
@@ -422,11 +407,14 @@ export class AccountRegistrationService {
           ...referralFields,
           ...(referrerId ? {} : { referred_by: undefined }),
         };
-        const [user] = await this.userModel.create([userDocument], { session });
+        const user = await this.registration.createUser(
+          this.portUser(userDocument),
+          tx,
+        );
         await this.recordRegistrationTermsAcceptance(
-          userId,
+          userId.toHexString(),
           input.user,
-          session,
+          tx,
           true,
         );
 
@@ -454,40 +442,40 @@ export class AccountRegistrationService {
         const occurredAt = input.occurred_at ?? new Date();
         await this.revisionFence.freezeMatchingInSession(occurredAt, session);
         const sourceEventId = `account:${userId.toHexString()}:created:v1`;
-        const transition = {
-          transition_id: sourceEventId,
-          user_id: userId,
-          version: 1,
-          registration_source: source,
-          ...(referrerId ? { referrer_id: referrerId } : {}),
-          occurred_at: occurredAt,
-          payload_hash: payloadHash({
+        await this.registration.insertAccountTransition(
+          {
+            transition_id: sourceEventId,
             user_id: userId.toHexString(),
-            source,
-            referrer_id: referrerId?.toHexString() ?? null,
-          }),
-        };
-        await this.accountTransitionModel.create([transition], { session });
-        await this.outboxModel.create(
-          [
-            {
-              source_type: 'account_registration',
-              source_event_id: sourceEventId,
-              aggregate_id: userId.toHexString(),
-              event_type: 'account_created',
-              transition_version: 1,
-              occurred_at: occurredAt,
-              payload: {
-                user_id: userId.toHexString(),
-                registration_source: source,
-                referrer_id: referrerId?.toHexString() ?? null,
-              },
-              status: 'pending',
-              attempts: 0,
-              available_at: occurredAt,
+            version: 1,
+            registration_source: source,
+            ...(referrerId ? { referrer_id: referrerId.toHexString() } : {}),
+            occurred_at: occurredAt,
+            payload_hash: payloadHash({
+              user_id: userId.toHexString(),
+              source,
+              referrer_id: referrerId?.toHexString() ?? null,
+            }),
+          },
+          tx,
+        );
+        await this.registration.insertAccountOutbox(
+          {
+            source_type: 'account_registration',
+            source_event_id: sourceEventId,
+            aggregate_id: userId.toHexString(),
+            event_type: 'account_created',
+            transition_version: 1,
+            occurred_at: occurredAt,
+            payload: {
+              user_id: userId.toHexString(),
+              registration_source: source,
+              referrer_id: referrerId?.toHexString() ?? null,
             },
-          ],
-          { session },
+            status: 'pending',
+            attempts: 0,
+            available_at: occurredAt,
+          },
+          tx,
         );
         result = { user, created: true, source_event_id: sourceEventId };
       });
@@ -620,18 +608,16 @@ export class AccountRegistrationService {
     let result: VerifiedRegistrationResult | undefined;
     try {
       await session.withTransaction(async () => {
-        const existing = await this.userModel.findOne(
-          { id_firebase: input.user.id_firebase },
-          null,
-          { session },
+        const tx = mongoTokenFor(session);
+        const existing = await this.registration.findUserByFirebase(
+          input.user.id_firebase,
+          tx,
         );
         if (existing) {
           await this.recordRegistrationTermsAcceptance(
-            new Types.ObjectId(String(existing._id)),
-            typeof (existing as any).toObject === 'function'
-              ? (existing as any).toObject()
-              : (existing as unknown as Record<string, unknown>),
-            session,
+            String(existing._id),
+            existing,
+            tx,
             false,
           );
           result = { user: existing, created: false };
@@ -647,27 +633,28 @@ export class AccountRegistrationService {
           requestedId,
           session,
         );
-        const user = await this.userModel.findOneAndUpdate(
-          { id_firebase: input.user.id_firebase },
-          {
+        const user = await this.registration.upsertUserByFirebase(
+          input.user.id_firebase,
+          this.portUser({
             ...input.user,
             _id: requestedId,
             ...(await this.referralFieldsFor(referrerId, requestedId)),
-          },
-          { upsert: true, returnDocument: 'after', session },
+          }),
+          tx,
         );
         if (!user?._id) {
           throw new Error('Registration user upsert produced no account.');
         }
+        const storedId = new Types.ObjectId(String(user._id));
         await this.recordRegistrationTermsAcceptance(
-          new Types.ObjectId(String(user._id)),
+          storedId.toHexString(),
           input.user,
-          session,
-          new Types.ObjectId(String(user._id)).equals(requestedId),
+          tx,
+          storedId.equals(requestedId),
         );
         result = {
-          user: user as UserDocument,
-          created: new Types.ObjectId(String(user._id)).equals(requestedId),
+          user,
+          created: storedId.equals(requestedId),
         };
       });
     } catch (error) {
@@ -690,16 +677,15 @@ export class AccountRegistrationService {
   private async registerLegacyCompensating(
     input: VerifiedRegistrationInput,
   ): Promise<VerifiedRegistrationResult> {
-    const existing = await this.userModel.findOne({
-      id_firebase: input.user.id_firebase,
-    });
+    const existing = await this.registration.findUserByFirebase(
+      input.user.id_firebase,
+      null,
+    );
     if (existing) {
       await this.recordRegistrationTermsAcceptance(
-        new Types.ObjectId(String(existing._id)),
-        typeof (existing as any).toObject === 'function'
-          ? (existing as any).toObject()
-          : (existing as unknown as Record<string, unknown>),
-        undefined,
+        String(existing._id),
+        existing,
+        null,
         false,
       );
       return { user: existing, created: false };
@@ -714,9 +700,9 @@ export class AccountRegistrationService {
       requestedId,
     );
     await this.recordRegistrationTermsAcceptance(
-      requestedId,
+      requestedId.toHexString(),
       input.user,
-      undefined,
+      null,
       false,
     );
     const userDocument = {
@@ -727,37 +713,49 @@ export class AccountRegistrationService {
 
     let user: UserDocument | Record<string, unknown>;
     try {
-      const created = await this.userModel.create([userDocument]);
-      if (!created[0]) {
+      const created = await this.registration.createUser(
+        this.portUser(userDocument),
+        null,
+      );
+      if (!created) {
         throw new Error('Registration user create produced no account.');
       }
-      user = created[0];
+      user = created;
     } catch (error: any) {
       // An acknowledged error can still follow a committed server write. Never
       // delete its acceptance evidence until exact ownership is disproved.
-      const committed = await this.userModel.findOne({ _id: requestedId });
+      const committed = await this.registration.findUserById(
+        requestedId.toHexString(),
+        null,
+      );
       if (committed) {
         user = committed;
       } else {
-        await this.deleteOwnedRegistrationAcceptance(requestedId, input.user);
+        await this.deleteOwnedRegistrationAcceptance(
+          requestedId.toHexString(),
+          input.user,
+        );
         if (error?.code !== 11000) throw error;
-        const winner = await this.userModel.findOne({
-          id_firebase: input.user.id_firebase,
-        });
+        const winner = await this.registration.findUserByFirebase(
+          input.user.id_firebase,
+          null,
+        );
         if (!winner) throw error;
         await this.recordRegistrationTermsAcceptance(
-          new Types.ObjectId(String(winner._id)),
-          typeof (winner as any).toObject === 'function'
-            ? (winner as any).toObject()
-            : (winner as unknown as Record<string, unknown>),
-          undefined,
+          String(winner._id),
+          winner,
+          null,
           false,
         );
         return { user: winner, created: false };
       }
     }
 
-    await this.appendRegistrationTermsDecision(requestedId, input.user);
+    await this.appendRegistrationTermsDecision(
+      requestedId.toHexString(),
+      input.user,
+      null,
+    );
     return { user, created: true };
   }
 
@@ -776,27 +774,43 @@ export class AccountRegistrationService {
     );
   }
 
+  private portUser(document: Record<string, unknown>): RegistrationUserWrite {
+    return { ...document, _id: String(document._id) };
+  }
+
+  /** A stored row's terms date stays a Date when the port row stringifies it. */
+  private asDate(value: unknown): unknown {
+    if (value instanceof Date) return value;
+    if (typeof value === 'string') {
+      const parsed = new Date(value);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return value;
+  }
+
   private async deleteOwnedRegistrationAcceptance(
-    userId: Types.ObjectId,
+    userId: string,
     user: Record<string, unknown>,
   ): Promise<void> {
-    await this.termsAcceptanceModel.deleteOne({
-      user_id: userId,
-      version: user.terms_version_accepted,
-      content_sha256: user.terms_content_sha256_accepted,
-      source: 'registration',
-    });
+    await this.registration.deleteRegistrationTerms(
+      {
+        userId,
+        version: String(user.terms_version_accepted),
+        contentSha256: String(user.terms_content_sha256_accepted),
+      },
+      null,
+    );
   }
 
   private async recordRegistrationTermsAcceptance(
-    userId: Types.ObjectId,
+    userId: string,
     user: Record<string, unknown>,
-    session: ClientSession | undefined,
+    tx: TransactionToken | null,
     appendDecision: boolean,
   ): Promise<void> {
     const version = user.terms_version_accepted;
     const contentSha256 = user.terms_content_sha256_accepted;
-    const acceptedAt = user.terms_accepted_at;
+    const acceptedAt = this.asDate(user.terms_accepted_at);
     if (
       typeof version !== 'string' ||
       typeof contentSha256 !== 'string' ||
@@ -808,36 +822,26 @@ export class AccountRegistrationService {
         'Registration Terms acceptance evidence is missing or invalid.',
       );
     }
-    await this.termsAcceptanceModel.updateOne(
-      { user_id: userId, version, content_sha256: contentSha256 },
-      { $setOnInsert: { accepted_at: acceptedAt, source: 'registration' } },
-      { upsert: true, ...(session ? { session } : {}) },
+    await this.registration.upsertTermsAcceptance(
+      { userId, version, contentSha256, acceptedAt },
+      tx,
     );
     if (appendDecision) {
-      await this.appendRegistrationTermsDecision(userId, user, session);
+      await this.appendRegistrationTermsDecision(userId, user, tx);
     }
   }
 
   private async appendRegistrationTermsDecision(
-    userId: Types.ObjectId,
+    userId: string,
     user: Record<string, unknown>,
-    session?: ClientSession,
+    tx: TransactionToken | null,
   ): Promise<void> {
     const version = user.terms_version_accepted as string;
     const contentSha256 = user.terms_content_sha256_accepted as string;
-    const acceptedAt = user.terms_accepted_at as Date;
-    await this.termsDecisionModel.create(
-      [
-        {
-          user_id: userId,
-          version,
-          content_sha256: contentSha256,
-          decision: 'accepted',
-          decided_at: acceptedAt,
-          source: 'registration',
-        },
-      ],
-      session ? { session } : undefined,
+    const acceptedAt = this.asDate(user.terms_accepted_at) as Date;
+    await this.registration.insertTermsDecision(
+      { userId, version, contentSha256, acceptedAt },
+      tx,
     );
   }
 

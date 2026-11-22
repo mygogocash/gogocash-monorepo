@@ -16,6 +16,7 @@ import { Db, MongoClient } from 'mongodb';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 
 import { AnalyticsService } from '../src/analytics/analytics.service';
+import { ACCOUNT_REGISTRATION_PORT_PROVIDER } from '../src/quest-task-engine/account-registration.mongo.adapter';
 import { AccountRegistrationService } from '../src/quest-task-engine/account-registration.service';
 import { QuestConversionLifecycleService } from '../src/quest-task-engine/conversion-lifecycle.service';
 import {
@@ -631,6 +632,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       providers: [
         QuestTaskTransactionService,
         QuestRevisionFenceService,
+        ACCOUNT_REGISTRATION_PORT_PROVIDER,
         AccountRegistrationService,
         QuestConversionLifecycleService,
         QuestOutboxConsumerService,

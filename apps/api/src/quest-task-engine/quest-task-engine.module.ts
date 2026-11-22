@@ -32,6 +32,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { ACCOUNT_REGISTRATION_PORT_PROVIDER } from './account-registration.mongo.adapter';
 import {
   AccountRegistrationService,
   REFERRAL_BONUS_SWITCH_PROVIDER,
@@ -177,6 +178,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     QuestTaskTransactionService,
     FirebaseAuthGuard,
     QuestRevisionFenceService,
+    ACCOUNT_REGISTRATION_PORT_PROVIDER,
     AccountRegistrationService,
     QuestConversionLifecycleService,
     QuestEngineFailureInjectionHook,

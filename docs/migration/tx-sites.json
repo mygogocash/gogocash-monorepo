@@ -2962,14 +2962,11 @@
       "via": "withTransaction",
       "ordinal": 1,
       "models": [
-        "accountTransitionModel",
-        "outboxModel",
-        "termsAcceptanceModel",
         "userModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.recordRegistrationTermsAcceptance",
+        "mongoTokenFor",
         "this.resolveEligibleReferral",
         "this.revisionFence.freezeMatchingInSession"
       ],
@@ -2982,12 +2979,11 @@
       "via": "withTransaction",
       "ordinal": 1,
       "models": [
-        "termsAcceptanceModel",
         "userModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.recordRegistrationTermsAcceptance",
+        "mongoTokenFor",
         "this.resolveEligibleReferral"
       ],
       "unresolved": false

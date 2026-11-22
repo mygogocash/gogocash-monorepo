@@ -1,10 +1,13 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { UserSchema } from 'src/user/schemas/user.schema';
 
 import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { AccountRegistrationService } from './account-registration.service';
+import type { AccountRegistrationPort } from './account-registration.port';
 
 /**
  * #4336 review round 1 money L4: a read WITHOUT `lean` returns a full
@@ -65,6 +68,7 @@ describe('AccountRegistrationService', () => {
         ? jest.fn().mockRejectedValue(options.transactionError)
         : jest.fn(async (operation: () => Promise<void>) => operation()),
       endSession: jest.fn().mockResolvedValue(undefined),
+      transaction: { isActive: true },
     };
     const connection = { startSession: jest.fn().mockResolvedValue(session) };
     const accountById = (id: unknown) => {
@@ -177,14 +181,143 @@ describe('AccountRegistrationService', () => {
             if (bonusSwitch instanceof Error) throw bonusSwitch;
             return bonusSwitch;
           });
+    const sessionOf = (tx: TransactionToken | null) =>
+      tx ? mongoSessionOf(tx) : undefined;
+    const objectId = (id: string) => new Types.ObjectId(id);
+    const port = {
+      findUserByFirebase: (id: string, tx: TransactionToken | null) => {
+        const open = sessionOf(tx);
+        return open
+          ? userModel.findOne({ id_firebase: id }, null, { session: open })
+          : userModel.findOne({ id_firebase: id });
+      },
+      findUserById: (id: string, tx: TransactionToken | null) => {
+        const open = sessionOf(tx);
+        const filter = { _id: objectId(id) };
+        return open
+          ? userModel.findOne(filter, null, { session: open })
+          : userModel.findOne(filter);
+      },
+      createUser: async (
+        document: { _id: string },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        const doc = { ...document, _id: objectId(document._id) };
+        const created = open
+          ? await userModel.create([doc], { session: open })
+          : await userModel.create([doc]);
+        return created[0] ?? null;
+      },
+      upsertUserByFirebase: (
+        idFirebase: string,
+        document: { _id: string },
+        tx: TransactionToken,
+      ) =>
+        userModel.findOneAndUpdate(
+          { id_firebase: idFirebase },
+          { ...document, _id: objectId(document._id) },
+          {
+            upsert: true,
+            returnDocument: 'after',
+            session: mongoSessionOf(tx),
+          },
+        ),
+      upsertTermsAcceptance: async (
+        row: {
+          userId: string;
+          version: string;
+          contentSha256: string;
+          acceptedAt: Date;
+        },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        await termsAcceptanceModel.updateOne(
+          {
+            user_id: objectId(row.userId),
+            version: row.version,
+            content_sha256: row.contentSha256,
+          },
+          {
+            $setOnInsert: {
+              accepted_at: row.acceptedAt,
+              source: 'registration',
+            },
+          },
+          open ? { upsert: true, session: open } : { upsert: true },
+        );
+      },
+      deleteRegistrationTerms: async (
+        key: { userId: string; version: string; contentSha256: string },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        const filter = {
+          user_id: objectId(key.userId),
+          version: key.version,
+          content_sha256: key.contentSha256,
+          source: 'registration',
+        };
+        if (open)
+          await termsAcceptanceModel.deleteOne(filter, { session: open });
+        else await termsAcceptanceModel.deleteOne(filter);
+      },
+      insertTermsDecision: async (
+        row: {
+          userId: string;
+          version: string;
+          contentSha256: string;
+          acceptedAt: Date;
+        },
+        tx: TransactionToken | null,
+      ) => {
+        const open = sessionOf(tx);
+        await termsDecisionModel.create(
+          [
+            {
+              user_id: objectId(row.userId),
+              version: row.version,
+              content_sha256: row.contentSha256,
+              decision: 'accepted',
+              decided_at: row.acceptedAt,
+              source: 'registration',
+            },
+          ],
+          open ? { session: open } : undefined,
+        );
+      },
+      insertAccountTransition: async (
+        row: {
+          user_id: string;
+          referrer_id?: string;
+        },
+        tx: TransactionToken,
+      ) => {
+        await accountTransitionModel.create(
+          [
+            {
+              ...row,
+              user_id: objectId(row.user_id),
+              ...(row.referrer_id
+                ? { referrer_id: objectId(row.referrer_id) }
+                : {}),
+            },
+          ],
+          { session: mongoSessionOf(tx) },
+        );
+      },
+      insertAccountOutbox: async (
+        row: Record<string, unknown>,
+        tx: TransactionToken,
+      ) => {
+        await outboxModel.create([row], { session: mongoSessionOf(tx) });
+      },
+    } as AccountRegistrationPort;
     const service = new AccountRegistrationService(
       connection as never,
       userModel as never,
-      pointModel as never,
-      accountTransitionModel as never,
-      outboxModel as never,
-      termsAcceptanceModel as never,
-      termsDecisionModel as never,
+      port,
       topology as never,
       revisionFence as never,
       marketAvailability as never,
@@ -195,6 +328,7 @@ describe('AccountRegistrationService', () => {
     );
     return {
       service,
+      port,
       bonusSwitchProvider,
       marketAvailability,
       session,
@@ -227,6 +361,16 @@ describe('AccountRegistrationService', () => {
     },
     referral_id: referrerId.toHexString(),
     occurred_at: new Date('2026-07-17T08:00:00.000Z'),
+  });
+
+  it('reads a registration through the port', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+    const find = jest.spyOn(mocks.port, 'findUserByFirebase');
+
+    await mocks.service.registerVerified(input());
+
+    expect(find).toHaveBeenCalledWith('firebase-new', expect.anything());
   });
 
   it('fails topology readiness before user/referral mutation when task-v2 is enabled', async () => {

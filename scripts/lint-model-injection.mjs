@@ -286,6 +286,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
   'admin/membership',
+  // #6403 Part 4: one file. Registration reads and writes go through
+  // AccountRegistrationPort. User stays for the referral helpers, and the
+  // compensating path still reads 11000 (the exceptions below). The rest of
+  // quest-task-engine has not moved.
+  'quest-task-engine/account-registration.service.ts',
 ]);
 
 /**
@@ -518,6 +523,24 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '@InjectConnection()',
+    ticket: '#6403',
+    why: 'Registration still opens its own session. TransactionPort.run would wrap a duplicate key as DuplicateKeyError and change the compensating path, which still reads error.code 11000, and the recordings.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6403',
+    why: 'The referral helpers in this service still take the User model and a ClientSession. User moves behind the layer in #6399. The registration reads and writes go through AccountRegistrationPort.',
+  },
+  {
+    file: 'quest-task-engine/account-registration.service.ts',
+    call: '11000',
+    ticket: '#6403',
+    why: 'The compensating path keeps a committed account on 11000 and rethrows every other store error. Wrapping 11000 as DuplicateKeyError would change that branch and the recordings.',
   },
 ]);
 
