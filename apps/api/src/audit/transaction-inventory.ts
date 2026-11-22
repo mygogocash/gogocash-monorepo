@@ -507,8 +507,8 @@ function owningDeclaration(scan: Scan, node: TsNode): TsNode | null {
 
 /**
  * The name of a wrapper: taken from the declaration itself, never from an
- * inner arrow function. `runInOneUnit` returns an object whose `enforced`
- * property holds the transaction call; the wrapper is `runInOneUnit`.
+ * inner arrow function. `runInOneUnitWithTx` passes an object whose `enforced`
+ * property holds the transaction call; the wrapper is `runInOneUnitWithTx`.
  */
 function declarationName(scan: Scan, declaration: TsNode): string {
   const k = scan.kinds;
@@ -1413,7 +1413,8 @@ export function scanTransactionSites(
     const callee = calledNode(scan, call);
     if (!callee) return null;
     const viaProperty = callee.kind === scan.kinds.PropertyAccessExpression;
-    // `import { runInOneUnit as oneUnit }`: the wrapper is `runInOneUnit`.
+    // `import { runInOneUnitWithTx as oneUnit }`: the wrapper is
+    // `runInOneUnitWithTx`.
     const name = viaProperty ? written : (file.imports.get(written) ?? written);
     const viaNamespace =
       viaProperty &&

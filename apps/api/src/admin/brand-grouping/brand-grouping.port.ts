@@ -13,10 +13,10 @@ import type {
  * preview, an idempotent Apply and an Undo. The service reads and writes
  * offers, brands, brand routes and grouping records only through it;
  * `MongoBrandGroupingAdapter` is the MongoDB side, and every adapter runs
- * `brand-grouping.port.contract.ts`. The brand join (`BrandJoinService`, Part
- * 38) and the Involve duplicate helpers (`involve-duplicate.ts`, Part 39) have
- * not moved: the join still injects its own models and the helpers still take
- * one.
+ * `brand-grouping.port.contract.ts`. The brand join (`BrandJoinService`) has
+ * its own port since Part 38 (`brand-join.port.ts`). The Involve duplicate
+ * helpers (`involve-duplicate.ts`, Part 39) have not moved: they still take
+ * the offer model, which this port's adapter hands them.
  *
  * Each method is one call the service sent before the move, call for call
  * (same filter, projection, sort, limit, options and chain). Offers, brands

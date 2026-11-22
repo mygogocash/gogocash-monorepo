@@ -24,9 +24,9 @@
 
 {"file":"apps/api/src/admin/brand-grouping/brand-grouping.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"BrandGrouping","count":3}]}
 
-{"file":"apps/api/src/admin/brand-grouping/brand-join.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"BrandJoin","count":1}]}
+{"file":"apps/api/src/admin/brand-grouping/brand-join.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoBrandJoinAdapter.markJoinUndone","count":1}]}
 
-{"file":"apps/api/src/admin/brand-grouping/brand-join.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"BrandJoinService.undo","count":1}]}
+{"file":"apps/api/src/admin/brand-grouping/brand-join.schema.ts","countedUses":[{"kind":"free-form-field","enclosing":"BrandJoin","count":1}]}
 
 {"file":"apps/api/src/admin/brand-match/brand-match.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"read","count":1}]}
 

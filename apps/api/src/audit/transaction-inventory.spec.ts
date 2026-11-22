@@ -127,15 +127,13 @@ describe('transaction inventory', () => {
   // The wrapper is the function around it, and its callers must be found.
   it('names a wrapper after its own declaration, not an inner arrow', () => {
     const names = inventory.wrappers.map((w) => w.name);
-    expect(names).toContain('runInOneUnit');
     expect(names).toContain('runInOneUnitWithTx');
     expect(names).not.toContain('enforced');
-    // Brand grouping runs in the token unit (#6402 Part 37) and the brand join
-    // in the session unit until Part 38, so both names count.
+    // Brand grouping (#6402 Part 37) and the brand join (Part 38) both run in
+    // the token unit: the grouping's private `inOneUnit` and the join's two
+    // callers name it.
     expect(
-      inventory.sites.filter(
-        (s) => s.via === 'runInOneUnit' || s.via === 'runInOneUnitWithTx',
-      ).length,
+      inventory.sites.filter((s) => s.via === 'runInOneUnitWithTx').length,
     ).toBeGreaterThanOrEqual(3);
   });
 
