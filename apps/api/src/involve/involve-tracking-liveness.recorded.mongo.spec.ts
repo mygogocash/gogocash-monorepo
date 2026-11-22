@@ -265,7 +265,10 @@ describeLocalMongo(
           logs: everyLogEffect(),
           warnings: loggerWarningLog(),
           commands: commandLog(connRef, () => [...WATCHED]),
-          rows: rowChanges(() => side, () => [...WATCHED]),
+          rows: rowChanges(
+            () => side,
+            () => [...WATCHED],
+          ),
           audit: changedRowsIn(connRef, 'admin_activity_events', {
             omitInsertedId: true,
           }),
@@ -276,30 +279,27 @@ describeLocalMongo(
     );
 
     const callRecordings = `${__dirname}/../test-support/recorded/involve-liveness-p4/calls`;
-    const replayCall = recordedServiceCalls(
-      callRecordings,
-      {
-        effects: {
-          commands: commandLog(connRef, () => [...WATCHED]),
-          warnings: loggerWarningLog(),
-          rows: rowChanges(() => side, () => [...WATCHED]),
-          audit: changedRowsIn(connRef, 'admin_activity_events', {
-            omitInsertedId: true,
-          }),
-          involve: involveCalls.source,
-          alerts: alertCalls.source,
-          logs: everyLogEffect(),
-        },
+    const replayCall = recordedServiceCalls(callRecordings, {
+      effects: {
+        commands: commandLog(connRef, () => [...WATCHED]),
+        warnings: loggerWarningLog(),
+        rows: rowChanges(
+          () => side,
+          () => [...WATCHED],
+        ),
+        audit: changedRowsIn(connRef, 'admin_activity_events', {
+          omitInsertedId: true,
+        }),
+        involve: involveCalls.source,
+        alerts: alertCalls.source,
+        logs: everyLogEffect(),
       },
-    );
+    });
 
     beforeAll(async () => {
       side = await mongoose
         .createConnection(
-          localMongoDatabaseUri(
-            baseMongoUri!,
-            connection().db!.databaseName,
-          ),
+          localMongoDatabaseUri(baseMongoUri!, connection().db!.databaseName),
           { autoIndex: false, autoCreate: false },
         )
         .asPromise();
@@ -489,10 +489,12 @@ describeLocalMongo(
         '15-probe-skip-auto-hide',
         post(`/admin/tracking-liveness/${OID(1).toHexString()}/probe`),
         async () => {
-          await side.collection('offers').updateOne(
-            { _id: OID(1) },
-            { $set: { tracking_liveness_skip_auto_hide: true } },
-          );
+          await side
+            .collection('offers')
+            .updateOne(
+              { _id: OID(1) },
+              { $set: { tracking_liveness_skip_auto_hide: true } },
+            );
           probeHop.mockResolvedValue(PAUSED_HOP);
         },
       ));
@@ -504,7 +506,10 @@ describeLocalMongo(
         async () => {
           await side
             .collection('offers')
-            .updateOne({ _id: OID(1) }, { $set: { tracking_link: 'not-a-url' } });
+            .updateOne(
+              { _id: OID(1) },
+              { $set: { tracking_link: 'not-a-url' } },
+            );
         },
       ));
 
@@ -518,7 +523,8 @@ describeLocalMongo(
             post(`/admin/tracking-liveness/${OID(1).toHexString()}/probe`),
           );
         } finally {
-          if (prev === undefined) delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
+          if (prev === undefined)
+            delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
           else process.env.TRACKING_LIVENESS_PROBES_ENABLED = prev;
         }
       }));
@@ -622,7 +628,10 @@ describeLocalMongo(
       asCaller(caller, APPROVER, async () => {
         const spy = failCalls(offers, 'aggregate', [1]);
         try {
-          await runStep('27-list-store-failure', get('/admin/tracking-liveness'));
+          await runStep(
+            '27-list-store-failure',
+            get('/admin/tracking-liveness'),
+          );
         } finally {
           spy.mockRestore();
         }
@@ -693,7 +702,9 @@ describeLocalMongo(
         () => liveness.drainNextRun(),
         async () => {
           feedWarm = true;
-          await side.collection('involve_tracking_liveness_runs').deleteMany({});
+          await side
+            .collection('involve_tracking_liveness_runs')
+            .deleteMany({});
           await side.collection('involve_tracking_liveness_runs').insertOne({
             _id: RUN_ID(4),
             kind: 'relink_scan',
@@ -730,7 +741,9 @@ describeLocalMongo(
         'drainNextRun',
         () => liveness.drainNextRun(),
         async () => {
-          await side.collection('involve_tracking_liveness_runs').deleteMany({});
+          await side
+            .collection('involve_tracking_liveness_runs')
+            .deleteMany({});
           await side.collection('involve_tracking_liveness_runs').insertOne({
             _id: RUN_ID(5),
             kind: 'catalog_sync',
@@ -759,7 +772,9 @@ describeLocalMongo(
         'drainNextRun',
         () => liveness.drainNextRun(),
         async () => {
-          await side.collection('involve_tracking_liveness_runs').deleteMany({});
+          await side
+            .collection('involve_tracking_liveness_runs')
+            .deleteMany({});
           const stale = new Date(STEP_BASE.getTime() - 25 * 60_000);
           await side.collection('involve_tracking_liveness_runs').insertOne({
             _id: RUN_ID(6),
@@ -790,27 +805,30 @@ describeLocalMongo(
           'drainNextRun',
           () => liveness.drainNextRun(),
           async () => {
-          await side.collection('involve_tracking_liveness_runs').deleteMany({});
-          await side.collection('involve_tracking_liveness_runs').insertOne({
-            _id: RUN_ID(8),
-            kind: 'catalog_probe',
-            status: 'queued',
-            total: 0,
-            completed: 0,
-            counts: {},
-            error_code: null,
-            actor_type: 'admin',
-            actor_id: 'recorder-admin',
-            actor_label: 'recorder@example.invalid',
-            country_set: 'all',
-            progressed_at: STEP_BASE,
-            createdAt: STEP_BASE,
-            updatedAt: STEP_BASE,
-          });
+            await side
+              .collection('involve_tracking_liveness_runs')
+              .deleteMany({});
+            await side.collection('involve_tracking_liveness_runs').insertOne({
+              _id: RUN_ID(8),
+              kind: 'catalog_probe',
+              status: 'queued',
+              total: 0,
+              completed: 0,
+              counts: {},
+              error_code: null,
+              actor_type: 'admin',
+              actor_id: 'recorder-admin',
+              actor_label: 'recorder@example.invalid',
+              country_set: 'all',
+              progressed_at: STEP_BASE,
+              createdAt: STEP_BASE,
+              updatedAt: STEP_BASE,
+            });
           },
         );
       } finally {
-        if (prev === undefined) delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
+        if (prev === undefined)
+          delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
         else process.env.TRACKING_LIVENESS_PROBES_ENABLED = prev;
       }
     });
