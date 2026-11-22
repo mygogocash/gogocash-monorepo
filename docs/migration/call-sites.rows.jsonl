@@ -180,7 +180,7 @@
 
 {"module":"shop-links","calls":2,"inTransaction":0}
 
-{"module":"spend","calls":45,"inTransaction":1}
+{"module":"spend","calls":43,"inTransaction":1}
 
 {"module":"sponsor","calls":43,"inTransaction":0}
 

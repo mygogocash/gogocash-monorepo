@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { SpendService } from './spend.service';
+import { createInMemorySpendPorts } from './testing/in-memory-spend-ports';
 
 const USER_ID = '507f1f77bcf86cd799439011';
 
@@ -319,179 +320,16 @@ function makeService(offerNames: string[] = []): {
     categories: unknown[];
   };
 } {
-  const wallets: Array<{ _id: Types.ObjectId; name: string }> = [];
-  const categories: Array<{
-    _id: Types.ObjectId;
-    name: string;
-    type: string;
-  }> = [];
-  const txs: Array<Record<string, unknown>> = [];
-
-  const walletModel = {
-    findOneAndUpdate: jest.fn(
-      async (filter: { user_id: Types.ObjectId; name: string }) => {
-        let row = wallets.find((item) => item.name === filter.name);
-        if (!row) {
-          row = { _id: new Types.ObjectId(), name: filter.name };
-          wallets.push(row);
-        }
-        return row;
-      },
-    ),
-    // `listTxs` resolves each row's wallet_id to its name, the same way it
-    // already resolves category_id.
-    find: jest.fn((filter: { _id?: { $in: Types.ObjectId[] } }) => ({
-      lean: async () => {
-        const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
-        return wallets.filter((row) => ids.has(String(row._id)));
-      },
-    })),
+  const { spend, offers, state } = createInMemorySpendPorts(offerNames);
+  const service = new SpendService(spend, undefined, offers);
+  return {
+    service,
+    created: {
+      txs: state.txs,
+      wallets: state.wallets,
+      categories: state.categories,
+    },
   };
-  const categoryModel = {
-    findOneAndUpdate: jest.fn(
-      async (filter: { name: string; type: string }) => {
-        let row = categories.find(
-          (item) => item.name === filter.name && item.type === filter.type,
-        );
-        if (!row) {
-          row = {
-            _id: new Types.ObjectId(),
-            name: filter.name,
-            type: filter.type,
-          };
-          categories.push(row);
-        }
-        return row;
-      },
-    ),
-    find: jest.fn((filter: { _id?: { $in: Types.ObjectId[] } }) => ({
-      lean: async () => {
-        const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
-        return categories.filter((row) => ids.has(String(row._id)));
-      },
-    })),
-  };
-  const txModel = {
-    // Models the real `{user_id, fingerprint}` unique index. Without this the
-    // fake accepts colliding rows that Mongo would reject, so a fingerprint
-    // that is not unique enough reads as working here and loses rows in prod.
-    create: jest.fn(async (doc: Record<string, unknown>) => {
-      const clash = txs.some(
-        (row) =>
-          String(row.user_id) === String(doc.user_id) &&
-          String(row.fingerprint) === String(doc.fingerprint),
-      );
-      if (clash) {
-        throw Object.assign(new Error('E11000 duplicate key error'), {
-          code: 11000,
-        });
-      }
-      const created = { _id: new Types.ObjectId(), ...doc };
-      txs.push(created);
-      return created;
-    }),
-    find: jest.fn(
-      (filter: {
-        user_id: Types.ObjectId;
-        occurred_on?: string | { $gte: string; $lte: string };
-        amount_minor?: number;
-        source?: { $ne: string };
-      }) => {
-        const matched = txs.filter((row) => {
-          if (String(row.user_id) !== String(filter.user_id)) return false;
-          const on = String(row.occurred_on);
-          if (typeof filter.occurred_on === 'string') {
-            if (on !== filter.occurred_on) return false;
-          } else if (filter.occurred_on) {
-            if (on < filter.occurred_on.$gte || on > filter.occurred_on.$lte) {
-              return false;
-            }
-          }
-          if (
-            typeof filter.amount_minor === 'number' &&
-            row.amount_minor !== filter.amount_minor
-          ) {
-            return false;
-          }
-          if (filter.source?.$ne && row.source === filter.source.$ne) {
-            return false;
-          }
-          return true;
-        });
-        const lean = async () => matched;
-        return {
-          lean,
-          sort: () => ({
-            limit: () => ({ lean }),
-          }),
-        };
-      },
-    ),
-    findOne: jest.fn(
-      (filter: { _id: Types.ObjectId; user_id: Types.ObjectId }) => ({
-        lean: async () =>
-          txs.find(
-            (row) =>
-              String(row._id) === String(filter._id) &&
-              String(row.user_id) === String(filter.user_id),
-          ) ?? null,
-      }),
-    ),
-    updateOne: jest.fn(
-      async (
-        filter: { _id: Types.ObjectId; user_id: Types.ObjectId },
-        update: { $set: Record<string, unknown> },
-      ) => {
-        const row = txs.find(
-          (item) =>
-            String(item._id) === String(filter._id) &&
-            String(item.user_id) === String(filter.user_id),
-        );
-        if (!row) return { matchedCount: 0 };
-        Object.assign(row, update.$set);
-        return { matchedCount: 1 };
-      },
-    ),
-    deleteOne: jest.fn(
-      async (filter: { _id: Types.ObjectId; user_id: Types.ObjectId }) => {
-        const index = txs.findIndex(
-          (item) =>
-            String(item._id) === String(filter._id) &&
-            String(item.user_id) === String(filter.user_id),
-        );
-        if (index < 0) return { deletedCount: 0 };
-        txs.splice(index, 1);
-        return { deletedCount: 1 };
-      },
-    ),
-  };
-
-  // Only the chain matchMissedCashback actually calls: find().select().limit().lean()
-  const offerModel = {
-    find: jest.fn(() => ({
-      select: () => ({
-        sort: () => ({
-          limit: () => ({
-            // Returned in the order given, so a test can put the row an
-            // unordered scan used to reach first at the front on purpose.
-            lean: async () =>
-              offerNames.map((offer_name, index) => ({
-                offer_name,
-                merchant_id: index + 1,
-              })),
-          }),
-        }),
-      }),
-    })),
-  };
-  const service = new SpendService(
-    walletModel as never,
-    categoryModel as never,
-    txModel as never,
-    undefined,
-    offerNames.length ? (offerModel as never) : undefined,
-  );
-  return { service, created: { txs, wallets, categories } };
 }
 
 const OTHER_USER_ID = '507f1f77bcf86cd799439012';

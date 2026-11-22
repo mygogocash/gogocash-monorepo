@@ -1,6 +1,5 @@
-import { Types } from 'mongoose';
-
 import { SpendService } from './spend.service';
+import { createInMemorySpendPorts } from './testing/in-memory-spend-ports';
 
 const USER_ID = '507f1f77bcf86cd799439011';
 
@@ -116,115 +115,13 @@ describe('SpendService summary > cashback and missed offers', () => {
 function makeService(
   options: { offers?: Array<Record<string, unknown>> } = {},
 ): { service: SpendService } {
-  const wallets: Array<{ _id: Types.ObjectId; name: string }> = [];
-  const categories: Array<{
-    _id: Types.ObjectId;
-    name: string;
-    type: string;
-  }> = [];
-  const txs: Array<Record<string, unknown>> = [];
-
-  const walletModel = {
-    findOneAndUpdate: jest.fn(
-      async (filter: { user_id: Types.ObjectId; name: string }) => {
-        let row = wallets.find((item) => item.name === filter.name);
-        if (!row) {
-          row = { _id: new Types.ObjectId(), name: filter.name };
-          wallets.push(row);
-        }
-        return row;
-      },
-    ),
-    // `listTxs` resolves each row's wallet_id to its name, the same way it
-    // already resolves category_id.
-    find: jest.fn((filter: { _id?: { $in: Types.ObjectId[] } }) => ({
-      lean: async () => {
-        const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
-        return wallets.filter((row) => ids.has(String(row._id)));
-      },
-    })),
-  };
-  const categoryModel = {
-    findOneAndUpdate: jest.fn(
-      async (filter: { name: string; type: string }) => {
-        let row = categories.find(
-          (item) => item.name === filter.name && item.type === filter.type,
-        );
-        if (!row) {
-          row = {
-            _id: new Types.ObjectId(),
-            name: filter.name,
-            type: filter.type,
-          };
-          categories.push(row);
-        }
-        return row;
-      },
-    ),
-    find: jest.fn((filter: { _id?: { $in: Types.ObjectId[] } }) => ({
-      lean: async () => {
-        const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
-        return categories.filter((row) => ids.has(String(row._id)));
-      },
-    })),
-  };
-  const txModel = {
-    create: jest.fn(async (doc: Record<string, unknown>) => {
-      const created = { _id: new Types.ObjectId(), ...doc };
-      txs.push(created);
-      return created;
-    }),
-    find: jest.fn(
-      (filter: {
-        user_id: Types.ObjectId;
-        occurred_on?: string | { $gte: string; $lte: string };
-        amount_minor?: number;
-        source?: { $ne: string };
-      }) => {
-        const matched = txs.filter((row) => {
-          if (String(row.user_id) !== String(filter.user_id)) return false;
-          const on = String(row.occurred_on);
-          if (typeof filter.occurred_on === 'string') {
-            if (on !== filter.occurred_on) return false;
-          } else if (filter.occurred_on) {
-            if (on < filter.occurred_on.$gte || on > filter.occurred_on.$lte) {
-              return false;
-            }
-          }
-          if (
-            typeof filter.amount_minor === 'number' &&
-            row.amount_minor !== filter.amount_minor
-          ) {
-            return false;
-          }
-          if (filter.source?.$ne && row.source === filter.source.$ne) {
-            return false;
-          }
-          return true;
-        });
-        const lean = async () => matched;
-        return { lean, sort: () => ({ limit: () => ({ lean }) }) };
-      },
-    ),
-  };
-  const offerModel = options.offers
-    ? {
-        find: jest.fn(() => ({
-          select: () => ({
-            sort: () => ({
-              limit: () => ({ lean: async () => options.offers }),
-            }),
-          }),
-        })),
-      }
-    : undefined;
-
-  const service = new SpendService(
-    walletModel as never,
-    categoryModel as never,
-    txModel as never,
-    undefined,
-    offerModel as never,
-  );
+  const offerNames =
+    options.offers?.map((row) => String(row.offer_name ?? '')) ?? [];
+  const { spend, offers } = createInMemorySpendPorts(offerNames);
+  if (options.offers?.length) {
+    const offerPort = offers!;
+    offerPort.listActiveOffersForMatch = jest.fn(async () => options.offers!);
+  }
+  const service = new SpendService(spend, undefined, offers);
   return { service };
 }

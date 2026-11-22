@@ -14,6 +14,8 @@ import {
 } from './spend.controller';
 import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
+import { SPEND_MISSED_CASHBACK_OFFER_PORT_PROVIDER } from './spend-missed-cashback-offer.mongo.adapter';
+import { SPEND_PORT_PROVIDER } from './spend.mongo.adapter';
 import { SpendService } from './spend.service';
 import {
   SpendBankConnection,
@@ -53,6 +55,8 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
   ],
   controllers: [SpendController, SpendBankLinkCallbackController],
   providers: [
+    SPEND_PORT_PROVIDER,
+    SPEND_MISSED_CASHBACK_OFFER_PORT_PROVIDER,
     SpendService,
     SpendImportService,
     SpendBankLinkService,

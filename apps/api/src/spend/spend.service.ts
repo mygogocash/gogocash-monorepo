@@ -5,18 +5,15 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import type { SpendTxSource } from '@gogocash/contracts';
 
 import { spendRowFingerprint } from './mappers/parse-spend-file';
-import { SpendCategory } from './schemas/spend-category.schema';
-import { SpendTx } from './schemas/spend-tx.schema';
-import { SpendWallet } from './schemas/spend-wallet.schema';
+import { SpendMissedCashbackOfferPort } from './spend-missed-cashback-offer.port';
+import { SpendPort } from './spend.port';
 
 export type UpdateSpendTxInput = {
   amount_minor?: number;
@@ -76,16 +73,10 @@ export class SpendService {
   private readonly logger = new Logger(SpendService.name);
 
   constructor(
-    @InjectModel(SpendWallet.name)
-    private readonly walletModel: Model<SpendWallet>,
-    @InjectModel(SpendCategory.name)
-    private readonly categoryModel: Model<SpendCategory>,
-    @InjectModel(SpendTx.name)
-    private readonly txModel: Model<SpendTx>,
+    private readonly spend: SpendPort,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional()
-    @InjectModel(Offer.name)
-    private readonly offerModel?: Model<Offer>,
+    private readonly missedCashbackOffers?: SpendMissedCashbackOfferPort,
   ) {}
 
   /**
@@ -106,16 +97,7 @@ export class SpendService {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
     const txOid = new Types.ObjectId(txId);
-    const existing = (await this.txModel
-      .findOne({ _id: txOid, user_id: userOid })
-      .lean()) as {
-      source?: string;
-      type?: string;
-      category?: string;
-      merchant?: string;
-      note?: string;
-      tags?: string[];
-    } | null;
+    const existing = await this.spend.findTxForMember(userOid, txOid);
     if (!existing) {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
@@ -147,21 +129,11 @@ export class SpendService {
       const categoryName = patch.category.trim() || 'Other';
       const categoryType = existing.type === 'income' ? 'income' : 'expense';
       // Same upsert as adding: a name the member types becomes theirs.
-      const category = await this.categoryModel.findOneAndUpdate(
-        { user_id: userOid, name: categoryName, type: categoryType },
-        {
-          $setOnInsert: {
-            user_id: userOid,
-            name: categoryName,
-            type: categoryType,
-            source: 'manual',
-          },
-        },
-        { upsert: true, returnDocument: 'after' },
+      const category = await this.spend.upsertCategoryForTx(
+        userOid,
+        categoryName,
+        categoryType,
       );
-      if (!category) {
-        throw new Error('spend category upsert failed');
-      }
       set.category = categoryName;
       set.category_id = category._id;
     }
@@ -191,10 +163,7 @@ export class SpendService {
     }
 
     if (Object.keys(set).length > 0) {
-      await this.txModel.updateOne(
-        { _id: txOid, user_id: userOid },
-        { $set: set },
-      );
+      await this.spend.updateTxFields(userOid, txOid, set);
     }
     return { id: txId };
   }
@@ -206,11 +175,8 @@ export class SpendService {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
     const txOid = new Types.ObjectId(txId);
-    const result = await this.txModel.deleteOne({
-      _id: txOid,
-      user_id: userOid,
-    });
-    if ((result?.deletedCount ?? 0) === 0) {
+    const deleted = await this.spend.deleteTxForMember(userOid, txOid);
+    if (deleted === 0) {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
     return { id: txId };
@@ -225,10 +191,9 @@ export class SpendService {
    * most likely looking for.
    */
   async listCategories(userId: string): Promise<SpendCategoryView[]> {
-    const rows = await this.categoryModel
-      .find({ user_id: new Types.ObjectId(userId) })
-      .sort({ createdAt: -1 })
-      .lean();
+    const rows = await this.spend.listCategoriesNewestFirst(
+      new Types.ObjectId(userId),
+    );
     return rows.map((row) => ({
       name: row.name,
       type: row.type,
@@ -264,34 +229,20 @@ export class SpendService {
     if (input.emoji !== undefined) set.emoji = input.emoji;
     if (input.hue !== undefined) set.hue = input.hue;
 
-    const row = await this.categoryModel
-      .findOneAndUpdate(
-        {
-          user_id: new Types.ObjectId(userId),
-          name: input.name,
-          type: input.type,
-        },
-        { $set: set, $setOnInsert: { user_id: new Types.ObjectId(userId) } },
-        // `returnDocument`, not the deprecated `new` boolean — swept for by
-        // `mongoose-return-document`.
-        { returnDocument: 'after', upsert: true },
-      )
-      .lean();
-    if (!row) {
-      throw new Error('spend category upsert failed');
-    }
+    const userOid = new Types.ObjectId(userId);
+    const row = await this.spend.upsertCategoryManage(
+      userOid,
+      input.name,
+      input.type,
+      set,
+    );
     return { name: row.name, type: row.type, emoji: row.emoji, hue: row.hue };
   }
 
   async summary(userId: string, month: string) {
     const userOid = new Types.ObjectId(userId);
     const { start, end } = monthBounds(month);
-    const txs = await this.txModel
-      .find({
-        user_id: userOid,
-        occurred_on: { $gte: start, $lte: end },
-      })
-      .lean();
+    const txs = await this.spend.listTxsInMonth(userOid, start, end);
     const expense = txs
       .filter((row) => row.type === 'expense')
       .reduce((sum, row) => sum + row.amount_minor, 0);
@@ -333,9 +284,7 @@ export class SpendService {
     const categoryIds = [...pieMap.keys(), ...pieInMap.keys()].map(
       (id) => new Types.ObjectId(id),
     );
-    const categories = categoryIds.length
-      ? await this.categoryModel.find({ _id: { $in: categoryIds } }).lean()
-      : [];
+    const categories = await this.spend.findCategoriesByIds(categoryIds);
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
     );
@@ -396,9 +345,9 @@ export class SpendService {
    * costs; an aggregation pipeline would be the answer if that stops being true.
    */
   async listMonths(userId: string): Promise<SpendMonthTotals[]> {
-    const txs = await this.txModel
-      .find({ user_id: new Types.ObjectId(userId) })
-      .lean();
+    const txs = await this.spend.listAllTxsForMember(
+      new Types.ObjectId(userId),
+    );
 
     const byMonth = new Map<string, SpendMonthTotals>();
     for (const row of txs) {
@@ -420,22 +369,11 @@ export class SpendService {
   async listTxs(userId: string, month: string) {
     const userOid = new Types.ObjectId(userId);
     const { start, end } = monthBounds(month);
-    const txs = await this.txModel
-      .find({
-        user_id: userOid,
-        occurred_on: { $gte: start, $lte: end },
-      })
-      .sort({ occurred_on: -1, _id: -1 })
-      .limit(200)
-      .lean();
-    const categoryIds = [...new Set(txs.map((row) => String(row.category_id)))];
-    const categories = categoryIds.length
-      ? await this.categoryModel
-          .find({
-            _id: { $in: categoryIds.map((id) => new Types.ObjectId(id)) },
-          })
-          .lean()
-      : [];
+    const txs = await this.spend.listTxsInMonthPage(userOid, start, end, 200);
+    const categoryIds = [...new Set(txs.map((row) => row.category_id))].filter(
+      (id) => Types.ObjectId.isValid(String(id)),
+    );
+    const categories = await this.spend.findCategoriesByIds(categoryIds);
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
     );
@@ -458,11 +396,9 @@ export class SpendService {
        * place falls back to Cash below, which is what `addTx` defaults to.
        */
     ].filter((id) => Types.ObjectId.isValid(id));
-    const wallets = walletIds.length
-      ? await this.walletModel
-          .find({ _id: { $in: walletIds.map((id) => new Types.ObjectId(id)) } })
-          .lean()
-      : [];
+    const wallets = await this.spend.findWalletsByIds(
+      walletIds.map((id) => new Types.ObjectId(id)),
+    );
     const walletById = new Map(
       wallets.map((row) => [String(row._id), row.name]),
     );
@@ -494,36 +430,13 @@ export class SpendService {
     const userOid = new Types.ObjectId(userId);
     const walletName = input.wallet_name?.trim() || 'Cash';
     const categoryName = input.category.trim() || 'Other';
-    const wallet = await this.walletModel.findOneAndUpdate(
-      { user_id: userOid, name: walletName },
-      {
-        $setOnInsert: {
-          user_id: userOid,
-          name: walletName,
-          kind: 'cash',
-          currency: 'THB',
-          source: 'manual',
-          import_id: null,
-        },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
+    const wallet = await this.spend.upsertWalletOnAdd(userOid, walletName);
     const categoryType = input.type === 'income' ? 'income' : 'expense';
-    const category = await this.categoryModel.findOneAndUpdate(
-      { user_id: userOid, name: categoryName, type: categoryType },
-      {
-        $setOnInsert: {
-          user_id: userOid,
-          name: categoryName,
-          type: categoryType,
-          source: 'manual',
-        },
-      },
-      { upsert: true, returnDocument: 'after' },
+    const category = await this.spend.upsertCategoryForTx(
+      userOid,
+      categoryName,
+      categoryType,
     );
-    if (!wallet || !category) {
-      throw new Error('spend wallet or category upsert failed');
-    }
     const source: SpendTxSource =
       input.source === 'autolog' ? 'autolog' : 'manual';
     const merchant = input.merchant ?? '';
@@ -564,7 +477,7 @@ export class SpendService {
         ? `manual:${new Types.ObjectId().toHexString()}`
         : spendRowFingerprint(source, row);
     try {
-      const created = await this.txModel.create({
+      const created = await this.spend.createTx({
         user_id: userOid,
         wallet_id: wallet._id,
         category_id: category._id,
@@ -594,10 +507,11 @@ export class SpendService {
         });
       return { id: String(created._id), duplicate: false };
     } catch (error) {
-      if (!isDuplicateKey(error)) throw error;
-      const existing = await this.txModel
-        .findOne({ user_id: userOid, fingerprint })
-        .lean();
+      if (!(error instanceof DuplicateKeyError)) throw error;
+      const existing = await this.spend.findTxByFingerprint(
+        userOid,
+        fingerprint,
+      );
       return { id: String(existing?._id ?? fingerprint), duplicate: true };
     }
   }
@@ -608,14 +522,11 @@ export class SpendService {
     amountMinor: number,
     merchant: string,
   ): Promise<string | null> {
-    const candidates = await this.txModel
-      .find({
-        user_id: userOid,
-        occurred_on: occurredOn,
-        amount_minor: amountMinor,
-        source: { $ne: 'autolog' },
-      })
-      .lean();
+    const candidates = await this.spend.findImportedDupCandidates(
+      userOid,
+      occurredOn,
+      amountMinor,
+    );
     const needle = normalizeMerchant(merchant);
     const hit = candidates.find(
       (row) => normalizeMerchant(String(row.merchant ?? '')) === needle,
@@ -627,7 +538,7 @@ export class SpendService {
     merchants: string[],
   ): Promise<Map<string, { href: string; offer_name: string }>> {
     const found = new Map<string, { href: string; offer_name: string }>();
-    if (!this.offerModel) return found;
+    if (!this.missedCashbackOffers) return found;
     /*
      * Keyed by the normalized name the callers look rows up by, but carrying
      * the words, which normalizing throws away and matching needs.
@@ -654,18 +565,7 @@ export class SpendService {
      * and the affiliate mint already use, and it documents precisely why
      * `status` must stay a `$nin`.
      */
-    const offers = await this.offerModel
-      .find({ ...ACTIVE_OFFER_FILTER })
-      .select({ offer_name: 1, merchant_id: 1 })
-      /*
-       * An unsorted read with a cap is an arbitrary 2000 rows: a brand could be
-       * inside the window one month and outside it the next, so a member's hint
-       * appeared and vanished with nothing about their spending having changed.
-       * `_id` is index-backed and never reshuffles.
-       */
-      .sort({ _id: 1 })
-      .limit(2000)
-      .lean();
+    const offers = await this.missedCashbackOffers.listActiveOffersForMatch();
     /*
      * Scored, then chosen — not "whichever row the scan reached first".
      *
@@ -798,15 +698,6 @@ function normalizeMerchant(value: string): string {
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[^a-z0-9\u0e00-\u0e7f]+/g, '');
-}
-
-function isDuplicateKey(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: number }).code === 11000
-  );
 }
 
 function monthBounds(month: string): { start: string; end: string } {
