@@ -1,14 +1,14 @@
 {
   "request": {
     "method": "GET",
-    "path": "/gototrack/merchants?country=THAILAND"
+    "path": "/gototrack/merchants?country=sg"
   },
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "831",
+      "content-length": "829",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"33f-t3P0hAVETA6sEy09nAzbmgklnWc\"",
+      "etag": "W/\"33d-2FcieshIXtGuRKc7zLB1EJvBKoE\"",
       "x-powered-by": "Express"
     },
     "body": [
@@ -32,6 +32,23 @@
         "enabled": true
       },
       {
+        "merchant_id": "merchant-lazada",
+        "merchant_name": "Lazada",
+        "brand_id": "brand-lazada",
+        "brand_slug": "lazada",
+        "android_packages": [],
+        "domains": [
+          "lazada.co.th"
+        ],
+        "cashback_rate": "5%",
+        "affiliate_network": "involve",
+        "supported_platforms": [
+          "android",
+          "web"
+        ],
+        "enabled": true
+      },
+      {
         "merchant_id": "merchant-manual-review",
         "merchant_name": "Manual Review Shop",
         "brand_id": "brand-manual",
@@ -44,24 +61,6 @@
         "affiliate_network": "involve",
         "supported_platforms": [
           "android"
-        ],
-        "enabled": true
-      },
-      {
-        "merchant_id": "offer-involve-5042",
-        "merchant_name": "Lazada Extra",
-        "brand_slug": "lazada-extra",
-        "android_packages": [],
-        "domains": [
-          "lazada.co.th"
-        ],
-        "cashback_rate": "5%",
-        "affiliate_network": "involve",
-        "supported_platforms": [
-          "android",
-          "ios",
-          "web",
-          "line"
         ],
         "enabled": true
       }
@@ -125,7 +124,7 @@
                 {
                   "countries_iso": {
                     "$in": [
-                      "TH",
+                      "SG",
                       "INTERNATIONAL",
                       "GLOBAL"
                     ]

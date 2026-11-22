@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { Global, Module } from '@nestjs/common';
 import { Types, type Connection } from 'mongoose';
 import request from 'supertest';
@@ -27,6 +30,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 
 import { GototrackModule } from './gototrack.module';
+import { normalizeCatalogCountry } from './gototrack.service';
 import { GototrackUserSettingsSchema } from './schemas/gototrack-user-settings.schema';
 
 /**
@@ -243,6 +247,21 @@ describeLocalMongo(
           confidence_threshold: 0.75,
         },
         {
+          merchant_id: 'merchant-lazada',
+          brand_id: 'brand-lazada',
+          brand_slug: 'lazada',
+          merchant_name: 'Lazada',
+          android_packages: [],
+          domains: ['lazada.co.th'],
+          offer_id: 5042,
+          network_merchant_id: 104001,
+          cashback_rate: '5%',
+          affiliate_network: 'involve',
+          supported_platforms: ['android', 'web'],
+          enabled: true,
+          confidence_threshold: 0.75,
+        },
+        {
           merchant_id: 'merchant-manual-review',
           brand_id: 'brand-manual',
           brand_slug: 'manual-review',
@@ -286,6 +305,22 @@ describeLocalMongo(
           cashback_allowed: true,
           countries_iso: ['TH'],
           commission_store: '5%',
+          product_type: [],
+        },
+        {
+          _id: OID(111),
+          source: 'involve',
+          offer_id: 5044,
+          merchant_id: 104002,
+          offer_name: 'Shopee Alt Programme',
+          offer_name_display: 'Shopee',
+          preview_url: 'https://shopee.sg/shop',
+          status: 'approved',
+          disabled: false,
+          partner_availability: 'available',
+          cashback_allowed: true,
+          countries_iso: ['TH', 'SG'],
+          commission_store: '4%',
           product_type: [],
         },
       ]);
@@ -634,7 +669,7 @@ describeLocalMongo(
         '56-detect-browser-url-match',
         post('/gototrack/detect', {
           method: 'browser_url',
-          url: 'https://www.shopee.co.th/product/123',
+          url: 'https://www.lazada.co.th/product/123',
           observedAt: '2099-11-15T05:06:10.000Z',
           platform: 'android',
         }),
@@ -679,7 +714,11 @@ describeLocalMongo(
       ['61-merchants-catalog-default-country', get('/gototrack/merchants')],
       [
         '62-merchants-catalog-malformed-country',
-        get('/gototrack/merchants?country=THAILAND'),
+        get('/gototrack/merchants?country=sg'),
+      ],
+      [
+        '72-settings-post-enabled-only',
+        post('/gototrack/settings', { enabled: false }),
       ],
       [
         '63-merchants-search-empty-query',
@@ -701,7 +740,42 @@ describeLocalMongo(
           platform: 'android',
         }),
       ],
+      [
+        '70-activate-duplicate-key-e11000-409',
+        post('/gototrack/activate', {
+          merchantId: 'merchant-shopee',
+          source: 'gototrack',
+          detectionEventId: OID(520).toHexString(),
+        }),
+      ],
     ];
+
+    type CommandRow = { op?: string; collection?: string };
+
+    const findCommandIndexes = (
+      commands: unknown[],
+      collection: string,
+    ): number => {
+      const index = commands.findIndex(
+        (row) =>
+          typeof row === 'object' &&
+          row !== null &&
+          (row as CommandRow).op === 'find' &&
+          (row as CommandRow).collection === collection,
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      return index;
+    };
+
+    const assertFindOrder = (
+      commands: unknown[],
+      first: string,
+      second: string,
+    ): void => {
+      const firstAt = findCommandIndexes(commands, first);
+      const secondAt = findCommandIndexes(commands, second);
+      expect(firstAt).toBeLessThan(secondAt);
+    };
 
     const assertTtlIndex = async (
       collection: string,
@@ -897,6 +971,19 @@ describeLocalMongo(
         await seedMatchedDetection(514);
         createAffiliate.mockRejectedValueOnce(involveUpstreamError(502));
       }
+      let duplicateCreateSpy: jest.SpyInstance | undefined;
+      if (name === '70-activate-duplicate-key-e11000-409') {
+        await seedMatchedDetection(520);
+        duplicateCreateSpy = jest
+          .spyOn(connection().model('GototrackActivationEvent'), 'create')
+          .mockImplementation(() =>
+            Promise.reject(
+              Object.assign(new Error('duplicate key on activation insert'), {
+                code: 11000,
+              }),
+            ),
+          );
+      }
       if (name === '50-settings-update-gate-off') {
         process.env.GOGOTRACK_ENABLED = 'false';
       }
@@ -1010,6 +1097,7 @@ describeLocalMongo(
       try {
         await replay(name, req);
       } finally {
+        duplicateCreateSpy?.mockRestore();
         if (
           name === '06-detect-gate-off' ||
           name === '41-activate-gate-off' ||
@@ -1023,6 +1111,52 @@ describeLocalMongo(
     }
 
     it.each(STEPS)('%s', async (name, req) => runStep(name, req));
+
+    it('probe-contract-catalog-country-uppercase (P15)', () => {
+      expect(normalizeCatalogCountry('sg')).toBe('SG');
+      expect(normalizeCatalogCountry('th')).toBe('TH');
+    });
+
+    it('probe-contract-catalog-mapped-offer-excluded (P28)', async () => {
+      jest.setSystemTime(STEP_CLOCK);
+      const { body } = await request(server())
+        .get('/gototrack/merchants?country=TH')
+        .expect(200);
+      const expected = (
+        JSON.parse(
+          readFileSync(
+            path.join(
+              __dirname,
+              '../test-support/recorded/gototrack/64-merchants-catalog-second-offer.json',
+            ),
+            'utf8',
+          ),
+        ) as { response: { body: Array<{ merchant_id?: string }> } }
+      ).response.body.map((row) => row.merchant_id);
+      const live = (body as Array<{ merchant_id?: string }>).map(
+        (row) => row.merchant_id,
+      );
+      expect(live.sort()).toEqual([...expected].sort());
+    });
+
+    it('71-parallel-promise-all-read-order', async () => {
+      jest.setSystemTime(STEP_CLOCK);
+      const commands = mongoCommandLog(connRef, WATCHED);
+      await commands.begin();
+      await request(server()).get('/gototrack/merchants?country=TH').expect(200);
+      assertFindOrder(
+        await commands.end(),
+        'gogosense_merchants',
+        'offers',
+      );
+      await commands.begin();
+      await request(server()).get('/gototrack/timeline').expect(200);
+      assertFindOrder(
+        await commands.end(),
+        'gogosense_detection_events',
+        'gogosense_activation_events',
+      );
+    });
 
     it('31-merchants-catalog-store-failure', () =>
       storeDown(

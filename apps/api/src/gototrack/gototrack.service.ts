@@ -39,7 +39,7 @@ import { GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS } from './schemas/gototrack-de
 import { GOTOTRACK_SCREENSHOT_JOB_RETENTION_HOURS } from './schemas/gototrack-screenshot-job.schema';
 
 /** ISO-2 market for the GoGoTrack catalogue; Thailand when absent or malformed. */
-function normalizeCatalogCountry(country: string | undefined): string {
+export function normalizeCatalogCountry(country: string | undefined): string {
   const value = country?.trim() ?? '';
   return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';
 }
