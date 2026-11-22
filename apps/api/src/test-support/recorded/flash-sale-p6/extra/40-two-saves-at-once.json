@@ -1,0 +1,15 @@
+{
+  "statuses": [
+    201,
+    409
+  ],
+  "storedCount": 1,
+  "winnerIsOneOfTheTwoTitles": true,
+  "loserNamesTheWinner": true,
+  "lockRev": [
+    1
+  ],
+  "activityActions": [
+    "flash_sale.created"
+  ]
+}
