@@ -58,7 +58,7 @@ const PROBES = [
     file: 'src/gototrack/gototrack.service.ts',
     mutate: (s) =>
       s.replace(
-        '    if (settings?.enabled !== true) {\n      throw new BadRequestException(\'GoGoTrack tracking is disabled\');\n    }\n    const mintIdentity = await this.resolveMintIdentity(request.merchantId);',
+        "    if (settings?.enabled !== true) {\n      throw new BadRequestException('GoGoTrack tracking is disabled');\n    }\n    const mintIdentity = await this.resolveMintIdentity(request.merchantId);",
         '    const mintIdentity = await this.resolveMintIdentity(request.merchantId);',
       ),
     expect: ['42-activate-consent-off'],
@@ -79,7 +79,7 @@ const PROBES = [
     mutate: (s) =>
       s.replace(
         "    if (!merchant) {\n      throw new BadRequestException('Unknown or disabled GoGoTrack merchant');\n    }",
-        '    if (false) {\n      throw new BadRequestException(\'Unknown or disabled GoGoTrack merchant\');\n    }',
+        "    if (false) {\n      throw new BadRequestException('Unknown or disabled GoGoTrack merchant');\n    }",
       ),
     expect: ['43-activate-unknown-merchant'],
   },
@@ -89,7 +89,7 @@ const PROBES = [
     mutate: (s) =>
       s.replace(
         "    if (!merchant.offer_id || !merchant.network_merchant_id) {\n      throw new BadRequestException(\n        'GoGoTrack merchant is not activatable yet',\n      );\n    }",
-        '    if (false) {\n      throw new BadRequestException(\n        \'GoGoTrack merchant is not activatable yet\',\n      );\n    }',
+        "    if (false) {\n      throw new BadRequestException(\n        'GoGoTrack merchant is not activatable yet',\n      );\n    }",
       ),
     expect: ['44-activate-merchant-not-activatable'],
   },
@@ -98,8 +98,8 @@ const PROBES = [
     file: 'src/gototrack/gototrack.service.ts',
     mutate: (s) =>
       s.replace(
-        '    if (!detectionEvent) {\n      throw new BadRequestException(\n        \'Invalid GoGoTrack detection event for activation\',\n      );\n    }',
-        '    if (false) {\n      throw new BadRequestException(\n        \'Invalid GoGoTrack detection event for activation\',\n      );\n    }',
+        "    if (!detectionEvent) {\n      throw new BadRequestException(\n        'Invalid GoGoTrack detection event for activation',\n      );\n    }",
+        "    if (false) {\n      throw new BadRequestException(\n        'Invalid GoGoTrack detection event for activation',\n      );\n    }",
       ),
     expect: ['45-activate-bad-detection-id'],
   },
@@ -147,7 +147,10 @@ const PROBES = [
     id: 'P14',
     file: 'src/gototrack/gototrack.service.ts',
     mutate: (s) =>
-      s.replace("  return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';", "  return 'SG';"),
+      s.replace(
+        "  return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';",
+        "  return 'SG';",
+      ),
     expect: ['61-merchants-catalog-default-country'],
   },
   {
@@ -155,8 +158,8 @@ const PROBES = [
     file: 'src/gototrack/gototrack.service.ts',
     mutate: (s) =>
       s.replace(
-        '  return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : \'TH\';',
-        '  return /^[A-Za-z]{2}$/.test(value) ? value : \'TH\';',
+        "  return /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : 'TH';",
+        "  return /^[A-Za-z]{2}$/.test(value) ? value : 'TH';",
       ),
     expect: [
       '62-merchants-catalog-malformed-country',
@@ -166,8 +169,7 @@ const PROBES = [
   {
     id: 'P16',
     file: 'src/gototrack/gototrack.service.ts',
-    mutate: (s) =>
-      s.replace('.sort({ observed_at: -1 })', '.sort({})'),
+    mutate: (s) => s.replace('.sort({ observed_at: -1 })', '.sort({})'),
     expect: ['65-timeline-two-detections-sort'],
   },
   {
@@ -207,8 +209,7 @@ const PROBES = [
   {
     id: 'P21',
     file: 'src/gototrack/gototrack.service.ts',
-    mutate: (s) =>
-      s.replace('textMatch ? 0.8 : 0', 'textMatch ? 0.5 : 0'),
+    mutate: (s) => s.replace('textMatch ? 0.8 : 0', 'textMatch ? 0.5 : 0'),
     expect: ['57-detect-notification-match'],
   },
   {
@@ -247,7 +248,7 @@ const PROBES = [
     mutate: (s) =>
       s.replace(
         ".replace(/\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b/gi, '[redacted-email]')",
-        "/* probe redaction disabled */",
+        '/* probe redaction disabled */',
       ),
     expect: ['60-detect-notification-email-redaction'],
   },
@@ -256,7 +257,7 @@ const PROBES = [
     file: 'src/gototrack/gototrack.service.ts',
     mutate: (s) =>
       s.replace(
-        '      .filter((merchant) => {\n        const name = (merchant.merchant_name ?? \'\').trim().toLowerCase();\n        if (listedNames.has(name)) return false;\n        listedNames.add(name);\n        return true;\n      });',
+        "      .filter((merchant) => {\n        const name = (merchant.merchant_name ?? '').trim().toLowerCase();\n        if (listedNames.has(name)) return false;\n        listedNames.add(name);\n        return true;\n      });",
         '.filter(() => true);',
       ),
     expect: ['64-merchants-catalog-second-offer'],
@@ -284,15 +285,17 @@ const PROBES = [
   {
     id: 'P30',
     file: 'src/gototrack/gototrack-agent.service.ts',
-    mutate: (s) =>
-      s.replace("method: 'manual'", "method: 'android_package'"),
+    mutate: (s) => s.replace("method: 'manual'", "method: 'android_package'"),
     expect: ['14-agent-match-merchant'],
   },
   {
     id: 'P31',
     file: 'src/gototrack/gototrack-agent.service.ts',
     mutate: (s) =>
-      s.replace("        ? 'expired'\n        : 'active';", "        ? 'active'\n        : 'active';"),
+      s.replace(
+        "        ? 'expired'\n        : 'active';",
+        "        ? 'active'\n        : 'active';",
+      ),
     expect: ['67-agent-timeline-expired-status'],
   },
   {
@@ -352,10 +355,11 @@ function write(rel, body) {
 
 function runSuite() {
   try {
-    const out = execSync(
-      `npm run test:mongo -w gogocash-api -- ${spec}`,
-      { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '1' } },
-    );
+    const out = execSync(`npm run test:mongo -w gogocash-api -- ${spec}`, {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, CI: '1' },
+    });
     return { ok: true, out };
   } catch (error) {
     return { ok: false, out: `${error.stdout ?? ''}${error.stderr ?? ''}` };

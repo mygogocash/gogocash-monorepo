@@ -12,10 +12,10 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 181 (147 in `apps/api/scripts`, 34 in `scripts`) |
+| Files that name MongoDB | 183 (149 in `apps/api/scripts`, 34 in `scripts`) |
 | Keep and port | 181 (54 read only, 127 that write) |
 | Retire (proposed) | 0 |
-| Ask | 0 |
+| Ask | 2 |
 
 ## Size of the port
 
@@ -121,6 +121,8 @@ ask rows are not in this estimate.
 | `apps/api/scripts/count-mixed-object-id-strings.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/count-sign-in-field-non-strings.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/generate-legacy-reward-evidence.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, package script. |
+| `apps/api/scripts/gototrack-recorded-isolation.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
+| `apps/api/scripts/gototrack-recorded-probes.mjs` | ask | yes (write method) | Nothing in the repo names it, and its name does not say. |
 | `apps/api/scripts/ingest-impact-active-offers.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/inventory-stored-media.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/map-gototrack-merchants.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, another script, package script. |
@@ -170,7 +172,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/migrate-tracking-tap-indexes.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/migrate-user-identity-index.ts` | keep-and-port | yes (write method) | Named by: package script. |
 | `apps/api/scripts/migrate-withdraw-method-account-digits.ts` | keep-and-port | yes (write method) | Named by: API source or test. |
-| `apps/api/scripts/migrate-withdraw-method-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
+| `apps/api/scripts/migrate-withdraw-method-index.ts` | keep-and-port | yes (write method) | Named by: API source or test, document, package script. |
 | `apps/api/scripts/minimise-usermycashbacks.ts` | keep-and-port | yes (write method) | Named by: API source or test, document, package script. |
 | `apps/api/scripts/operate-quest-conversion-score.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, package script. |
 | `apps/api/scripts/policy-category-integrity-migration.cjs` | keep-and-port | yes (write method) | Named by: API source or test, document, list, skill. |

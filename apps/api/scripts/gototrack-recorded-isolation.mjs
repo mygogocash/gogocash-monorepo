@@ -7,7 +7,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '../../..');
-const specPath = path.join(root, 'apps/api/src/gototrack/gototrack.recorded.mongo.spec.ts');
+const specPath = path.join(
+  root,
+  'apps/api/src/gototrack/gototrack.recorded.mongo.spec.ts',
+);
 const spec = 'src/gototrack/gototrack.recorded.mongo.spec.ts';
 const text = readFileSync(specPath, 'utf8');
 
