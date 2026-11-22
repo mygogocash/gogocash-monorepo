@@ -85,12 +85,3 @@ export class TrackingLivenessInflightJobError extends Error {
     }
   }
 }
-
-export function isDuplicateKeyError(err: unknown): boolean {
-  return (
-    !!err &&
-    typeof err === 'object' &&
-    'code' in err &&
-    (err as { code?: number }).code === 11000
-  );
-}
