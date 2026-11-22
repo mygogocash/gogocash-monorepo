@@ -80,6 +80,18 @@ class MemoryModel {
   create(doc: Doc): Promise<Doc> {
     if (this.fail === 'create')
       return Promise.reject(new Error('gototrack create down'));
+    const eventId = doc.detection_event_id;
+    if (
+      typeof eventId === 'string' &&
+      this.docs.some(
+        (row) =>
+          row.user_id === doc.user_id && row.detection_event_id === eventId,
+      )
+    ) {
+      throw Object.assign(new Error('duplicate activation slot'), {
+        code: 11000,
+      });
+    }
     const stored = copyDoc(doc);
     if (stored._id == null) stored._id = new Types.ObjectId();
     this.docs.push(stored);
@@ -90,15 +102,19 @@ class MemoryModel {
     id: Types.ObjectId,
     update: Doc,
     _options: Doc,
-  ): Promise<Doc | null> {
-    if (this.fail === 'updateOne')
-      return Promise.reject(new Error('gototrack patch down'));
-    const index = this.docs.findIndex(
-      (doc) => idText(doc._id) === id.toHexString(),
-    );
-    if (index < 0) return Promise.resolve(null);
-    applySet(this.docs[index], update);
-    return Promise.resolve(copyDoc(this.docs[index]));
+  ): { lean: () => Promise<Doc | null> } {
+    return {
+      lean: () => {
+        if (this.fail === 'updateOne')
+          return Promise.reject(new Error('gototrack patch down'));
+        const index = this.docs.findIndex(
+          (doc) => idText(doc._id) === id.toHexString(),
+        );
+        if (index < 0) return Promise.resolve(null);
+        applySet(this.docs[index], update);
+        return Promise.resolve(copyDoc(this.docs[index]));
+      },
+    };
   }
 
   deleteOne(filter: Doc): Promise<void> {
@@ -178,12 +194,15 @@ function adapter(
 function brokenHarness(fault: GototrackStoreFault): MongoGototrackAdapter {
   const map: Record<GototrackStoreFault, FailOp> = {
     'merchant-read': 'find',
+    'merchant-find-one': 'findOne',
     'offer-read': 'find',
     'settings-read': 'findOne',
     'settings-write': 'findOneAndUpdate',
     'detection-insert': 'create',
     'detection-read': 'find',
+    'detection-find-one': 'findOne',
     'activation-read': 'findOne',
+    'activation-list': 'find',
     'activation-insert': 'create',
     'activation-patch': 'updateOne',
     'activation-delete': 'deleteOne',
@@ -191,7 +210,10 @@ function brokenHarness(fault: GototrackStoreFault): MongoGototrackAdapter {
     'screenshot-read': 'findOne',
   };
   const fail = map[fault];
-  const merchants = new MemoryModel([], fail === 'find' ? fail : null);
+  const merchants = new MemoryModel(
+    [],
+    fail === 'find' || fail === 'findOne' ? fail : null,
+  );
   const offers = new OfferMemoryModel([], fail === 'find' ? fail : null);
   const settings = new MemoryModel(
     [],
@@ -199,11 +221,12 @@ function brokenHarness(fault: GototrackStoreFault): MongoGototrackAdapter {
   );
   const detections = new MemoryModel(
     [],
-    fail === 'create' || fail === 'find' ? fail : null,
+    fail === 'create' || fail === 'find' || fail === 'findOne' ? fail : null,
   );
   const activations = new MemoryModel(
     [],
     fail === 'create' ||
+      fail === 'find' ||
       fail === 'findOne' ||
       fail === 'updateOne' ||
       fail === 'deleteOne'
@@ -288,6 +311,9 @@ function matches(doc: Doc, filter: Doc): boolean {
 function same(left: unknown, right: unknown): boolean {
   if (left instanceof Date && right instanceof Date)
     return left.getTime() === right.getTime();
+  if (left instanceof Types.ObjectId && right instanceof Types.ObjectId) {
+    return left.equals(right);
+  }
   if (
     left !== null &&
     typeof left === 'object' &&
@@ -305,8 +331,10 @@ function readPath(doc: Doc, path: string): unknown {
 
 function applySet(doc: Doc, update: Doc): void {
   const set = update.$set as Doc | undefined;
-  if (set) {
-    for (const [key, value] of Object.entries(set)) doc[key] = copyValue(value);
+  const fields = set ?? update;
+  for (const [key, value] of Object.entries(fields)) {
+    if (key.startsWith('$')) continue;
+    doc[key] = copyValue(value);
   }
 }
 

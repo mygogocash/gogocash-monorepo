@@ -118,6 +118,7 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
       screenshots.collection.name,
       'gogosense_screenshot_jobs_failing',
     );
+    await activations.createIndexes();
     brokenMerchants = connection.model(
       `${GototrackMerchant.name}Failing`,
       GototrackMerchantSchema,
@@ -217,11 +218,16 @@ describeLocalMongo('MongoGototrackAdapter on a real MongoDB (#6398)', () => {
         >[],
       broken: (fault) =>
         new MongoGototrackAdapter(
-          (fault === 'merchant-read' ? brokenMerchants : merchants) as never,
-          (fault === 'detection-insert' || fault === 'detection-read'
+          (fault === 'merchant-read' || fault === 'merchant-find-one'
+            ? brokenMerchants
+            : merchants) as never,
+          (fault === 'detection-insert' ||
+          fault === 'detection-read' ||
+          fault === 'detection-find-one'
             ? brokenDetections
             : detections) as never,
           (fault === 'activation-read' ||
+          fault === 'activation-list' ||
           fault === 'activation-insert' ||
           fault === 'activation-patch' ||
           fault === 'activation-delete'

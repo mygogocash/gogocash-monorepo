@@ -135,11 +135,13 @@ export class MongoGototrackAdapter extends GototrackPort {
     activationId: Types.ObjectId,
     deeplink: string,
   ): Promise<Record<string, unknown> | null> {
-    return (await this.activationEventModel.findByIdAndUpdate(
-      activationId,
-      { deeplink },
-      { returnDocument: 'after' },
-    )) as Record<string, unknown> | null;
+    return (await this.activationEventModel
+      .findByIdAndUpdate(
+        activationId,
+        { deeplink },
+        { returnDocument: 'after' },
+      )
+      .lean()) as Record<string, unknown> | null;
   }
 
   async deleteActivationById(id: Types.ObjectId): Promise<void> {
@@ -165,24 +167,20 @@ export class MongoGototrackAdapter extends GototrackPort {
       .lean()) as unknown as Record<string, unknown> | null;
   }
 
-  async listMemberDetections(
-    userId: string,
-  ): Promise<Record<string, unknown>[]> {
-    return (await this.detectionEventModel
+  listMemberDetections(userId: string): Promise<Record<string, unknown>[]> {
+    return this.detectionEventModel
       .find({ user_id: userId })
       .sort({ observed_at: -1 })
       .limit(50)
-      .lean()) as unknown as Record<string, unknown>[];
+      .lean() as unknown as Promise<Record<string, unknown>[]>;
   }
 
-  async listMemberActivations(
-    userId: string,
-  ): Promise<Record<string, unknown>[]> {
-    return (await this.activationEventModel
+  listMemberActivations(userId: string): Promise<Record<string, unknown>[]> {
+    return this.activationEventModel
       .find({ user_id: userId })
       .sort({ createdAt: -1 })
       .limit(50)
-      .lean()) as unknown as Record<string, unknown>[];
+      .lean() as unknown as Promise<Record<string, unknown>[]>;
   }
 
   async insertScreenshotJob(

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
@@ -29,6 +32,21 @@ describe('GototrackModule wiring (#6398 Part 6)', () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.EXPORTS, GototrackModule),
     ).toEqual(expect.arrayContaining([GototrackService]));
+  });
+
+  it("lists GototrackModule on the data-access layer's lint registry", () => {
+    const lint = readFileSync(
+      path.join(__dirname, '../../../../scripts/lint-model-injection.mjs'),
+      'utf8',
+    );
+    const list =
+      /MODULES_BEHIND_THE_LAYER\s*=\s*Object\.freeze\(\[([^\]]*)\]/.exec(
+        lint,
+      )?.[1] ?? '';
+    const entries = [
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+    ].map((match) => match[1]);
+    expect(entries).toContain('gototrack');
   });
 
   it('registers every model the port adapter injects, not the service', () => {
