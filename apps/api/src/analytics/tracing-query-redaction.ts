@@ -2,7 +2,7 @@ import type {
   ReadableSpan,
   Span,
   SpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { sanitiseLogUrl } from '../common/sanitise-log-url';
 
 /**
@@ -49,7 +49,7 @@ function redactSpan(span: Span): void {
  * Keeps query-string values out of every exported span. Must be registered
  * before the exporting processor.
  *
- * `onEnding` is the hook that matters: the SDK (2.12) calls it while the span
+ * `onEnding` is the hook that matters: the SDK calls it while the span
  * is still writable and after the instrumentation has set its last attribute,
  * and `onEnd` is too late to change anything. `onStart` repeats the work for
  * the attributes set at span creation, which is where all three emitters put

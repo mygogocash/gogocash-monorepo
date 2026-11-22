@@ -1,4 +1,5 @@
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import { trace } from '@opentelemetry/api';
+import { TracerProvider } from '@opentelemetry/sdk-trace';
 import {
   _resetPostHogTracingForTests,
   startPostHogTracing,
@@ -6,15 +7,17 @@ import {
 } from './tracing';
 import { QueryRedactingSpanProcessor } from './tracing-query-redaction';
 
-const mockRegister = jest.fn();
 const mockShutdown = jest.fn().mockResolvedValue(undefined);
 const mockEnable = jest.fn();
+const setGlobalTracerProvider = jest.spyOn(trace, 'setGlobalTracerProvider');
 
-jest.mock('@opentelemetry/sdk-trace-node', () => ({
-  NodeTracerProvider: jest.fn().mockImplementation(() => ({
-    register: mockRegister,
+jest.mock('@opentelemetry/sdk-trace', () => ({
+  TracerProvider: jest.fn().mockImplementation(() => ({
     shutdown: mockShutdown,
   })),
+  BatchSpanProcessor: jest.fn().mockImplementation(() => ({})),
+  ParentBasedSampler: jest.fn().mockImplementation(() => ({})),
+  TraceIdRatioBasedSampler: jest.fn().mockImplementation(() => ({})),
 }));
 
 jest.mock('@opentelemetry/exporter-trace-otlp-proto', () => ({
@@ -29,10 +32,16 @@ jest.mock('@opentelemetry/resources', () => ({
   resourceFromAttributes: jest.fn((attrs) => attrs),
 }));
 
-jest.mock('@opentelemetry/sdk-trace-base', () => ({
-  BatchSpanProcessor: jest.fn().mockImplementation(() => ({})),
-  ParentBasedSampler: jest.fn().mockImplementation(() => ({})),
-  TraceIdRatioBasedSampler: jest.fn().mockImplementation(() => ({})),
+jest.mock('@opentelemetry/context-async-hooks', () => ({
+  AsyncLocalStorageContextManager: jest.fn().mockImplementation(() => ({
+    enable: jest.fn().mockReturnThis(),
+  })),
+}));
+
+jest.mock('@opentelemetry/core', () => ({
+  CompositePropagator: jest.fn(),
+  W3CTraceContextPropagator: jest.fn(),
+  W3CBaggagePropagator: jest.fn(),
 }));
 
 describe('startPostHogTracing', () => {
@@ -54,7 +63,7 @@ describe('startPostHogTracing', () => {
     process.env.POSTHOG_KEY = 'phc_test';
 
     expect(startPostHogTracing()).toBe(false);
-    expect(mockRegister).not.toHaveBeenCalled();
+    expect(setGlobalTracerProvider).not.toHaveBeenCalled();
   });
 
   it('given kill switch on + key > then registers provider and enables instrumentations', () => {
@@ -62,7 +71,7 @@ describe('startPostHogTracing', () => {
     process.env.POSTHOG_KEY = 'phc_test';
 
     expect(startPostHogTracing()).toBe(true);
-    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(setGlobalTracerProvider).toHaveBeenCalledTimes(1);
     expect(mockEnable).toHaveBeenCalled();
   });
 
@@ -72,7 +81,7 @@ describe('startPostHogTracing', () => {
 
     startPostHogTracing();
 
-    const [options] = (NodeTracerProvider as unknown as jest.Mock).mock
+    const [options] = (TracerProvider as unknown as jest.Mock).mock
       .calls[0] as [{ spanProcessors: unknown[] }];
     expect(options.spanProcessors).toHaveLength(2);
     expect(options.spanProcessors[0]).toBeInstanceOf(
@@ -86,7 +95,7 @@ describe('startPostHogTracing', () => {
 
     expect(startPostHogTracing()).toBe(true);
     expect(startPostHogTracing()).toBe(true);
-    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(setGlobalTracerProvider).toHaveBeenCalledTimes(1);
   });
 
   it('shutdown > given started > then shuts down the provider', async () => {
