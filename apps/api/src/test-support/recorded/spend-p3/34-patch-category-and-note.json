@@ -1,0 +1,347 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/spend/txs/655884fe0000000000000000",
+    "body": {
+      "category": "Travel",
+      "note": "taxi"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "33",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"21-RVz3GFNPBOtD9s3K+Qdg1fqyXGE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "655884fe0000000000000000"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "market_app_chrome",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {
+          "_id": {
+            "$oid": "655884fe0000000000000000"
+          },
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "spend_categories",
+        "filter": {
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "name": "Travel",
+          "type": "expense"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "655884e10000000000000000"
+            },
+            "name": "Travel",
+            "type": "expense",
+            "source": "manual",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "update",
+        "collection": "spend_txs",
+        "filter": {
+          "_id": {
+            "$oid": "655884fe0000000000000000"
+          },
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "update": {
+          "$set": {
+            "note": "taxi",
+            "category_id": {
+              "$oid": "<new category>"
+            },
+            "tags": [
+              "compare"
+            ],
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "spend_txs": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "655884fe0000000000000000"
+          },
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "wallet_id": {
+            "$oid": "655884f40000000000000000"
+          },
+          "category_id": {
+            "$oid": "<new category>"
+          },
+          "type": "expense",
+          "amount_minor": 25000,
+          "occurred_on": "2026-11-10",
+          "note": "taxi",
+          "merchant": "Shopee",
+          "tags": [
+            "compare"
+          ],
+          "source": "manual",
+          "import_id": null,
+          "external_ref": "",
+          "fingerprint": "manual:655884fe0000000000000000",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_categories": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "<new category>"
+          },
+          "type": "expense",
+          "name": "Travel",
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "source": "manual",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_wallets": []
+  }
+}

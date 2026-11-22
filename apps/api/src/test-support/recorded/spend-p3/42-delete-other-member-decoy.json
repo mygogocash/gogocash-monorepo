@@ -1,0 +1,230 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/spend/txs/655885000000000000000000"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-dGTOhPWuZEq1MoEOy7ZY9HS4XdU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Not Found Exception",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/spend/txs/655885000000000000000000"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "market_app_chrome",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "delete",
+        "collection": "spend_txs",
+        "filter": {
+          "_id": {
+            "$oid": "655885000000000000000000"
+          },
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "spend_txs": [],
+    "spend_categories": [],
+    "spend_wallets": []
+  }
+}

@@ -1,0 +1,399 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/spend/txs",
+    "body": {
+      "amount_minor": 6500,
+      "type": "expense",
+      "occurred_on": "2026-11-01",
+      "category": "Coffee",
+      "wallet_name": "Cash",
+      "note": "latte",
+      "merchant": "Cafe"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "51",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33-ALWao+/7EZAk5F7mLz6LjEHuTLU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "id": "6af93c500301040105000002",
+      "duplicate": false
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": {},
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {
+          "product": "spend"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "user_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "655884e10000000000000000"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "market_app_chrome",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "spend_wallets",
+        "filter": {
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "name": "Cash"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "655884e10000000000000000"
+            },
+            "name": "Cash",
+            "kind": "cash",
+            "currency": "THB",
+            "source": "manual",
+            "import_id": null,
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "spend_categories",
+        "filter": {
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "name": "Coffee",
+          "type": "expense"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "655884e10000000000000000"
+            },
+            "name": "Coffee",
+            "type": "expense",
+            "source": "manual",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true
+      },
+      {
+        "op": "insert",
+        "collection": "spend_txs",
+        "document": {
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "wallet_id": {
+            "$oid": "<new wallet>"
+          },
+          "category_id": {
+            "$oid": "<new category>"
+          },
+          "type": "expense",
+          "amount_minor": 6500,
+          "occurred_on": "2026-11-01",
+          "note": "latte",
+          "merchant": "Cafe",
+          "external_ref": "",
+          "tags": [],
+          "source": "manual",
+          "import_id": null,
+          "fingerprint": "manual:6af93c500301040105000001",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "__v": 0
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_wallets",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_categories",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "spend_txs",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        }
+      }
+    ],
+    "spend_txs": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "<new tx>"
+          },
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "wallet_id": {
+            "$oid": "<new wallet>"
+          },
+          "category_id": {
+            "$oid": "<new category>"
+          },
+          "type": "expense",
+          "amount_minor": 6500,
+          "occurred_on": "2026-11-01",
+          "note": "latte",
+          "merchant": "Cafe",
+          "external_ref": "",
+          "tags": [],
+          "source": "manual",
+          "import_id": null,
+          "fingerprint": "manual:6af93c500301040105000001",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_categories": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "<new category>"
+          },
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "name": "Coffee",
+          "type": "expense",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "source": "manual",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "spend_wallets": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "<new wallet>"
+          },
+          "user_id": {
+            "$oid": "655884e10000000000000000"
+          },
+          "name": "Cash",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "currency": "THB",
+          "import_id": null,
+          "kind": "cash",
+          "source": "manual",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  }
+}
