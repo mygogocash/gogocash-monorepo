@@ -2754,6 +2754,94 @@ describe('UserService account deletion', () => {
       );
     });
 
+    it('given a due erasure soft-skips without a key > then Firebase is not called and the alert Cause is missing_credential', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-due-main',
+      };
+      users({ due: [dueUser] });
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(purged).toBe(1);
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(findFirebaseUser).not.toHaveBeenCalled();
+      expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+      expect(logged).toContain('reason=missing_credential');
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: dueUser._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            anonymized_at: expect.any(Date),
+            firebase_uids_pending_delete: ['uid-due-main'],
+          }),
+        }),
+        { strict: false },
+      );
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.account.erasure_incomplete',
+          vars: expect.objectContaining({ reason: 'missing_credential' }),
+        }),
+      );
+    });
+
+    it('given a due erasure soft-skips with pre-queued uids and a legacy marker > then all stay queued (#3664)', async () => {
+      (hasFirebasePrivilegedCredential as jest.Mock).mockReturnValue(false);
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_Usoft',
+        id_password: 'pw-new',
+        firebase_uids_pending_delete: ['pw-old-email-change'],
+        firebase_uid_pending_delete: 'uid-legacy-marker',
+        firebase_phones_pending_lookup: ['+66811112222'],
+        verified_phone_e164: '+66899998888',
+      };
+      users({ due: [dueUser] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      const queued = updateOne.mock.calls[0][1].$set
+        .firebase_uids_pending_delete as string[];
+      expect(queued.sort()).toEqual(
+        ['pw-new', 'pw-old-email-change', 'uid-legacy-marker'].sort(),
+      );
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_phones_pending_lookup.sort(),
+      ).toEqual(['+66811112222', '+66899998888'].sort());
+    });
+
+    it('given a due erasure phone lookup hits secondary_credential_missing > then the number stays pending', async () => {
+      (resolvePrivilegedSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        status: 'missing_credential',
+      });
+      findFirebaseUserByPhone.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_Uphone',
+        verified_phone_e164: '+66812345678',
+        firebase_phones_pending_lookup: ['+66800001111'],
+      };
+      users({ due: [dueUser] });
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).toContain('reason=secondary_credential_missing');
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_phones_pending_lookup.sort(),
+      ).toEqual(['+66800001111', '+66812345678'].sort());
+    });
+
     it('given a login queued by the earlier single marker > then it is still retried and that marker is cleared', async () => {
       // #2799 shipped a one-login marker. Anything it queued before this
       // change must not be forgotten.

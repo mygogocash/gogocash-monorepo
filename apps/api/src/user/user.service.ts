@@ -2366,6 +2366,69 @@ export class UserService {
   }
 
   /**
+   * Logins that must survive into `firebase_uids_pending_delete` on anonymize
+   * (or be tried tonight): live fields, phone-found uids, #3664 email-change
+   * queue, and the legacy single marker. Soft-skip and the keyed removal path
+   * share this so a soft-skip cannot overwrite a queued uid.
+   */
+  private static queuedFirebaseLoginsOf(
+    user: {
+      id_firebase?: string;
+      id_google?: string;
+      id_facebook?: string;
+      id_password?: string;
+      firebase_phone_uids?: string[];
+      firebase_uids_pending_delete?: string[];
+      firebase_uid_pending_delete?: string;
+    },
+    foundByPhone: readonly string[] = [],
+  ): string[] {
+    const legacy =
+      typeof user.firebase_uid_pending_delete === 'string'
+        ? user.firebase_uid_pending_delete.trim()
+        : '';
+    return [
+      ...new Set(
+        [
+          ...UserService.firebaseLoginsOf(user),
+          ...foundByPhone,
+          ...(Array.isArray(user.firebase_uids_pending_delete)
+            ? user.firebase_uids_pending_delete
+            : []),
+          legacy,
+        ]
+          .filter((uid): uid is string => typeof uid === 'string')
+          .map((uid) => uid.trim())
+          .filter((uid) => UserService.hasFirebaseLogin(uid)),
+      ),
+    ];
+  }
+
+  /**
+   * Numbers to hold in `firebase_phones_pending_lookup`: extras from tonight
+   * (verified number on soft-skip, or a lookup that could not finish) unioned
+   * with any number already queued, so a rewrite cannot drop one.
+   */
+  private static queuedPhonesPendingLookupOf(
+    user: { firebase_phones_pending_lookup?: string[] },
+    extra: readonly string[] = [],
+  ): string[] {
+    return [
+      ...new Set(
+        [
+          ...extra,
+          ...(Array.isArray(user.firebase_phones_pending_lookup)
+            ? user.firebase_phones_pending_lookup
+            : []),
+        ]
+          .filter((phone): phone is string => typeof phone === 'string')
+          .map((phone) => phone.trim())
+          .filter((phone) => phone.length > 0),
+      ),
+    ];
+  }
+
+  /**
    * Firebase / Admin SDK error code for logs. Non-PII: code only, never the
    * message (messages can carry a phone number or email).
    */
@@ -2658,25 +2721,15 @@ export class UserService {
       id_password?: string;
       firebase_phone_uids?: string[];
       firebase_uids_pending_delete?: string[];
+      firebase_uid_pending_delete?: string;
     },
     userIdHex: string,
     foundByPhone: string[],
   ): Promise<string[]> {
     const loginsLeft: string[] = [];
-    const logins = new Set([
-      ...UserService.firebaseLoginsOf(user),
-      ...foundByPhone,
-      // #3664: a login an email change queued while the account was live. The
-      // anonymize write replaces the queue with what is left here, so it is
-      // tried here too, or a failure tonight would drop it from the queue.
-      ...(Array.isArray(user.firebase_uids_pending_delete)
-        ? user.firebase_uids_pending_delete
-        : []
-      )
-        .filter((uid): uid is string => typeof uid === 'string')
-        .map((uid) => uid.trim())
-        .filter((uid) => UserService.hasFirebaseLogin(uid)),
-    ]);
+    // #3664 + legacy marker: anonymize replaces the queue with what is left
+    // here, so every already-queued uid must be tried (or kept) tonight.
+    const logins = UserService.queuedFirebaseLoginsOf(user, foundByPhone);
     for (const firebaseUid of logins) {
       let usedElsewhere: boolean;
       try {
@@ -3257,13 +3310,17 @@ export class UserService {
       // verified number, here, before the anonymize write clears it. When
       // Google cannot be asked, only the number is held, for the retry.
       // Soft-skip when the Railway key is missing: queue every known login
-      // and the verified number; do not call Firebase (ADC would fail).
+      // (including #3664 / legacy pending) and the verified number; do not
+      // call Firebase (ADC would fail).
       let loginsLeft: string[];
       let phonesLeft: string[];
       if (!loginRemovalReady) {
-        loginsLeft = UserService.firebaseLoginsOf(user);
+        loginsLeft = UserService.queuedFirebaseLoginsOf(user);
         const verified = UserService.verifiedNumberOf(user);
-        phonesLeft = verified ? [verified] : [];
+        phonesLeft = UserService.queuedPhonesPendingLookupOf(
+          user,
+          verified ? [verified] : [],
+        );
       } else {
         const phoneLookup = await this.phoneLoginsOf(
           user._id,
@@ -3275,7 +3332,10 @@ export class UserService {
           userIdHex,
           phoneLookup.found,
         );
-        phonesLeft = phoneLookup.phoneLeft ? [phoneLookup.phoneLeft] : [];
+        phonesLeft = UserService.queuedPhonesPendingLookupOf(
+          user,
+          phoneLookup.phoneLeft ? [phoneLookup.phoneLeft] : [],
+        );
       }
 
       // Read before the write so the released grant can be logged. `find()`
