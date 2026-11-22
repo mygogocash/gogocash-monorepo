@@ -1,7 +1,7 @@
 {
   "call": {
     "call": "applyOutboxInSession",
-    "gate": "cap-reached"
+    "gate": "cap-or"
   },
   "output": {
     "ok": {
@@ -9,7 +9,7 @@
         {
           "quest_id": "000000000000000000000004",
           "task_key": "task_friend_referral_001",
-          "scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+          "scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
           "current": 0,
           "completed": false,
           "award_epoch": 0,
@@ -24,192 +24,11 @@
     "warnings": [],
     "commands": [
       {
-        "op": "insert",
-        "collection": "users",
-        "document": {
-          "withdraw_lock_seq": 0,
-          "quest_task_award_lock_seq": 0,
-          "session_version": 0,
-          "address": "",
-          "id_crossmint": "",
-          "id_firebase": "firebase-full-member",
-          "email": "firebase-full-member@example.com",
-          "country": "TH",
-          "market": "TH",
-          "locale": "en",
-          "disabled": false,
-          "wallet_frozen": false,
-          "credit_score": 0,
-          "credit_tier": "none",
-          "email_verified": false,
-          "legal_address": "",
-          "state": "",
-          "city": "",
-          "zip": "",
-          "email_mcb": "",
-          "mycashback_linked_ids": [],
-          "avatar_url": "",
-          "deletion_requested_at": null,
-          "deletion_scheduled_for": null,
-          "anonymized_at": null,
-          "createdAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "updatedAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "__v": 0
-        },
-        "inTransaction": false
-      },
-      {
-        "op": "insert",
-        "collection": "users",
-        "document": {
-          "withdraw_lock_seq": 0,
-          "quest_task_award_lock_seq": 0,
-          "session_version": 0,
-          "address": "",
-          "id_crossmint": "",
-          "id_firebase": "firebase-full-held",
-          "email": "firebase-full-held@example.com",
-          "country": "TH",
-          "market": "TH",
-          "locale": "en",
-          "disabled": false,
-          "wallet_frozen": false,
-          "credit_score": 0,
-          "credit_tier": "none",
-          "email_verified": false,
-          "legal_address": "",
-          "state": "",
-          "city": "",
-          "zip": "",
-          "email_mcb": "",
-          "mycashback_linked_ids": [],
-          "avatar_url": "",
-          "deletion_requested_at": null,
-          "deletion_scheduled_for": null,
-          "anonymized_at": null,
-          "createdAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "updatedAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "__v": 0
-        },
-        "inTransaction": false
-      },
-      {
-        "op": "insert",
-        "collection": "users",
-        "document": {
-          "withdraw_lock_seq": 0,
-          "quest_task_award_lock_seq": 0,
-          "session_version": 0,
-          "address": "",
-          "id_crossmint": "",
-          "id_firebase": "firebase-full-next",
-          "email": "firebase-full-next@example.com",
-          "country": "TH",
-          "market": "TH",
-          "locale": "en",
-          "disabled": false,
-          "wallet_frozen": false,
-          "credit_score": 0,
-          "credit_tier": "none",
-          "email_verified": false,
-          "legal_address": "",
-          "state": "",
-          "city": "",
-          "zip": "",
-          "email_mcb": "",
-          "mycashback_linked_ids": [],
-          "avatar_url": "",
-          "deletion_requested_at": null,
-          "deletion_scheduled_for": null,
-          "anonymized_at": null,
-          "createdAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "updatedAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "__v": 0
-        },
-        "inTransaction": false
-      },
-      {
-        "op": "insert",
-        "collection": "quests",
-        "document": {
-          "reward_model": "task_v2",
-          "publication_status": "published",
-          "status": "open",
-          "config_revision": 1,
-          "timezone": "Asia/Bangkok",
-          "start_date": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "end_date": {
-            "$date": "2026-07-31T16:59:59.999Z"
-          },
-          "audience": {
-            "kind": "all",
-            "tier_ids": []
-          },
-          "reward_caps": {
-            "max_awards_per_user": null,
-            "max_referrals_per_user": 1
-          },
-          "tasks": [
-            {
-              "task_key": "task_friend_referral_001",
-              "task_type": "friend_referral",
-              "completion_rule": "account_created",
-              "points": 100,
-              "sort_order": 0,
-              "enabled": true,
-              "wording_en": "Refer a friend",
-              "wording_th": "Refer a friend",
-              "notes": ""
-            }
-          ]
-        },
-        "inTransaction": false
-      },
-      {
-        "op": "insert",
-        "collection": "quest_task_progress",
-        "document": {
-          "quest_id": {
-            "$oid": "000000000000000000000004"
-          },
-          "task_key": "task_friend_referral_001",
-          "task_type": "friend_referral",
-          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
-          "beneficiary_user_id": {
-            "$oid": "000000000000000000000001"
-          },
-          "referee_user_id": {
-            "$oid": "000000000000000000000003"
-          },
-          "completed": true,
-          "active_award": true,
-          "award_epoch": 0,
-          "current_value": 1,
-          "target_value": 1,
-          "config_revision": 1
-        },
-        "inTransaction": false
-      },
-      {
         "op": "find",
         "collection": "quest_event_ingestions",
         "filter": {
           "source_type": "account_registration",
-          "source_event_id": "signup-capped"
+          "source_event_id": "signup-or-cap"
         },
         "limit": 1,
         "sort": null,
@@ -221,7 +40,7 @@
         "collection": "quest_event_ingestions",
         "document": {
           "source_type": "account_registration",
-          "source_event_id": "signup-capped",
+          "source_event_id": "signup-or-cap",
           "status": "processing",
           "createdAt": {
             "$date": "2026-07-17T05:00:00.000Z"
@@ -337,7 +156,7 @@
               }
             }
           ],
-          "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
           "quest_id": {
             "$ne": {
               "$oid": "000000000000000000000004"
@@ -357,7 +176,7 @@
             "$oid": "000000000000000000000004"
           },
           "task_key": "task_friend_referral_001",
-          "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined"
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined"
         },
         "limit": 1,
         "sort": null,
@@ -372,11 +191,11 @@
             "$oid": "000000000000000000000004"
           },
           "task_key": "task_friend_referral_001",
-          "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
           "source_type": "account_registration",
-          "source_aggregate_id": "00000000000000000000000d",
+          "source_aggregate_id": "000000000000000000000012",
           "source_transition_version": 1,
-          "source_event_id": "signup-capped",
+          "source_event_id": "signup-or-cap",
           "delta_value": 1,
           "snapshot": {
             "account_created": true
@@ -453,7 +272,7 @@
             "$oid": "000000000000000000000004"
           },
           "task_key": "task_friend_referral_001",
-          "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined"
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined"
         },
         "update": {
           "$setOnInsert": {
@@ -465,12 +284,12 @@
               "$oid": "000000000000000000000004"
             },
             "task_key": "task_friend_referral_001",
-            "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+            "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
             "beneficiary_user_id": {
               "$oid": "000000000000000000000001"
             },
             "referee_user_id": {
-              "$oid": "00000000000000000000000d"
+              "$oid": "000000000000000000000012"
             },
             "task_type": "friend_referral",
             "config_revision": 1
@@ -499,7 +318,7 @@
         "collection": "quest_event_ingestions",
         "filter": {
           "source_type": "account_registration",
-          "source_event_id": "signup-capped"
+          "source_event_id": "signup-or-cap"
         },
         "update": {
           "$set": {
@@ -509,7 +328,7 @@
                 {
                   "quest_id": "000000000000000000000004",
                   "task_key": "task_friend_referral_001",
-                  "scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+                  "scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
                   "current": 0,
                   "completed": false,
                   "award_epoch": 0,
@@ -552,7 +371,7 @@
           "publication_status": "published",
           "reward_caps": {
             "max_awards_per_user": null,
-            "max_referrals_per_user": 1
+            "max_referrals_per_user": 3
           },
           "reward_model": "task_v2",
           "start_date": {
@@ -602,11 +421,11 @@
           "deletion_requested_at": null,
           "deletion_scheduled_for": null,
           "disabled": false,
-          "email": "firebase-full-member@example.com",
+          "email": "firebase-or-member@example.com",
           "email_mcb": "",
           "email_verified": false,
           "id_crossmint": "",
-          "id_firebase": "firebase-full-member",
+          "id_firebase": "firebase-or-member",
           "legal_address": "",
           "locale": "en",
           "market": "TH",
@@ -624,7 +443,7 @@
         {
           "__v": 0,
           "_id": {
-            "$oid": "000000000000000000000003"
+            "$oid": "000000000000000000000012"
           },
           "address": "",
           "anonymized_at": null,
@@ -639,48 +458,11 @@
           "deletion_requested_at": null,
           "deletion_scheduled_for": null,
           "disabled": false,
-          "email": "firebase-full-held@example.com",
+          "email": "firebase-or-next@example.com",
           "email_mcb": "",
           "email_verified": false,
           "id_crossmint": "",
-          "id_firebase": "firebase-full-held",
-          "legal_address": "",
-          "locale": "en",
-          "market": "TH",
-          "mycashback_linked_ids": [],
-          "quest_task_award_lock_seq": 0,
-          "session_version": 0,
-          "state": "",
-          "updatedAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "wallet_frozen": false,
-          "withdraw_lock_seq": 0,
-          "zip": ""
-        },
-        {
-          "__v": 0,
-          "_id": {
-            "$oid": "00000000000000000000000d"
-          },
-          "address": "",
-          "anonymized_at": null,
-          "avatar_url": "",
-          "city": "",
-          "country": "TH",
-          "createdAt": {
-            "$date": "2026-07-17T05:00:00.000Z"
-          },
-          "credit_score": 0,
-          "credit_tier": "none",
-          "deletion_requested_at": null,
-          "deletion_scheduled_for": null,
-          "disabled": false,
-          "email": "firebase-full-next@example.com",
-          "email_mcb": "",
-          "email_verified": false,
-          "id_crossmint": "",
-          "id_firebase": "firebase-full-next",
+          "id_firebase": "firebase-or-next",
           "legal_address": "",
           "locale": "en",
           "market": "TH",
@@ -716,12 +498,12 @@
                 "current": 0,
                 "ledger_key": null,
                 "quest_id": "000000000000000000000004",
-                "scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+                "scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
                 "task_key": "task_friend_referral_001"
               }
             ]
           },
-          "source_event_id": "signup-capped",
+          "source_event_id": "signup-or-cap",
           "source_type": "account_registration",
           "status": "completed",
           "updatedAt": {
@@ -732,15 +514,16 @@
       "quest_task_progress": [
         {
           "_id": {
-            "$oid": "00000000000000000000003c"
+            "$oid": "00000000000000000000003d"
           },
           "active_award": true,
+          "active_awarded_points": 0,
           "award_epoch": 0,
           "beneficiary_user_id": {
             "$oid": "000000000000000000000001"
           },
-          "completed": true,
-          "config_revision": 1,
+          "cap_reached": false,
+          "completed": false,
           "current_value": 1,
           "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000003:stage:joined",
           "quest_id": {
@@ -748,6 +531,54 @@
           },
           "referee_user_id": {
             "$oid": "000000000000000000000003"
+          },
+          "target_value": 1,
+          "task_key": "task_friend_referral_001",
+          "task_type": "friend_referral"
+        },
+        {
+          "_id": {
+            "$oid": "00000000000000000000003e"
+          },
+          "active_award": false,
+          "active_awarded_points": 0,
+          "award_epoch": 0,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "cap_reached": false,
+          "completed": true,
+          "current_value": 1,
+          "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "referee_user_id": {
+            "$oid": "00000000000000000000000d"
+          },
+          "target_value": 1,
+          "task_key": "task_friend_referral_001",
+          "task_type": "friend_referral"
+        },
+        {
+          "_id": {
+            "$oid": "00000000000000000000003f"
+          },
+          "active_award": false,
+          "active_awarded_points": 0,
+          "award_epoch": 1,
+          "beneficiary_user_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "cap_reached": false,
+          "completed": false,
+          "current_value": 1,
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000009:stage:joined",
+          "quest_id": {
+            "$oid": "000000000000000000000004"
+          },
+          "referee_user_id": {
+            "$oid": "000000000000000000000009"
           },
           "target_value": 1,
           "task_key": "task_friend_referral_001",
@@ -770,12 +601,12 @@
             "$date": "2026-07-17T05:00:00.000Z"
           },
           "current_value": 0,
-          "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
           "quest_id": {
             "$oid": "000000000000000000000004"
           },
           "referee_user_id": {
-            "$oid": "00000000000000000000000d"
+            "$oid": "000000000000000000000012"
           },
           "target_value": 1,
           "task_key": "task_friend_referral_001",
@@ -792,15 +623,15 @@
             "$date": "2026-07-17T05:00:00.000Z"
           },
           "delta_value": 1,
-          "progress_scope_key": "referrer:000000000000000000000001:referee:00000000000000000000000d:stage:joined",
+          "progress_scope_key": "referrer:000000000000000000000001:referee:000000000000000000000012:stage:joined",
           "quest_id": {
             "$oid": "000000000000000000000004"
           },
           "snapshot": {
             "account_created": true
           },
-          "source_aggregate_id": "00000000000000000000000d",
-          "source_event_id": "signup-capped",
+          "source_aggregate_id": "000000000000000000000012",
+          "source_event_id": "signup-or-cap",
           "source_transition_version": 1,
           "source_type": "account_registration",
           "task_key": "task_friend_referral_001",

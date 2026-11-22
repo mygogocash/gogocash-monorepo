@@ -47,70 +47,6 @@
     "warnings": [],
     "commands": [
       {
-        "op": "insert",
-        "collection": "quests",
-        "document": {
-          "reward_model": "task_v2",
-          "publication_status": "published",
-          "status": "open",
-          "config_revision": 1,
-          "timezone": "Asia/Bangkok",
-          "start_date": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "end_date": {
-            "$date": "2026-07-31T16:59:59.999Z"
-          },
-          "audience": {
-            "kind": "membership_tiers",
-            "tier_ids": [
-              "000000000000000000000008"
-            ]
-          },
-          "reward_caps": {
-            "max_awards_per_user": null,
-            "max_referrals_per_user": 20
-          },
-          "tasks": [
-            {
-              "task_key": "task_friend_referral_001",
-              "task_type": "friend_referral",
-              "completion_rule": "account_created",
-              "points": 100,
-              "sort_order": 0,
-              "enabled": true,
-              "wording_en": "Refer a friend",
-              "wording_th": "Refer a friend",
-              "notes": ""
-            }
-          ]
-        },
-        "inTransaction": false
-      },
-      {
-        "op": "insert",
-        "collection": "memberships",
-        "document": {
-          "user_id": {
-            "$oid": "000000000000000000000001"
-          },
-          "tier_id": {
-            "$oid": "000000000000000000000008"
-          },
-          "status": "active",
-          "start_date": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "end_date": {
-            "$date": "2026-07-31T16:59:59.999Z"
-          },
-          "tier_assignment_started_at": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          }
-        },
-        "inTransaction": false
-      },
-      {
         "op": "find",
         "collection": "quests",
         "filter": {
@@ -209,7 +145,7 @@
         "collection": "memberships",
         "filter": {
           "user_id": {
-            "$oid": "000000000000000000000002"
+            "$oid": "000000000000000000000009"
           },
           "tier_id": {
             "$in": [
@@ -225,71 +161,6 @@
         "inTransaction": false
       }
     ],
-    "rows": {
-      "quests": [
-        {
-          "_id": {
-            "$oid": "000000000000000000000004"
-          },
-          "audience": {
-            "kind": "membership_tiers",
-            "tier_ids": [
-              "000000000000000000000008"
-            ]
-          },
-          "config_revision": 1,
-          "end_date": {
-            "$date": "2026-07-31T16:59:59.999Z"
-          },
-          "publication_status": "published",
-          "reward_caps": {
-            "max_awards_per_user": null,
-            "max_referrals_per_user": 20
-          },
-          "reward_model": "task_v2",
-          "start_date": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "status": "open",
-          "tasks": [
-            {
-              "completion_rule": "account_created",
-              "enabled": true,
-              "notes": "",
-              "points": 100,
-              "sort_order": 0,
-              "task_key": "task_friend_referral_001",
-              "task_type": "friend_referral",
-              "wording_en": "Refer a friend",
-              "wording_th": "Refer a friend"
-            }
-          ],
-          "timezone": "Asia/Bangkok"
-        }
-      ],
-      "memberships": [
-        {
-          "_id": {
-            "$oid": "00000000000000000000001f"
-          },
-          "end_date": {
-            "$date": "2026-07-31T16:59:59.999Z"
-          },
-          "start_date": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "status": "active",
-          "tier_assignment_started_at": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "tier_id": {
-            "$oid": "000000000000000000000008"
-          },
-          "user_id": {
-            "$oid": "000000000000000000000001"
-          }
-        }
-      ]
-    }
+    "rows": {}
   }
 }

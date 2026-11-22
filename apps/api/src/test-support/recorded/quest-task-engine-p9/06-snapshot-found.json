@@ -8,72 +8,12 @@
     "ok": {
       "complete": true,
       "tasks_completed": 1,
-      "points_awarded": 40
+      "points_awarded": 55
     }
   },
   "effects": {
     "warnings": [],
     "commands": [
-      {
-        "op": "insert",
-        "collection": "quests",
-        "document": {
-          "reward_model": "task_v2",
-          "publication_status": "published",
-          "status": "open",
-          "config_revision": 1,
-          "timezone": "Asia/Bangkok",
-          "start_date": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "end_date": {
-            "$date": "2026-07-31T16:59:59.999Z"
-          },
-          "audience": {
-            "kind": "all",
-            "tier_ids": []
-          },
-          "reward_caps": {
-            "max_awards_per_user": null,
-            "max_referrals_per_user": 20
-          },
-          "tasks": [
-            {
-              "task_key": "task_friend_referral_001",
-              "task_type": "friend_referral",
-              "completion_rule": "account_created",
-              "points": 100,
-              "sort_order": 0,
-              "enabled": true,
-              "wording_en": "Refer a friend",
-              "wording_th": "Refer a friend",
-              "notes": ""
-            }
-          ]
-        },
-        "inTransaction": false
-      },
-      {
-        "op": "insert",
-        "collection": "quest_task_progress",
-        "document": {
-          "quest_id": {
-            "$oid": "000000000000000000000004"
-          },
-          "task_key": "task_friend_referral_001",
-          "beneficiary_user_id": {
-            "$oid": "000000000000000000000001"
-          },
-          "referee_user_id": {
-            "$oid": "000000000000000000000003"
-          },
-          "completed": true,
-          "active_award": true,
-          "award_epoch": 0,
-          "active_awarded_points": 40
-        },
-        "inTransaction": false
-      },
       {
         "op": "find",
         "collection": "quests",
@@ -104,67 +44,6 @@
         "inTransaction": false
       }
     ],
-    "rows": {
-      "quests": [
-        {
-          "_id": {
-            "$oid": "000000000000000000000004"
-          },
-          "audience": {
-            "kind": "all",
-            "tier_ids": []
-          },
-          "config_revision": 1,
-          "end_date": {
-            "$date": "2026-07-31T16:59:59.999Z"
-          },
-          "publication_status": "published",
-          "reward_caps": {
-            "max_awards_per_user": null,
-            "max_referrals_per_user": 20
-          },
-          "reward_model": "task_v2",
-          "start_date": {
-            "$date": "2026-07-01T00:00:00.000Z"
-          },
-          "status": "open",
-          "tasks": [
-            {
-              "completion_rule": "account_created",
-              "enabled": true,
-              "notes": "",
-              "points": 100,
-              "sort_order": 0,
-              "task_key": "task_friend_referral_001",
-              "task_type": "friend_referral",
-              "wording_en": "Refer a friend",
-              "wording_th": "Refer a friend"
-            }
-          ],
-          "timezone": "Asia/Bangkok"
-        }
-      ],
-      "quest_task_progress": [
-        {
-          "_id": {
-            "$oid": "000000000000000000000029"
-          },
-          "active_award": true,
-          "active_awarded_points": 40,
-          "award_epoch": 0,
-          "beneficiary_user_id": {
-            "$oid": "000000000000000000000001"
-          },
-          "completed": true,
-          "quest_id": {
-            "$oid": "000000000000000000000004"
-          },
-          "referee_user_id": {
-            "$oid": "000000000000000000000003"
-          },
-          "task_key": "task_friend_referral_001"
-        }
-      ]
-    }
+    "rows": {}
   }
 }

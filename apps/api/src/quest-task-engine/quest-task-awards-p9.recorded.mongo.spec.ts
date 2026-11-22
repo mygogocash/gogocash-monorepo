@@ -17,6 +17,10 @@ import {
 } from 'src/test-support/recorded-service-call';
 import type { EffectSource } from 'src/test-support/recorded-response';
 import {
+  checkEveryStepReplayed,
+  jestRunFilter,
+} from 'src/test-support/recorded-boot';
+import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
@@ -44,7 +48,10 @@ import {
   QuestTaskProgressSchema,
 } from './schemas/quest-task-progress.schema';
 import { QuestTaskProgressController } from './quest-task-progress.controller';
-import { QuestTaskProgressService } from './quest-task-progress.service';
+import {
+  QuestTaskProgressService,
+  referralScopeKey,
+} from './quest-task-progress.service';
 
 /**
  * #6403 Part 9a: the commands and answers quest-task awards send today,
@@ -57,11 +64,37 @@ import { QuestTaskProgressService } from './quest-task-progress.service';
  * is not booted here. `quest-referral-earnings.service.ts` is founder-locked
  * and is not recorded. Conversion lifecycle is Part 9b.
  *
+ * Each step is its own test. It restores `process.env` before it seeds,
+ * freezes the clock before the seed, and can be run with `-t <step name>`.
+ * Seeds live in `prepare`, so `effects.rows` is what the call changed.
+ * A string field (`referred_by`, an audience tier id, an idempotency key,
+ * a progress scope key) is seeded as a string. An ObjectId field is seeded
+ * as an ObjectId.
+ *
+ * Every query predicate has a decoy row that matches the other predicates
+ * and differs in that one, so dropping the predicate changes the answer or
+ * the rows. Lists are seeded with three rows whose sort keys disagree.
+ * No query in this file sets a limit; three rows is more than one, so a
+ * limit of one would drop a row from the answer.
+ *
  * Each step pins `Types.ObjectId` `PROCESS_UNIQUE` and `index` (not a
  * constructor mock) and freezes `Date` so a replay matches. Driver commands
  * keep the filter, update and upsert flag, and whether the command ran in
  * the transaction. `lsid`, `txnNumber` and `$db` are not recorded.
  */
+
+const ENV_BEFORE = { ...process.env };
+
+function restoreEnv(): void {
+  for (const key of Object.keys(process.env)) {
+    if (!Object.prototype.hasOwnProperty.call(ENV_BEFORE, key)) {
+      delete process.env[key];
+    }
+  }
+  for (const [key, value] of Object.entries(ENV_BEFORE)) {
+    if (process.env[key] !== value) process.env[key] = value;
+  }
+}
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
@@ -111,6 +144,10 @@ const BRAND_QUEST = oid(10);
 const PARTNER_QUEST = oid(11);
 const CAPPED = oid(12);
 const SECOND = oid(13);
+const MID = oid(14);
+const LATE = oid(15);
+const OTHER_QUEST = oid(16);
+const FOURTH = oid(18);
 const HELD = oid(60);
 
 const driverObjectId = createRequire(require.resolve('mongodb/package.json'))(
@@ -260,7 +297,7 @@ function signUp(
       user_id: friend.toHexString(),
       referrer_id: referrer.toHexString(),
       registration_source: 'line',
-    },
+    } as Record<string, unknown>,
   };
 }
 
@@ -348,7 +385,11 @@ describeLocalMongo(
     });
 
     afterAll(async () => {
-      expect(recorded.unreplayed()).toEqual([]);
+      checkEveryStepReplayed(
+        recorded.unreplayed(),
+        RECORDINGS,
+        jestRunFilter(),
+      );
       if (connection) {
         await connection.dropDatabase();
         await connection.close();
@@ -381,6 +422,8 @@ describeLocalMongo(
     ) {
       return recorded(name, call, run, async () => {
         await resetStore();
+        restoreEnv();
+        jest.setSystemTime(FROZEN);
         if (prepare) await prepare();
       });
     }
@@ -401,13 +444,13 @@ describeLocalMongo(
           'performance',
         ],
       });
-      delete process.env.REFERRAL_V2_ENABLED;
+      restoreEnv();
       await resetStore();
     });
 
     afterEach(() => {
       jest.useRealTimers();
-      delete process.env.REFERRAL_V2_ENABLED;
+      restoreEnv();
     });
 
     async function user(
@@ -444,144 +487,236 @@ describeLocalMongo(
       }
     }
 
-    it('records the customer route when the member has progress and a decoy does too', async () => {
-      await replay(
+    function step(
+      name: string,
+      call: unknown,
+      body: () => Promise<unknown>,
+      seed?: () => Promise<void>,
+    ) {
+      return replay(name, call, () => run(body), seed);
+    }
+
+    function progressDoc(
+      id: Types.ObjectId,
+      extra: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      return {
+        _id: id,
+        quest_id: QUEST,
+        task_key: 'task_friend_referral_001',
+        task_type: 'friend_referral',
+        progress_scope_key: `scope:${id.toHexString()}`,
+        beneficiary_user_id: MEMBER,
+        referee_user_id: FRIEND,
+        current_value: 1,
+        target_value: 1,
+        completed: false,
+        active_award: false,
+        award_epoch: 0,
+        active_awarded_points: 0,
+        cap_reached: false,
+        ...extra,
+      };
+    }
+
+    async function questDecoys(): Promise<void> {
+      await quests.collection.insertMany([
+        questRow(DRAFT, { publication_status: 'draft' }),
+        questRow(oid(82), { reward_model: 'legacy_v1' }),
+        questRow(CLOSED, { status: 'close' }),
+        questRow(oid(84), {
+          start_date: new Date('2026-08-01T00:00:00.000Z'),
+          end_date: new Date('2026-08-31T00:00:00.000Z'),
+        }),
+        questRow(EXPIRED, {
+          start_date: new Date('2026-01-01T00:00:00.000Z'),
+          end_date: new Date('2026-01-31T00:00:00.000Z'),
+        }),
+      ]);
+    }
+
+    async function pointDecoy(): Promise<void> {
+      await connection.collection('points').insertOne({
+        _id: oid(90),
+        idempotency_key: 'decoy-other-key',
+        user_id: DECOY,
+        type: 'add',
+        action: 'quest_task_v2',
+        point: 1,
+      });
+    }
+
+    it('01-route-progress-found', () =>
+      step(
         '01-route-progress-found',
         { route: 'GET /point/quest-progress', user: MEMBER.toHexString() },
         () =>
-          run(async () => {
-            await quests.collection.insertMany([
-              questRow(QUEST),
-              questRow(DRAFT, { publication_status: 'draft' }),
-              questRow(CLOSED, { status: 'close' }),
-              questRow(EXPIRED, {
-                start_date: new Date('2026-01-01T00:00:00.000Z'),
-                end_date: new Date('2026-01-31T00:00:00.000Z'),
-              }),
-            ]);
-            await progress.collection.insertMany([
-              {
-                _id: oid(21),
-                quest_id: QUEST,
-                task_key: 'task_friend_referral_001',
-                task_type: 'friend_referral',
-                progress_scope_key: 'referrer:a:referee:b:stage:joined',
-                beneficiary_user_id: MEMBER,
-                referee_user_id: FRIEND,
-                current_value: 1,
-                target_value: 1,
-                completed: true,
-                active_award: true,
-                award_epoch: 0,
-                active_awarded_points: 100,
-                cap_reached: false,
-              },
-              {
-                _id: oid(22),
-                quest_id: QUEST,
-                task_key: 'task_friend_referral_001',
-                task_type: 'friend_referral',
-                progress_scope_key: 'referrer:decoy:referee:x:stage:joined',
-                beneficiary_user_id: DECOY,
-                referee_user_id: oid(23),
-                current_value: 1,
-                target_value: 1,
-                completed: true,
-                active_award: true,
-                award_epoch: 0,
-                active_awarded_points: 100,
-                cap_reached: false,
-              },
-            ]);
-            return controller.getCustomerProgress({
-              user: { sub: MEMBER.toHexString() },
-            } as never);
-          }),
-      );
-    });
+          controller.getCustomerProgress({
+            user: { sub: MEMBER.toHexString() },
+          } as never),
+        async () => {
+          // Latest start_date first. The answer is start_date order.
+          await quests.collection.insertMany([
+            questRow(LATE, {
+              start_date: new Date('2026-07-14T00:00:00.000Z'),
+            }),
+            questRow(MID, {
+              start_date: new Date('2026-07-08T00:00:00.000Z'),
+            }),
+            questRow(QUEST, {
+              tasks: [
+                referralTask(),
+                {
+                  ...referralTask(40),
+                  task_key: 'task_friend_referral_002',
+                  enabled: false,
+                },
+              ],
+            }),
+          ]);
+          await questDecoys();
+          await progress.collection.insertMany([
+            progressDoc(oid(21), {
+              referee_user_id: FRIEND,
+              completed: true,
+              active_award: true,
+              active_awarded_points: 100,
+              progress_scope_key: 'referrer:a:referee:b:stage:joined',
+            }),
+            progressDoc(oid(22), {
+              referee_user_id: SECOND,
+              completed: true,
+              active_award: true,
+              active_awarded_points: 100,
+              progress_scope_key: 'referrer:a:referee:c:stage:joined',
+            }),
+            progressDoc(oid(23), {
+              beneficiary_user_id: DECOY,
+              active_awarded_points: 999,
+              completed: true,
+              active_award: true,
+            }),
+            progressDoc(oid(24), {
+              task_key: 'task_other',
+              active_awarded_points: 999,
+              completed: true,
+              active_award: true,
+            }),
+            progressDoc(oid(25), {
+              quest_id: OTHER_QUEST,
+              active_awarded_points: 999,
+              completed: true,
+              active_award: true,
+            }),
+          ]);
+        },
+      ));
 
-    it('records the route for a bad id and for a member with no live quest', async () => {
-      await replay(
+    it('02-route-progress-bad-id', () =>
+      step(
         '02-route-progress-bad-id',
         { route: 'GET /point/quest-progress', user: 'not-an-id' },
         () =>
-          run(() =>
-            controller.getCustomerProgress({
-              user: { sub: 'not-an-id' },
-            } as never),
-          ),
-      );
-      await replay(
+          controller.getCustomerProgress({
+            user: { sub: 'not-an-id' },
+          } as never),
+      ));
+
+    it('03-route-progress-empty', () =>
+      step(
         '03-route-progress-empty',
         { route: 'GET /point/quest-progress', user: MEMBER.toHexString() },
         () =>
-          run(() =>
-            controller.getCustomerProgress({
-              user: { sub: MEMBER.toHexString() },
-            } as never),
-          ),
-      );
-    });
+          controller.getCustomerProgress({
+            user: { sub: MEMBER.toHexString() },
+          } as never),
+      ));
 
-    it('records the route when the quest store is down', async () => {
-      await replay(
+    it('04-route-progress-store-down', () =>
+      step(
         '04-route-progress-store-down',
         { route: 'GET /point/quest-progress', user: MEMBER.toHexString() },
         () =>
-          run(() =>
-            controller.getCustomerProgress({
-              user: { sub: MEMBER.toHexString() },
-            } as never),
-          ),
+          controller.getCustomerProgress({
+            user: { sub: MEMBER.toHexString() },
+          } as never),
         async () => {
           const db = connection.db!;
           await db.dropCollection('quests');
           await db.createCollection('quests_base');
           await createFailingView(connection, 'quests_base', 'quests');
         },
-      );
-    });
+      ));
 
-    it('records the audience gate, eligible and not', async () => {
-      await replay(
+    it('05-route-progress-audience', () =>
+      step(
         '05-route-progress-audience',
         {
           route: 'GET /point/quest-progress',
           user: MEMBER.toHexString(),
           gate: 'membership_tiers',
         },
-        () =>
-          run(async () => {
-            await quests.collection.insertOne(
-              questRow(QUEST, {
-                audience: {
-                  kind: 'membership_tiers',
-                  tier_ids: [TIER.toHexString()],
-                },
-              }),
-            );
-            await connection.collection('memberships').insertOne({
+        async () => {
+          const eligible = await controller.getCustomerProgress({
+            user: { sub: MEMBER.toHexString() },
+          } as never);
+          const hidden = await controller.getCustomerProgress({
+            user: { sub: BUYER.toHexString() },
+          } as never);
+          return { eligible, hidden };
+        },
+        async () => {
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              audience: {
+                kind: 'membership_tiers',
+                tier_ids: [TIER.toHexString()],
+              },
+            }),
+          );
+          await connection.collection('memberships').insertMany([
+            {
+              _id: oid(30),
+              user_id: DECOY,
+              tier_id: TIER,
+              status: 'active',
+              start_date: WINDOW_START,
+              end_date: WINDOW_END,
+              tier_assignment_started_at: WINDOW_START,
+            },
+            {
               _id: oid(31),
+              user_id: MEMBER,
+              tier_id: oid(88),
+              status: 'active',
+              start_date: WINDOW_START,
+              end_date: WINDOW_END,
+              tier_assignment_started_at: WINDOW_START,
+            },
+            {
+              _id: oid(32),
               user_id: MEMBER,
               tier_id: TIER,
               status: 'active',
               start_date: WINDOW_START,
               end_date: WINDOW_END,
               tier_assignment_started_at: WINDOW_START,
-            });
-            const eligible = await controller.getCustomerProgress({
-              user: { sub: MEMBER.toHexString() },
-            } as never);
-            const hidden = await controller.getCustomerProgress({
-              user: { sub: DECOY.toHexString() },
-            } as never);
-            return { eligible, hidden };
-          }),
-      );
-    });
+            },
+            {
+              _id: oid(33),
+              user_id: MEMBER,
+              tier_id: oid(87),
+              status: 'paused',
+              start_date: WINDOW_START,
+              end_date: new Date('2026-07-01T00:00:00.000Z'),
+              tier_assignment_started_at: WINDOW_START,
+            },
+          ]);
+        },
+      ));
 
-    it('records the completion snapshot, including a legacy row with no __v', async () => {
-      await replay(
+    it('06-snapshot-found', () =>
+      step(
         '06-snapshot-found',
         {
           call: 'questCompletionSnapshot',
@@ -589,26 +724,45 @@ describeLocalMongo(
           user: MEMBER.toHexString(),
         },
         () =>
-          run(async () => {
-            await quests.collection.insertOne(questRow(QUEST));
-            await progress.collection.insertOne({
-              _id: oid(41),
-              quest_id: QUEST,
-              task_key: 'task_friend_referral_001',
-              beneficiary_user_id: MEMBER,
-              referee_user_id: FRIEND,
+          service.questCompletionSnapshot(
+            QUEST.toHexString(),
+            MEMBER.toHexString(),
+          ),
+        async () => {
+          await quests.collection.insertOne(questRow(QUEST));
+          await progress.collection.insertMany([
+            progressDoc(oid(41), {
               completed: true,
               active_award: true,
-              award_epoch: 0,
               active_awarded_points: 40,
-            });
-            return service.questCompletionSnapshot(
-              QUEST.toHexString(),
-              MEMBER.toHexString(),
-            );
-          }),
-      );
-      await replay(
+            }),
+            progressDoc(oid(42), {
+              referee_user_id: SECOND,
+              completed: true,
+              active_awarded_points: 15,
+              progress_scope_key: 'scope:second',
+            }),
+            progressDoc(oid(43), {
+              beneficiary_user_id: DECOY,
+              completed: true,
+              active_awarded_points: 999,
+            }),
+            progressDoc(oid(44), {
+              quest_id: OTHER_QUEST,
+              completed: true,
+              active_awarded_points: 999,
+            }),
+            progressDoc(oid(45), {
+              task_key: 'task_other',
+              completed: true,
+              active_awarded_points: 999,
+            }),
+          ]);
+        },
+      ));
+
+    it('07-snapshot-missing', () =>
+      step(
         '07-snapshot-missing',
         {
           call: 'questCompletionSnapshot',
@@ -616,14 +770,14 @@ describeLocalMongo(
           user: MEMBER.toHexString(),
         },
         () =>
-          run(() =>
-            service.questCompletionSnapshot(
-              QUEST.toHexString(),
-              MEMBER.toHexString(),
-            ),
+          service.questCompletionSnapshot(
+            QUEST.toHexString(),
+            MEMBER.toHexString(),
           ),
-      );
-      await replay(
+      ));
+
+    it('08-snapshot-legacy-no-version', () =>
+      step(
         '08-snapshot-legacy-no-version',
         {
           call: 'questCompletionSnapshot',
@@ -631,131 +785,256 @@ describeLocalMongo(
           user: MEMBER.toHexString(),
         },
         () =>
-          run(async () => {
-            await quests.collection.insertOne(questRow(QUEST));
-            await progress.collection.insertOne({
-              _id: oid(42),
-              quest_id: QUEST,
-              task_key: 'task_friend_referral_001',
-              beneficiary_user_id: MEMBER,
+          service.questCompletionSnapshot(
+            QUEST.toHexString(),
+            MEMBER.toHexString(),
+          ),
+        async () => {
+          await quests.collection.insertOne(questRow(QUEST));
+          await progress.collection.insertMany([
+            progressDoc(oid(46), {
               completed: true,
               active_award: false,
-              award_epoch: 0,
               active_awarded_points: 15,
-            });
-            return service.questCompletionSnapshot(
-              QUEST.toHexString(),
-              MEMBER.toHexString(),
-            );
-          }),
-      );
-    });
+            }),
+            progressDoc(oid(47), {
+              beneficiary_user_id: DECOY,
+              completed: true,
+              active_awarded_points: 999,
+              __v: 0,
+            }),
+          ]);
+        },
+      ));
 
-    it('records a referral award, its duplicate, an expired window and a bad date', async () => {
-      await replay(
+    it('08b-snapshot-disabled-task', () =>
+      step(
+        '08b-snapshot-disabled-task',
+        {
+          call: 'questCompletionSnapshot',
+          quest: QUEST.toHexString(),
+          gate: 'task-disabled',
+        },
+        () =>
+          service.questCompletionSnapshot(
+            QUEST.toHexString(),
+            MEMBER.toHexString(),
+          ),
+        async () => {
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              tasks: [{ ...referralTask(), enabled: false }],
+            }),
+          );
+          await progress.collection.insertOne(
+            progressDoc(oid(48), {
+              completed: true,
+              active_award: true,
+              active_awarded_points: 80,
+            }),
+          );
+        },
+      ));
+
+    it('09-award-friend-found', () =>
+      step(
         '09-award-friend-found',
         { call: 'applyOutboxInSession', source: 'account_registration' },
-        () =>
-          run(async () => {
-            await user(MEMBER, 'firebase-member');
-            await user(FRIEND, 'firebase-friend', {
-              verified_phone_e164: '+66812345678',
-              createdAt: FROZEN,
-            });
-            await quests.collection.insertOne(questRow(QUEST));
-            return apply(signUp(MEMBER, FRIEND, 'signup-found'));
-          }),
-      );
-      await replay(
+        () => apply(signUp(MEMBER, FRIEND, 'signup-found')),
+        async () => {
+          await user(MEMBER, 'firebase-member');
+          await user(FRIEND, 'firebase-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          await user(DECOY, 'firebase-decoy');
+          await quests.collection.insertOne(questRow(QUEST));
+          await questDecoys();
+          await quests.collection.insertOne(
+            questRow(oid(86), {
+              tasks: [{ ...referralTask(), enabled: false }],
+            }),
+          );
+          await pointDecoy();
+          await progress.collection.insertOne(
+            progressDoc(oid(49), {
+              quest_id: OTHER_QUEST,
+              progress_scope_key: 'scope:untouched',
+            }),
+          );
+        },
+      ));
+
+    it('10-award-duplicate-completed', () =>
+      step(
         '10-award-duplicate-completed',
         {
           call: 'applyOutboxInSession',
           source: 'account_registration',
           prior: 'completed',
         },
-        () =>
-          run(async () => {
-            await ingestions.collection.insertOne({
+        () => apply(signUp(MEMBER, FRIEND, 'signup-done')),
+        async () => {
+          await ingestions.collection.insertMany([
+            {
+              _id: oid(50),
+              source_type: 'account_registration',
+              source_event_id: 'signup-other',
+              status: 'completed',
+              outcome: { marker: 'decoy' },
+            },
+            {
               _id: oid(51),
               source_type: 'account_registration',
               source_event_id: 'signup-done',
               status: 'completed',
-              outcome: { effects: [], effect_count: 0 },
-            });
-            return apply(signUp(MEMBER, FRIEND, 'signup-done'));
-          }),
-      );
-      await replay(
+              outcome: { marker: 'done', effects: [], effect_count: 0 },
+            },
+          ]);
+        },
+      ));
+
+    it('10b-award-ignored', () =>
+      step(
+        '10b-award-ignored',
+        { call: 'applyOutboxInSession', prior: 'ignored' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-ignored')),
+        async () => {
+          await ingestions.collection.insertOne({
+            _id: oid(52),
+            source_type: 'account_registration',
+            source_event_id: 'signup-ignored',
+            status: 'ignored',
+            outcome: { marker: 'ignored' },
+          });
+        },
+      ));
+
+    it('10c-award-quarantined', () =>
+      step(
+        '10c-award-quarantined',
+        { call: 'applyOutboxInSession', prior: 'quarantined' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-quarantine')),
+        async () => {
+          await ingestions.collection.insertOne({
+            _id: oid(53),
+            source_type: 'account_registration',
+            source_event_id: 'signup-quarantine',
+            status: 'quarantined',
+            outcome: { marker: 'quarantined' },
+          });
+        },
+      ));
+
+    it('10d-award-processing-resumed', () =>
+      step(
+        '10d-award-processing-resumed',
+        { call: 'applyOutboxInSession', prior: 'processing' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-processing')),
+        async () => {
+          await user(MEMBER, 'firebase-processing-member');
+          await user(FRIEND, 'firebase-processing-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          await quests.collection.insertOne(questRow(QUEST));
+          await ingestions.collection.insertMany([
+            {
+              _id: oid(54),
+              source_type: 'account_registration',
+              source_event_id: 'signup-other-processing',
+              status: 'processing',
+            },
+            {
+              _id: oid(55),
+              source_type: 'account_registration',
+              source_event_id: 'signup-processing',
+              status: 'processing',
+            },
+          ]);
+        },
+      ));
+
+    it('11-award-expired-window', () =>
+      step(
         '11-award-expired-window',
         {
           call: 'applyOutboxInSession',
           source: 'account_registration',
           window: 'expired',
         },
-        () =>
-          run(async () => {
-            await user(MEMBER, 'firebase-member-expired');
-            await quests.collection.insertOne(
-              questRow(EXPIRED, {
-                start_date: new Date('2026-01-01T00:00:00.000Z'),
-                end_date: new Date('2026-01-31T00:00:00.000Z'),
-              }),
-            );
-            return apply(signUp(MEMBER, FRIEND, 'signup-expired'));
-          }),
-      );
-      await replay(
+        () => apply(signUp(MEMBER, FRIEND, 'signup-expired')),
+        async () => {
+          await user(MEMBER, 'firebase-member-expired');
+          await user(FRIEND, 'firebase-friend-expired', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          await quests.collection.insertOne(
+            questRow(EXPIRED, {
+              start_date: new Date('2026-01-01T00:00:00.000Z'),
+              end_date: new Date('2026-01-31T00:00:00.000Z'),
+            }),
+          );
+          await quests.collection.insertOne(
+            questRow(DRAFT, { publication_status: 'draft' }),
+          );
+          await quests.collection.insertOne(
+            questRow(oid(82), { reward_model: 'legacy_v1' }),
+          );
+        },
+      ));
+
+    it('12-award-invalid-date', () =>
+      step(
         '12-award-invalid-date',
         { call: 'applyOutboxInSession', occurred_at: 'not-a-date' },
-        () =>
-          run(async () => {
-            const outbox = signUp(MEMBER, FRIEND, 'signup-bad-date');
-            outbox.occurred_at = 'not-a-date' as unknown as Date;
-            return apply(outbox);
-          }),
-      );
-    });
+        () => {
+          const outbox = signUp(MEMBER, FRIEND, 'signup-bad-date');
+          outbox.occurred_at = 'not-a-date' as unknown as Date;
+          return apply(outbox);
+        },
+      ));
 
-    it('records the referral v2 phone gate both ways', async () => {
-      await replay(
+    it('13-award-v2-phone-missing', () =>
+      step(
         '13-award-v2-phone-missing',
         {
           call: 'applyOutboxInSession',
           flag: 'REFERRAL_V2_ENABLED',
           phone: 'missing',
         },
-        () =>
-          run(async () => {
-            process.env.REFERRAL_V2_ENABLED = 'true';
-            await user(MEMBER, 'firebase-v2-member');
-            await user(FRIEND, 'firebase-v2-friend', { createdAt: FROZEN });
-            await quests.collection.insertOne(questRow(QUEST));
-            return apply(signUp(MEMBER, FRIEND, 'signup-v2-nophone'));
-          }),
-      );
-      await replay(
+        () => apply(signUp(MEMBER, FRIEND, 'signup-v2-nophone')),
+        async () => {
+          process.env.REFERRAL_V2_ENABLED = 'true';
+          await user(MEMBER, 'firebase-v2-member');
+          await user(FRIEND, 'firebase-v2-friend', { createdAt: FROZEN });
+          await quests.collection.insertOne(questRow(QUEST));
+        },
+      ));
+
+    it('14-award-v2-phone-present', () =>
+      step(
         '14-award-v2-phone-present',
         {
           call: 'applyOutboxInSession',
           flag: 'REFERRAL_V2_ENABLED',
           phone: 'present',
         },
-        () =>
-          run(async () => {
-            process.env.REFERRAL_V2_ENABLED = 'true';
-            await user(MEMBER, 'firebase-v2b-member');
-            await user(FRIEND, 'firebase-v2b-friend', {
-              verified_phone_e164: '+66812345678',
-              createdAt: FROZEN,
-            });
-            await quests.collection.insertOne(questRow(QUEST));
-            return apply(signUp(MEMBER, FRIEND, 'signup-v2-phone'));
-          }),
-      );
-    });
+        () => apply(signUp(MEMBER, FRIEND, 'signup-v2-phone')),
+        async () => {
+          process.env.REFERRAL_V2_ENABLED = 'true';
+          await user(MEMBER, 'firebase-v2b-member');
+          await user(FRIEND, 'firebase-v2b-friend', {
+            verified_phone_e164: '+66812345678',
+            createdAt: FROZEN,
+          });
+          await quests.collection.insertOne(questRow(QUEST));
+        },
+      ));
 
-    it('records a brand-purchase upsert and a referral with no cap', async () => {
-      await replay(
+    it('15-award-brand-purchase-upsert', () =>
+      step(
         '15-award-brand-purchase-upsert',
         {
           call: 'applyOutboxInSession',
@@ -763,123 +1042,251 @@ describeLocalMongo(
           task: 'brand_purchase',
         },
         () =>
-          run(async () => {
-            await user(BUYER, 'firebase-buyer');
-            await quests.collection.insertOne(
-              questRow(BRAND_QUEST, {
-                tasks: [
-                  {
-                    task_key: 'task_brand_001',
-                    task_type: 'brand_purchase',
-                    offer_id: 10,
-                    merchant_id: 20,
-                    points: 60,
-                    sort_order: 0,
-                    enabled: true,
-                    wording_en: 'Shop',
-                    wording_th: 'Shop',
-                    notes: '',
-                  },
-                ],
-              }),
-            );
-            return apply({
-              source_type: 'affiliate_conversion',
-              source_event_id: 'conversion:involve:default:C-15:transition:v1',
-              aggregate_id: 'involve:default:C-15',
+          apply({
+            source_type: 'affiliate_conversion',
+            source_event_id: 'conversion:involve:default:C-15:transition:v1',
+            aggregate_id: 'involve:default:C-15',
+            event_type: 'approved',
+            transition_version: 1,
+            occurred_at: FROZEN,
+            payload: {
               event_type: 'approved',
-              transition_version: 1,
               occurred_at: FROZEN,
-              payload: {
-                event_type: 'approved',
-                occurred_at: FROZEN,
-                transition_version: 1,
-                source: 'involve',
-                provider_account: 'default',
-                provider_conversion_id: 'C-15',
-                current: {
-                  user_id: BUYER.toHexString(),
-                  datetime_conversion: FROZEN,
-                  conversion_status: 'approved',
-                  sale_amount: 500,
-                  payout: 25,
-                  currency: 'THB',
+              transition_version: 1,
+              source: 'involve',
+              provider_account: 'default',
+              provider_conversion_id: 'C-15',
+              current: {
+                user_id: BUYER.toHexString(),
+                datetime_conversion: FROZEN,
+                conversion_status: 'approved',
+                sale_amount: 500,
+                payout: 25,
+                currency: 'THB',
+                offer_id: 10,
+                merchant_id: 20,
+              },
+            },
+          }),
+        async () => {
+          await user(BUYER, 'firebase-buyer');
+          await quests.collection.insertOne(
+            questRow(BRAND_QUEST, {
+              tasks: [
+                {
+                  task_key: 'task_brand_001',
+                  task_type: 'brand_purchase',
                   offer_id: 10,
                   merchant_id: 20,
+                  points: 60,
+                  sort_order: 0,
+                  enabled: true,
+                  wording_en: 'Shop',
+                  wording_th: 'Shop',
+                  notes: '',
                 },
+              ],
+            }),
+          );
+          await quests.collection.insertOne(
+            questRow(DRAFT, {
+              publication_status: 'draft',
+              tasks: [
+                {
+                  task_key: 'task_brand_001',
+                  task_type: 'brand_purchase',
+                  offer_id: 10,
+                  merchant_id: 20,
+                  points: 60,
+                  sort_order: 0,
+                  enabled: true,
+                  wording_en: 'Shop',
+                  wording_th: 'Shop',
+                  notes: '',
+                },
+              ],
+            }),
+          );
+        },
+      ));
+
+    it('15b-award-brand-offer-miss', () =>
+      step(
+        '15b-award-brand-offer-miss',
+        {
+          call: 'applyOutboxInSession',
+          task: 'brand_purchase',
+          offer: 'other',
+        },
+        () =>
+          apply({
+            source_type: 'affiliate_conversion',
+            source_event_id: 'conversion:involve:default:C-15b:transition:v1',
+            aggregate_id: 'involve:default:C-15b',
+            event_type: 'approved',
+            transition_version: 1,
+            occurred_at: FROZEN,
+            payload: {
+              event_type: 'approved',
+              occurred_at: FROZEN,
+              transition_version: 1,
+              source: 'involve',
+              provider_account: 'default',
+              provider_conversion_id: 'C-15b',
+              current: {
+                user_id: BUYER.toHexString(),
+                datetime_conversion: FROZEN,
+                conversion_status: 'approved',
+                sale_amount: 500,
+                payout: 25,
+                currency: 'THB',
+                offer_id: 99,
+                merchant_id: 20,
               },
-            });
+            },
           }),
-      );
-      await replay(
+        async () => {
+          await user(BUYER, 'firebase-buyer-miss');
+          await quests.collection.insertOne(
+            questRow(BRAND_QUEST, {
+              tasks: [
+                {
+                  task_key: 'task_brand_001',
+                  task_type: 'brand_purchase',
+                  offer_id: 10,
+                  merchant_id: 20,
+                  points: 60,
+                  sort_order: 0,
+                  enabled: true,
+                  wording_en: 'Shop',
+                  wording_th: 'Shop',
+                  notes: '',
+                },
+              ],
+            }),
+          );
+        },
+      ));
+
+    it('16-award-friend-cap-missing', () =>
+      step(
         '16-award-friend-cap-missing',
         { call: 'applyOutboxInSession', cap: 'missing' },
-        () =>
-          run(async () => {
-            await user(MEMBER, 'firebase-cap-member');
-            await user(FRIEND, 'firebase-cap-friend', { createdAt: FROZEN });
-            await quests.collection.insertOne(
-              questRow(CAPPED, {
-                reward_caps: {
-                  max_awards_per_user: null,
-                  max_referrals_per_user: null,
-                },
-              }),
-            );
-            return apply(signUp(MEMBER, FRIEND, 'signup-no-cap'));
-          }),
-      );
-    });
+        () => apply(signUp(MEMBER, FRIEND, 'signup-no-cap')),
+        async () => {
+          await user(MEMBER, 'firebase-cap-member');
+          await user(FRIEND, 'firebase-cap-friend', { createdAt: FROZEN });
+          await quests.collection.insertOne(
+            questRow(CAPPED, {
+              reward_caps: {
+                max_awards_per_user: null,
+                max_referrals_per_user: null,
+              },
+            }),
+          );
+          await quests.collection.insertOne(
+            questRow(DRAFT, { publication_status: 'draft' }),
+          );
+        },
+      ));
 
-    it('records a partner-action award and a refused ingestion write', async () => {
-      await replay(
+    it('17-award-partner-action', () =>
+      step(
         '17-award-partner-action',
         { call: 'applyOutboxInSession', source: 'partner_action' },
         () =>
-          run(async () => {
-            await user(MEMBER, 'firebase-partner-member');
-            await quests.collection.insertOne(
-              questRow(PARTNER_QUEST, {
-                reward_caps: {
-                  max_awards_per_user: 5,
-                  max_referrals_per_user: null,
-                },
-                tasks: [
-                  {
-                    task_key: 'task_partner_001',
-                    task_type: 'partner_action',
-                    partner_key: 'acme',
-                    action_key: 'signup',
-                    points: 25,
-                    sort_order: 0,
-                    enabled: true,
-                    wording_en: 'Sign up',
-                    wording_th: 'Sign up',
-                    notes: '',
-                  },
-                ],
-              }),
-            );
-            return apply({
-              source_type: 'partner_action',
-              source_event_id: 'partner:acme:evt-17',
-              aggregate_id: 'partner:acme:evt-17',
-              event_type: 'partner_action',
-              transition_version: 1,
-              occurred_at: FROZEN,
-              payload: {
-                partner_key: 'acme',
-                action_key: 'signup',
-                user_id: MEMBER.toHexString(),
-                rank_bearing: true,
-              },
-            });
+          apply({
+            source_type: 'partner_action',
+            source_event_id: 'partner:acme:evt-17',
+            aggregate_id: 'partner:acme:evt-17',
+            event_type: 'partner_action',
+            transition_version: 1,
+            occurred_at: FROZEN,
+            payload: {
+              partner_key: 'acme',
+              action_key: 'signup',
+              user_id: MEMBER.toHexString(),
+              rank_bearing: true,
+            },
           }),
-      );
-      await replay(
+        async () => {
+          await user(MEMBER, 'firebase-partner-member');
+          await quests.collection.insertOne(
+            questRow(PARTNER_QUEST, {
+              reward_caps: {
+                max_awards_per_user: 5,
+                max_referrals_per_user: null,
+              },
+              tasks: [
+                {
+                  task_key: 'task_partner_001',
+                  task_type: 'partner_action',
+                  partner_key: 'acme',
+                  action_key: 'signup',
+                  points: 25,
+                  sort_order: 0,
+                  enabled: true,
+                  wording_en: 'Sign up',
+                  wording_th: 'Sign up',
+                  notes: '',
+                },
+              ],
+            }),
+          );
+        },
+      ));
+
+    it('17b-award-partner-key-miss', () =>
+      step(
+        '17b-award-partner-key-miss',
+        {
+          call: 'applyOutboxInSession',
+          source: 'partner_action',
+          partner: 'other',
+        },
+        () =>
+          apply({
+            source_type: 'partner_action',
+            source_event_id: 'partner:other:evt-17b',
+            aggregate_id: 'partner:other:evt-17b',
+            event_type: 'partner_action',
+            transition_version: 1,
+            occurred_at: FROZEN,
+            payload: {
+              partner_key: 'other',
+              action_key: 'signup',
+              user_id: MEMBER.toHexString(),
+              rank_bearing: true,
+            },
+          }),
+        async () => {
+          await user(MEMBER, 'firebase-partner-miss');
+          await quests.collection.insertOne(
+            questRow(PARTNER_QUEST, {
+              tasks: [
+                {
+                  task_key: 'task_partner_001',
+                  task_type: 'partner_action',
+                  partner_key: 'acme',
+                  action_key: 'signup',
+                  points: 25,
+                  sort_order: 0,
+                  enabled: true,
+                  wording_en: 'Sign up',
+                  wording_th: 'Sign up',
+                  notes: '',
+                },
+              ],
+            }),
+          );
+        },
+      ));
+
+    it('18-award-ingestion-write-refused', () =>
+      step(
         '18-award-ingestion-write-refused',
         { call: 'applyOutboxInSession', store: 'refused' },
-        () => run(() => apply(signUp(MEMBER, FRIEND, 'signup-refused'))),
+        () => apply(signUp(MEMBER, FRIEND, 'signup-refused')),
         async () => {
           await connection.db!.command({
             collMod: 'quest_event_ingestions',
@@ -888,62 +1295,10 @@ describeLocalMongo(
             validationAction: 'error',
           });
         },
-      );
-    });
+      ));
 
-    it('records a merged beneficiary refusal and a full referral cap', async () => {
-      await replay(
-        '20-award-merged-beneficiary',
-        { call: 'applyOutboxInSession', gate: 'merged' },
-        () =>
-          run(async () => {
-            await user(DECOY, 'firebase-kept');
-            await user(MEMBER, 'firebase-merged-member', {
-              merged_into_user_id: DECOY,
-            });
-            await user(FRIEND, 'firebase-merged-friend', { createdAt: FROZEN });
-            await quests.collection.insertOne(questRow(QUEST));
-            return apply(signUp(MEMBER, FRIEND, 'signup-merged'));
-          }),
-      );
-      await replay(
-        '21-award-friend-cap-reached',
-        { call: 'applyOutboxInSession', gate: 'cap-reached' },
-        () =>
-          run(async () => {
-            await user(MEMBER, 'firebase-full-member');
-            await user(FRIEND, 'firebase-full-held', { createdAt: FROZEN });
-            await user(SECOND, 'firebase-full-next', { createdAt: FROZEN });
-            await quests.collection.insertOne(
-              questRow(QUEST, {
-                reward_caps: {
-                  max_awards_per_user: null,
-                  max_referrals_per_user: 1,
-                },
-              }),
-            );
-            await progress.collection.insertOne({
-              _id: HELD,
-              quest_id: QUEST,
-              task_key: 'task_friend_referral_001',
-              task_type: 'friend_referral',
-              progress_scope_key: `referrer:${MEMBER.toHexString()}:referee:${FRIEND.toHexString()}:stage:joined`,
-              beneficiary_user_id: MEMBER,
-              referee_user_id: FRIEND,
-              completed: true,
-              active_award: true,
-              award_epoch: 0,
-              current_value: 1,
-              target_value: 1,
-              config_revision: 1,
-            });
-            return apply(signUp(MEMBER, SECOND, 'signup-capped'));
-          }),
-      );
-    });
-
-    it('records the unique indexes the award writes rely on', async () => {
-      await replay('19-unique-indexes', { call: 'listIndexes' }, async () => {
+    it('19-unique-indexes', () =>
+      step('19-unique-indexes', { call: 'listIndexes' }, async () => {
         const names = [
           'quest_event_ingestions',
           'quest_task_progress',
@@ -961,12 +1316,323 @@ describeLocalMongo(
               String(left.name).localeCompare(String(right.name)),
             );
         }
-        return { ok: indexes };
-      });
-    });
+        return indexes;
+      }));
+
+    it('19b-unique-ingestion-key', () =>
+      step(
+        '19b-unique-ingestion-key',
+        { call: 'insertOne', index: 'source_type_1_source_event_id_1' },
+        async () => {
+          try {
+            await ingestions.collection.insertOne({
+              _id: oid(57),
+              source_type: 'account_registration',
+              source_event_id: 'signup-unique',
+              status: 'processing',
+            });
+            return { inserted: true };
+          } catch (error) {
+            return { threw: thrown(error, database) };
+          }
+        },
+        async () => {
+          await ingestions.collection.insertOne({
+            _id: oid(56),
+            source_type: 'account_registration',
+            source_event_id: 'signup-unique',
+            status: 'completed',
+          });
+        },
+      ));
+
+    it('20-award-merged-beneficiary', () =>
+      step(
+        '20-award-merged-beneficiary',
+        { call: 'applyOutboxInSession', gate: 'merged' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-merged')),
+        async () => {
+          await user(DECOY, 'firebase-kept');
+          await user(MEMBER, 'firebase-merged-member', {
+            merged_into_user_id: DECOY,
+          });
+          await user(FRIEND, 'firebase-merged-friend', { createdAt: FROZEN });
+          await quests.collection.insertOne(questRow(QUEST));
+        },
+      ));
+
+    it('21-award-friend-cap-or-branches', () =>
+      step(
+        '21-award-friend-cap-or-branches',
+        { call: 'applyOutboxInSession', gate: 'cap-or' },
+        () => apply(signUp(MEMBER, FOURTH, 'signup-or-cap')),
+        async () => {
+          await user(MEMBER, 'firebase-or-member');
+          await user(FOURTH, 'firebase-or-next', { createdAt: FROZEN });
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              reward_caps: {
+                max_awards_per_user: null,
+                max_referrals_per_user: 3,
+              },
+            }),
+          );
+          await progress.collection.insertMany([
+            progressDoc(oid(61), {
+              referee_user_id: FRIEND,
+              active_award: true,
+              completed: false,
+              award_epoch: 0,
+              progress_scope_key: referralScopeKey(MEMBER, FRIEND, 'joined'),
+            }),
+            progressDoc(oid(62), {
+              referee_user_id: SECOND,
+              active_award: false,
+              completed: true,
+              award_epoch: 0,
+              progress_scope_key: referralScopeKey(MEMBER, SECOND, 'joined'),
+            }),
+            progressDoc(oid(63), {
+              referee_user_id: BUYER,
+              active_award: false,
+              completed: false,
+              award_epoch: 1,
+              progress_scope_key: referralScopeKey(MEMBER, BUYER, 'joined'),
+            }),
+          ]);
+        },
+      ));
+
+    it('21b-award-friend-cap-predicates', () =>
+      step(
+        '21b-award-friend-cap-predicates',
+        { call: 'applyOutboxInSession', gate: 'cap-predicates' },
+        () => apply(signUp(MEMBER, FOURTH, 'signup-cap-predicates')),
+        async () => {
+          await user(MEMBER, 'firebase-pred-member');
+          await user(FOURTH, 'firebase-pred-next', { createdAt: FROZEN });
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              reward_caps: {
+                max_awards_per_user: null,
+                max_referrals_per_user: 1,
+              },
+            }),
+          );
+          await progress.collection.insertMany([
+            progressDoc(oid(64), {
+              beneficiary_user_id: DECOY,
+              referee_user_id: FRIEND,
+              active_award: true,
+              progress_scope_key: referralScopeKey(DECOY, FRIEND, 'joined'),
+            }),
+            progressDoc(oid(65), {
+              task_type: 'brand_purchase',
+              task_key: 'task_brand_001',
+              referee_user_id: SECOND,
+              active_award: true,
+              progress_scope_key: 'brand:decoy',
+            }),
+            progressDoc(oid(66), {
+              referee_user_id: BUYER,
+              active_award: false,
+              completed: false,
+              award_epoch: 0,
+              progress_scope_key: referralScopeKey(MEMBER, BUYER, 'joined'),
+            }),
+            progressDoc(oid(67), {
+              quest_id: OTHER_QUEST,
+              referee_user_id: HELD,
+              active_award: true,
+              progress_scope_key: referralScopeKey(MEMBER, HELD, 'joined'),
+            }),
+          ]);
+        },
+      ));
+
+    it('22-award-already-paid', () =>
+      step(
+        '22-award-already-paid',
+        { call: 'applyOutboxInSession', gate: 'already-paid' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-paid')),
+        async () => {
+          await user(MEMBER, 'firebase-paid-member');
+          await user(FRIEND, 'firebase-paid-friend', { createdAt: FROZEN });
+          await quests.collection.insertOne(questRow(QUEST));
+          const scope = referralScopeKey(MEMBER, FRIEND, 'joined');
+          await progress.collection.insertMany([
+            progressDoc(oid(68), {
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+            }),
+            progressDoc(oid(69), {
+              quest_id: OTHER_QUEST,
+              progress_scope_key: scope,
+              active_award: true,
+              completed: true,
+            }),
+          ]);
+        },
+      ));
+
+    it('22b-award-not-yet-paid', () =>
+      step(
+        '22b-award-not-yet-paid',
+        { call: 'applyOutboxInSession', gate: 'not-yet-paid' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-unpaid')),
+        async () => {
+          await user(MEMBER, 'firebase-unpaid-member');
+          await user(FRIEND, 'firebase-unpaid-friend', { createdAt: FROZEN });
+          await quests.collection.insertOne(questRow(QUEST));
+          await progress.collection.insertOne(
+            progressDoc(oid(70), {
+              quest_id: OTHER_QUEST,
+              progress_scope_key: referralScopeKey(MEMBER, FRIEND, 'joined'),
+              active_award: false,
+              completed: false,
+              award_epoch: 0,
+            }),
+          );
+        },
+      ));
+
+    it('23-award-audience-ineligible', () =>
+      step(
+        '23-award-audience-ineligible',
+        { call: 'applyOutboxInSession', gate: 'audience' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-audience')),
+        async () => {
+          await user(MEMBER, 'firebase-audience-member');
+          await user(FRIEND, 'firebase-audience-friend', { createdAt: FROZEN });
+          await user(DECOY, 'firebase-audience-decoy');
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              audience: {
+                kind: 'membership_tiers',
+                tier_ids: [TIER.toHexString()],
+              },
+            }),
+          );
+          await connection.collection('memberships').insertMany([
+            {
+              _id: oid(34),
+              user_id: DECOY,
+              tier_id: TIER,
+              status: 'active',
+              start_date: WINDOW_START,
+              end_date: WINDOW_END,
+              tier_assignment_started_at: WINDOW_START,
+            },
+            {
+              _id: oid(35),
+              user_id: MEMBER,
+              tier_id: oid(89),
+              status: 'active',
+              start_date: WINDOW_START,
+              end_date: WINDOW_END,
+              tier_assignment_started_at: WINDOW_START,
+            },
+          ]);
+        },
+      ));
+
+    it('24-award-disabled-task', () =>
+      step(
+        '24-award-disabled-task',
+        { call: 'applyOutboxInSession', gate: 'disabled' },
+        () => apply(signUp(MEMBER, FRIEND, 'signup-disabled')),
+        async () => {
+          await user(MEMBER, 'firebase-disabled-member');
+          await user(FRIEND, 'firebase-disabled-friend', { createdAt: FROZEN });
+          await quests.collection.insertOne(
+            questRow(QUEST, {
+              tasks: [{ ...referralTask(), enabled: false }],
+            }),
+          );
+          await quests.collection.insertOne(
+            questRow(DRAFT, { publication_status: 'draft' }),
+          );
+        },
+      ));
+
+    it('25-award-inviter-word', () =>
+      step(
+        '25-award-inviter-word',
+        { call: 'applyOutboxInSession', gate: 'inviter-word' },
+        () => {
+          const outbox = signUp(MEMBER, FRIEND, 'signup-claim');
+          outbox.payload = {
+            ...(outbox.payload as Record<string, unknown>),
+            base_referral_reconciliation_required: true,
+          };
+          return apply(outbox);
+        },
+        async () => {
+          await user(MEMBER, 'firebase-claim-member');
+          await user(FRIEND, 'firebase-claim-friend', {
+            referred_by: MEMBER.toHexString(),
+            createdAt: FROZEN,
+          });
+          await user(DECOY, 'firebase-claim-decoy');
+          await quests.collection.insertOne(questRow(QUEST));
+          await connection.collection('referralclaims').insertMany([
+            {
+              _id: oid(91),
+              claimant_id: FRIEND,
+              inviter_id: MEMBER,
+              status: 'approved',
+              decided_by: 'auto',
+              evidence: 'inviter_report',
+            },
+            {
+              _id: oid(92),
+              claimant_id: FRIEND,
+              inviter_id: MEMBER,
+              status: 'pending',
+              decided_by: 'auto',
+              evidence: 'inviter_report',
+            },
+            {
+              _id: oid(93),
+              claimant_id: DECOY,
+              inviter_id: MEMBER,
+              status: 'approved',
+              decided_by: 'operator',
+              evidence: 'shop_receipt',
+            },
+          ]);
+        },
+      ));
+
+    it('26-award-same-account', () =>
+      step(
+        '26-award-same-account',
+        { call: 'applyOutboxInSession', gate: 'self' },
+        () => apply(signUp(MEMBER, MEMBER, 'signup-self')),
+        async () => {
+          await user(MEMBER, 'firebase-self');
+          await quests.collection.insertOne(questRow(QUEST));
+        },
+      ));
+
+    it('27-award-no-referrer', () =>
+      step(
+        '27-award-no-referrer',
+        { call: 'applyOutboxInSession', gate: 'no-referrer' },
+        () => {
+          const outbox = signUp(MEMBER, FRIEND, 'signup-noref');
+          const payload = outbox.payload as Record<string, unknown>;
+          delete payload.referrer_id;
+          return apply(outbox);
+        },
+        async () => {
+          await user(FRIEND, 'firebase-noref-friend', { createdAt: FROZEN });
+          await quests.collection.insertOne(questRow(QUEST));
+        },
+      ));
   },
 );
-
 function commandLog(connection: () => Connection): EffectSource {
   const seen: unknown[] = [];
   const names = new Set<string>(LOGGED);
