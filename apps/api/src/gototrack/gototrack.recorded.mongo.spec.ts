@@ -1143,16 +1143,18 @@ describeLocalMongo(
       jest.setSystemTime(STEP_CLOCK);
       const commands = mongoCommandLog(connRef, WATCHED);
       await commands.begin();
-      await request(server()).get('/gototrack/merchants?country=TH').expect(200);
+      await request(server())
+        .get('/gototrack/merchants?country=TH')
+        .expect(200);
       assertFindOrder(
-        await commands.end(),
+        (await commands.end()) as unknown[],
         'gogosense_merchants',
         'offers',
       );
       await commands.begin();
       await request(server()).get('/gototrack/timeline').expect(200);
       assertFindOrder(
-        await commands.end(),
+        (await commands.end()) as unknown[],
         'gogosense_detection_events',
         'gogosense_activation_events',
       );
